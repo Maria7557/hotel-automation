@@ -1,4 +1,5 @@
 import type { FastifyInstance } from "fastify";
+import nodemailer from "nodemailer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createApp } from "../src/app.js";
@@ -208,6 +209,36 @@ describe("password recovery API", () => {
       expect(response.json().error.code).toBe("PASSWORD_RESET_UNAVAILABLE");
     }
     expect(repositories.auth.passwordResets.size).toBe(0);
+  });
+
+  it("submits recovery mail through the configured platform SMTP sender with STARTTLS by default", async () => {
+    const transport = nodemailer.createTransport({ jsonTransport: true });
+    const sendMail = vi.spyOn(transport, "sendMail");
+    const createTransport = vi.spyOn(nodemailer, "createTransport").mockReturnValue(transport);
+    try {
+      await app.close();
+      app = await createApp({ env: {
+        ...env,
+        NOTIFICATION_SMTP_HOST: "smtp.example.com",
+        NOTIFICATION_SMTP_USERNAME: "relay-user",
+        NOTIFICATION_SMTP_PASSWORD: "relay-password",
+        NOTIFICATION_FROM_EMAIL: "accounts@example.com",
+      }, repositories });
+      await register();
+      expect((await request()).statusCode).toBe(202);
+      await app.close();
+
+      expect(createTransport).toHaveBeenCalledWith(expect.objectContaining({
+        host: "smtp.example.com", port: 587, secure: false, requireTLS: true,
+        auth: { user: "relay-user", pass: "relay-password" },
+      }));
+      expect(sendMail).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        from: "accounts@example.com", to: "owner@example.com", subject: "Reset your password",
+        text: expect.stringMatching(/https:\/\/staff\.example\/#reset-password=[A-Za-z0-9_-]{43}/),
+      }));
+    } finally {
+      createTransport.mockRestore();
+    }
   });
 
   it("responds without waiting for SMTP and drains pending email on shutdown", async () => {
