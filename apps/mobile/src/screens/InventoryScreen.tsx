@@ -825,8 +825,16 @@ function PreviewCalculator({ room, rates }: { room: Room; rates: RatePeriod[] })
   const [mealPlan, setMealPlan] = useState<MealPlan>(rates[0]?.mealPlan ?? "BB");
   const boardRates = rates.filter((rate) => rate.mealPlan === mealPlan);
   const planCode = boardRates.find((rate) => rate.planCode === "standard")?.planCode ?? boardRates[0]?.planCode ?? "standard";
-  const [checkIn, setCheckIn] = useState(rates[0]?.start ?? "2026-11-01");
-  const [checkOut, setCheckOut] = useState(rates[0]?.endExclusive ?? "2026-11-02");
+  const [{ checkIn, checkOut }, setStayDates] = useState(() => {
+    const today = new Date();
+    const year = today.getFullYear();
+    const month = today.getMonth();
+    const day = today.getDate();
+    return {
+      checkIn: new Date(Date.UTC(year, month, day)).toISOString().slice(0, 10),
+      checkOut: new Date(Date.UTC(year, month, day + 7)).toISOString().slice(0, 10),
+    };
+  });
   const [adults, setAdults] = useState("2");
   const [childAges, setChildAges] = useState<string[]>([]);
   const [preview, setPreview] = useState<RatePreview | null>(null);
@@ -864,8 +872,20 @@ function PreviewCalculator({ room, rates }: { room: Room; rates: RatePeriod[] })
       <View style={[uiStyles.card, styles.previewCard]}>
         <Text style={styles.previewStep}>{t("1. Stay dates")}</Text>
         <View style={styles.fieldRow}>
-          <View style={styles.fieldHalf}><FilterDateField label={t("Check-in")} value={checkIn} onChange={(value) => { setCheckIn(value); setPreview(null); setError(null); }} disabled={loading} /></View>
-          <View style={styles.fieldHalf}><FilterDateField label={t("Check-out")} value={checkOut} onChange={(value) => { setCheckOut(value); setPreview(null); setError(null); }} disabled={loading} /></View>
+          <View style={styles.fieldHalf}>
+            <FilterDateField label={t("Check-in")} value={checkIn} disabled={loading} onChange={(value) => {
+              setStayDates((dates) => ({ ...dates, checkIn: value }));
+              setPreview(null);
+              setError(null);
+            }} />
+          </View>
+          <View style={styles.fieldHalf}>
+            <FilterDateField label={t("Check-out")} value={checkOut} disabled={loading} onChange={(value) => {
+              setStayDates((dates) => ({ ...dates, checkOut: value }));
+              setPreview(null);
+              setError(null);
+            }} />
+          </View>
         </View>
         <RoomGuestFields value={{ mealPlan, adults, childAges }} disabled={loading} onChange={(patch) => { if (patch.mealPlan) setMealPlan(patch.mealPlan); if (patch.adults !== undefined) setAdults(patch.adults); if (patch.childAges !== undefined) setChildAges(patch.childAges); setPreview(null); }} />
         {error ? <InlineState tone="danger">{translateLabel(error)}</InlineState> : null}

@@ -528,8 +528,21 @@ describe("message settings and channel connections", () => {
     expect(statusChecks).toBe(2);
   });
 
-  it("returns CONFIG_REQUIRED when Google OAuth environment credentials are absent", async () => {
+  it("offers mail setup even when Google OAuth credentials are absent", async () => {
     const owner = await onboard(app, "owner@example.com", "Casa Blu");
+    const connections = await app.inject({
+      method: "GET",
+      url: "/v1/connections",
+      headers: auth(owner.token),
+    });
+    expect(connections.statusCode).toBe(200);
+    expect(connections.json().data.connections).toContainEqual(expect.objectContaining({
+      kind: "mail",
+      provider: null,
+      state: "disconnected",
+      available: true,
+    }));
+
     const response = await app.inject({
       method: "GET",
       url: "/v1/connections/google/oauth/start",
