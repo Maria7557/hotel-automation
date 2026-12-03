@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { supportedLanguage } from "@hotel/i18n";
 import type { FastifyInstance } from "fastify";
 import { DEMO_OFFER_PATH, demoOfferSnapshot, renderDemoOfferPage, renderPublicOfferPage, type OfferSnapshot } from "@hotel/templates";
@@ -8,6 +9,7 @@ import { AppError, errors } from "../../lib/errors.js";
 import type { AuthService } from "../../services/auth.js";
 import type { AutomationService } from "../../services/automation.js";
 import { requireAuthentication } from "../authenticate.js";
+import { readQuotoForm } from "../quoto-form.js";
 import {
   publicHotelParamsSchema,
   publicInquirySchema,
@@ -24,30 +26,41 @@ export async function registerAutomationRoutes(
   authService: AuthService,
   automationService: AutomationService,
 ): Promise<void> {
-  app.post(
-    "/v1/public/hotels/:publicKey/inquiries",
-    { config: { cors: { origin: true } } },
-    async (request, reply) => {
-      const { publicKey } = publicHotelParamsSchema.parse(request.params);
-      const idempotencyHeader = request.headers["idempotency-key"];
-      const idempotencyKey = Array.isArray(idempotencyHeader) ? idempotencyHeader[0] : idempotencyHeader;
-      if (!idempotencyKey) throw errors.idempotencyKeyRequired();
-      const parsed = publicInquirySchema.parse(request.body);
-      if (parsed.website) {
-        return reply.code(202).send({
-          data: { automated: false, attentionReason: null, deliveriesScheduled: 0, replayed: false },
-        });
-      }
-      const { website: _website, ...inquiry } = parsed;
-      const result = await automationService.intake(
-        publicKey,
-        request.headers.origin,
-        idempotencyKey,
-        inquiry,
-      );
-      return reply.code(result.replayed ? 200 : 202).send({ data: result });
-    },
-  );
+  await app.register(async (intake) => {
+    const path = "/v1/public/hotels/:publicKey/inquiries";
+    const cors = { config: { cors: { origin: true } } };
+    intake.addContentTypeParser("multipart/form-data", { parseAs: "buffer", bodyLimit: 32 * 1024 }, (_request, body, done) => done(null, body));
+    intake.options(path, cors, async (_request, reply) => reply.code(204).send());
+    intake.post(
+      path,
+      cors,
+      async (request, reply) => {
+        const { publicKey } = publicHotelParamsSchema.parse(request.params);
+        const idempotencyHeader = request.headers["idempotency-key"];
+        const idempotencyKey = Array.isArray(idempotencyHeader) ? idempotencyHeader[0] : idempotencyHeader;
+        if (Buffer.isBuffer(request.body)) {
+          const inquiry = await readQuotoForm(request.body, request.headers["content-type"] ?? "");
+          if (idempotencyKey !== undefined && (!idempotencyKey.trim() || idempotencyKey.length > 154)) throw errors.idempotencyKeyRequired();
+          const key = idempotencyKey === undefined
+            ? `quoto-body:${createHash("sha256").update(JSON.stringify(inquiry)).digest("hex")}`
+            : `quoto:${idempotencyKey}`;
+          const result = await automationService.intake(publicKey, request.headers.origin, key, inquiry);
+          return reply.code(result.replayed ? 200 : 202).send({ data: result });
+        }
+
+        if (!idempotencyKey) throw errors.idempotencyKeyRequired();
+        const parsed = publicInquirySchema.parse(request.body);
+        if (parsed.website) {
+          return reply.code(202).send({
+            data: { automated: false, attentionReason: null, deliveriesScheduled: 0, replayed: false },
+          });
+        }
+        const { website: _website, ...inquiry } = parsed;
+        const result = await automationService.intake(publicKey, request.headers.origin, idempotencyKey, inquiry);
+        return reply.code(result.replayed ? 200 : 202).send({ data: result });
+      },
+    );
+  });
 
   app.get(
     "/v1/public/offers/:token",

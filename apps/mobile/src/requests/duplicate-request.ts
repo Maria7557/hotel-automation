@@ -1,9 +1,10 @@
 import { DEFAULT_GUEST_LANGUAGE, type ManualInquiryInput } from "@hotel/contracts";
 import type { HotelRequest } from "../api/types";
 
-type RequestDraft = Omit<ManualInquiryInput, "guest" | "mealPlan"> & {
+type RequestDraft = Omit<ManualInquiryInput, "guest" | "mealPlan" | "details"> & {
   guest: Omit<ManualInquiryInput["guest"], "email" | "phone"> & { email: string | null; phone: string | null };
   mealPlan: HotelRequest["mealPlan"];
+  details?: HotelRequest["details"];
 };
 
 export function duplicateRequestDraft(request: HotelRequest): RequestDraft {
@@ -12,7 +13,7 @@ export function duplicateRequestDraft(request: HotelRequest): RequestDraft {
     guest: {
       name: request.guestName,
       email: request.email.recipient ?? null,
-      phone: request.whatsapp.recipient ?? null,
+      phone: request.whatsapp.recipient ?? request.details?.phoneWithoutCountryCode ?? null,
       language: request.locale ?? DEFAULT_GUEST_LANGUAGE,
     },
     checkIn: request.checkIn,

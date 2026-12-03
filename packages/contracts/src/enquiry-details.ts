@@ -16,6 +16,18 @@ export const enquiryDetailsSchema = z.object({
   consents: z.object({ privacy: z.boolean(), marketing: z.boolean() }).optional(),
 });
 export type EnquiryDetails = z.infer<typeof enquiryDetailsSchema>;
-export function enquiryNeedsReview(details?: EnquiryDetails | null): boolean {
-  return !!(details?.alternativeDates?.length || details?.additionalRooms?.length);
+
+export const requestedMealPlanSchema = z.string().trim().min(1).max(80).regex(/^[^\x00-\x1f\x7f]+$/u);
+export const receivedEnquiryDetailsSchema = enquiryDetailsSchema.extend({
+  requestedMealPlan: requestedMealPlanSchema.optional(),
+  phoneWithoutCountryCode: z.string().trim().min(5).max(50).optional(),
+  additionalRooms: z.array(enquiryRoomSchema.extend({
+    mealPlan: mealPlanSchema.nullable(),
+    requestedMealPlan: requestedMealPlanSchema.optional(),
+  })).max(5).optional(),
+});
+export type ReceivedEnquiryDetails = z.infer<typeof receivedEnquiryDetailsSchema>;
+
+export function enquiryNeedsReview(details?: ReceivedEnquiryDetails | null): boolean {
+  return !!(details?.alternativeDates?.length || details?.additionalRooms?.length || details?.phoneWithoutCountryCode);
 }

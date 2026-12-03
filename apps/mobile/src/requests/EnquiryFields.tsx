@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Linking, StyleSheet, Text, View } from "react-native";
 import { Pressable } from "@/monitoring/Pressable";
 import { Check, Minus, Plus } from "lucide-react-native";
-import { DEFAULT_GUEST_LANGUAGE, type EnquiryDetails, type MealPlan } from "@hotel/contracts";
+import { DEFAULT_GUEST_LANGUAGE, type ReceivedEnquiryDetails, type MealPlan } from "@hotel/contracts";
 import { theme } from "@hotel/design";
 import { t } from "../i18n";
 import { FilterDateField } from "../clients/FilterDateField";
@@ -21,7 +21,7 @@ export type EnquiryDraft = {
 type InitialEnquiry = {
   guest: { name: string; email: string | null; phone: string | null; language: string };
   checkIn: string; checkOut: string; occupancy: { adults: number; childAges: number[] }; mealPlan: MealPlan | null; note: string;
-  details?: EnquiryDetails | null | undefined;
+  details?: ReceivedEnquiryDetails | null | undefined;
 };
 export function newEnquiryDraft(initial?: InitialEnquiry | null): EnquiryDraft {
   const [firstName = "", ...surname] = initial?.guest.name.trim().split(/\s+/) ?? [];

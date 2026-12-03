@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { AUTOMATIC_SENDING_TIMEOUT_MS, AUTOMATIC_SENDING_TIMEOUT_REASON, enquiryDetailsSchema, enquiryNeedsReview, type EnquiryDetails } from "@hotel/contracts";
+import { AUTOMATIC_SENDING_TIMEOUT_MS, AUTOMATIC_SENDING_TIMEOUT_REASON, receivedEnquiryDetailsSchema, enquiryNeedsReview, type ReceivedEnquiryDetails } from "@hotel/contracts";
 import { DEFAULT_GUEST_LANGUAGE, OFFER_VALIDITY_MS, manualRequestSourceSchema, mealPlanSchema, occupancySchema, offerSettingsSchema, offerExtraLineSchema, type DashboardQuery, type InquiryFormInput, type ManualInquiryInput, type MealPlan, type OfferEditorData, type OfferSettings, type ReservationOffer, type SendReservationOffersInput } from "@hotel/contracts";
 
 import { buildOfferDraft } from "@hotel/domain";
@@ -31,10 +31,10 @@ export type PublicInquiryInput = {
   checkIn: string;
   checkOut: string;
   occupancy: { adults: number; childAges: number[] };
-  mealPlan: MealPlan;
+  mealPlan: MealPlan | null;
   note: string;
   source: Record<string, unknown>;
-  details?: EnquiryDetails | undefined;
+  details?: ReceivedEnquiryDetails | undefined;
 };
 
 export type TestOfferSample = {
@@ -60,7 +60,8 @@ export class AutomationService {
     if (!origin || !hotel.allowedOrigins.includes(origin)) throw errors.originNotAllowed();
     if (idempotencyKey.length < 1 || idempotencyKey.length > 160) throw errors.idempotencyKeyRequired();
 
-    return this.createInquiry(hotel, idempotencyKey, { ...input, source: { ...input.source, origin, heldForGuestNote: !!input.note.trim() } }, !input.note.trim() && !enquiryNeedsReview(input.details));
+    const heldForGuestNote = !!input.note.trim();
+    return this.createInquiry(hotel, idempotencyKey, { ...input, source: { ...input.source, origin, heldForGuestNote } }, !heldForGuestNote && !!input.mealPlan && !enquiryNeedsReview(input.details));
   }
 
   async createFormInquiry(userId: string, idempotencyKey: string, input: InquiryFormInput) {
@@ -130,7 +131,7 @@ export class AutomationService {
           guestName: bundle.inquiry.guestName,
           checkIn: bundle.inquiry.checkIn,
           checkOut: bundle.inquiry.checkOut,
-          mealPlan: input.mealPlan,
+          mealPlan: input.mealPlan ?? input.details?.requestedMealPlan ?? null,
           attentionReason: bundle.inquiry.attentionReason,
         });
       }
@@ -519,7 +520,7 @@ export class AutomationService {
         checkOut: inquiry.checkOut,
         occupancy: inquiry.occupancy,
         mealPlan: inquiry.mealPlan,
-        details: enquiryDetailsSchema.safeParse(inquiry.source.enquiryDetails).data ?? null,
+        details: receivedEnquiryDetailsSchema.safeParse(inquiry.source.enquiryDetails).data ?? null,
         offerSummary: latest ? offerSummary(latest) : null,
         currentOfferId: latest?.id ?? null,
         offers: latest ? reservationOffers(latest, now) : [],

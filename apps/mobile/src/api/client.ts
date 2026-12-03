@@ -100,7 +100,7 @@ type ApiDashboard = {
     checkIn: string;
     checkOut: string;
     occupancy: { adults: number; childAges: number[] };
-    details?: import("@hotel/contracts").EnquiryDetails | null;
+    details?: import("@hotel/contracts").ReceivedEnquiryDetails | null;
     offerSummary: { roomName: string; totalCents: number; currency: string } | null;
     currentOfferId?: string | null;
     offers?: ReservationOffer[];

@@ -3,7 +3,7 @@ import type { NotificationRepository } from "../repositories/types.js";
 import type { MealPlan } from "@hotel/contracts";
 
 export type NotificationEvent =
-  | { type: "inquiry"; hotelId: string; inquiryId: string; guestName: string; checkIn: string; checkOut: string; mealPlan: MealPlan; attentionReason: string | null }
+  | { type: "inquiry"; hotelId: string; inquiryId: string; guestName: string; checkIn: string; checkOut: string; mealPlan: string | null; attentionReason: string | null }
   | { type: "payment"; hotelId: string; inquiryId: string; guestName: string; mealPlan: MealPlan }
   | { type: "error"; hotelId: string; inquiryId: string; guestName: string; message: string };
 
@@ -76,7 +76,7 @@ export class NotificationService {
             to: device.expoPushToken,
             title: content.title,
             body: content.body,
-            data: { event: event.type, inquiryId: event.inquiryId, ...(event.type === "error" ? {} : { mealPlan: event.mealPlan }) },
+            data: { event: event.type, inquiryId: event.inquiryId, ...(event.type !== "error" && event.mealPlan ? { mealPlan: event.mealPlan } : {}) },
           });
         }
       }
@@ -89,8 +89,8 @@ export class NotificationService {
       ) {
         emailTasks.push(this.mailer.send({
           to: target.preferences.emailAddress,
-          subject: `${event.mealPlan} · ${translate(language, "New request: {{v0}}", { v0: event.guestName })}`,
-          text: `${event.mealPlan} · ${event.guestName}\n${event.checkIn} — ${event.checkOut}${event.attentionReason ? `\n${translate(language, "Needs attention: {{v0}}", { v0: event.attentionReason })}` : ""}`,
+          subject: `${event.mealPlan ?? translate(language, "Board needed")} · ${translate(language, "New request: {{v0}}", { v0: event.guestName })}`,
+          text: `${event.mealPlan ?? translate(language, "Board needed")} · ${event.guestName}\n${event.checkIn} — ${event.checkOut}${event.attentionReason ? `\n${translate(language, "Needs attention: {{v0}}", { v0: event.attentionReason })}` : ""}`,
         }));
       }
     }
@@ -112,8 +112,9 @@ function notificationContent(event: NotificationEvent, language: Language): { ti
   if (event.type === "error") {
     return { title: translate(language, "Action required"), body: `${event.guestName}: ${translate(language, event.message)}` };
   }
+  const mealPlan = event.mealPlan ?? translate(language, "Board needed");
   if (event.attentionReason) {
-    return { title: `${event.mealPlan} · ${translate(language, "New request needs attention")}`, body: translate(language, "{{v0}}: review {{v1}} rates, dates and room.", { v0: event.guestName, v1: event.mealPlan }) };
+    return { title: `${mealPlan} · ${translate(language, "New request needs attention")}`, body: translate(language, "{{v0}}: review {{v1}} rates, dates and room.", { v0: event.guestName, v1: mealPlan }) };
   }
-  return { title: `${event.mealPlan} · ${translate(language, "New request")}`, body: `${event.guestName} · ${event.checkIn} — ${event.checkOut}` };
+  return { title: `${mealPlan} · ${translate(language, "New request")}`, body: `${event.guestName} · ${event.checkIn} — ${event.checkOut}` };
 }

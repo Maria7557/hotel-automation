@@ -162,7 +162,7 @@ export type InquiryRecord = {
   checkIn: string;
   checkOut: string;
   occupancy: { adults: number; childAges: number[] };
-  // Null is reserved for historical requests whose board cannot be established.
+  // A request can have no supported board code and require staff review.
   mealPlan: MealPlan | null;
   source: Record<string, unknown>;
   note: string;
