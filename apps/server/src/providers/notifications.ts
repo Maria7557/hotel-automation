@@ -45,16 +45,17 @@ export class SmtpNotificationMailer implements PlatformNotificationMailer {
   readonly configured: boolean;
 
   constructor(private readonly config: MailConfig) {
-    this.configured = Boolean(config.host && config.port && config.username && config.password && config.fromEmail);
+    this.configured = Boolean(config.host && config.username && config.password && config.fromEmail);
   }
 
   async send(input: { to: string; subject: string; text: string }): Promise<void> {
     if (!this.configured) return;
+    const port = this.config.port ?? 587;
     const transport = nodemailer.createTransport({
       host: this.config.host!,
-      port: this.config.port!,
-      secure: this.config.port === 465,
-      requireTLS: this.config.port !== 465,
+      port,
+      secure: port === 465,
+      requireTLS: port !== 465,
       connectionTimeout: 10_000,
       greetingTimeout: 10_000,
       socketTimeout: 30_000,
