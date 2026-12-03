@@ -198,7 +198,7 @@ export class ChannelService {
       ? await this.checkWaha(userId)
       : this.publicConnection("waha", storedWaha);
     const mailStatus = selected.ambiguous
-      ? { ...this.publicMailConnection(null), available: true, state: "attention", lastErrorCode: "MAIL_CONNECTION_AMBIGUOUS" }
+      ? { ...this.publicMailConnection(null), state: "attention", lastErrorCode: "MAIL_CONNECTION_AMBIGUOUS" }
       : this.publicMailConnection(mail);
     return [mailStatus, waha];
   }
@@ -446,7 +446,8 @@ export class ChannelService {
       kind: "mail" as const,
       provider: connection?.kind ?? null,
       configured: Boolean(connection?.encryptedCredentials),
-      available: this.googleConfigured() || Boolean(connection),
+      // Hotels supply their own SMTP settings, so mail setup is always available.
+      available: true,
       state: connection?.state ?? "disconnected",
       senderEmail: typeof connection?.metadata.senderEmail === "string" ? connection.metadata.senderEmail : null,
       lastCheckedAt: connection?.lastCheckedAt?.toISOString() ?? null,
