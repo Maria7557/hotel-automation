@@ -126,6 +126,15 @@ The standard enquiry layout is shared by the website widget, the in-app Form, ma
 
 Up to six rooms and three alternative date ranges are stored as structured `details` in the enquiry source and shown on the reservation. Requests with additional rooms or alternative dates wait for staff review, so the automatic single-room pricing flow never ignores them. A guest's privacy choice is required on the standard guest form; marketing is optional. Staff record consent only when actually provided, and duplication does not copy consent. The adapter can map `data-first-name` and `data-last-name` alongside the existing full-name mapping. Set `data-privacy-url="https://hotel.example/privacy"` on the widget script to link to the hotel's own privacy policy; otherwise the existing application policy is used.
 
+### QuotoCRM-compatible website submissions
+
+For a site migrating an existing QuotoCRM form, add the site's exact origin in **Settings → Website form**, then send its `FormData` to `POST /v1/public/hotels/:publicKey/inquiries`. For Gargano Mizar's Rooms page the origin is `https://www.garganomizarhotel.com`. The browser sets the multipart content type and boundary when `FormData` is the request body.
+
+- Send `nome`, `cognome`, `email`, `telefono`, `data_arrivo` and `data_partenza` (`YYYY-MM-DD`), plus `consenso=on` for data-processing consent. `language` and `messaggio` carry the guest language and optional note.
+- Send each room using its own index `N` in `TipoSoggiorno_N`, `NumAdulti_N`, `NumBambini_N`, and `EtaB1_N`, `EtaB2_N`, and subsequent child-age fields. Room indices can skip numbers. A blank child count means zero, and age `0` is valid.
+- Ospio identifies the hotel by the public key in the URL. Include the phone country code for WhatsApp delivery. Local numbers and unsupported meal plans such as All Inclusive are saved for staff review. Multiple rooms or a guest note also require review.
+- A new submission returns `202` with `data.inquiryId` and `data.reservationNumber`. Use that result for the website's confirmation. A retry returns `200` with the same IDs and `data.replayed: true`. Use a stable `Idempotency-Key` of up to 154 characters per submission if the site supplies one. Without that header, Ospio deduplicates identical normalized enquiries within the hotel.
+
 ## Подключения
 
 - Google: задайте `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` и точный `GOOGLE_REDIRECT_URI`, затем запустите OAuth из приложения. Используется только scope отправки Gmail.
@@ -146,7 +155,7 @@ Up to six rooms and three alternative date ranges are stored as structured `deta
 
 ## Board basis: BB / HB / FB
 
-Every new website enquiry must send a required `mealPlan` with exactly `BB`, `HB`, or `FB` (case-sensitive). Legacy values and missing codes are rejected. The widget provides the choice; existing forms must map it using `data-meal-plan="[name='mealPlan']"` or `data-hotel-field="mealPlan"`. Radio groups and selects are supported. The board is persisted on the enquiry and immutable offer snapshot, displayed in request summaries, and included in guest/staff messages.
+Website enquiries submitted as JSON require `mealPlan` with exactly `BB`, `HB`, or `FB` (case-sensitive). The widget provides the choice; existing forms can map it using `data-meal-plan="[name='mealPlan']"` or `data-hotel-field="mealPlan"`. Radio groups and selects are supported. The board is persisted on the enquiry and immutable offer snapshot, displayed in request summaries, and included in guest/staff messages.
 
 Rates and previews also require `mealPlan`. A room can have BB, HB and FB rates for the same dates and plan code; overlaps are rejected within the same room + plan + board. Automatic offers use only the requested board. Missing matching board rates create a request needing attention and never substitute another board.
 

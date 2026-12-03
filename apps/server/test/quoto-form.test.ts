@@ -1,0 +1,123 @@
+import type { FastifyInstance } from "fastify";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createApp } from "../src/app.js";
+import { createMemoryRepositories } from "./helpers/memory-repositories.js";
+
+const origin = "https://hotel.example";
+const capturedFields = {
+  id_sito: "9000", idsito: "9000", action: "send", hotel: "Another hotel", captcha: "", REMOTE_ADDR: "192.0.2.10",
+  CLIENT_ID: "analytics-example", urlback: "https://hotel.example/en/rooms/?res=sent",
+  nome: "Sample", cognome: "Guest", email: "guest@example.test", telefono: "02079460958", language: "en",
+  data_arrivo: "2027-06-13", data_partenza: "2027-06-20", DataArrivo: "", DataPartenza: "",
+  adulti: "5", bambini: "1", TipoSoggiorno_1: " All Inclusive", NumAdulti_1: "2", NumBambini_1: "1",
+  EtaB1_1: "0", EtaB2_1: "", TipoSoggiorno_3: " Half Board", NumAdulti_3: "3", NumBambini_3: "", EtaB1_3: "",
+  messaggio: "Rooms next to each other, please.", consenso: "on",
+};
+
+describe("website multipart enquiries", () => {
+  let app: FastifyInstance;
+  let repositories: ReturnType<typeof createMemoryRepositories>;
+  let authorization: string;
+  let url: string;
+
+  beforeEach(async () => {
+    repositories = createMemoryRepositories();
+    app = await createApp({ env: { AUTH_SECRET: "quoto-form-test-secret-123456789012", SESSION_TTL_DAYS: 30, corsOrigins: [] }, repositories });
+    const account = await app.inject({ method: "POST", url: "/v1/auth/register", payload: { email: "owner@example.test", password: "a-strong-test-password" } });
+    authorization = `Bearer ${account.json().data.accessToken}`;
+    const hotel = await app.inject({ method: "POST", url: "/v1/hotel", headers: { authorization }, payload: { name: "Test hotel", city: "Roma" } });
+    url = `/v1/public/hotels/${hotel.json().data.hotel.publicKey}/inquiries`;
+    await app.inject({ method: "PUT", url: "/v1/hotel/intake-settings", headers: { authorization }, payload: { allowedOrigins: [origin] } });
+  });
+
+  afterEach(async () => { await app.close(); });
+
+  async function submit(fields: Record<string, string>, headers: Record<string, string> = {}, extraPart?: (form: FormData) => void) {
+    const form = new FormData();
+    for (const [name, value] of Object.entries(fields)) form.append(name, value);
+    extraPart?.(form);
+    const encoded = new Response(form);
+    return app.inject({ method: "POST", url, headers: { origin, "content-type": encoded.headers.get("content-type")!, ...headers },
+      payload: Buffer.from(await encoded.arrayBuffer()) });
+  }
+
+  it("creates one website request with both rooms and preserves the unsupported board and local phone for review", async () => {
+    // Both requests have the original widget field names, without a custom header.
+    const results = await Promise.all([submit(capturedFields), submit({ ...capturedFields, CLIENT_ID: "different-tracker" })]);
+    const fresh = results.find((result) => result.statusCode === 202);
+    const replay = results.find((result) => result.statusCode === 200);
+    expect(fresh?.body, results.map((result) => result.body).join("\n")).toBeDefined();
+    expect(replay?.body).toBeDefined();
+    const { inquiryId, reservationNumber } = fresh!.json().data;
+    expect(fresh!.json().data).toMatchObject({ reservationNumber: expect.stringMatching(/^\d+$/), mealPlan: null, automated: false, attentionReason: "manual_review", deliveriesScheduled: 0, replayed: false });
+    expect(replay!.json().data).toMatchObject({ inquiryId, reservationNumber, replayed: true });
+    expect(repositories.automation.inquiries.size).toBe(1);
+    expect(repositories.automation.offers.size).toBe(0);
+    expect(repositories.automation.deliveries.size).toBe(0);
+    expect(repositories.automation.inquiries.get(inquiryId)?.source).toEqual({
+      adapter: "quoto", type: "existing_form", origin, heldForGuestNote: true,
+      automationIssues: [], consentRecordedAt: expect.any(String), enquiryDetails: expect.any(Object),
+    });
+
+    const staff = await app.inject({ method: "GET", url: `/v1/inquiries/${inquiryId}`, headers: { authorization } });
+    expect(staff.statusCode, staff.body).toBe(200);
+    expect(staff.json().data.inquiry).toMatchObject({
+      receivedVia: "website", guestName: "Sample Guest", guestEmail: "guest@example.test", guestPhone: null, locale: "en",
+      checkIn: "2027-06-13", checkOut: "2027-06-20", occupancy: { adults: 2, childAges: [0] }, note: capturedFields.messaggio,
+      mealPlan: null, details: {
+        firstName: "Sample", lastName: "Guest", requestedMealPlan: "All Inclusive", phoneWithoutCountryCode: capturedFields.telefono,
+        additionalRooms: [{ mealPlan: "HB", requestedMealPlan: "Half Board", occupancy: { adults: 3, childAges: [] } }],
+        consents: { privacy: true, marketing: false },
+      },
+    });
+  });
+
+  it("normalizes an explicit international number and lets a single supported room use ordinary pricing", async () => {
+    const fields = { ...capturedFields, TipoSoggiorno_1: " Mezza pensione ", TipoSoggiorno_3: "", NumAdulti_3: "", telefono: "0044 20 7946 0958", messaggio: "" };
+    const response = await submit(fields, { "idempotency-key": "test-submission" });
+    expect(response.statusCode, response.body).toBe(202);
+    expect(response.json().data).toMatchObject({ mealPlan: "HB", attentionReason: "no_matching_room" });
+    expect(repositories.automation.inquiries.get(response.json().data.inquiryId)?.guestPhone).toBe("+442079460958");
+    expect((await submit(fields, { "idempotency-key": "test-submission" })).statusCode).toBe(200);
+    expect((await submit(fields, { "idempotency-key": "new-submission" })).statusCode).toBe(202);
+  });
+
+  it.each([
+    { board: "All Inclusive", phone: "+442079460958", code: null },
+    { board: "Half Board", phone: "02079460958", code: "HB" },
+  ])("routes a single $board room with phone $phone to review when pricing or WhatsApp cannot be resolved", async ({ board, phone, code }) => {
+    const response = await submit({
+      ...capturedFields, TipoSoggiorno_1: board, TipoSoggiorno_3: "", NumAdulti_3: "", telefono: phone, messaggio: "",
+    });
+    expect(response.statusCode, response.body).toBe(202);
+    expect(response.json().data).toMatchObject({ mealPlan: code, attentionReason: "manual_review", automated: false, deliveriesScheduled: 0 });
+  });
+
+  it("accepts the configured website and rejects submissions from other origins", async () => {
+    const preflight = await app.inject({ method: "OPTIONS", url, headers: { origin, "access-control-request-method": "POST", "access-control-request-headers": "idempotency-key" } });
+    expect(preflight.statusCode).toBe(204);
+    expect(preflight.headers["access-control-allow-origin"]).toBe(origin);
+    expect(preflight.headers["access-control-allow-headers"]).toBe("idempotency-key");
+    const blocked = await submit(capturedFields, { origin: "https://other.example" });
+    expect(blocked.statusCode, blocked.body).toBe(403);
+    const unauthorized = await submit(capturedFields, { origin: "null" });
+    expect(unauthorized.statusCode).toBe(403);
+    expect(repositories.automation.inquiries.size).toBe(0);
+  });
+
+  it("rejects malformed, oversized and ambiguous data without creating requests", async () => {
+    const missingConsent = await submit({ ...capturedFields, consenso: "" });
+    expect(missingConsent.statusCode, missingConsent.body).toBe(400);
+    const missingAge = await submit({ ...capturedFields, NumBambini_1: "2" });
+    expect(missingAge.statusCode, missingAge.body).toBe(400);
+    const duplicate = await submit(capturedFields, {}, (form) => form.append("email", "other@example.test"));
+    expect(duplicate.statusCode, duplicate.body).toBe(400);
+    const upload = await submit(capturedFields, {}, (form) => form.append("file", new Blob(["sample"]), "sample.txt"));
+    expect(upload.statusCode, upload.body).toBe(400);
+    const malformed = await app.inject({ method: "POST", url, headers: { origin, "content-type": "multipart/form-data; boundary=broken" }, payload: "--broken\r\n" });
+    expect(malformed.statusCode, malformed.body).toBe(400);
+    const oversized = await submit({ ...capturedFields, ignored: "x".repeat(32 * 1024) });
+    expect(oversized.statusCode, oversized.body).toBe(413);
+    expect(repositories.automation.inquiries.size).toBe(0);
+  });
+});

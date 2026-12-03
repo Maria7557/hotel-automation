@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { MailConnectionLostError, MailConnectionBusyError, mailKinds, selectMailConnection } from "./mail-selection.js";
 import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, ne, sql } from "drizzle-orm";
 import type { DashboardQuery, MealPlan, OfferSettings } from "@hotel/contracts";
-import { AUTOMATIC_SENDING_TIMEOUT_MS, enquiryDetailsSchema } from "@hotel/contracts";
+import { AUTOMATIC_SENDING_TIMEOUT_MS, receivedEnquiryDetailsSchema } from "@hotel/contracts";
 
 import { createMailDatabase, type Database } from "../db/client.js";
 import {
@@ -511,7 +511,7 @@ class PostgresAutomationRepository implements AutomationRepository {
   }
 
   async createInquiryBundle(input: InquiryBundleCreate): Promise<InquiryBundle> {
-    const extraRooms = enquiryDetailsSchema.safeParse(input.inquiry.source.enquiryDetails).data?.additionalRooms ?? [];
+    const extraRooms = receivedEnquiryDetailsSchema.safeParse(input.inquiry.source.enquiryDetails).data?.additionalRooms ?? [];
     return this.db.transaction(async (transaction) => {
       const inserted = await transaction
         .insert(inquiries)

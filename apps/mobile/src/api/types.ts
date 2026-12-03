@@ -2,7 +2,7 @@ export type RequestStatus = "payment" | "completed" | "attention" | "waiting" | 
 export type { DashboardQuery, DashboardPagination } from "@hotel/contracts";
 export type { ClientFilters, ClientFilterOptions } from "@hotel/contracts";
 export type { ManualInquiryInput, ManualInquiryResult, ManualRequestSource } from "@hotel/contracts";
-import type { EnquiryDetails, ManualRequestSource, MessageTemplateSettings, ReservationOffer } from "@hotel/contracts";
+import type { ReceivedEnquiryDetails, ManualRequestSource, MessageTemplateSettings, ReservationOffer } from "@hotel/contracts";
 export type { MessageTemplates } from "@hotel/contracts";
 
 export type DeliverySummary = {
@@ -27,7 +27,7 @@ export type HotelRequest = {
   checkIn: string;
   checkOut: string;
   occupancy: { adults: number; childAges: number[] };
-  details?: EnquiryDetails | null;
+  details?: ReceivedEnquiryDetails | null;
   stayLabel: string;
   guestLabel: string;
   roomLabel: string;

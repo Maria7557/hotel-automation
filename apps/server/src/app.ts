@@ -88,6 +88,32 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
   app.decorateRequest("accessToken", null);
   const signalMonitor = attachMonitoring(app, options.env, (userId) => options.repositories.hotels.findForUser(userId));
 
+  app.setErrorHandler(async (error, request, reply) => {
+    const language = resolveLanguage(request.headers["accept-language"]?.split(",")[0]);
+    if (error instanceof ZodError) {
+      return reply.code(400).send({
+        error: {
+          code: "VALIDATION_ERROR",
+          message: translate(language, "Request validation failed."),
+          details: error.issues.map((issue) => ({ path: issue.path.join("."), message: validationMessage(language, issue) })),
+        },
+      });
+    }
+
+    if (error instanceof AppError) {
+      return reply.code(error.statusCode).send({
+        error: { code: error.code, message: translate(language, error.message), ...(error.details ? { details: error.details } : {}) },
+      });
+    }
+
+    if (error instanceof Error && "code" in error && error.code === "FST_ERR_CTP_BODY_TOO_LARGE") {
+      return reply.code(413).send({ error: { code: "PAYLOAD_TOO_LARGE", message: "The request body is too large." } });
+    }
+
+    request.log.error({ err: error }, "Unhandled request error");
+    return reply.code(500).send({ error: { code: "INTERNAL_ERROR", message: translate(language, "Unexpected server error.") } });
+  });
+
   await app.register(cors, {
     origin: options.env.corsOrigins,
     credentials: true,
@@ -202,28 +228,6 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
 
   app.setNotFoundHandler(async (request, reply) => {
     return reply.code(404).send({ error: { code: "NOT_FOUND", message: translate(resolveLanguage(request.headers["accept-language"]?.split(",")[0]), "Route was not found.") } });
-  });
-
-  app.setErrorHandler(async (error, request, reply) => {
-    const language = resolveLanguage(request.headers["accept-language"]?.split(",")[0]);
-    if (error instanceof ZodError) {
-      return reply.code(400).send({
-        error: {
-          code: "VALIDATION_ERROR",
-          message: translate(language, "Request validation failed."),
-          details: error.issues.map((issue) => ({ path: issue.path.join("."), message: validationMessage(language, issue) })),
-        },
-      });
-    }
-
-    if (error instanceof AppError) {
-      return reply.code(error.statusCode).send({
-        error: { code: error.code, message: translate(language, error.message), ...(error.details ? { details: error.details } : {}) },
-      });
-    }
-
-    request.log.error({ err: error }, "Unhandled request error");
-    return reply.code(500).send({ error: { code: "INTERNAL_ERROR", message: translate(language, "Unexpected server error.") } });
   });
 
   return app;
