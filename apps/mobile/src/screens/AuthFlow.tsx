@@ -49,6 +49,12 @@ const countryOptions = [
   { value: "US", label: "United States · US" },
 ];
 
+const legalDocuments = [
+  { path: "/privacy.html", label: "Privacy Policy", action: "ui.privacy.open", placement: "AuthFlow.privacy" },
+  { path: "/terms.html", label: "Terms of Service", action: "ui.terms.open", placement: "AuthFlow.terms" },
+  { path: "/terms-it.html", label: "Termini e condizioni", action: "ui.terms.open", placement: "AuthFlow.terms" },
+] as const;
+
 export type SocialAuthProvider = "google" | "apple";
 export type SocialAuthResult = { user: SessionUser; profile?: HotelProfile | null };
 
@@ -227,7 +233,11 @@ export function AuthFlow({ initialUser, onAuthenticated, onDemo, onSocialAuth, s
         <View style={styles.welcomeCopy}>
           <Text accessibilityRole="header" style={styles.welcomeTitle}>Ospio</Text>
           <Text style={styles.welcomeText}>{t("Every request —")} {t("under control")}</Text>
-          <Text style={styles.welcomeText}>{t("Receive requests and send offers.")}</Text>
+          <Text style={styles.welcomeText}>
+            {Platform.OS === "web"
+              ? t("Ospio helps hotels collect booking enquiries from their websites, send offers to guests, and track requests and bookings in one workspace.")
+              : t("Receive requests and send offers.")}
+          </Text>
         </View>
 
         <View style={styles.featureList}>
@@ -244,6 +254,9 @@ export function AuthFlow({ initialUser, onAuthenticated, onDemo, onSocialAuth, s
             disabled={socialLoading !== null}
             onPress={() => void submitSocial("google")}
           />
+          {Platform.OS === "web" ? (
+            <Text style={styles.welcomeText}>{t("Google Sign-In uses your Google account ID, verified email address, and name to identify you and sign you in to Ospio. If you separately connect Gmail, Ospio requests send-only access to email offers and replies to guests.")}</Text>
+          ) : null}
           {Platform.OS === "ios" ? (
             <SocialButton
               provider="apple"
@@ -262,9 +275,12 @@ export function AuthFlow({ initialUser, onAuthenticated, onDemo, onSocialAuth, s
           <Button signalAction="ui.AuthFlow.onDemo.press" signalPlacement="AuthFlow.onDemo" disabled={socialLoading !== null} variant="tertiary" onPress={() => onDemo(mockProfile)}>{t("Open demo without an account")}</Button>
         </View>
         <View style={styles.legalLinks}>
-          <Text accessibilityRole="link" style={styles.legalLink} onPress={() => actions.run("ui.privacy.open", "AuthFlow.privacy", () => Linking.openURL("https://ospio.online/privacy.html"), "manual")}>Privacy Policy</Text>
-          <Text accessibilityRole="link" style={styles.legalLink} onPress={() => actions.run("ui.terms.open", "AuthFlow.terms", () => Linking.openURL("https://ospio.online/terms.html"), "manual")}>Terms and Conditions</Text>
-          <Text accessibilityRole="link" style={styles.legalLink} onPress={() => actions.run("ui.terms.open", "AuthFlow.terms", () => Linking.openURL("https://ospio.online/terms-it.html"), "manual")}>Termini e condizioni</Text>
+          {legalDocuments.map(({ path, label, action, placement }) => {
+            const link = Platform.OS === "web"
+              ? { href: path }
+              : { onPress: () => actions.run(action, placement, () => Linking.openURL(`https://ospio.online${path}`), "manual") };
+            return <Text key={path} accessibilityRole="link" style={styles.legalLink} {...link}>{label}</Text>;
+          })}
         </View>
       </ScrollView>
     );
