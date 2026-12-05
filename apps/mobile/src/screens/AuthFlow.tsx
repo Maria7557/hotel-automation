@@ -221,14 +221,13 @@ export function AuthFlow({ initialUser, onAuthenticated, onDemo, onSocialAuth, s
       >
         <View style={styles.glow} />
         <View style={{ alignSelf: "flex-end", marginBottom: 12 }}><LanguageSelector /></View>
-        <View style={styles.brandMark} accessibilityLabel="Hotel">
+        <View style={styles.brandMark}>
           <BedDouble size={30} color={theme.colors.onAction} strokeWidth={2.2} />
         </View>
         <View style={styles.welcomeCopy}>
-          <Text style={styles.eyebrow}>{t("HOTEL · STAFF")}</Text>
-          <Text style={styles.welcomeTitle}>{t("Every request —")}{`\n`}{t("under control")}</Text>
-          <Text style={styles.welcomeText}>
-            {t("Receive requests and send offers.")}{" "}</Text>
+          <Text accessibilityRole="header" style={styles.welcomeTitle}>Ospio</Text>
+          <Text style={styles.welcomeText}>{t("Every request —")} {t("under control")}</Text>
+          <Text style={styles.welcomeText}>{t("Receive requests and send offers.")}</Text>
         </View>
 
         <View style={styles.featureList}>
@@ -522,7 +521,6 @@ const styles = StyleSheet.create({
   glow: { position: "absolute", width: 280, height: 280, borderRadius: 140, backgroundColor: theme.colors.actionTint, right: -120, top: -100 },
   brandMark: { width: 58, height: 58, borderRadius: theme.radii.lg, backgroundColor: theme.colors.action, alignItems: "center", justifyContent: "center" },
   welcomeCopy: { marginTop: theme.spacing[10], gap: theme.spacing[3] },
-  eyebrow: { ...theme.typography.captionMedium, color: theme.colors.action, letterSpacing: 1.5 },
   welcomeTitle: { ...theme.typography.h1, fontSize: 36, lineHeight: 43, color: theme.colors.text },
   welcomeText: { ...theme.typography.body, color: theme.colors.textSecondary, maxWidth: 330 },
   featureList: { gap: theme.spacing[3], marginTop: theme.spacing[8] },
