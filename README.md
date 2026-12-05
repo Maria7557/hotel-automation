@@ -100,47 +100,84 @@ The authenticated editor endpoints are `GET /v1/inquiries/:inquiryId/offer-edito
 
 The dashboard API accepts `scope=today` (default) or `scope=actions`. Deploy the server before the updated staff app; the older server rejects the new query field. No database migration is required. Run the PostgreSQL regression tests with `DASHBOARD_TEST_DATABASE_URL` pointing to a disposable database.
 
-## Форма для сайта
+## Website form API
 
-### QuotoCRM-compatible website submissions
-
-**Settings → Website form** opens on **Website form API**. Add the exact address of the website containing the form under **Allowed websites**, then copy the company API URL or the website connection script. For Gargano Mizar's Rooms page, save `https://www.garganomizarhotel.com`.
+Open **Settings → Website form** to configure your **Website form API**. Add the exact address of the website containing the form under **Allowed websites**, then copy the company API URL or the website connection script. For Gargano Mizar's Rooms page, save `https://www.garganomizarhotel.com`.
 
 For the existing QuotoCRM widget, add the copied script to the page alongside the widget. It finds `#form_quoto` even when the widget creates it later, then sets the form action to the company's Ospio URL. Set `data-form` to the form's selector if it uses a different ID. If you edit the form markup directly, use the company URL as `action`, `method="post"`, and `enctype="multipart/form-data"`.
 
 The company URL is `POST /v1/public/hotels/:publicKey/inquiries`. Ospio selects the company from that URL and checks the submitting origin against that company's saved websites. The QuotoCRM fields `hotel`, `id_sito` and `idsito` require no change for routing.
 
 - Send `nome`, `cognome`, `email`, `telefono`, `data_arrivo` and `data_partenza` (`YYYY-MM-DD`), plus `consenso=on` for data-processing consent. `language` and `messaggio` carry the guest language and optional note.
-- Send each room using its own index `N` in `TipoSoggiorno_N`, `NumAdulti_N`, `NumBambini_N`, and `EtaB1_N`, `EtaB2_N`, and subsequent child-age fields. Room indices can skip numbers. A blank child count means zero, and age `0` is valid.
+- Include one room and up to five additional rooms if requested. Send each room using its own index `N` in `TipoSoggiorno_N`, `NumAdulti_N`, `NumBambini_N`, and `EtaB1_N`, `EtaB2_N`, and subsequent child-age fields. Room indices can skip numbers. A blank child count means zero, and age `0` is valid.
 - Include the phone country code for WhatsApp delivery. Local numbers and unsupported meal plans such as All Inclusive are saved for staff review. Multiple rooms or a guest note also require review.
 - With a native browser submission, provide the confirmation page in `urlback` on the same origin as the form. The connection script fills in the current page if `urlback` is empty. After Ospio saves the enquiry, the browser posts `NumeroPrenotazione` and `idsito` to that page with `res=sent` and the base64-encoded reservation number in the query, as in the existing form flow.
 - With `fetch`, send `FormData` as the body so the browser sets the multipart boundary. The API returns JSON with `data.inquiryId` and `data.reservationNumber` (`202` for a new enquiry, `200` with `data.replayed: true` for a retry). A stable `Idempotency-Key` of up to 154 characters identifies a submission. Without the header, Ospio deduplicates identical normalized enquiries within the company.
 
-### Ready-made widget
+### Website form submit example
 
-После создания отеля и добавления домена в intake settings вставьте на сайт:
+This example shows the booking enquiry POST to Ospio with all 50 multipart fields and synthetic guest and organisation details. Replace `api_url` with the company URL from **Copy API URL** and use one of the company’s allowed websites for `site_origin`. Update `/en/rooms/` to the form’s confirmation page. The example includes an optional additional room. To send one room, omit the fields ending in `_3` and set `adulti=2`.
 
-```html
-<script
-  async
-  src="https://YOUR_API_DOMAIN/embed.js"
-  data-public-key="YOUR_HOTEL_PUBLIC_KEY"
-></script>
+```bash
+api_url="https://api.example.com/v1/public/hotels/YOUR_HOTEL_PUBLIC_KEY/inquiries"
+site_origin="https://hotel.example"
+
+curl --request POST "$api_url" \
+  --header "Origin: $site_origin" \
+  --header 'Accept: text/html' \
+  --form-string 'oggetto_email=Enquiry for OrganisationName' \
+  --form-string 'id_sito=1000' \
+  --form-string 'idsito=1000' \
+  --form-string 'id_lingua=2' \
+  --form-string 'language=en' \
+  --form-string 'lang_dizionario=en' \
+  --form-string 'id_lang=2' \
+  --form-string 'captcha=' \
+  --form-string 'REMOTE_ADDR=' \
+  --form-string 'HTTP_USER_AGENT=' \
+  --form-string "urlback=$site_origin/en/rooms/" \
+  --form-string 'adulti=5' \
+  --form-string 'bambini=1' \
+  --form-string 'utm_source=' \
+  --form-string 'utm_medium=' \
+  --form-string 'utm_campaign=' \
+  --form-string 'HTTP_REFERRER=' \
+  --form-string '_ga=' \
+  --form-string 'CLIENT_ID=' \
+  --form-string 'action=send' \
+  --form-string 'hotel=OrganisationName' \
+  --form-string 'nome=ClientFirstName' \
+  --form-string 'cognome=ClientLastName' \
+  --form-string 'email=client@example.test' \
+  --form-string 'telefono=02079460958' \
+  --form-string 'data_arrivo=2030-07-14' \
+  --form-string 'data_partenza=2030-07-19' \
+  --form-string 'DataArrivo=' \
+  --form-string 'DataPartenza=' \
+  --form-string 'TipoSoggiorno_1=All Inclusive' \
+  --form-string 'NumAdulti_1=2' \
+  --form-string 'NumBambini_1=1' \
+  --form-string 'EtaB1_1=4' \
+  --form-string 'EtaB2_1=' \
+  --form-string 'EtaB3_1=' \
+  --form-string 'EtaB4_1=' \
+  --form-string 'EtaB5_1=' \
+  --form-string 'EtaB6_1=' \
+  --form-string 'TipoSoggiorno_3=Half Board' \
+  --form-string 'NumAdulti_3=3' \
+  --form-string 'NumBambini_3=' \
+  --form-string 'EtaB1_3=' \
+  --form-string 'EtaB2_3=' \
+  --form-string 'EtaB3_3=' \
+  --form-string 'EtaB4_3=' \
+  --form-string 'EtaB5_3=' \
+  --form-string 'EtaB6_3=' \
+  --form-string 'messaggio=Please include availability for both rooms.' \
+  --form-string 'consenso=on' \
+  --form-string 'apbct_visible_fields='
 ```
 
-Виджет наследует только собственные безопасные стили, отправляет заявку в публичный API с `Idempotency-Key` и показывает результат гостю. Сервер принимает запрос только с разрешённого домена отеля.
-
-Тот же код можно получить и скопировать в мобильном приложении: `Настройки → Форма на сайте`. Разрешённые сайты указываются как точные origin, например `https://hotel.example`.
-
-In **Settings → Website form → Ready-made form**, paste the CSS generated from your website design into **Custom CSS**, then select **Save custom CSS**. The web app previews unsaved changes using the actual widget at desktop or mobile width; preview submissions never create enquiries. In the native app, save and use **Open saved form preview**. CSS is stored per hotel and loaded by the installed widget on each page load, so the embed snippet stays the same. Clear the field and save to restore the default design. Website origins and CSS save independently.
-
-CSS is appended after the widget's default styles inside its Shadow DOM. Supply CSS only, without `<style>` tags, up to 60,000 characters. When asking Codex to generate a branded stylesheet, target `:host` (the widget container), `.box` (the form), `.grid` / `.two` / `.three` (layout), `.rooms` / `.room-fields` (rooms), `.child-fields` / `.ages` (children's ages), `.alternative-ranges` (additional dates), `.consent` (checkboxes), `label`, `input`, `select`, `textarea`, `button`, and `.message` / `.success` / `.error`. Specific fields can be selected by name, such as `input[name="checkIn"]` or `textarea[name="note"]`. Media queries, font declarations and imports are supported; use absolute URLs for fonts and images. Visual rules are scoped to the form. Font-face rules are registered on the document so the browser can use custom fonts in the Shadow DOM.
-
-Apply migration `0017_widget_css` before starting the updated server (`npm run db:migrate --workspace @hotel/server`). The authenticated `PUT /v1/hotel/intake-settings` accepts `allowedOrigins`, `widgetCss`, or both, and returns the saved settings. The public `/v1/public/hotels/:publicKey/widget.css` endpoint serves only the stylesheet, with revalidation on reload.
-
-The standard enquiry layout is shared by the website widget, the in-app Form, manual requests and duplicates: first/last name, email/phone, stay dates, optional alternative dates, treatment/adults/children for each room, separate child-age selects, message, guest language and consent choices. Offer editing and the rate calculator use the same stay controls. Dates use calendar inputs on web and a date-selection dialog on native; guest counts and ages use selects. Names, email and phone have autofill hints. The widget's CSS uses the existing Ospio colors, 54px controls and 12px control corners.
-
-Up to six rooms and three alternative date ranges are stored as structured `details` in the enquiry source and shown on the reservation. Requests with additional rooms or alternative dates wait for staff review, so the automatic single-room pricing flow never ignores them. A guest's privacy choice is required on the standard guest form; marketing is optional. Staff record consent only when actually provided, and duplication does not copy consent. The adapter can map `data-first-name` and `data-last-name` alongside the existing full-name mapping. Set `data-privacy-url="https://hotel.example/privacy"` on the widget script to link to the hotel's own privacy policy; otherwise the existing application policy is used.
+`Accept: text/html` requests the native confirmation response. In a browser, that response POSTs `NumeroPrenotazione` and `idsito` to `urlback`. Use `Accept: application/json` to read the result in cURL. The example is saved for staff review.
 
 ## Подключения
 
