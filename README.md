@@ -102,6 +102,22 @@ The dashboard API accepts `scope=today` (default) or `scope=actions`. Deploy the
 
 ## Форма для сайта
 
+### QuotoCRM-compatible website submissions
+
+**Settings → Website form** opens on **Website form API**. Add the exact address of the website containing the form under **Allowed websites**, then copy the company API URL or the website connection script. For Gargano Mizar's Rooms page, save `https://www.garganomizarhotel.com`.
+
+For the existing QuotoCRM widget, add the copied script to the page alongside the widget. It finds `#form_quoto` even when the widget creates it later, then sets the form action to the company's Ospio URL. Set `data-form` to the form's selector if it uses a different ID. If you edit the form markup directly, use the company URL as `action`, `method="post"`, and `enctype="multipart/form-data"`.
+
+The company URL is `POST /v1/public/hotels/:publicKey/inquiries`. Ospio selects the company from that URL and checks the submitting origin against that company's saved websites. The QuotoCRM fields `hotel`, `id_sito` and `idsito` require no change for routing.
+
+- Send `nome`, `cognome`, `email`, `telefono`, `data_arrivo` and `data_partenza` (`YYYY-MM-DD`), plus `consenso=on` for data-processing consent. `language` and `messaggio` carry the guest language and optional note.
+- Send each room using its own index `N` in `TipoSoggiorno_N`, `NumAdulti_N`, `NumBambini_N`, and `EtaB1_N`, `EtaB2_N`, and subsequent child-age fields. Room indices can skip numbers. A blank child count means zero, and age `0` is valid.
+- Include the phone country code for WhatsApp delivery. Local numbers and unsupported meal plans such as All Inclusive are saved for staff review. Multiple rooms or a guest note also require review.
+- With a native browser submission, provide the confirmation page in `urlback` on the same origin as the form. The connection script fills in the current page if `urlback` is empty. After Ospio saves the enquiry, the browser posts `NumeroPrenotazione` and `idsito` to that page with `res=sent` and the base64-encoded reservation number in the query, as in the existing form flow.
+- With `fetch`, send `FormData` as the body so the browser sets the multipart boundary. The API returns JSON with `data.inquiryId` and `data.reservationNumber` (`202` for a new enquiry, `200` with `data.replayed: true` for a retry). A stable `Idempotency-Key` of up to 154 characters identifies a submission. Without the header, Ospio deduplicates identical normalized enquiries within the company.
+
+### Ready-made widget
+
 После создания отеля и добавления домена в intake settings вставьте на сайт:
 
 ```html
@@ -116,24 +132,15 @@ The dashboard API accepts `scope=today` (default) or `scope=actions`. Deploy the
 
 Тот же код можно получить и скопировать в мобильном приложении: `Настройки → Форма на сайте`. Разрешённые сайты указываются как точные origin, например `https://hotel.example`.
 
-In **Settings → Website form → Mode 1**, paste the CSS generated from your website design into **Custom CSS**, then select **Save custom CSS**. The web app previews unsaved changes using the actual widget at desktop or mobile width; preview submissions never create enquiries. In the native app, save and use **Open saved form preview**. CSS is stored per hotel and loaded by the installed widget on each page load, so the embed snippet stays the same. Clear the field and save to restore the default design. Website origins and CSS save independently.
+In **Settings → Website form → Ready-made form**, paste the CSS generated from your website design into **Custom CSS**, then select **Save custom CSS**. The web app previews unsaved changes using the actual widget at desktop or mobile width; preview submissions never create enquiries. In the native app, save and use **Open saved form preview**. CSS is stored per hotel and loaded by the installed widget on each page load, so the embed snippet stays the same. Clear the field and save to restore the default design. Website origins and CSS save independently.
 
-CSS is appended after the widget's default styles inside its Shadow DOM. Supply CSS only, without `<style>` tags, up to 60,000 characters. When asking Codex to generate a branded stylesheet, target `:host` (the widget container), `.box` (the form), `.grid` / `.two` / `.three` (layout), `.rooms` / `.room-fields` (rooms), `.child-fields` / `.ages` (children's ages), `.alternative-ranges` (additional dates), `.consent` (checkboxes), `label`, `input`, `select`, `textarea`, `button`, and `.message` / `.success` / `.error`. Specific fields can be selected by name, such as `input[name="checkIn"]` or `textarea[name="note"]`. Media queries, font declarations and imports are supported; use absolute URLs for fonts and images. Visual rules are scoped to the form. Font-face rules are registered on the document so the browser can use custom fonts in the Shadow DOM. Mode 2 keeps using the existing website's styles.
+CSS is appended after the widget's default styles inside its Shadow DOM. Supply CSS only, without `<style>` tags, up to 60,000 characters. When asking Codex to generate a branded stylesheet, target `:host` (the widget container), `.box` (the form), `.grid` / `.two` / `.three` (layout), `.rooms` / `.room-fields` (rooms), `.child-fields` / `.ages` (children's ages), `.alternative-ranges` (additional dates), `.consent` (checkboxes), `label`, `input`, `select`, `textarea`, `button`, and `.message` / `.success` / `.error`. Specific fields can be selected by name, such as `input[name="checkIn"]` or `textarea[name="note"]`. Media queries, font declarations and imports are supported; use absolute URLs for fonts and images. Visual rules are scoped to the form. Font-face rules are registered on the document so the browser can use custom fonts in the Shadow DOM.
 
 Apply migration `0017_widget_css` before starting the updated server (`npm run db:migrate --workspace @hotel/server`). The authenticated `PUT /v1/hotel/intake-settings` accepts `allowedOrigins`, `widgetCss`, or both, and returns the saved settings. The public `/v1/public/hotels/:publicKey/widget.css` endpoint serves only the stylesheet, with revalidation on reload.
 
 The standard enquiry layout is shared by the website widget, the in-app Form, manual requests and duplicates: first/last name, email/phone, stay dates, optional alternative dates, treatment/adults/children for each room, separate child-age selects, message, guest language and consent choices. Offer editing and the rate calculator use the same stay controls. Dates use calendar inputs on web and a date-selection dialog on native; guest counts and ages use selects. Names, email and phone have autofill hints. The widget's CSS uses the existing Ospio colors, 54px controls and 12px control corners.
 
 Up to six rooms and three alternative date ranges are stored as structured `details` in the enquiry source and shown on the reservation. Requests with additional rooms or alternative dates wait for staff review, so the automatic single-room pricing flow never ignores them. A guest's privacy choice is required on the standard guest form; marketing is optional. Staff record consent only when actually provided, and duplication does not copy consent. The adapter can map `data-first-name` and `data-last-name` alongside the existing full-name mapping. Set `data-privacy-url="https://hotel.example/privacy"` on the widget script to link to the hotel's own privacy policy; otherwise the existing application policy is used.
-
-### QuotoCRM-compatible website submissions
-
-For a site migrating an existing QuotoCRM form, add the site's exact origin in **Settings → Website form**, then send its `FormData` to `POST /v1/public/hotels/:publicKey/inquiries`. For Gargano Mizar's Rooms page the origin is `https://www.garganomizarhotel.com`. The browser sets the multipart content type and boundary when `FormData` is the request body.
-
-- Send `nome`, `cognome`, `email`, `telefono`, `data_arrivo` and `data_partenza` (`YYYY-MM-DD`), plus `consenso=on` for data-processing consent. `language` and `messaggio` carry the guest language and optional note.
-- Send each room using its own index `N` in `TipoSoggiorno_N`, `NumAdulti_N`, `NumBambini_N`, and `EtaB1_N`, `EtaB2_N`, and subsequent child-age fields. Room indices can skip numbers. A blank child count means zero, and age `0` is valid.
-- Ospio identifies the hotel by the public key in the URL. Include the phone country code for WhatsApp delivery. Local numbers and unsupported meal plans such as All Inclusive are saved for staff review. Multiple rooms or a guest note also require review.
-- A new submission returns `202` with `data.inquiryId` and `data.reservationNumber`. Use that result for the website's confirmation. A retry returns `200` with the same IDs and `data.replayed: true`. Use a stable `Idempotency-Key` of up to 154 characters per submission if the site supplies one. Without that header, Ospio deduplicates identical normalized enquiries within the hotel.
 
 ## Подключения
 

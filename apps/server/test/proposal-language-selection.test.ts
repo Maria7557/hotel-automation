@@ -160,7 +160,7 @@ describe("proposal language selection routes", () => {
       id: "synthetic-inquiry", hotelId, reservationNumber: "1", idempotencyKey: "synthetic",
       guestName: "Mario Rossi", guestEmail: null, guestPhone: null, locale: "it",
       checkIn: "2027-06-10", checkOut: "2027-06-12", occupancy: { adults: 2, childAges: [] }, mealPlan: "BB",
-      source: {}, note: "", attentionReason: null, currentOfferId: "synthetic-offer", closedAt: null, createdAt: now, updatedAt: now,
+      source: {}, note: "", attentionReason: null, currentOfferId: "synthetic-offer", closedAt: null, bookingFinalisedAt: null, createdAt: now, updatedAt: now,
     });
     repositories.automation.offers.set("synthetic-offer", {
       id: "synthetic-offer", hotelId, inquiryId: "synthetic-inquiry", version: 1, state: "active",

@@ -30,6 +30,9 @@ export function copyFor(locale?: string) {
       adults: (count: number) => `${count} ${count === 1 ? "adult" : "adults"}`,
       children: (count: number) => `${count} ${count === 1 ? "child" : "children"}`,
       perStay: "Total stay",
+      priceBreakdown: "Price breakdown", room: "Room", subtotal: "Subtotal", perNight: "per night",
+      extraAdult: "Extra adults", extraChild: "Extra children", boardAdult: "Adult board supplement", boardChild: "Child board supplement",
+      ages: (ages: string) => `ages ${ages}`,
       accommodation: "Accommodation & board", extras: "Extras", discount: "Discount", deposit: "Deposit", cancellationPolicy: "Cancellation policy",
       extraChargeModes: { per_stay: "once per stay", per_night: "per night", per_guest: "per guest", per_guest_per_night: "per guest, per night" },
       roomOnly: "Room only",
@@ -76,6 +79,9 @@ export function copyFor(locale?: string) {
     adults: (count: number) => `${count} ${count === 1 ? "adulto" : "adulti"}`,
     children: (count: number) => `${count} ${count === 1 ? "bambino" : "bambini"}`,
     perStay: "Totale soggiorno",
+    priceBreakdown: "Dettaglio del prezzo", room: "Camera", subtotal: "Subtotale", perNight: "a notte",
+    extraAdult: "Adulti aggiuntivi", extraChild: "Bambini aggiuntivi", boardAdult: "Supplemento trattamento adulti", boardChild: "Supplemento trattamento bambini",
+    ages: (ages: string) => `età ${ages}`,
     accommodation: "Soggiorno e trattamento", extras: "Servizi aggiuntivi", discount: "Sconto", deposit: "Caparra", cancellationPolicy: "Condizioni di cancellazione",
     extraChargeModes: { per_stay: "una tantum", per_night: "a notte", per_guest: "a persona", per_guest_per_night: "a persona, a notte" },
     roomOnly: "Solo camera",
@@ -107,11 +113,11 @@ export function copyFor(locale?: string) {
   };
 }
 
-export function formatMoney(cents: number, locale?: string): string {
+export function formatMoney(cents: number, locale?: string, currency = "EUR"): string {
   if (!Number.isSafeInteger(cents) || cents < 0) throw new Error("Price must be non-negative integer cents");
   return new Intl.NumberFormat(localeFor(locale), {
     style: "currency",
-    currency: "EUR",
+    currency,
   }).format(cents / 100);
 }
 

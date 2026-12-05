@@ -1,4 +1,4 @@
-import { DEMO_OFFER_PATH, demoOfferSnapshot, formatMoney, languageFor, type OfferSnapshot } from "@hotel/templates";
+import { DEMO_OFFER_PATH, demoOfferSnapshot, formatMoney, languageFor, renderOfferChoicesText, type OfferSnapshot } from "@hotel/templates";
 import { resolveMessageTemplates, type TemplateLanguage } from "@hotel/contracts";
 import type { MessageChannel, MessagePreview, MessageSettingsInput } from "./types";
 
@@ -29,8 +29,10 @@ export function renderDemoMessagePreview(channel: MessageChannel, settings: Mess
     checkIn: guest.checkIn, checkOut: guest.checkOut, roomNames: snapshot.options.map(({ roomName }) => roomName) };
   const values: Record<string, string> = { guest_name: guest.name, hotel_name: offer.hotelName, check_in: offer.checkIn, check_out: offer.checkOut,
     guest_count: String(guest.occupancy.adults + guest.occupancy.childAges.length), meal_plan: guest.mealPlan,
-    total: formatMoney(Math.min(...snapshot.options.map(({ totalCents }) => totalCents)), renderLanguage), offer_url: offer.url };
+    total: snapshot.options.length ? formatMoney(Math.min(...snapshot.options.map(({ totalCents }) => totalCents)), renderLanguage) : "", offer_url: offer.url };
   const render = (value: string) => value.replace(/{{\s*([a-z_][a-z0-9_]*)\s*}}/g, (_, key: string) => values[key] ?? "");
-  return channel === "email" ? { channel, subject: render(templates.emailSubjectTemplate), text: render(templates.emailBodyTemplate), html: "", offer }
-    : { channel, text: render(templates.whatsappBodyTemplate), offer };
+  const body = render(channel === "email" ? templates.emailBodyTemplate : templates.whatsappBodyTemplate);
+  const text = [body, renderOfferChoicesText(snapshot, renderLanguage)].filter(Boolean).join("\n\n");
+  return channel === "email" ? { channel, subject: render(templates.emailSubjectTemplate), text, html: "", offer }
+    : { channel, text, offer };
 }

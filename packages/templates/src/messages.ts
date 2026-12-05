@@ -12,9 +12,11 @@ function lowestPrice(snapshot: OfferSnapshot): number | null {
 }
 
 export function renderOfferChoicesText(snapshot: OfferSnapshot, locale = snapshot.guestSnapshot.language): string {
-  return snapshot.options.map((option, index) =>
-    `${index + 1}. ${option.roomName} · ${option.planName} · ${formatMoney(option.totalCents, locale)}${offerDetailsText(snapshot, option, locale) ? `\n${offerDetailsText(snapshot, option, locale)}` : ""}${option.note ? `\n${option.note}` : ""}`,
-  ).join("\n");
+  return snapshot.options.map((option, index) => [
+    `${index + 1}. ${option.roomName} · ${option.planName} · ${formatMoney(option.totalCents, locale, option.currency)}`,
+    offerDetailsText(snapshot, option, locale),
+    option.note,
+  ].filter(Boolean).join("\n")).join("\n\n");
 }
 
 export function renderEmailSubject(snapshot: OfferSnapshot, context: MessageRenderContext): string {
@@ -88,7 +90,7 @@ export function renderEmailHtml(snapshot: OfferSnapshot, context: MessageRenderC
           <p style="margin:0${price === null ? "" : " 0 8px"}"><strong>${escapeHtml(copy.guests)}:</strong> ${escapeHtml(formatGuests(snapshot, context.locale))}</p>
           ${price === null ? "" : `<p style="margin:0"><strong>${escapeHtml(copy.perStay)}:</strong> ${escapeHtml(formatMoney(price, context.locale))}</p>`}
         </div>
-        <p style="font-size:14px;line-height:24px;white-space:pre-line">${escapeHtml(renderOfferChoicesText(snapshot, context.locale))}</p>
+        <p style="font-size:14px;line-height:24px">${escapeHtml(renderOfferChoicesText(snapshot, context.locale)).replace(/\n/g, "<br>")}</p>
         <p style="margin:24px 0"><a href="${escapeHtml(offerUrl)}" style="display:inline-block;padding:16px 24px;border-radius:12px;background:#1769ff;color:#ffffff;text-decoration:none;font-size:14px;font-weight:600">${escapeHtml(copy.emailCta)}</a></p>
         <p style="margin:0;color:#4a4a4a;font-size:14px;line-height:20px">${escapeHtml(copy.emailOutro)}<br>${escapeHtml(snapshot.hotelSnapshot.name)}</p>
       </td></tr>

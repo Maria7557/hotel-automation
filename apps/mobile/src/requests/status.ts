@@ -30,6 +30,7 @@ export function requestAppearance(request: Pick<HotelRequest, "status" | "email"
   switch (request.status) {
     case "payment": return requestStatusAppearance.confirmation;
     case "completed": return requestStatusAppearance.ourWorkDone;
+    case "booked": return requestStatusAppearance.bookingFinalised;
     case "waiting": return requestStatusAppearance.waitingForReply;
     case "new": return requestStatusAppearance.newRequest;
     case "attention": return request.attentionReason === AUTOMATIC_SENDING_TIMEOUT_REASON || request.email.status === "failed" || request.whatsapp.status === "failed"
@@ -41,6 +42,7 @@ export function requestAppearance(request: Pick<HotelRequest, "status" | "email"
 export const requestStatusLabels = {
   payment: "Payment link needed",
   completed: "Waiting for client",
+  booked: "Booking finalised",
   waiting: "Waiting for reply",
   new: "New request",
   attention: "Review needed",
@@ -56,7 +58,12 @@ export const requestStatusDescriptions = {
   waiting: "The offer was sent. Waiting for the guest to reply or accept it.",
   payment: "The guest accepted the offer. Check availability and send a payment link, then mark it as sent.",
   completed: "The payment link was marked as sent. Our work is complete; waiting for the client to proceed. Payment is not confirmed here.",
+  booked: "The hotel confirmed the booking.",
 } as const satisfies Record<RequestStatus, string>;
+
+export function hasAcceptedOffer(request: Pick<HotelRequest, "status" | "acceptedAt">): boolean {
+  return Boolean(request.acceptedAt) || request.status === "payment" || request.status === "completed" || request.status === "booked";
+}
 
 export function requestStatusHelp(request: Pick<HotelRequest, "status" | "email" | "whatsapp" | "attentionReason">): string {
   if (request.attentionReason === AUTOMATIC_SENDING_TIMEOUT_REASON) return t("Automatic sending was not confirmed within 15 minutes, so this request moved from NEW to errors. Check delivery details and channel connections. A queued retry or in-progress send may still finish; check before resending.");

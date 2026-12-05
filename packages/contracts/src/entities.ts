@@ -144,6 +144,11 @@ export const inquirySchema = z
   });
 export type Inquiry = z.infer<typeof inquirySchema>;
 
+const nightlyGuestChargeSchema = z.object({
+  guestCount: z.number().int().nonnegative(),
+  unitPriceCents: nonNegativeCentsSchema,
+});
+
 export const offerNightSchema = z.object({
   date: isoDateSchema,
   ratePeriodId: idSchema,
@@ -152,7 +157,14 @@ export const offerNightSchema = z.object({
   extraChildCents: nonNegativeCentsSchema,
   boardCents: nonNegativeCentsSchema.default(0),
   totalCents: nonNegativeCentsSchema,
+  guestCharges: z.object({
+    extraAdult: nightlyGuestChargeSchema,
+    extraChild: nightlyGuestChargeSchema,
+    boardAdult: nightlyGuestChargeSchema,
+    boardChild: nightlyGuestChargeSchema,
+  }).optional(),
 });
+export type OfferNight = z.infer<typeof offerNightSchema>;
 
 export const offerOptionSchema = z.object({
   roomId: idSchema,

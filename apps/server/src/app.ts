@@ -163,7 +163,7 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
     options.env.PUBLIC_BASE_URL ?? "http://localhost:4000",
     notificationService,
     signalMonitor,
-  ), { intake: "inquiry.submit", createFormInquiry: "inquiry.form.submit", createManualInquiry: "reservation.create", sendReservationOffers: "offer.send", acceptProposal: "offer.accept", markPaymentLinkSent: "payment_link.record", markManualOfferSent: "offer.manual_delivery.record", saveOfferSettings: "offer_settings.update" }, "automation");
+  ), { intake: "inquiry.submit", createFormInquiry: "inquiry.form.submit", createManualInquiry: "reservation.create", sendReservationOffers: "offer.send", acceptProposal: "offer.accept", markPaymentLinkSent: "payment_link.record", finaliseBooking: "booking.finalise", markManualOfferSent: "offer.manual_delivery.record", saveOfferSettings: "offer_settings.update" }, "automation");
   const channelService = new ChannelService(
     options.repositories.channels,
     options.repositories.hotels,

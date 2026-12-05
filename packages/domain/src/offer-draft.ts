@@ -4,7 +4,7 @@ import type {
   RatePeriod,
   Room,
 } from "@hotel/contracts";
-import { calculateStayPrice, roomFitsOccupancy, type RateIssue } from "./rates.js";
+import { calculateStayPrice, roomFitsOccupancy, type CalculatedNight, type RateIssue } from "./rates.js";
 import { MAX_RESERVATION_OFFERS } from "@hotel/contracts";
 
 type DeepReadonly<T> = T extends (...args: never[]) => unknown
@@ -37,15 +37,7 @@ export type OfferDraftOption = {
   planName: string;
   mealPlan: RatePeriod["mealPlan"];
   currency: string;
-  nights: {
-    date: string;
-    ratePeriodId: string;
-    baseCents: number;
-    extraAdultCents: number;
-    extraChildCents: number;
-    boardCents: number;
-    totalCents: number;
-  }[];
+  nights: CalculatedNight[];
   totalCents: number;
 };
 

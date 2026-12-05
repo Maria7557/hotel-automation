@@ -3,6 +3,7 @@ import { monitoredAction } from "../monitoring/actions";
 import { scopedApiClient } from "../api/client";
 import { t, translateLabel, locale } from "../i18n";
 import { formatOccupancy } from "./presentation";
+import { hasAcceptedOffer } from "./status";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
@@ -34,7 +35,7 @@ export function ReservationOffers({ request, demo, createSignal = 0, onSent }: {
   const [now, setNow] = useState(Date.now());
   const [sent, setSent] = useState(false);
   const offers = request.offers ?? [];
-  const accepted = !!request.acceptedAt || request.status === "payment" || request.status === "completed";
+  const accepted = hasAcceptedOffer(request);
   useEffect(() => { const interval = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(interval); }, []);
   useEffect(() => { if (createSignal > 0 && !accepted) setMode(offers.length ? "edit" : "create"); }, [createSignal]);
   return <View style={styles.section}>
@@ -44,7 +45,7 @@ export function ReservationOffers({ request, demo, createSignal = 0, onSent }: {
       const status = offer.status === "available" && Date.parse(offer.expiresAt) <= now ? "expired" : offer.status;
       return <View key={offer.id} style={styles.offer}>
         <View style={styles.heading}><Text style={styles.offerTitle}>{t("Offer")}{" "}{index + 1} · {offer.roomName}</Text><StatusPill label={t(offerStatusLabels[status])} tone={status === "accepted" ? "success" : status === "available" ? "action" : "neutral"} /></View>
-        <OfferDetails offer={offer} compact />
+        <OfferDetails offer={offer} />
       </View>;
     })}
     {sent ? <InlineState tone="success">{demo ? t("Offers saved in this demo. No messages were sent.") : t("Offers queued for request #{{v0}}.", { v0: request.reservationNumber })}</InlineState> : null}

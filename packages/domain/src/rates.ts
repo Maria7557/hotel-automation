@@ -1,4 +1,4 @@
-import type { MealPlan, Occupancy, RatePeriod, Room } from "@hotel/contracts";
+import type { MealPlan, Occupancy, OfferNight, RatePeriod, Room } from "@hotel/contracts";
 import { enumerateNights } from "./dates.js";
 
 export type RateIssue =
@@ -6,15 +6,7 @@ export type RateIssue =
   | { type: "gap"; date: string }
   | { type: "min_stay"; ratePeriodId: string; requiredNights: number };
 
-export type CalculatedNight = {
-  date: string;
-  ratePeriodId: string;
-  baseCents: number;
-  extraAdultCents: number;
-  extraChildCents: number;
-  boardCents: number;
-  totalCents: number;
-};
+export type CalculatedNight = OfferNight;
 
 export type StayPrice = {
   roomId: string;
@@ -130,22 +122,17 @@ export function calculateStayPrice(input: {
     const childrenCountedAsAdults = input.occupancy.childAges.filter(
       (age) => age > rate.maxChildAge,
     ).length;
-    const extraAdults = Math.max(
-      0,
-      input.occupancy.adults + childrenCountedAsAdults - rate.includedAdults,
-    );
-    const chargeableChildren = input.occupancy.childAges.filter(
-      (age) => age <= rate.maxChildAge,
-    ).length;
+    const adults = input.occupancy.adults + childrenCountedAsAdults;
+    const children = input.occupancy.childAges.length - childrenCountedAsAdults;
+    const extraAdults = Math.max(0, adults - rate.includedAdults);
     const extraChildren = Math.max(
       0,
-      chargeableChildren - rate.includedChildren,
+      children - rate.includedChildren,
     );
     const extraAdultCents = extraAdults * rate.extraAdultCents;
     const extraChildCents = extraChildren * rate.extraChildCents;
     const boardCents =
-      (input.occupancy.adults + childrenCountedAsAdults) * rate.boardAdultCents +
-      chargeableChildren * rate.boardChildCents;
+      adults * rate.boardAdultCents + children * rate.boardChildCents;
 
     return {
       date,
@@ -155,6 +142,12 @@ export function calculateStayPrice(input: {
       extraChildCents,
       boardCents,
       totalCents: rate.nightlyBaseCents + extraAdultCents + extraChildCents + boardCents,
+      guestCharges: {
+        extraAdult: { guestCount: extraAdults, unitPriceCents: rate.extraAdultCents },
+        extraChild: { guestCount: extraChildren, unitPriceCents: rate.extraChildCents },
+        boardAdult: { guestCount: adults, unitPriceCents: rate.boardAdultCents },
+        boardChild: { guestCount: children, unitPriceCents: rate.boardChildCents },
+      },
     };
   });
 

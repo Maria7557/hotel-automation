@@ -1,5 +1,6 @@
 import { hotelSchema, inquirySchema, offerSettingsSchema, ratePeriodSchema, roomSchema, type OfferEditorData, type OfferQuote, type OfferSettings, type SendReservationOffersInput } from "@hotel/contracts";
 import { buildOfferDraft, calculateOfferTotal } from "@hotel/domain";
+import { hasAcceptedOffer } from "../requests/status";
 import type { HotelRequest } from "./types";
 
 let settings: OfferSettings = offerSettingsSchema.parse({ extras: [
@@ -48,7 +49,7 @@ export function quoteDemoOffer(request: RequestStay, choice: SendReservationOffe
     guests: occupancy.adults + occupancy.childAges.length, extras, discountPercent: choice.discountPercent ?? 0, depositPercent: choice.depositPercent ?? settings.defaultDepositPercent });
   return { roomId: option.roomId, roomName: option.roomName, planCode: option.planCode, planName: choice.planName ?? option.planName,
     checkIn, checkOut, occupancy, mealPlan: option.mealPlan, currency: "EUR", description: choice.description ?? "", note: choice.note,
-    pricingSource: "rates", cancellationPolicy: choice.cancellationPolicy ?? settings.cancellationPolicy, ...pricing };
+    pricingSource: "rates", nights: option.nights, cancellationPolicy: choice.cancellationPolicy ?? settings.cancellationPolicy, ...pricing };
 }
 export function demoOfferEditor(request: RequestStay): OfferEditorData {
   const result = draftFor(request);
@@ -65,6 +66,6 @@ export function prefillDemoOffers(request: HotelRequest): HotelRequest {
     checkIn: request.checkIn, checkOut: request.checkOut, occupancy: request.occupancy, mealPlan: request.mealPlan, currency: "EUR",
     accommodationCents: request.totalCents, totalCents: request.totalCents, extras: [], discountPercent: 0, discountCents: 0,
     depositPercent: 30, depositCents: Math.round(request.totalCents * 0.3), cancellationPolicy: settings.cancellationPolicy,
-    note: "", description: "", pricingSource: "rates", expiresAt, status: request.acceptedAt || request.status === "payment" || request.status === "completed" ? "accepted" : "available" }];
+    note: "", description: "", pricingSource: "rates", expiresAt, status: hasAcceptedOffer(request) ? "accepted" : "available" }];
   return request;
 }

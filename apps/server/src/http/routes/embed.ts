@@ -11,6 +11,7 @@ const widgetCopy = Object.fromEntries((["en", "it"] as const).map((language) => 
 
 const embedScript = String.raw`/*
 Widget: <script async src="https://YOUR_API/embed.js" data-public-key="YOUR_PUBLIC_KEY"></script>
+Website form API: <script async src="https://YOUR_API/embed.js" data-public-key="YOUR_PUBLIC_KEY" data-mode="multipart" data-form="#form_quoto"></script>
 Existing form adapter: <script async src="https://YOUR_API/embed.js" data-public-key="YOUR_PUBLIC_KEY" data-mode="adapter" data-form="#booking-form"></script>
 Tag fields with data-hotel-field="checkIn|checkOut|name|firstName|lastName|email|phone|language|adults|childAges|mealPlan|note".
 Alternatively map them on the script with data-check-in, data-check-out, data-name, data-email,
@@ -23,6 +24,35 @@ Set data-lang="en" or "it" to choose the widget language. data-language remains 
   const publicKey = script && script.dataset.publicKey;
   if (!script || !publicKey || !/^[0-9a-f-]{36}$/i.test(publicKey)) return;
   const apiBase = new URL(script.src).origin;
+  const inquiryEndpoint = apiBase + "/v1/public/hotels/" + encodeURIComponent(publicKey) + "/inquiries";
+
+  if (script.dataset.mode === "multipart") {
+    const formSelector = script.dataset.form || "#form_quoto";
+    const connect = () => {
+      let form;
+      try { form = document.querySelector(formSelector); } catch (_) { return true; }
+      if (!form || form.tagName !== "FORM") return false;
+      // The widget has a hidden input named "action", which shadows form.action.
+      form.setAttribute("action", inquiryEndpoint);
+      form.setAttribute("method", "post");
+      form.setAttribute("enctype", "multipart/form-data");
+      let returnField = form.querySelector('input[name="urlback"]');
+      if (!returnField) {
+        returnField = document.createElement("input");
+        returnField.type = "hidden";
+        returnField.name = "urlback";
+        form.appendChild(returnField);
+      }
+      if (!returnField.value) returnField.value = location.origin + location.pathname;
+      return true;
+    };
+    if (!connect()) {
+      const observer = new MutationObserver(() => { if (connect()) observer.disconnect(); });
+      observer.observe(document.documentElement, { childList: true, subtree: true });
+    }
+    return;
+  }
+
   const signal = globalThis.OspioSignal || null;
   const normalizeLanguage = (value) => /^(en|it)(?:[-_]|$)/i.test(value || "") ? value.slice(0, 2).toLowerCase() : null;
   const language = normalizeLanguage(script.dataset.lang || script.dataset.language) || normalizeLanguage(document.documentElement.lang) || "it";
@@ -34,7 +64,6 @@ Set data-lang="en" or "it" to choose the widget language. data-language remains 
     if (!["BB", "HB", "FB"].includes(values.mealPlan)) throw new Error(t("Choose BB, HB or FB before sending your request."));
     const ages = (Array.isArray(values.childAges) ? values.childAges : String(values.childAges || "").split(",").map((value) => value.trim()).filter(Boolean)).map(Number);
     if ((Array.isArray(values.childAges) && values.childAges.some((age) => String(age).trim() === "")) || ages.some((age) => !Number.isInteger(age) || age < 0 || age > 17)) throw new Error(t("Select the child’s age."));
-    const input = apiBase + "/v1/public/hotels/" + encodeURIComponent(publicKey) + "/inquiries";
     const init = {
       method: "POST",
       keepalive: sourceType === "existing_form",
@@ -48,7 +77,7 @@ Set data-lang="en" or "it" to choose the widget language. data-language remains 
         source: { type: sourceType, page: location.origin + location.pathname, widgetVersion: "v1" }
       })
     };
-    return signal && form ? signal.request(form, input, init, "/v1/public/hotels/:publicKey/inquiries") : fetch(input, init);
+    return signal && form ? signal.request(form, inquiryEndpoint, init, "/v1/public/hotels/:publicKey/inquiries") : fetch(inquiryEndpoint, init);
   };
 
   if (script.dataset.mode === "adapter") {

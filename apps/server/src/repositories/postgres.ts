@@ -128,6 +128,7 @@ function mapInquiry(row: typeof inquiries.$inferSelect): InquiryRecord {
     attentionReason: row.attentionReason as InquiryRecord["attentionReason"],
     currentOfferId: row.currentOfferId,
     closedAt: row.closedAt,
+    bookingFinalisedAt: row.bookingFinalisedAt,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -666,6 +667,25 @@ class PostgresAutomationRepository implements AutomationRepository {
     return updated[0] ? mapInquiry(updated[0]) : mapInquiry({ ...existing, closedAt: now, updatedAt: now });
   }
 
+  async finaliseBookingForUser(userId: string, inquiryId: string, now: Date): Promise<InquiryRecord | null> {
+    return this.db.transaction(async (transaction) => {
+      const [row] = await transaction.select({ inquiry: inquiries })
+        .from(inquiries)
+        .innerJoin(hotelMembers, and(eq(hotelMembers.hotelId, inquiries.hotelId), eq(hotelMembers.userId, userId)))
+        .innerJoin(hotels, and(eq(hotels.id, inquiries.hotelId), isNull(hotels.deletedAt)))
+        .innerJoin(offerVersions, eq(offerVersions.id, inquiries.currentOfferId))
+        .where(and(eq(inquiries.id, inquiryId), isNotNull(offerVersions.acceptedAt)))
+        .for("update", { of: inquiries });
+      if (!row) return null;
+      if (row.inquiry.bookingFinalisedAt) return mapInquiry(row.inquiry);
+      const [updated] = await transaction.update(inquiries)
+        .set({ bookingFinalisedAt: now, updatedAt: now })
+        .where(eq(inquiries.id, inquiryId))
+        .returning();
+      return updated ? mapInquiry(updated) : null;
+    });
+  }
+
   async recordManualOfferSentForUser(input: ManualOfferSentCreate): Promise<DeliveryRecord | null> {
     return this.db.transaction(async (transaction) => {
       const [row] = await transaction
@@ -747,6 +767,7 @@ class PostgresAutomationRepository implements AutomationRepository {
       const processingDeadline = sql<Date>`coalesce(${latest.createdAt}, ${inquiries.createdAt}) + ${AUTOMATIC_SENDING_TIMEOUT_MS} * interval '1 millisecond'`;
       // This follows requestSummaries' precedence, including an accepted but expired offer.
       const status = sql<string>`case
+        when ${inquiries.bookingFinalisedAt} is not null then 'booked'
         when ${inquiries.closedAt} is not null then 'completed'
         when ${latest.acceptedAt} is not null then 'payment'
         when ${inquiries.attentionReason} is not null then 'attention'
@@ -773,6 +794,7 @@ class PostgresAutomationRepository implements AutomationRepository {
           concat(jsonb_array_length(coalesce(${inquiries.occupancies}->0->'childrenAges', '[]'::jsonb)),
             case when jsonb_array_length(coalesce(${inquiries.occupancies}->0->'childrenAges', '[]'::jsonb)) = 1 then ' child' else ' children' end), ${status},
           case ${status} when 'payment' then 'Payment link needed' when 'completed' then 'Waiting for client'
+            when 'booked' then 'Booking finalised Prenotazione confermata'
             when 'waiting' then 'Waiting for reply' when 'attention' then 'Review needed Not delivered' else 'New request' end)`.as("search_text"),
       }).from(inquiries).leftJoin(latest, eq(latest.inquiryId, inquiries.id))
         .where(eq(inquiries.hotelId, hotel.id)));

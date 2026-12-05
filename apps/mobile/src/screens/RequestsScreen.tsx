@@ -29,6 +29,7 @@ const filterAppearance = {
   waiting: { backgroundColor: "#E4C98D", textColor: "#4B3A19" },
   payment: { backgroundColor: "#C2B5D4", textColor: "#35253F" },
   completed: { backgroundColor: "#AFCEBD", textColor: "#193D2F" },
+  booked: { backgroundColor: requestStatusAppearance.bookingFinalised.backgroundColor, textColor: requestStatusAppearance.bookingFinalised.color },
   attention: { backgroundColor: "#D9B5B8", textColor: "#512029" },
 } as const satisfies Record<AllFilter, FilterColors>;
 
@@ -346,6 +347,7 @@ function DashboardHeader(props: {
         <FilterChip appearance={filterAppearance.waiting} selected={allFilter === "waiting"} label={requestStatusLabels.waiting} description={t("The offer was sent. Waiting for the guest to reply or accept it.")} onPress={() => setAllFilter("waiting")} />
         <FilterChip appearance={filterAppearance.payment} selected={allFilter === "payment"} label={requestStatusLabels.payment} description={t("Action needed from us: the guest accepted the offer and needs a payment link.")} onPress={() => setAllFilter("payment")} />
         <FilterChip appearance={filterAppearance.completed} selected={allFilter === "completed"} label={requestStatusLabels.completed} description={t("Our work is done: the payment link was sent. Waiting for the client to proceed; payment is not confirmed here.")} onPress={() => setAllFilter("completed")} />
+        <FilterChip appearance={filterAppearance.booked} selected={allFilter === "booked"} label={requestStatusLabels.booked} description={requestStatusDescriptions.booked} onPress={() => setAllFilter("booked")} />
         <FilterChip appearance={filterAppearance.attention} selected={allFilter === "attention"} label={t("Not delivered")} description={requestStatusDescriptions.attention} onPress={() => setAllFilter("attention")} />
       </View>
     </>}

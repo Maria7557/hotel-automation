@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { isoDateSchema } from "./common.js";
-import { mealPlanSchema, occupancySchema } from "./entities.js";
+import { mealPlanSchema, occupancySchema, type OfferNight } from "./entities.js";
 
 export const MAX_RESERVATION_OFFERS = 6;
 export const OFFER_VALIDITY_MS = 7 * 24 * 60 * 60 * 1_000;
@@ -60,6 +60,7 @@ export type OfferQuote = {
   checkIn: string; checkOut: string; occupancy: { adults: number; childAges: number[] };
   mealPlan: "BB" | "HB" | "FB"; currency: string; description: string; note: string;
   pricingSource: "rates" | "staff";
+  nights?: readonly OfferNight[];
   accommodationCents: number; extras: OfferExtraLine[]; discountPercent: number;
   discountCents: number; totalCents: number; depositPercent: number; depositCents: number;
   cancellationPolicy: string;

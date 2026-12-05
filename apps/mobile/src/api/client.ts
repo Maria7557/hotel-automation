@@ -6,7 +6,7 @@ import { traceRequest } from "@hotel/monitoring/request";
 import { monitor } from "../monitoring";
 import { identifyMonitoringUser, identifyMonitoringHotel, clearMonitoringUser, monitoringIdentity as captureMonitoringIdentity } from "../monitoring/identity";
 import { locale as uiLocale, getLanguage, t } from "../i18n";
-import { requestLabel } from "../requests/status";
+import { hasAcceptedOffer, requestLabel } from "../requests/status";
 import { AUTOMATIC_SENDING_TIMEOUT_MS, AUTOMATIC_SENDING_TIMEOUT_REASON, type TemplateLanguage } from "@hotel/contracts";
 import { DASHBOARD_PAGE_SIZE, OFFER_VALIDITY_MS, dashboardQuerySchema, dashboardIncludesRequest, type DashboardQuery, type InquiryFormInput, type OfferEditorData, type OfferQuote, type OfferSettings, type ReservationOffer, type SendReservationOffersInput } from "@hotel/contracts";
 import { demoOfferEditor, getDemoOfferSettings, prefillDemoOffers, quoteDemoOffer, saveDemoOfferSettings } from "./demo-offers";
@@ -23,6 +23,7 @@ import type {
   DeliverySummary,
   HotelProfile,
   HotelRequest,
+  RequestStatus,
   ManualInquiryInput,
   ManualInquiryResult,
   ManualRequestSource,
@@ -96,6 +97,7 @@ type ApiDashboard = {
     offerSentAt: string | null;
     acceptedAt: string | null;
     paymentLinkSentAt: string | null;
+    bookingFinalisedAt: string | null;
     mealPlan: "BB" | "HB" | "FB" | null;
     checkIn: string;
     checkOut: string;
@@ -109,7 +111,7 @@ type ApiDashboard = {
       email: { state: ApiDeliveryState; attemptCount?: number; recipient: string; lastErrorCode: string | null; processedAt: string | null } | null;
       whatsapp: { state: ApiDeliveryState; attemptCount?: number; recipient: string; lastErrorCode: string | null; processedAt: string | null } | null;
     };
-    workflowState: "new" | "offer_sent" | "requires_confirmation" | "payment_link_sent" | "needs_attention";
+    workflowState: "new" | "offer_sent" | "requires_confirmation" | "payment_link_sent" | "booking_finalised" | "needs_attention";
     attentionReason: string | null;
     processingDeadlineAt?: string | null;
     createdAt: string;
@@ -790,7 +792,7 @@ return {
         hotelSnapshot: { ...demoOfferSnapshot.hotelSnapshot, name: mockProfile.name },
         guestSnapshot: { ...demoOfferSnapshot.guestSnapshot, name: request.guestName, checkIn: request.checkIn, checkOut: request.checkOut,
           occupancy: request.occupancy, mealPlan: request.mealPlan ?? "BB" as const },
-        options: offers.map((offer) => ({ ...offer, planCode: offer.planCode ?? "personal", mealPlan: offer.mealPlan ?? request.mealPlan ?? "BB" as const, nights: [] })),
+        options: offers.map((offer) => ({ ...offer, planCode: offer.planCode ?? "personal", mealPlan: offer.mealPlan ?? request.mealPlan ?? "BB" as const, nights: offer.nights ?? [] })),
       };
       const preview = renderDemoMessagePreview(channel, { ...demoMessageSettings, templateLanguage: options.language ?? "it" }, apiUrl ?? "https://ospio.online", options.language ?? "it", snapshot);
       const summary = { offerId: request.currentOfferId ?? request.id, offers, proposalUrl: preview.offer.url };
@@ -830,7 +832,7 @@ return {
     if (options.demo) {
       const request = mockDashboard.requests.find((item) => item.id === id);
       if (!request) throw new ApiError("INQUIRY_NOT_FOUND", "Reservation was not found.");
-      if (request.acceptedAt || request.paymentLinkSentAt || request.status === "payment" || request.status === "completed") throw new ApiError("RESERVATION_ACCEPTED", "An offer has already been accepted.");
+      if (hasAcceptedOffer(request) || request.paymentLinkSentAt) throw new ApiError("RESERVATION_ACCEPTED", "An offer has already been accepted.");
       const currentOfferId = idempotencyKey;
       if (request.currentOfferId === currentOfferId) return request;
       if ((request.currentOfferId ?? null) !== input.baseOfferId) throw new ApiError("OFFERS_CHANGED", "Refresh the reservation before editing.");
@@ -878,7 +880,7 @@ return {
   async markPaymentLinkSent(inquiryId: string, options: { demo?: boolean } = {}): Promise<void> {
     if (options.demo) {
       mockDashboard.requests = mockDashboard.requests.map((item) => {
-        if (item.id !== inquiryId) return item;
+        if (item.id !== inquiryId || item.status === "booked") return item;
         const { nextAction: _next, ...request } = item;
         return { ...request, status: "completed", statusLabel: requestLabel("completed"), paymentLinkSentAt: new Date().toISOString() };
       });
@@ -886,6 +888,24 @@ return {
     }
     const token = await requireToken();
     await apiRequest(`/v1/inquiries/${encodeURIComponent(inquiryId)}/payment-link-sent`, { method: "POST" }, token);
+  },
+  async finaliseBooking(inquiryId: string, options: { demo?: boolean } = {}): Promise<HotelRequest> {
+    if (options.demo) {
+      const request = mockDashboard.requests.find(({ id }) => id === inquiryId);
+      if (!request || !hasAcceptedOffer(request)) throw new ApiError("BOOKING_UNAVAILABLE", "Choose a request with an accepted offer.");
+      const { nextAction: _next, ...details } = request;
+      const updated: HotelRequest = {
+        ...details,
+        status: "booked",
+        statusLabel: requestLabel("booked"),
+        bookingFinalisedAt: request.bookingFinalisedAt ?? new Date().toISOString(),
+      };
+      mockDashboard.requests = mockDashboard.requests.map((item) => item.id === inquiryId ? updated : item);
+      return updated;
+    }
+    const token = await requireToken();
+    const response = await apiRequest<{ data: { inquiry: ApiDashboard["inquiries"][number] } }>(`/v1/inquiries/${encodeURIComponent(inquiryId)}/finalise-booking`, { method: "POST" }, token);
+    return mapRequest(response.data.inquiry);
   },
 };
 
@@ -938,20 +958,21 @@ function mapDashboard(input: ApiDashboard): DashboardSnapshot {
   };
 }
 
+const workflowStatuses = {
+  new: "new",
+  offer_sent: "waiting",
+  requires_confirmation: "payment",
+  payment_link_sent: "completed",
+  booking_finalised: "booked",
+  needs_attention: "attention",
+} as const satisfies Record<ApiDashboard["inquiries"][number]["workflowState"], RequestStatus>;
+
 function mapRequest(inquiry: ApiDashboard["inquiries"][number]): HotelRequest {
   const nights = nightsBetween(inquiry.checkIn, inquiry.checkOut);
   const adults = countLabel(inquiry.occupancy.adults, "adult", "adults");
   const children = inquiry.occupancy.childAges.length;
   const workflow = inquiry.workflowState;
-  const status = workflow === "requires_confirmation"
-    ? "payment"
-    : workflow === "payment_link_sent"
-      ? "completed"
-    : workflow === "needs_attention"
-      ? "attention"
-      : workflow === "offer_sent"
-        ? "waiting"
-        : "new";
+  const status = workflowStatuses[workflow] ?? "new";
   const sendingTimedOut = inquiry.attentionReason === AUTOMATIC_SENDING_TIMEOUT_REASON;
   const statusLabel = requestLabel(status, sendingTimedOut || inquiry.channelStates.email === "failed" || inquiry.channelStates.whatsapp === "failed");
   const nextAction = workflow === "requires_confirmation"
@@ -975,6 +996,7 @@ function mapRequest(inquiry: ApiDashboard["inquiries"][number]): HotelRequest {
     offerSentAt: inquiry.offerSentAt,
     acceptedAt: inquiry.acceptedAt,
     paymentLinkSentAt: inquiry.paymentLinkSentAt,
+    bookingFinalisedAt: inquiry.bookingFinalisedAt ?? null,
     currentOfferId: inquiry.currentOfferId ?? null,
     offers: inquiry.offers ?? [],
     stayLabel: `${inquiry.checkIn} — ${inquiry.checkOut} · ${countLabel(nights, "night", "nights")}`,

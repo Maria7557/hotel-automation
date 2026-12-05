@@ -153,6 +153,67 @@ describe("automatic offer composer and extras", () => {
     expect(repositories.automation.inquiries.size).toBe(1);
   });
 
+  it("shows the complete calculation for each sent choice in guest messages and on the proposal", async () => {
+    const owner = await setup();
+    const welcome = { ...shuttle, id: randomUUID(), name: "Welcome pack", unitPriceCents: 300, chargeMode: "per_guest" };
+    const spa = { ...shuttle, id: randomUUID(), name: "Spa access", unitPriceCents: 200, chargeMode: "per_guest_per_night" };
+    expect((await owner.save({ ...settings, extras: [...settings.extras, welcome, spa] })).statusCode).toBe(200);
+    const [breakfast, halfBoard] = repositories.inventory.rates.values();
+    Object.assign(breakfast!, { nightlyBaseCents: 11000, extraChildCents: 500 });
+    Object.assign(halfBoard!, { endExclusive: "2027-01-11", maxChildAge: 12, boardAdultCents: 800, boardChildCents: 400 });
+    const nextPeriod = { ...halfBoard!, id: randomUUID(), start: "2027-01-11", endExclusive: "2028-01-01",
+      nightlyBaseCents: 18000, includedAdults: 3, includedChildren: 1, boardChildCents: 600 };
+    repositories.inventory.rates.set(nextPeriod.id, nextPeriod);
+    const { inquiryId } = (await owner.intake("Review options")).json().data;
+    const choice = { roomId: owner.roomId, planCode: "flexible", pricingMode: "automatic" };
+    const sent = await app.inject({ method: "POST", url: `/v1/inquiries/${inquiryId}/offers`, headers: { ...owner.headers, "idempotency-key": "breakdown" }, payload: {
+      baseOfferId: null,
+      offers: [
+        { ...choice, checkOut: "2027-01-17", occupancy: { adults: 2, childAges: [4, 8] }, extraIds: [], depositPercent: 0 },
+        { ...choice, mealPlan: "HB", occupancy: { adults: 2, childAges: [8, 14] }, extraIds: [parking.id, shuttle.id, welcome.id, spa.id],
+          discountPercent: 10, depositPercent: 25, cancellationPolicy: "Free cancellation until 48 hours before arrival.",
+          description: "Dinner included.", note: "Late arrival arranged." },
+      ],
+    } });
+    expect(sent.statusCode, sent.body).toBe(201);
+    const detail = sent.json().data.inquiry;
+    expect(detail.offers).toMatchObject([
+      { totalCents: 84000, nights: Array.from({ length: 7 }, () => ({ baseCents: 11000, guestCharges: { extraChild: { guestCount: 2, unitPriceCents: 500 } } })) },
+      { totalCents: 45810, depositCents: 11453 },
+    ]);
+    const offer = repositories.automation.offers.get(detail.currentOfferId)!;
+    breakfast!.nightlyBaseCents = 99000;
+    nextPeriod.nightlyBaseCents = 99000;
+    const delivery = [...repositories.automation.deliveries.values()].find(({ offerVersionId }) => offerVersionId === offer.id)!;
+    const proposalUrl = unsealPrivateValue(String(delivery.payload.proposalUrlCiphertext), env.AUTH_SECRET);
+    const expected = [
+      "€840.00", "Room: €770.00 (€110.00 per night × 7 nights)", "Extra children: €70.00 (€5.00 × 2 children × 7 nights)", "Deposit (0%): €0.00",
+      "Half board", "ages 8, 14", "Room: €150.00 (€150.00 per night × 1 night)", "Room: €180.00 (€180.00 per night × 1 night)",
+      "Extra adults: €30.00 (€30.00 × 1 adult × 1 night)", "Extra children: €10.00 (€10.00 × 1 child × 1 night)",
+      "Adult board supplement: €48.00 (€8.00 × 3 adults × 2 nights)", "Child board supplement: €4.00 (€4.00 × 1 child × 1 night)",
+      "Child board supplement: €6.00 (€6.00 × 1 child × 1 night)", "Covered parking: 2 × €14.00 = €28.00 (per night)",
+      "Station transfer: 1 × €25.00 = €25.00 (once per stay)", "Welcome pack: 4 × €3.00 = €12.00 (per guest)",
+      "Spa access: 8 × €2.00 = €16.00 (per guest, per night)", "Subtotal: €509.00", "Discount (10%): −€50.90", "€458.10", "Deposit (25%): €114.53",
+      "Free cancellation until 48 hours before arrival.", "Dinner included.", "Late arrival arranged.",
+    ];
+    const customSettings = { templateLanguage: "en" as const, emailSubjectTemplate: "Your offer", emailBodyTemplate: "Hello {{guest_name}}",
+      whatsappBodyTemplate: "Hello {{guest_name}}", translations: {}, hotelId: owner.hotelId, createdAt: new Date(), updatedAt: new Date() };
+    for (const channel of ["email", "whatsapp"] as const) {
+      for (const settings of [null, customSettings]) {
+        const message = renderOfferDelivery({ snapshot: offer.snapshot, proposalUrl, channel, settings });
+        for (const line of expected) {
+          expect(message.text).toContain(line);
+          if (message.channel === "email") expect(message.html).toContain(line);
+        }
+      }
+      const share = await app.inject({ method: "GET", url: `/v1/inquiries/${inquiryId}/share-message?channel=${channel}`, headers: owner.headers });
+      expect(share.statusCode, share.body).toBe(200);
+      for (const line of expected) expect(share.json().data.message.text).toContain(line);
+    }
+    const page = await app.inject({ method: "GET", url: new URL(proposalUrl).pathname });
+    for (const line of expected) expect(page.body).toContain(line);
+  });
+
   it("recalculates alternative dates, guests and board and applies the accepted stay to the same reservation", async () => {
     const owner = await setup();
     const created = (await owner.intake("Alternative dates please")).json().data;

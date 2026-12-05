@@ -1,4 +1,4 @@
-export type RequestStatus = "payment" | "completed" | "attention" | "waiting" | "new";
+export type RequestStatus = "payment" | "completed" | "booked" | "attention" | "waiting" | "new";
 export type { DashboardQuery, DashboardPagination } from "@hotel/contracts";
 export type { ClientFilters, ClientFilterOptions } from "@hotel/contracts";
 export type { ManualInquiryInput, ManualInquiryResult, ManualRequestSource } from "@hotel/contracts";
@@ -47,6 +47,7 @@ export type HotelRequest = {
   offerSentAt?: string | null;
   acceptedAt?: string | null;
   paymentLinkSentAt?: string | null;
+  bookingFinalisedAt?: string | null;
   currentOfferId?: string | null;
   offers?: ReservationOffer[];
   email: DeliverySummary;

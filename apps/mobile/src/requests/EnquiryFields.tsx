@@ -55,9 +55,10 @@ export function RoomGuestFields({ value, onChange, errors = {}, prefix = "", dis
   value: RoomDraft; onChange: (patch: Partial<RoomDraft>) => void; errors?: Record<string, string>; prefix?: string; disabled?: boolean;
 }) {
   const [width, setWidth] = useState(0);
+  const stacked = width < 480;
   return <View style={styles.fields} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
-    <View style={[styles.row, width < 480 && styles.stacked]}>
-      <View style={styles.column}><MealPlanField value={value.mealPlan} onChange={(mealPlan) => onChange({ mealPlan })} disabled={disabled} error={enquiryFieldError(errors, prefix + "mealPlan")} /></View>
+    <View style={[styles.row, stacked && styles.stacked]}>
+      <View style={[styles.column, !stacked && styles.mealPlanColumn]}><MealPlanField value={value.mealPlan} onChange={(mealPlan) => onChange({ mealPlan })} disabled={disabled} error={enquiryFieldError(errors, prefix + "mealPlan")} /></View>
       <View style={styles.column}><NumberSelectField label={t("Adults")} value={value.adults} onChange={(adults) => onChange({ adults })} disabled={disabled} error={enquiryFieldError(errors, prefix + "occupancy.adults")} /></View>
       <View style={styles.column}><ChildrenCountField value={value.childAges} onChange={(childAges) => onChange({ childAges })} disabled={disabled} /></View>
     </View>
@@ -115,6 +116,7 @@ function ConsentField({ label, checked, onChange, disabled }: { label: string; c
 }
 const styles = StyleSheet.create({
   fields: { gap: theme.spacing[4] }, row: { flexDirection: "row", gap: theme.spacing[3] }, stacked: { flexDirection: "column" }, column: { flex: 1, minWidth: 0 },
+  mealPlanColumn: { flex: 2 },
   roomHeading: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: theme.spacing[3] }, label: { ...theme.typography.bodySmallMedium, color: theme.colors.text },
   message: { minHeight: 112, paddingTop: theme.spacing[3], textAlignVertical: "top" }, consent: { flexDirection: "row", gap: theme.spacing[3], alignItems: "center", minHeight: 44 },
   checkbox: { width: 22, height: 22, borderRadius: 4, borderWidth: 1, borderColor: theme.colors.borderStrong, alignItems: "center", justifyContent: "center" }, checked: { backgroundColor: theme.colors.action, borderColor: theme.colors.action },
