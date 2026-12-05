@@ -3,7 +3,8 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" />
-    <title>%WEB_TITLE%</title>
+    <title>Ospio</title>
+    <meta name="description" content="Ospio helps hotels collect booking enquiries from their websites, send offers to guests, and track requests and bookings in one workspace." />
     <script defer src="/signal.js" data-signal-screen="Bootstrap"></script>
     <style>
       html, body { height: 100%; margin: 0; }
@@ -11,24 +12,30 @@
       #root { display: flex; flex: 1; min-height: 0; }
       #root input[type="date"]::-webkit-datetime-edit { padding: 0; }
       #root input[type="date"]::-webkit-date-and-time-value { text-align: start; }
-      #ospio-startup { position: absolute; inset: 0 0 32px; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; text-align: center; font: 16px/1.5 system-ui, sans-serif; color: #182230; }
-      #ospio-startup[hidden], #ospio-retry[hidden] { display: none; }
+      #ospio-startup { box-sizing: border-box; width: 100%; max-width: 600px; max-height: 100%; align-self: center; margin-inline: auto; overflow: auto; padding: 24px; font: 16px/1.6 system-ui, sans-serif; color: #182230; }
       #ospio-startup h1 { margin: 0 0 12px; font-size: 28px; }
-      #ospio-startup p { max-width: 420px; }
+      #ospio-retry[hidden] { display: none; }
       #ospio-retry { min-height: 44px; padding: 10px 24px; border: 0; border-radius: 12px; background: #1769ff; color: white; font: inherit; cursor: pointer; }
-      #ospio-legal-footer { flex: 0 0 auto; text-align: center; padding: 7px 12px; background: #f7faf9; font: 12px/1.5 system-ui, sans-serif; }
+      #ospio-legal-footer { margin-top: 24px; border-top: 1px solid #d9e2e7; padding-top: 12px; }
       #ospio-legal-footer a { color: #176b60; text-decoration: underline; }
     </style>
   </head>
   <body>
-    <noscript>Enable JavaScript to use Ospio. / Attiva JavaScript per usare Ospio.</noscript>
-    <div id="ospio-startup" role="status" aria-live="polite">
-      <h1>Ospio</h1>
-      <p id="ospio-startup-message">Loading… / Caricamento…</p>
-      <button id="ospio-retry" type="button" hidden>Try again / Riprova</button>
+    <div id="root">
+      <main id="ospio-startup">
+        <h1>Ospio</h1>
+        <p>Ospio helps hotels collect booking enquiries from their websites, send offers to guests, and track requests and bookings in one workspace.</p>
+        <p>Google Sign-In uses your Google account ID, verified email address, and name to identify you and sign you in to Ospio. If you separately connect Gmail, Ospio requests send-only access to email offers and replies to guests.</p>
+        <p id="ospio-startup-message" role="status" aria-live="polite" hidden></p>
+        <button id="ospio-retry" type="button" hidden>Try again / Riprova</button>
+        <noscript><p>Enable JavaScript to sign in. / Attiva JavaScript per accedere.</p></noscript>
+        <footer id="ospio-legal-footer">
+          <a href="/privacy.html">Privacy Policy</a> ·
+          <a href="/terms.html">Terms of Service</a> ·
+          <a href="/terms-it.html" lang="it">Termini e condizioni</a>
+        </footer>
+      </main>
     </div>
-    <div id="root"></div>
-    <footer id="ospio-legal-footer"><a href="/privacy.html">Privacy Policy</a> · <a href="/terms.html">Terms and Conditions</a> · <a href="/terms-it.html">Termini e condizioni</a></footer>
     <script>
       // This runs before the app bundle, so a failed download cannot leave a blank page.
       (function () {
@@ -40,13 +47,14 @@
         try { language = localStorage.getItem("hotel.ui.language") || language; } catch (_) {}
         var italian = /^it(?:[-_]|$)/i.test(language || "");
         message.textContent = italian ? "Caricamento di Ospio…" : "Loading Ospio…";
+        message.hidden = false;
         retry.textContent = italian ? "Riprova" : "Try again";
         retry.addEventListener("click", function () { location.reload(); });
 
         function failed() {
-          if (panel.hidden) return;
+          if (!root.contains(panel)) return;
           clearTimeout(deadline);
-          panel.setAttribute("role", "alert");
+          message.setAttribute("role", "alert");
           message.textContent = italian
             ? "Impossibile caricare Ospio. Controlla la connessione e riprova."
             : "Ospio could not load. Check your connection and try again.";
@@ -58,8 +66,7 @@
         window.addEventListener("error", scriptFailed, true);
         var deadline = setTimeout(failed, 20000);
         var observer = new MutationObserver(function () {
-          if (!root.hasChildNodes()) return;
-          panel.hidden = true;
+          if (root.contains(panel)) return;
           clearTimeout(deadline);
           window.removeEventListener("error", scriptFailed, true);
           observer.disconnect();

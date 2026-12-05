@@ -1357,6 +1357,8 @@ export const italian = {
   "Choose the next step.": "Scegli il prossimo passaggio.",
   "Send request": "Invia richiesta",
   "Receive requests and send offers.": "Ricevi richieste e invia offerte.",
+  "Ospio helps hotels collect booking enquiries from their websites, send offers to guests, and track requests and bookings in one workspace.": "Ospio aiuta gli hotel a raccogliere richieste di prenotazione dai propri siti, inviare offerte agli ospiti e gestire richieste e prenotazioni in un unico spazio di lavoro.",
+  "Google Sign-In uses your Google account ID, verified email address, and name to identify you and sign you in to Ospio. If you separately connect Gmail, Ospio requests send-only access to email offers and replies to guests.": "L’accesso con Google usa l’ID del tuo account Google, l’indirizzo email verificato e il nome per identificarti e farti accedere a Ospio. Se colleghi Gmail separatamente, Ospio richiede solo il permesso di inviare offerte e risposte agli ospiti via email.",
   "Important alerts": "Avvisi importanti",
   "Hotel settings": "Impostazioni hotel",
   "Form connected.": "Modulo collegato.",
