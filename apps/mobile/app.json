@@ -23,6 +23,7 @@
       }
     },
     "web": {
+      "name": "Ospio",
       "bundler": "metro",
       "favicon": "./assets/favicon.png"
     }
