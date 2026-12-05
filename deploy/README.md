@@ -34,6 +34,9 @@ continues handling requests if the contact worker is stopped.
 
 ## Safe release checklist
 
+One developer handles the entire release, including changes to migrations,
+infrastructure, and workflows. The release requires passing automated checks.
+
 1. Build from a clean, committed checkout and verify the exact pushed commit's CI.
 2. Run `npm ci`, `npm run check`, `npm exec --workspace @hotel/server -- drizzle-kit check`,
    `npm run build --workspace @hotel/server`, and
@@ -45,7 +48,7 @@ continues handling requests if the contact worker is stopped.
 3. Verify the live source has no unaccounted-for changes. Prepare a new release
    directory before stopping either service.
 4. Back up the database, current source, web directory, and runtime configuration.
-   Verify the database backup is readable before applying migrations. Review each
+   Verify the database backup is readable before applying migrations. Check each
    pending migration and retain a rollback plan appropriate to its data changes.
 5. Preserve `/var/lib/hotel-automation/uploads`, `/etc/hotel-automation/server.env`,
    and live nginx/systemd configuration. The live web directory also has separately
@@ -84,12 +87,12 @@ bodies. Requests are not automatically replayed: a timed-out write tells staff t
 refresh before trying again because the server may still complete the action.
 Web text renders with fallback fonts while custom fonts load or if they fail.
 
-## Team deployment
+## Deployment workflow
 
-Follow [TEAM_DEPLOY.md](TEAM_DEPLOY.md) for Maria's one-time installation,
-exact secret formats and locations, developer steps, and troubleshooting.
-Developers use their own GitHub accounts with Write access. A single CI service
-credential is held in the GitHub environment. No laptop deployment key is used.
+Follow [TEAM_DEPLOY.md](TEAM_DEPLOY.md) for one-time installation, GitHub setup,
+release steps, and troubleshooting. The developer uses their GitHub account
+with Write access. GitHub Actions uses the deployment credential stored in the
+production environment.
 
 | Operation | Result |
 | --- | --- |
@@ -98,10 +101,10 @@ credential is held in the GitHub environment. No laptop deployment key is used.
 | `stage` | Validate and upload an isolated candidate. |
 | `build` | Test/build without server access. |
 
-Reviewed additive database changes are approved in
+Record additive database changes in
 [approved-migrations.json](approved-migrations.json), together with SQL and
-the Drizzle journal. Routine approved migrations do not require updating the
-installed server helper.
+the Drizzle journal. The installed server helper validates these files for each
+release.
 
 Application rollback restores both previous FE and BE directories and preserves
 live legal pages. Database backups are verified before migrations. The database

@@ -22,7 +22,7 @@ must be exposed through the public nginx host.
    PLATFORM_ADMIN_EMAILS=<comma-separated internal support accounts>
    ```
 
-5. Start only after review:
+5. After checking the prerequisites above, start the service.
 
    ```sh
    docker compose up -d
