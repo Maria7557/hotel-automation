@@ -60,13 +60,13 @@ describe("full app language behavior", () => {
     expect(messages[0]?.body).toContain("Anna è in attesa");
     expect(hotel.locale).toBe("en-GB");
   });
-  it("selects custom templates by guest language and falls back to the Legacy template", () => {
+  it("selects custom email templates by guest language and falls back to the built-in version", () => {
     const snapshot = { ...demoOfferSnapshot, guestSnapshot: { ...demoOfferSnapshot.guestSnapshot, language: "en" } };
     const settings = { hotelId: "hotel", templateLanguage: "it" as const, emailSubjectTemplate: "Oggetto italiano", emailBodyTemplate: "Corpo italiano", whatsappBodyTemplate: "Messaggio italiano", createdAt: new Date(), updatedAt: new Date() };
-    const fallback = renderOfferDelivery({ snapshot, proposalUrl: "https://offers.example/proposal/token", channel: "email", settings });
-    expect(fallback.channel === "email" && fallback.text).toContain("Corpo italiano");
-    expect(fallback.channel === "email" && fallback.html).toContain('<html lang="it">');
-    const custom = renderOfferDelivery({ snapshot, proposalUrl: "https://offers.example/proposal/token", channel: "email", settings: { ...settings, translations: { en: { emailSubjectTemplate: "Welcome {{guest_name}}", emailBodyTemplate: "Your stay", whatsappBodyTemplate: "English WhatsApp" } } } });
+    const fallback = renderOfferDelivery({ snapshot, hotel: snapshot.hotelSnapshot, proposalUrl: "https://offers.example/proposal/token", channel: "email", settings });
+    expect(fallback.channel === "email" && fallback.text).toContain("Hello Mario Rossi");
+    expect(fallback.channel === "email" && fallback.html).toContain('<html lang="en">');
+    const custom = renderOfferDelivery({ snapshot, hotel: snapshot.hotelSnapshot, proposalUrl: "https://offers.example/proposal/token", channel: "email", settings: { ...settings, translations: { en: { emailSubjectTemplate: "Welcome {{guest_name}}", emailBodyTemplate: "Your stay", whatsappBodyTemplate: "English WhatsApp" } } } });
     expect(custom.channel === "email" && custom.subject).toContain("Welcome Mario Rossi");
     expect(custom.channel === "email" && custom.text).not.toContain("Corpo italiano");
     const html = renderPublicOfferPage(snapshot, { state: "active", acceptActionPath: "/proposal/token/accept", locale: "it" });
@@ -84,7 +84,8 @@ describe("full app language behavior", () => {
       expect(accepted.headers.location).toContain("lang=en");
       const page = await app.inject({ method: "GET", url: accepted.headers.location! });
       expect(page.body).toContain('<html lang="en">');
-      expect(page.body).toContain("Thank you, Mario Rossi.");
+      expect(page.body).toContain("Kind regards,<br><strong>Mario Rossi</strong>");
+      expect(page.body).toContain("Your booking is still pending. Please wait for the hotel’s confirmation email.");
     } finally { await app.close(); }
   });
   it.each(["en", "it"] as const)("renders the standalone %s widget with localized accessible board labels", async (language) => {

@@ -335,8 +335,8 @@ function HotelApp({ startWithLogin = false }: { startWithLogin?: boolean }) {
               )}
             </View>
             {details.page ? <View style={styles.route}>
-              {details.page.kind === "reservation" ? <ReservationScreen key={`reservation:${details.page.id}`} id={details.page.id} demo={appState.status === "demo"} onBack={details.back} onOpenClient={openClient} onOpenRequest={openRequest} onChanged={() => setRequestRevision((value) => value + 1)} />
-                : <ClientScreen key={`client:${details.page.id}`} id={details.page.id} demo={appState.status === "demo"} onBack={details.back} onOpenRequest={openRequest} onOpenClient={openClient} />}
+              {details.page.kind === "reservation" ? <ReservationScreen key={`reservation:${details.page.id}`} id={details.page.id} hotel={profile} demo={appState.status === "demo"} onBack={details.back} onOpenClient={openClient} onOpenRequest={openRequest} onChanged={() => setRequestRevision((value) => value + 1)} />
+                : <ClientScreen key={`client:${details.page.id}`} id={details.page.id} hotel={profile} demo={appState.status === "demo"} onBack={details.back} onOpenRequest={openRequest} onOpenClient={openClient} />}
             </View> : null}
             <SafeAreaView edges={["bottom"]} style={styles.navSafeArea}>
               <View style={styles.nav} accessibilityRole="tablist">

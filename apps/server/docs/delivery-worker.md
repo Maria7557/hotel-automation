@@ -1,7 +1,8 @@
-# Offer delivery worker
+# Delivery worker
 
-The worker handles only `Delivery` rows with `kind = offer`, `state = scheduled`, and a due `next_attempt_at`.
-PostgreSQL claims one row in a transaction with `FOR UPDATE SKIP LOCKED`, then changes it to `processing` before any provider request. Test deliveries are never claimed.
+The worker claims due, scheduled offer deliveries and guest confirmation emails in PostgreSQL with `FOR UPDATE SKIP LOCKED`. It changes each claimed row to `processing` before contacting the provider.
+
+A new enquiry with a guest email address queues one confirmation in the same transaction. The confirmation uses the requested stay and the hotel’s current profile, including its logo URL and contact details.
 
 ## Outcomes
 
@@ -16,9 +17,9 @@ The loop runs in the API process only when `DELIVERY_WORKER_ENABLED=true`. Shutd
 
 ## Mail account selection
 
-Email tests and queued offers share the Google/Microsoft/SMTP dispatcher. Successful OAuth or SMTP setup activates that provider and disconnects the other mail providers for the same hotel in one transaction. WhatsApp and other hotels are unchanged. Starting a new authorization does not disconnect a different working provider before authorization succeeds.
+Email tests, queued offers and confirmations share the Google/Microsoft/SMTP dispatcher. Successful OAuth or SMTP setup activates that provider and disconnects the other mail providers for the same hotel in one transaction. Starting a new authorization does not disconnect a different working provider before authorization succeeds.
 
-Older data may contain more than one connected mail provider. In that case the server does not guess: email offers wait without consuming attempts, and connection status/test-send reports `MAIL_CONNECTION_AMBIGUOUS`. Reconnect the intended provider to resolve this. There is no automatic fallback to a disconnected or different account when sending fails.
+If older data has more than one connected mail provider, queued emails wait without consuming attempts and connection status/test-send reports `MAIL_CONNECTION_AMBIGUOUS`. Reconnect the intended provider to resolve this. There is no automatic fallback to a disconnected or different account when sending fails.
 
 Provider sends acquire a hotel-scoped PostgreSQL advisory lock, reread the selected account, and check its generation before using credentials. Successful account setup assigns a new generation. OAuth attempts retain an attempt ID after state consumption; callbacks recheck it before any connection-test email and activation. Switching, disconnecting, and beginning another OAuth attempt participate in the same lock. A request already being sent finishes before a normal switch; a waiting old snapshot never silently uses the replacement account.
 

@@ -38,8 +38,8 @@ describe("delivery worker repository claim", () => {
     });
 
     const [first, second] = await Promise.all([
-      repositories.deliveryWorker.claimNextOfferDelivery(now),
-      repositories.deliveryWorker.claimNextOfferDelivery(now),
+      repositories.deliveryWorker.claimNextDelivery(now),
+      repositories.deliveryWorker.claimNextDelivery(now),
     ]);
     expect([first, second].filter(Boolean)).toHaveLength(1);
     expect(first?.delivery.id ?? second?.delivery.id).toBe(delivery.id);
@@ -151,9 +151,13 @@ describe("DeliveryWorker", () => {
     expect(body.text).not.toContain("v1.");
   });
 
-  it("renders the email through @hotel/templates and records the Gmail id", async () => {
+  it.each([
+    ["it-IT", "it", "Gentile Anna,"],
+    ["de-AT", "de", "Guten Tag Anna,"],
+  ])("sends a Gmail offer in the saved guest language %s", async (locale, language, greeting) => {
     const repositories = createMemoryRepositories();
-    const { delivery, hotel } = seedDelivery(repositories, "email");
+    const { delivery, hotel, offer } = seedDelivery(repositories, "email");
+    Object.assign(offer.snapshot.guestSnapshot as object, { language: locale });
     connectGoogle(repositories, hotel.id);
     const fetchMock = vi.fn(async () =>
       new Response(JSON.stringify({ id: "gmail-message-1" }), {
@@ -173,6 +177,8 @@ describe("DeliveryWorker", () => {
     const requestBody = JSON.parse(String(request?.[1]?.body)) as { raw: string };
     const mime = Buffer.from(requestBody.raw, "base64url").toString("utf8");
     expect(mime).toContain("To: anna@example.com");
+    expect(mime).toContain(`<html lang="${language}">`);
+    expect(mime).toContain(greeting);
     expect(mime).toContain("https://offers.example/proposal/opaque-token");
     expect(mime).toContain("Hotel Sole");
   });
@@ -350,6 +356,7 @@ function hotelRecord(): HotelProfile {
     widgetCss: "",
     name: "Hotel Sole",
     city: "Roma",
+    address: null,
     countryCode: "IT",
     locale: "it-IT",
     description: "Hotel in centro",

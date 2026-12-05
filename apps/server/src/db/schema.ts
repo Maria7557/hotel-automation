@@ -15,7 +15,7 @@ import {
   varchar,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import type { MessageTemplates, OfferSettings, TemplateLanguage } from "@hotel/contracts";
+import type { MessageTemplates, OfferSettingsUpdate, TemplateLanguage } from "@hotel/contracts";
 
 const timestamps = {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -95,6 +95,7 @@ export const hotels = pgTable("hotels", {
   widgetCss: text("widget_css").notNull().default(""),
   name: varchar("name", { length: 120 }).notNull(),
   city: varchar("city", { length: 120 }).notNull(),
+  address: varchar("address", { length: 300 }),
   countryCode: varchar("country_code", { length: 2 }).notNull().default("IT"),
   locale: varchar("locale", { length: 16 }).notNull().default("en-GB"),
   description: text("description"),
@@ -124,7 +125,7 @@ export const hotelMessageSettings = pgTable("hotel_message_settings", {
 
 export const hotelOfferSettings = pgTable("hotel_offer_settings", {
   hotelId: uuid("hotel_id").primaryKey().references(() => hotels.id, { onDelete: "cascade" }),
-  settings: jsonb("settings").$type<OfferSettings>().notNull(),
+  settings: jsonb("settings").$type<OfferSettingsUpdate>().notNull(),
   ...timestamps,
 });
 

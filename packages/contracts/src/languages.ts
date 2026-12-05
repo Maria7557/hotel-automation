@@ -9,5 +9,10 @@ export type TemplateLanguage = typeof templateLanguages[number];
 
 export function templateLanguageFor(value?: string | null): TemplateLanguage | undefined {
   const base = value?.trim().toLowerCase().replaceAll("_", "-").split("-")[0];
-  return templateLanguages.find((language) => language === base);
+  const canonical = base && /^[a-z]{3}$/.test(base) ? new Intl.Locale(base).language : base;
+  return templateLanguages.find((language) => language === canonical);
+}
+
+export function guestEmailLanguageFor(value?: string | null): TemplateLanguage {
+  return templateLanguageFor(value) ?? DEFAULT_GUEST_LANGUAGE;
 }

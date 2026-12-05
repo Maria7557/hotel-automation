@@ -7,6 +7,8 @@ import { Pressable } from "@/monitoring/Pressable";
 import * as Clipboard from "expo-clipboard";
 import { ArrowRight, ArrowUpRight, Baby, BedDouble, Check, ChevronDown, ChevronUp, CircleAlert, Clock, Copy, CreditCard, Inbox, Info, Languages, Mail, MessageCircle, Minus, UserRound, Users, X, type LucideIcon } from "lucide-react-native";
 import { theme, type StatusColors } from "@hotel/design";
+import { renderHotelEmailFooter, type HotelEmailProfile } from "@hotel/templates";
+import { guestEmailLanguageFor, type TemplateLanguage } from "@hotel/contracts";
 import { apiClient } from "@/api/client";
 import type { DeliverySummary, HotelRequest, OfferShareMessage } from "@/api/types";
 import { DetailLink } from "./DetailLink";
@@ -21,6 +23,7 @@ import { requestSourceLabels } from "../requests/sources";
 
 type Props = {
   request: HotelRequest;
+  hotel: HotelEmailProfile;
   demo?: boolean;
   onOpen?: () => void;
   onOpenClient: (clientId: string) => void;
@@ -29,7 +32,7 @@ type Props = {
   children?: ReactNode;
 };
 
-export function RequestCard({ request, demo = false, onOpen, onOpenClient, variant = "card", onManualSent, children }: Props) {
+export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient, variant = "card", onManualSent, children }: Props) {
   const [expanded, setExpanded] = useState(false);
   const isPage = variant === "page";
   const { status, clientId } = useRequestClient(request.id);
@@ -112,7 +115,7 @@ export function RequestCard({ request, demo = false, onOpen, onOpenClient, varia
         </View>
       </View>
       {isPage || expanded ? <View pointerEvents="box-none" style={[styles.contacts, isPage && styles.pageContacts, isPage && styles.detailsInset]}>
-        <ContactDetail channel="email" detail={request.email} selectable={selectable} offerContext={request.currentOfferId ? { inquiryId: request.id, demo, language: request.locale?.toLowerCase().startsWith("en") ? "en" : "it", offerId: request.currentOfferId, onManualSent } : undefined} />
+        <ContactDetail channel="email" hotel={hotel} guestLanguage={request.locale} detail={request.email} selectable={selectable} offerContext={request.currentOfferId ? { inquiryId: request.id, demo, language: request.locale?.toLowerCase().startsWith("en") ? "en" : "it", offerId: request.currentOfferId, onManualSent } : undefined} />
         <ContactDetail channel="whatsapp" detail={request.whatsapp} selectable={selectable} offerContext={request.currentOfferId ? { inquiryId: request.id, demo, language: request.locale?.toLowerCase().startsWith("en") ? "en" : "it", offerId: request.currentOfferId, onManualSent } : undefined} />
       </View> : null}
       {additional}
@@ -200,12 +203,20 @@ export function CopyValue({ value, label, display = value, iconOnly = false, sel
 
 type OfferContext = { inquiryId: string; demo: boolean; language: "en" | "it"; offerId: string; onManualSent?: ((request: HotelRequest) => void) | undefined };
 
-export function ContactDetail({ channel, detail, showDeliveryStatus = true, selectable = false, offerContext }: { channel: "email" | "whatsapp"; detail: DeliverySummary; showDeliveryStatus?: boolean; selectable?: boolean; offerContext?: OfferContext | undefined }) {
+type ContactDetailProps = (
+  | { channel: "email"; hotel: HotelEmailProfile; guestLanguage?: string | undefined }
+  | { channel: "whatsapp"; hotel?: never; guestLanguage?: never }
+) & { detail: DeliverySummary; showDeliveryStatus?: boolean; selectable?: boolean; offerContext?: OfferContext | undefined };
+
+export function ContactDetail({ channel, hotel, guestLanguage, detail, showDeliveryStatus = true, selectable = false, offerContext }: ContactDetailProps) {
   const [error, setError] = useState<string | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const label = channel === "email" ? t("Email") : "WhatsApp";
   const Icon = channel === "email" ? Mail : MessageCircle;
-  const url = contactUrl(channel, detail.recipient);
+  const draft = channel === "email" && !offerContext
+    ? { text: `\n\n${renderHotelEmailFooter(hotel, guestEmailLanguageFor(guestLanguage)).text}` }
+    : undefined;
+  const url = contactUrl(channel, detail.recipient, draft);
   const send = monitoredAction("action.ContactDetail.send", "ContactDetail.send", async (signalScope) => {
     const apiClient = scopedApiClient(signalScope);
     if (!url) return;
@@ -271,16 +282,17 @@ function OfferSharePreview({ channel, recipient, context, onClose }: { channel: 
   const [opening, setOpening] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
-  const sentMessage = useRef<{ key: string; offerId: string; language: "en" | "it" } | null>(null);
+  const sentMessage = useRef<{ key: string; offerId: string; language: TemplateLanguage } | null>(null);
+  const previewLanguage = channel === "whatsapp" ? language : undefined;
   useEffect(() => {
     let active = true;
     setLoading(true); setError(null); setMessage(null);
-    void apiClient.getOfferShareMessage(context.inquiryId, channel, { demo: context.demo, language })
+    void apiClient.getOfferShareMessage(context.inquiryId, channel, { demo: context.demo, ...(previewLanguage ? { language: previewLanguage } : {}) })
       .then((value) => { if (active) setMessage(value); })
       .catch(() => { if (active) { setMessage(null); setError(t("Preview unavailable")); } })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [channel, context.demo, context.inquiryId, context.offerId, language]);
+  }, [channel, context.demo, context.inquiryId, context.offerId, previewLanguage]);
   const open = monitoredAction("action.OfferSharePreview.open", "OfferSharePreview.open", async (signalScope) => {
     const apiClient = scopedApiClient(signalScope);
     if (!message) return;
@@ -289,7 +301,7 @@ function OfferSharePreview({ channel, recipient, context, onClose }: { channel: 
       const destination = contactUrl(channel, recipient, { text: message.text, ...(message.channel === "email" ? { subject: message.subject } : {}) });
       if (!destination) throw new Error("Invalid contact");
       await Linking.openURL(destination);
-      sentMessage.current = { key: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`, offerId: message.offerId, language };
+      sentMessage.current = { key: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`, offerId: message.offerId, language: message.language };
       setConfirmOpen(true);
     } catch { signalScope.fail(undefined); setError(t("Could not open {{v0}}. Copy the contact and try again.", { v0: channel === "email" ? t("Email") : "WhatsApp" })); }
     finally { setOpening(false); }
@@ -327,7 +339,8 @@ function OfferSharePreview({ channel, recipient, context, onClose }: { channel: 
         {commonStay ? <Text style={styles.caption}>{commonStay}</Text> : null}
         {message?.offers.map((offer) => <View key={offer.id} style={styles.previewOffer}><Text style={styles.previewOfferTitle}>{offer.roomName}</Text>{!commonStay && offer.checkIn && offer.checkOut ? <Text style={styles.caption}>{formatStay(offer.checkIn, offer.checkOut)}</Text> : null}<Text style={styles.caption}>{offer.mealPlan} · {new Intl.NumberFormat(locale(), { style: "currency", currency: offer.currency }).format(offer.totalCents / 100)}</Text></View>)}
         <Text style={styles.previewLabel}>{t("Language")}</Text>
-        <View style={styles.languageRow}>{([['it', 'Italiano'], ['en', 'English']] as const).map(([value, label]) => <Pressable signalAction="ui.OfferSharePreview.setLanguage.press" signalPlacement="OfferSharePreview.setLanguage" key={value} accessibilityRole="radio" accessibilityState={{ checked: language === value }} onPress={() => setLanguage(value)} style={[styles.languageChoice, language === value && styles.languageChoiceActive]}><Text style={[styles.languageText, language === value && styles.languageTextActive]}>{label}</Text></Pressable>)}</View>
+        {channel === "email" ? (message ? <Text style={styles.caption}>{new Intl.DisplayNames(locale(), { type: "language" }).of(message.language)}</Text> : null)
+          : <View style={styles.languageRow}>{([['it', 'Italiano'], ['en', 'English']] as const).map(([value, label]) => <Pressable signalAction="ui.OfferSharePreview.setLanguage.press" signalPlacement="OfferSharePreview.setLanguage" key={value} accessibilityRole="radio" accessibilityState={{ checked: language === value }} onPress={() => setLanguage(value)} style={[styles.languageChoice, language === value && styles.languageChoiceActive]}><Text style={[styles.languageText, language === value && styles.languageTextActive]}>{label}</Text></Pressable>)}</View>}
         <Text style={styles.previewLabel}>{t("Message")}</Text>
         {loading ? <ActivityIndicator color={theme.colors.action} /> : message ? <View style={styles.messagePreview}>{message.channel === "email" ? <Text style={styles.previewOfferTitle}>{message.subject}</Text> : null}<Text selectable style={styles.previewMessage}>{message.text}</Text></View> : null}
         {error ? <InlinePreviewError>{error}</InlinePreviewError> : null}

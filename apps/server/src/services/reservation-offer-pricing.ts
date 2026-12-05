@@ -9,7 +9,7 @@ export function quoteReservationOffer(
   inquiry: Omit<InquiryRecord, "reservationNumber">,
   choice: SendReservationOffersInput["offers"][number],
   catalog: Awaited<ReturnType<AutomationRepository["listCatalogForHotel"]>>,
-  settings: OfferSettings,
+  settings: Pick<OfferSettings, "extras" | "defaultDepositPercent" | "cancellationPolicy">,
 ) {
   const room = catalog.rooms.find(({ id }) => id === choice.roomId);
   if (!room) throw errors.roomNotFound();

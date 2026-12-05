@@ -18,3 +18,11 @@ export function resolveMessageTemplates(settings: MessageTemplateSettings, reque
   const language = settings.templateLanguage ?? DEFAULT_GUEST_LANGUAGE;
   return { templates: settings.translations?.[language] ?? settings, language };
 }
+
+export function resolveGuestEmailTemplates(
+  settings: MessageTemplateSettings | null,
+  language: TemplateLanguage,
+): Pick<MessageTemplates, "emailSubjectTemplate" | "emailBodyTemplate"> | undefined {
+  if (!settings) return undefined;
+  return settings.translations?.[language] ?? ((settings.templateLanguage ?? DEFAULT_GUEST_LANGUAGE) === language ? settings : undefined);
+}

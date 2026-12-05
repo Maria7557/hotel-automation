@@ -10,6 +10,11 @@ export function escapeHtml(value: unknown): string {
   return String(value).replace(/[&<>"']/g, (character) => HTML_ENTITIES[character] ?? character);
 }
 
+export function emailLink(email: string, label = email): string {
+  const address = encodeURIComponent(email).replace("%40", "@");
+  return `<a href="mailto:${escapeHtml(address)}">${escapeHtml(label)}</a>`;
+}
+
 export function safeHeaderText(value: string): string {
   return value.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim();
 }

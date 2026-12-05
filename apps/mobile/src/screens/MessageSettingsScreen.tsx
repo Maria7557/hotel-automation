@@ -2,7 +2,8 @@ import { monitoredAction } from "../monitoring/actions";
 import { scopedApiClient } from "../api/client";
 import { t, translateLabel } from "../i18n";
 import { SelectField } from "../components/SelectField";
-import { resolveMessageTemplates, type TemplateLanguage } from "@hotel/contracts";
+import { resolveGuestEmailTemplates, resolveMessageTemplates, type TemplateLanguage } from "@hotel/contracts";
+import { guestEmailTemplateDefaults } from "@hotel/templates";
 import { templateLanguageOptions } from "../i18n/template-languages";
 import type { MessageTemplates } from "../api/types";
 
@@ -91,7 +92,7 @@ export function MessageSettingsScreen({ onBack, demo }: { onBack: () => void; de
   useEffect(() => { void load(); }, [demo]);
 
   const current = draft ?? toInput(demoSettings);
-  const selected = resolveMessageTemplates(current, templateLanguage).templates;
+  const selected = editableMessageTemplates(current, templateLanguage);
   const subject = selected.emailSubjectTemplate;
   const emailBody = selected.emailBodyTemplate;
   const whatsappBody = selected.whatsappBodyTemplate;
@@ -100,7 +101,7 @@ export function MessageSettingsScreen({ onBack, demo }: { onBack: () => void; de
   const updateTemplates = (changes: Partial<MessageTemplates>) => {
     setDraft((previous) => {
       if (!previous) return previous;
-      const next = { ...messageTemplates(resolveMessageTemplates(previous, templateLanguage).templates), ...changes };
+      const next = { ...editableMessageTemplates(previous, templateLanguage), ...changes };
       return {
         ...previous,
         ...(templateLanguage === (previous.templateLanguage ?? "it") ? next : {}),
@@ -192,7 +193,7 @@ export function MessageSettingsScreen({ onBack, demo }: { onBack: () => void; de
         <ScreenHeader title={t("Message templates")} onBack={onBack} />
         <Text style={styles.lead}>{t("Customise the text guests receive with their offer link.")}</Text>
         {settings ? <View style={{ gap: 8 }}>
-          <Text style={uiStyles.body}>{t("Missing translations use the Legacy template language.")}</Text>
+          <Text style={uiStyles.body}>{t("Emails use the guest’s language. WhatsApp uses the Legacy template when a translation is missing.")}</Text>
           <SelectField label={t("Legacy template language")} value={current.templateLanguage ?? "it"} options={languageOptions} onChange={(value) => {
             const language = value as TemplateLanguage;
             setDraft((previous) => {
@@ -200,11 +201,11 @@ export function MessageSettingsScreen({ onBack, demo }: { onBack: () => void; de
               const previousLanguage = previous.templateLanguage ?? "it";
               return {
                 ...previous,
-                ...messageTemplates(resolveMessageTemplates(previous, language).templates),
+                ...editableMessageTemplates(previous, language),
                 templateLanguage: language,
                 translations: {
                   ...previous.translations,
-                  [previousLanguage]: messageTemplates(resolveMessageTemplates(previous, previousLanguage).templates),
+                  [previousLanguage]: editableMessageTemplates(previous, previousLanguage),
                 },
               };
             });
@@ -405,3 +406,12 @@ const styles = StyleSheet.create({
 });
 
 function messageTemplates(settings: MessageTemplates): MessageTemplates { return { emailSubjectTemplate: settings.emailSubjectTemplate, emailBodyTemplate: settings.emailBodyTemplate, whatsappBodyTemplate: settings.whatsappBodyTemplate }; }
+
+function editableMessageTemplates(settings: MessageSettingsInput, language: TemplateLanguage): MessageTemplates {
+  const email = resolveGuestEmailTemplates(settings, language) ?? guestEmailTemplateDefaults(language);
+  return {
+    emailSubjectTemplate: email.emailSubjectTemplate,
+    emailBodyTemplate: email.emailBodyTemplate,
+    whatsappBodyTemplate: resolveMessageTemplates(settings, language).templates.whatsappBodyTemplate,
+  };
+}

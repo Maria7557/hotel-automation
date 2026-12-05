@@ -19,6 +19,7 @@ const french = {
 function render(language: string, channel: "email" | "whatsapp", settings: MessageTemplateSettings) {
   return renderOfferDelivery({
     snapshot: { ...demoOfferSnapshot, guestSnapshot: { ...demoOfferSnapshot.guestSnapshot, language } },
+    hotel: demoOfferSnapshot.hotelSnapshot,
     proposalUrl: "https://offers.example/proposal/token",
     channel,
     settings: { ...settings, hotelId: "hotel", createdAt: new Date(), updatedAt: new Date() },
@@ -48,20 +49,27 @@ describe("European message templates", () => {
     expect(settings.templateLanguage).toBe("it");
   });
 
-  it.each(["de-DE", "en-GB", "ja-JP"])("uses Legacy copy when no template exists for %s", (language) => {
+  it.each([
+    ["de-DE", "Guten Tag Mario Rossi", "de"],
+    ["en-GB", "Hello Mario Rossi", "en"],
+    ["ja-JP", "Corpo italiano per Mario Rossi", "it"],
+  ])("selects the correct default email language for %s", (language, greeting, expectedLanguage) => {
     const settings = { ...legacy, translations: { fr: french } };
-    expect(render(language, "email", settings).text).toContain("Corpo italiano per Mario Rossi");
+    const email = render(language, "email", settings);
+    expect(email.text).toContain(greeting);
+    expect(email.channel === "email" && email.html).toContain(`<html lang="${expectedLanguage}">`);
     expect(render(language, "whatsapp", settings).text).toContain("Messaggio italiano per Mario Rossi");
   });
 
-  it("uses a configured French Legacy translation instead of an unrelated English translation", () => {
+  it("uses French Legacy copy for French guests and built-in German for German guests", () => {
     const settings = { ...legacy, templateLanguage: "fr" as const, translations: {
       fr: french, en: { ...legacy, emailBodyTemplate: "English copy" },
     } };
+    expect(render("fr-CA", "email", settings).text).toContain("Bonjour Mario Rossi");
     const result = render("de-DE", "email", settings);
-    expect(result.text).toContain("Bonjour Mario Rossi");
-    expect(result.text).not.toContain("English copy");
-    expect(result.channel === "email" && result.html).toContain('<html lang="fr">');
+    expect(result.text).toContain("Guten Tag Mario Rossi");
+    expect(result.text).not.toContain("Bonjour Mario Rossi");
+    expect(result.channel === "email" && result.html).toContain('<html lang="de">');
   });
 
   it.each(["email", "whatsapp"] as const)("uses the same translation and fallback in %s demo previews", (channel) => {
@@ -70,7 +78,7 @@ describe("European message templates", () => {
     expect(preview.text).toContain("Bonjour Mario Rossi");
     expect(preview.offer.url).toBe("https://offers.example/proposal/preview?lang=en");
     const fallback = renderDemoMessagePreview(channel, settings, "https://offers.example", "de");
-    expect(fallback.text).toContain("italiano per Mario Rossi");
+    expect(fallback.text).toContain(channel === "email" ? "Guten Tag Mario Rossi" : "italiano per Mario Rossi");
   });
 
   it("rejects unsupported language codes and invalid variables in translations", () => {

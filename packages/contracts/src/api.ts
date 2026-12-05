@@ -38,6 +38,7 @@ const nullableEmail = z.email().max(320).nullable();
 export const hotelProfileFields = {
   name: z.string().trim().min(2).max(120),
   city: z.string().trim().min(2).max(120),
+  address: z.string().trim().min(1).max(300).nullable(),
   countryCode: z.string().trim().length(2).transform((value) => value.toUpperCase()),
   locale: z.string().trim().min(2).max(16),
   description: z.string().trim().max(3_000).nullable(),
@@ -54,6 +55,7 @@ export const hotelProfileFields = {
 export const createHotelInputSchema = z.object({
   name: hotelProfileFields.name,
   city: hotelProfileFields.city,
+  address: hotelProfileFields.address.default(null),
   countryCode: hotelProfileFields.countryCode.default("IT"),
   locale: hotelProfileFields.locale.default("en-GB"),
   description: hotelProfileFields.description.default(null),
@@ -79,6 +81,7 @@ export const deleteHotelInputSchema = z.object({
 export const hotelProfileApiSchema = z.object({
   id: z.uuid(),
   ...hotelProfileFields,
+  address: hotelProfileFields.address.default(null),
   createdAt: z.iso.datetime({ offset: true }),
   updatedAt: z.iso.datetime({ offset: true }),
 });

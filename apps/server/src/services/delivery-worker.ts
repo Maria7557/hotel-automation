@@ -4,12 +4,15 @@ import { MicrosoftProvider } from "../providers/microsoft.js";
 import { SmtpProvider } from "../providers/smtp.js";
 import { ProviderError } from "../providers/http.js";
 import { WahaProvider, type WahaConfig } from "../providers/waha.js";
+import { INQUIRY_CONFIRMATION_KIND } from "../repositories/types.js";
 import type {
   ChannelRepository,
-  ClaimedOfferDelivery,
+  ClaimedDelivery,
+  DeliveryRecord,
   DeliveryWorkerRepository,
 } from "../repositories/types.js";
 import { MailSender } from "./mail-sender.js";
+import { renderInquiryConfirmationDelivery } from "./inquiry-confirmation.js";
 import { renderOfferDelivery } from "./offer-delivery-renderer.js";
 import type { NotificationService } from "./notifications.js";
 import { jobContext } from "../monitoring/scope.js";
@@ -30,6 +33,10 @@ export type DeliveryWorkerLogger = {
 
 const silentLogger: DeliveryWorkerLogger = { info: () => undefined, error: () => undefined };
 
+function deliveryJobName(delivery: DeliveryRecord) {
+  return delivery.kind === INQUIRY_CONFIRMATION_KIND ? "inquiry.confirmation" : "offer.delivery";
+}
+
 export class DeliveryWorker {
   constructor(
     private readonly repository: DeliveryWorkerRepository,
@@ -49,30 +56,32 @@ export class DeliveryWorker {
   ) {}
 
   async processNext(now = new Date()): Promise<boolean> {
-    const job = await this.repository.claimNextOfferDelivery(now);
+    const job = await this.repository.claimNextDelivery(now);
     if (!job) return false;
     const context = jobContext(job.delivery.payload.monitoring);
-    await monitoredJob(this.monitor, "offer.delivery", {
+    await monitoredJob(this.monitor, deliveryJobName(job.delivery), {
       ...context, companyId: job.delivery.hotelId, companyName: job.hotel?.name ?? "", placement: "deliveryWorker.processClaim",
       attributes: { ...context.attributes, jobId: job.delivery.id, attempt: job.delivery.attemptCount + 1, channel: job.delivery.channel },
     }, () => this.processClaim(job, now));
     return true;
   }
 
-  private async processClaim(job: ClaimedOfferDelivery, now: Date): Promise<void> {
-    const delivery = job.delivery;
+  private async processClaim(job: ClaimedDelivery, now: Date): Promise<void> {
+    const { delivery, hotel, inquiry, offer } = job;
     const nextAttempt = delivery.attemptCount + 1;
     try {
-      if (!job.offer || !job.hotel || job.offer.hotelId !== delivery.hotelId) {
-        await this.fail(delivery.id, nextAttempt, now, "DELIVERY_CONTEXT_MISSING");
+      const confirmation = delivery.kind === INQUIRY_CONFIRMATION_KIND;
+      const context = confirmation ? inquiry : offer;
+      if (!hotel || context?.hotelId !== delivery.hotelId) {
+        await this.fail(delivery, nextAttempt, now, "DELIVERY_CONTEXT_MISSING");
         return;
       }
-      if (job.offer.state !== "active" || job.offer.expiresAt <= now) {
-        await this.fail(delivery.id, nextAttempt, now, "OFFER_NOT_ACTIVE");
+      if (!confirmation && offer && (offer.state !== "active" || offer.expiresAt <= now)) {
+        await this.fail(delivery, nextAttempt, now, "OFFER_NOT_ACTIVE");
         return;
       }
       if (!job.connection?.encryptedCredentials || job.connection.state !== "connected") {
-        await this.deferWithoutAttempt(delivery.id, delivery.attemptCount, now, `${delivery.channel.toUpperCase()}_CONNECTION_NOT_READY`);
+        await this.deferWithoutAttempt(delivery, delivery.attemptCount, now, `${delivery.channel.toUpperCase()}_CONNECTION_NOT_READY`);
         return;
       }
       if (delivery.channel === "email") {
@@ -80,41 +89,46 @@ export class DeliveryWorker {
           this.mailSender().assertConfigured(job.connection.kind);
         } catch (error) {
           if (error instanceof ProviderError && error.code.endsWith("_CONFIG_REQUIRED")) {
-            await this.deferWithoutAttempt(delivery.id, delivery.attemptCount, now, error.code);
+            await this.deferWithoutAttempt(delivery, delivery.attemptCount, now, error.code);
             return;
           }
           throw error;
         }
       }
 
-      const sealedUrl = delivery.payload.proposalUrlCiphertext;
-      if (typeof sealedUrl !== "string") {
-        await this.fail(delivery.id, nextAttempt, now, "PROPOSAL_URL_MISSING");
-        return;
+      let rendered: ReturnType<typeof renderOfferDelivery> | ReturnType<typeof renderInquiryConfirmationDelivery>;
+      if (confirmation && inquiry) {
+        rendered = renderInquiryConfirmationDelivery(hotel, inquiry, delivery);
+      } else {
+        const sealedUrl = delivery.payload.proposalUrlCiphertext;
+        if (typeof sealedUrl !== "string" || !offer) {
+          await this.fail(delivery, nextAttempt, now, "PROPOSAL_URL_MISSING");
+          return;
+        }
+        rendered = renderOfferDelivery({
+          snapshot: offer.snapshot,
+          hotel,
+          proposalUrl: unsealPrivateValue(sealedUrl, this.authSecret),
+          channel: delivery.channel as "email" | "whatsapp",
+          settings: job.settings,
+        });
       }
-      const proposalUrl = unsealPrivateValue(sealedUrl, this.authSecret);
-      const rendered = renderOfferDelivery({
-        snapshot: job.offer.snapshot,
-        proposalUrl,
-        channel: delivery.channel as "email" | "whatsapp",
-        settings: job.settings,
-      });
 
-      if (delivery.channel === "email") {
-        if (rendered.channel !== "email") throw new Error("Email render mismatch.");
-        const sent = await this.mailSender().send(job.connection, { to: delivery.recipient, subject: rendered.subject, html: rendered.html });
-        await this.succeed(delivery.id, nextAttempt, now, sent.providerMessageId);
+      if (rendered.channel === "email") {
+        const { subject, html } = rendered;
+        const replyTo = "replyTo" in rendered ? rendered.replyTo : undefined;
+        const sent = await this.mailSender().send(job.connection, { to: delivery.recipient, subject, html, ...(replyTo ? { replyTo } : {}) });
+        await this.succeed(delivery, nextAttempt, now, sent.providerMessageId);
         if (sent.connectionUpdateFailed) {
           this.logger.error({ deliveryId: delivery.id, code: "CONNECTION_STATE_UPDATE_FAILED" }, "Provider accepted delivery but connection state update failed");
         }
       } else {
-        if (rendered.channel !== "whatsapp") throw new Error("WhatsApp render mismatch.");
         const sent = await this.wahaProvider.sendText(
           wahaConfig(job.connection, this.authSecret, this.wahaPlatform),
           delivery.recipient,
           rendered.text,
         );
-        await this.succeed(delivery.id, nextAttempt, now, sent.providerMessageId);
+        await this.succeed(delivery, nextAttempt, now, sent.providerMessageId);
         try {
           await this.channels.updateConnectionForHotel({
             hotelId: delivery.hotelId,
@@ -131,28 +145,28 @@ export class DeliveryWorker {
         }
       }
       this.logger.info(
-        { deliveryId: delivery.id, channel: delivery.channel, state: "provider_accepted" },
-        "Offer delivery processed",
+        { deliveryId: delivery.id, kind: delivery.kind, channel: delivery.channel, state: "provider_accepted" },
+        "Delivery processed",
       );
     } catch (error) {
       if (error instanceof ProviderError) {
         if (error.code === "EMAIL_CONNECTION_NOT_READY") {
-          await this.deferWithoutAttempt(delivery.id, delivery.attemptCount, now, error.code);
+          await this.deferWithoutAttempt(delivery, delivery.attemptCount, now, error.code);
           return;
         }
         if (error.ambiguous || error.code.endsWith("_NETWORK_ERROR")) {
-          await this.unknown(delivery.id, nextAttempt, now, error.code);
+          await this.unknown(delivery, nextAttempt, now, error.code);
           await this.notifyError(job, error.code);
           this.logOutcome(delivery.id, delivery.channel, "unknown", error.code);
           return;
         }
         if (error.retryable && nextAttempt < this.maxAttempts) {
-          await this.retry(delivery.id, nextAttempt, now, error.code);
+          await this.retry(delivery, nextAttempt, now, error.code);
           this.logOutcome(delivery.id, delivery.channel, "scheduled", error.code);
           return;
         }
         await this.fail(
-          delivery.id,
+          delivery,
           nextAttempt,
           now,
           error.retryable ? `MAX_ATTEMPTS_${error.code}` : error.code,
@@ -161,7 +175,7 @@ export class DeliveryWorker {
         this.logOutcome(delivery.id, delivery.channel, "failed", error.code);
         return;
       }
-      await this.fail(delivery.id, nextAttempt, now, "DELIVERY_RENDER_OR_CREDENTIALS_INVALID");
+      await this.fail(delivery, nextAttempt, now, "DELIVERY_RENDER_OR_CREDENTIALS_INVALID");
       await this.notifyError(job, "DELIVERY_RENDER_OR_CREDENTIALS_INVALID");
       this.logOutcome(
         delivery.id,
@@ -172,7 +186,7 @@ export class DeliveryWorker {
     }
   }
 
-  private async notifyError(job: ClaimedOfferDelivery, code: string): Promise<void> {
+  private async notifyError(job: ClaimedDelivery, code: string): Promise<void> {
     if (!this.notifications || !job.offer) return;
     const guest = job.offer.snapshot.guestSnapshot;
     const guestName = typeof guest === "object" && guest && "name" in guest ? String(guest.name) : "Guest";
@@ -194,13 +208,13 @@ export class DeliveryWorker {
   }
 
   private async deferWithoutAttempt(
-    deliveryId: string,
+    delivery: DeliveryRecord,
     attemptCount: number,
     now: Date,
     code: string,
   ) {
     await this.repository.settleClaimedDelivery({
-      deliveryId,
+      deliveryId: delivery.id,
       state: "scheduled",
       attemptCount,
       nextAttemptAt: new Date(now.getTime() + 5 * 60_000),
@@ -210,12 +224,12 @@ export class DeliveryWorker {
       processedAt: null,
       now,
     });
-    jobOutcome(this.monitor, "offer.delivery", "deferred", { failureCode: code, failedStep: "connection.ready", attempt: attemptCount });
+    jobOutcome(this.monitor, deliveryJobName(delivery), "deferred", { failureCode: code, failedStep: "connection.ready", attempt: attemptCount });
   }
 
-  private async retry(deliveryId: string, attemptCount: number, now: Date, code: string) {
+  private async retry(delivery: DeliveryRecord, attemptCount: number, now: Date, code: string) {
     await this.repository.settleClaimedDelivery({
-      deliveryId,
+      deliveryId: delivery.id,
       state: "scheduled",
       attemptCount,
       nextAttemptAt: new Date(now.getTime() + retryDelayMs(attemptCount)),
@@ -225,17 +239,17 @@ export class DeliveryWorker {
       processedAt: null,
       now,
     });
-    jobOutcome(this.monitor, "offer.delivery", "retry", { failureCode: code, failedStep: "provider.send", attempt: attemptCount });
+    jobOutcome(this.monitor, deliveryJobName(delivery), "retry", { failureCode: code, failedStep: "provider.send", attempt: attemptCount });
   }
 
   private async succeed(
-    deliveryId: string,
+    delivery: DeliveryRecord,
     attemptCount: number,
     now: Date,
     providerMessageId: string | null,
   ) {
     await this.repository.settleClaimedDelivery({
-      deliveryId,
+      deliveryId: delivery.id,
       state: "provider_accepted",
       attemptCount,
       nextAttemptAt: now,
@@ -245,12 +259,12 @@ export class DeliveryWorker {
       processedAt: now,
       now,
     });
-    jobOutcome(this.monitor, "offer.delivery", "completed", { state: "provider_accepted", attempt: attemptCount });
+    jobOutcome(this.monitor, deliveryJobName(delivery), "completed", { state: "provider_accepted", attempt: attemptCount });
   }
 
-  private async fail(deliveryId: string, attemptCount: number, now: Date, code: string) {
+  private async fail(delivery: DeliveryRecord, attemptCount: number, now: Date, code: string) {
     await this.repository.settleClaimedDelivery({
-      deliveryId,
+      deliveryId: delivery.id,
       state: "failed",
       attemptCount,
       nextAttemptAt: now,
@@ -260,12 +274,12 @@ export class DeliveryWorker {
       processedAt: now,
       now,
     });
-    jobOutcome(this.monitor, "offer.delivery", "failed", { failureCode: code, failedStep: "delivery.process", attempt: attemptCount });
+    jobOutcome(this.monitor, deliveryJobName(delivery), "failed", { failureCode: code, failedStep: "delivery.process", attempt: attemptCount });
   }
 
-  private async unknown(deliveryId: string, attemptCount: number, now: Date, code: string) {
+  private async unknown(delivery: DeliveryRecord, attemptCount: number, now: Date, code: string) {
     await this.repository.settleClaimedDelivery({
-      deliveryId,
+      deliveryId: delivery.id,
       state: "unknown",
       attemptCount,
       nextAttemptAt: now,
@@ -275,11 +289,11 @@ export class DeliveryWorker {
       processedAt: now,
       now,
     });
-    jobOutcome(this.monitor, "offer.delivery", "unknown", { failureCode: code, failedStep: "provider.send", attempt: attemptCount });
+    jobOutcome(this.monitor, deliveryJobName(delivery), "unknown", { failureCode: code, failedStep: "provider.send", attempt: attemptCount });
   }
 
   private logOutcome(deliveryId: string, channel: string, state: string, code: string) {
-    this.logger.info({ deliveryId, channel, state, code }, "Offer delivery processed");
+    this.logger.info({ deliveryId, channel, state, code }, "Delivery processed");
   }
 }
 
@@ -335,7 +349,7 @@ export function retryDelayMs(attemptCount: number): number {
 }
 
 function wahaConfig(
-  connection: NonNullable<ClaimedOfferDelivery["connection"]>,
+  connection: NonNullable<ClaimedDelivery["connection"]>,
   authSecret: string,
   platform: WahaPlatformConfig = {},
 ): WahaConfig {

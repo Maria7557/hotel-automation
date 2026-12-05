@@ -128,7 +128,7 @@ export function SettingsScreen({
         <SectionTitle>{t("Automation settings")}</SectionTitle>
         <View style={styles.menuCard}>
           <SettingRow icon={FileText} title={t("Offer messages")} subtitle={t("Email, WhatsApp, preview and test")} onPress={onOpenMessages} />
-          <SettingRow icon={BedDouble} title={t("Extras & offer defaults")} subtitle={t("Services, prices, deposit and cancellation policy")} onPress={onOpenOfferSettings} />
+          <SettingRow icon={BedDouble} title={t("Extras & offer defaults")} subtitle={t("Services, prices, proposal deadline and terms")} onPress={onOpenOfferSettings} />
           <SettingRow icon={Bell} title={t("Notifications")} subtitle={t("Phone and email alerts")} onPress={onOpenNotifications} last />
         </View>
       </View>

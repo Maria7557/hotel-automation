@@ -134,6 +134,13 @@
       "when": 1796420869174,
       "tag": "0018_booking_finalised",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796511413587,
+      "tag": "0019_hotel_address",
+      "breakpoints": true
     }
   ]
 }

@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Pressable } from "@/monitoring/Pressable";
 import { ArrowLeft, Plus } from "lucide-react-native";
-import { offerSettingsSchema, type ExtraChargeMode, type OfferExtra, type OfferSettings } from "@hotel/contracts";
+import { DEFAULT_PROPOSAL_DEADLINE_HOURS, offerSettingsSchema, type ExtraChargeMode, type OfferExtra, type OfferSettings } from "@hotel/contracts";
 import { theme } from "@hotel/design";
 import { apiClient } from "../api/client";
 import { Button, Field, InlineState, uiStyles } from "../components/ui";
@@ -19,13 +19,19 @@ export function OfferSettingsScreen({ demo, currency, onBack }: { demo: boolean;
   const [extras, setExtras] = useState<ExtraDraft[]>([]);
   const [deposit, setDeposit] = useState("30");
   const [policy, setPolicy] = useState("");
+  const [deadlineHours, setDeadlineHours] = useState(String(DEFAULT_PROPOSAL_DEADLINE_HOURS));
   const [loading, setLoading] = useState(true);
   const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [reload, setReload] = useState(0);
-  const apply = (value: OfferSettings) => { setExtras(value.extras.map((extra) => ({ ...extra, price: (extra.unitPriceCents / 100).toFixed(2) }))); setDeposit(String(value.defaultDepositPercent)); setPolicy(value.cancellationPolicy); };
+  const apply = (value: OfferSettings) => {
+    setExtras(value.extras.map((extra) => ({ ...extra, price: (extra.unitPriceCents / 100).toFixed(2) })));
+    setDeposit(String(value.defaultDepositPercent));
+    setPolicy(value.cancellationPolicy);
+    setDeadlineHours(String(value.proposalDeadlineHours ?? DEFAULT_PROPOSAL_DEADLINE_HOURS));
+  };
   useEffect(() => {
     let active = true; setLoading(true); setError(null);
     void apiClient.getOfferSettings({ demo }).then((value) => { if (active) { apply(value); setLoaded(true); } })
@@ -36,8 +42,18 @@ export function OfferSettingsScreen({ demo, currency, onBack }: { demo: boolean;
   const update = (id: string, patch: Partial<ExtraDraft>) => { setSaved(false); setExtras((items) => items.map((item) => item.id === id ? { ...item, ...patch } : item)); };
   const save = monitoredAction("action.OfferSettingsScreen.save", "OfferSettingsScreen.save", async (signalScope) => {
     const apiClient = scopedApiClient(signalScope);
-    const result = offerSettingsSchema.safeParse({ extras: extras.map(({ price, ...extra }) => ({ ...extra, unitPriceCents: priceCents(price) })), defaultDepositPercent: deposit.trim() ? Number(deposit.replace(",", ".")) : NaN, cancellationPolicy: policy });
-    if (!result.success) { setError("Enter a name and valid price for every extra, and a deposit from 0 to 100%."); return; }
+    const result = offerSettingsSchema.safeParse({
+      extras: extras.map(({ price, ...extra }) => ({ ...extra, unitPriceCents: priceCents(price) })),
+      defaultDepositPercent: deposit.trim() ? Number(deposit.replace(",", ".")) : NaN,
+      cancellationPolicy: policy,
+      proposalDeadlineHours: /^\d+$/.test(deadlineHours.trim()) ? Number(deadlineHours) : NaN,
+    });
+    if (!result.success) {
+      setError(result.error.issues.some(({ path }) => path[0] === "proposalDeadlineHours")
+        ? "Enter a valid whole number of hours for the proposal deadline (at least 1)."
+        : "Enter a name and valid price for every extra, and a deposit from 0 to 100%.");
+      return;
+    }
     setSaving(true); setError(null); setSaved(false);
     try { apply(await apiClient.saveOfferSettings(result.data, { demo })); setSaved(true); }
     catch (cause) { signalScope.fail(cause); setError(cause instanceof Error ? cause.message : t("Could not save offer settings.")); }
@@ -47,7 +63,19 @@ export function OfferSettingsScreen({ demo, currency, onBack }: { demo: boolean;
     <View style={styles.heading}><Pressable signalAction="ui.OfferSettingsScreen.onBack.press" signalPlacement="OfferSettingsScreen.onBack" accessibilityRole="button" accessibilityLabel={t("Back to Settings")} onPress={onBack} style={actionStyles.iconButton}><ArrowLeft size={20} color={theme.colors.text} /></Pressable><Text accessibilityRole="header" style={styles.title}>{t("Extras & offer defaults")}</Text></View>
     <Text style={styles.hint}>{t("Create services once and select them in any offer. Their charges are added automatically; sent offers keep their original prices and terms.")}</Text>
     {loading ? <ActivityIndicator color={theme.colors.action} /> : <View pointerEvents={saving ? "none" : "auto"} style={styles.section}>
-      <View style={styles.card}><Text style={styles.subTitle}>{t("Offer defaults")}</Text><Text style={styles.hint}>{t("Website requests send automatically. A guest note holds the request for staff review.")}</Text><Field label={t("Default deposit (%)")} value={deposit} onChangeText={(value) => { setDeposit(value); setSaved(false); }} keyboardType="decimal-pad" /><Field label={t("Default cancellation policy")} tooltip={t("Enter your hotel’s standard cancellation terms in the text area below. They are copied into new offers and shown to guests. You can change them for each offer; sent offers keep their original terms.")} value={policy} onChangeText={(value) => { setPolicy(value); setSaved(false); }} multiline numberOfLines={4} maxLength={4000} /></View>
+      <View style={styles.card}>
+        <Text style={styles.subTitle}>{t("Offer defaults")}</Text>
+        <Text style={styles.hint}>{t("Website requests send automatically. A guest note holds the request for staff review.")}</Text>
+        <Field
+          label={t("Proposal deadline time (hours)")}
+          helper={t("How long guests have to accept a new proposal after it is created. For example, 24 hours is one day.")}
+          value={deadlineHours}
+          onChangeText={(value) => { setDeadlineHours(value); setSaved(false); }}
+          keyboardType="number-pad"
+        />
+        <Field label={t("Default deposit (%)")} value={deposit} onChangeText={(value) => { setDeposit(value); setSaved(false); }} keyboardType="decimal-pad" />
+        <Field label={t("Default cancellation policy")} tooltip={t("Enter your hotel’s standard cancellation terms in the text area below. They are copied into new offers and shown to guests. You can change them for each offer; sent offers keep their original terms.")} value={policy} onChangeText={(value) => { setPolicy(value); setSaved(false); }} multiline numberOfLines={4} maxLength={4000} />
+      </View>
       <Text accessibilityRole="header" style={styles.subTitle}>{t("Extras ·")}{" "}{extras.length}/50</Text>
       {extras.map((extra, index) => <View key={extra.id} style={styles.card}>
         <View style={styles.heading}><Text style={styles.subTitle}>{extra.name || t("New extra {{v0}}", { v0: index + 1 })}</Text><Switch signalPlacement="OfferSettingsScreen" accessibilityLabel={t("Extra {{v0}} available", { v0: index + 1 })} value={extra.active} onValueChange={(active) => update(extra.id, { active })} trackColor={{ true: theme.colors.action }} /></View>

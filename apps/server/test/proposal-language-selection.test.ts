@@ -8,7 +8,7 @@ import { createMemoryRepositories, type MemoryRepositories } from "./helpers/mem
 
 const env = { AUTH_SECRET: "proposal-language-test-secret-at-least-32-characters", SESSION_TTL_DAYS: 30, corsOrigins: [] };
 
-function languageUrl(html: string, path: string, language: "en" | "it"): string {
+function languageUrl(html: string, path: string, language: "en" | "it" | "fr"): string {
   const href = html.match(new RegExp(`<a href="([^"]+)" lang="${language}"`))?.[1];
   expect(href).toBeDefined();
   const url = new URL(href!.replaceAll("&amp;", "&"), `https://offers.example${path}`);
@@ -82,8 +82,10 @@ describe("proposal language selection routes", () => {
         expect(page.statusCode).toBe(200);
         expect(page.body).toContain(`<html lang="${language}">`);
         expect(page.body).toContain('id="confirmation-title"');
-        expect(page.body).toContain(demoOfferSnapshot.options[option]!.roomName);
-        expect(page.body).not.toContain(demoOfferSnapshot.options[1 - option]!.roomName);
+        const roomNames = [language === "it" ? "Camera Deluxe" : "Deluxe Room", "Junior Suite"];
+        expect(page.body).toContain(roomNames[option]);
+        expect(page.body).not.toContain(roomNames[1 - option]);
+        expect(page.body).toContain(language === "it" ? "Attenzione!" : "Warning!");
         expect(page.body).toContain(formatMoney(demoOfferSnapshot.options[option]!.totalCents, language));
         expect(page.body).not.toContain("<form");
         expect(page.headers["cache-control"]).toBe("private, no-store");
@@ -112,7 +114,7 @@ describe("proposal language selection routes", () => {
       const path = previewPath(kind);
       const page = await app.inject({ method: "GET", url: `${path}?accepted=1` });
       expect(page.statusCode).toBe(200);
-      expect(page.body).toContain("Deluxe Room");
+      expect(page.body).toContain("Camera Deluxe");
       expect(page.body).not.toContain("Junior Suite");
       expect(languageUrl(page.body, path, "en")).toBe(`${path}?accepted=1&option=0&lang=en`);
       const accepted = await app.inject({ method: "POST", url: `${path}/accept`, payload: {} });
@@ -158,23 +160,32 @@ describe("proposal language selection routes", () => {
     const now = new Date();
     repositories.automation.inquiries.set("synthetic-inquiry", {
       id: "synthetic-inquiry", hotelId, reservationNumber: "1", idempotencyKey: "synthetic",
-      guestName: "Mario Rossi", guestEmail: null, guestPhone: null, locale: "it",
+      guestName: "Mario Rossi", guestEmail: null, guestPhone: null, locale: "fr-FR",
       checkIn: "2027-06-10", checkOut: "2027-06-12", occupancy: { adults: 2, childAges: [] }, mealPlan: "BB",
       source: {}, note: "", attentionReason: null, currentOfferId: "synthetic-offer", closedAt: null, bookingFinalisedAt: null, createdAt: now, updatedAt: now,
     });
     repositories.automation.offers.set("synthetic-offer", {
       id: "synthetic-offer", hotelId, inquiryId: "synthetic-inquiry", version: 1, state: "active",
-      publicTokenHash: hashPublicToken(token), snapshot: structuredClone(demoOfferSnapshot),
+      publicTokenHash: hashPublicToken(token), snapshot: {
+        ...demoOfferSnapshot, guestSnapshot: { ...demoOfferSnapshot.guestSnapshot, language: "fr-FR" },
+      },
       expiresAt: new Date(now.getTime() + 60_000), acceptedAt: null, selectedOptionIndex: null, revokedAt: null, createdAt: now,
     });
     const forged = await app.inject({ method: "GET", url: `${path}?accepted=1&option=1&lang=it` });
     expect(forged.statusCode).toBe(200);
     expect(forged.body).not.toContain('id="confirmation-title"');
     expect(forged.body).toContain('name="option" value="0" checked');
+    const active = await app.inject({ method: "GET", url: path });
+    expect(active.body).toContain('name="lang" value="fr"');
     const accepted = await app.inject({ method: "POST", url: `${path}/accept`,
-      headers: { "content-type": "application/x-www-form-urlencoded" }, payload: "option=1&lang=it" });
+      headers: { "content-type": "application/x-www-form-urlencoded" }, payload: "option=1&lang=fr" });
     expect(accepted.statusCode).toBe(303);
-    expect(accepted.headers.location).toBe(`${path}?lang=it`);
+    expect(accepted.headers.location).toBe(`${path}?lang=fr`);
+    const french = await app.inject({ method: "GET", url: accepted.headers.location! });
+    expect(french.body).toContain('<html lang="fr">');
+    expect(french.body).toContain("Veuillez attendre l’e-mail de confirmation de l’hôtel.");
+    expect(french.body).toContain("Date d’arrivée");
+    expect(french.body).toContain("10 juin 2027");
     const savedOffer = structuredClone(repositories.automation.offers.get("synthetic-offer"));
     const savedInquiry = structuredClone(repositories.automation.inquiries.get("synthetic-inquiry"));
     expect(savedOffer).toMatchObject({ state: "accepted", selectedOptionIndex: 1 });
@@ -189,6 +200,7 @@ describe("proposal language selection routes", () => {
       expect(page.body).toContain(`<html lang="${language}">`);
       expect(page.body).toContain('id="confirmation-title"');
       expect(page.body).toContain(formatMoney(32_000, language));
+      expect(languageUrl(page.body, path, "fr")).toBe(`${path}?lang=fr`);
       expect(page.body).not.toContain('class="test-banner"');
       expect(repositories.automation.offers.get("synthetic-offer")).toEqual(savedOffer);
       expect(repositories.automation.inquiries.get("synthetic-inquiry")).toEqual(savedInquiry);

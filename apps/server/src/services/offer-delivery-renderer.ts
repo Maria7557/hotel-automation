@@ -8,15 +8,17 @@ import {
   renderEmailHtml,
   renderEmailSubject,
   renderEmailText,
+  renderHotelEmailFooter,
   renderWhatsAppText,
   renderOfferChoicesText,
   requirePublicOfferUrl,
   safeHeaderText,
+  type HotelEmailProfile,
   type OfferSnapshot,
 } from "@hotel/templates";
 
 import type { MessageSettings } from "../repositories/types.js";
-import { DEFAULT_GUEST_LANGUAGE, resolveMessageTemplates, templateLanguageFor } from "@hotel/contracts";
+import { DEFAULT_GUEST_LANGUAGE, guestEmailLanguageFor, resolveGuestEmailTemplates, resolveMessageTemplates, type TemplateLanguage } from "@hotel/contracts";
 
 export type RenderedOfferDelivery =
   | { channel: "email"; subject: string; text: string; html: string }
@@ -24,6 +26,7 @@ export type RenderedOfferDelivery =
 
 export function renderOfferDelivery(input: {
   snapshot: Record<string, unknown>;
+  hotel: HotelEmailProfile;
   proposalUrl: string;
   channel: "email" | "whatsapp";
   settings: MessageSettings | null;
@@ -31,39 +34,37 @@ export function renderOfferDelivery(input: {
   const snapshot = requireOfferSnapshot(input.snapshot);
   const locale = snapshot.guestSnapshot.language ?? DEFAULT_GUEST_LANGUAGE;
   const publicOfferUrl = requirePublicOfferUrl(input.proposalUrl);
-  const context = { publicOfferUrl, locale };
-
-  // The canonical template render is the safe fallback and validates the same
-  // immutable snapshot/URL used by custom hotel copy.
-  const canonical =
-    input.channel === "email"
-      ? {
-          channel: "email" as const,
-          subject: renderEmailSubject(snapshot, context),
-          text: renderEmailText(snapshot, context),
-          html: renderEmailHtml(snapshot, context),
-        }
-      : {
-          channel: "whatsapp" as const,
-          text: renderWhatsAppText(snapshot, context),
-        };
-  if (!input.settings) return canonical;
-  const { templates: selected, language } = resolveMessageTemplates(input.settings, locale);
-
-  const values = offerVariables(snapshot, publicOfferUrl, language);
   if (input.channel === "whatsapp") {
+    if (!input.settings) return { channel: "whatsapp", text: renderWhatsAppText(snapshot, { publicOfferUrl, locale }) };
+    const { templates, language } = resolveMessageTemplates(input.settings, locale);
+    const copyLocale = languageFor(language);
+    const values = offerVariables(snapshot, publicOfferUrl, copyLocale);
     return {
       channel: "whatsapp",
-      text: ensureBoard(renderText(selected.whatsappBodyTemplate, values), snapshot, language, publicOfferUrl),
+      text: ensureBoard(renderText(templates.whatsappBodyTemplate, values), snapshot, copyLocale, publicOfferUrl),
     };
   }
+
+  const language = guestEmailLanguageFor(locale);
+  const selected = resolveGuestEmailTemplates(input.settings, language);
+  if (!selected) {
+    const context = { publicOfferUrl, locale: language, hotel: input.hotel };
+    return {
+      channel: "email",
+      subject: renderEmailSubject(snapshot, context),
+      text: renderEmailText(snapshot, context),
+      html: renderEmailHtml(snapshot, context),
+    };
+  }
+  const values = offerVariables(snapshot, publicOfferUrl, language);
   const subject = safeHeaderText(`${offerBoardLabel(snapshot, language)} · ${renderText(selected.emailSubjectTemplate, values)}`);
   const text = ensureBoard(renderText(selected.emailBodyTemplate, values), snapshot, language, publicOfferUrl);
+  const footer = renderHotelEmailFooter(input.hotel, language);
   return {
     channel: "email",
     subject,
-    text,
-    html: safeEmailHtml(subject, text, renderOfferBoardBadge(snapshot, language), language),
+    text: `${text}\n\n${footer.text}`,
+    html: safeEmailHtml(subject, text, renderOfferBoardBadge(snapshot, language), language, footer.html),
   };
 }
 
@@ -127,8 +128,7 @@ function ensureBoard(text: string, snapshot: OfferSnapshot, locale: string, url:
   return ensureOfferUrl(withChoices.includes(label) ? withChoices : `${label}\n\n${withChoices}`, url);
 }
 
-function safeEmailHtml(subject: string, text: string, board: string, locale: string): string {
-  const language = templateLanguageFor(locale) ?? languageFor(locale);
+function safeEmailHtml(subject: string, text: string, board: string, language: TemplateLanguage, footer: string): string {
   const safeBody = escapeHtml(text).replace(/\n/g, "<br>");
-  return `<!doctype html><html lang="${language}"><head><meta charset="utf-8"><meta name="robots" content="noindex,nofollow"></head><body style="margin:0;background:#f1f1f1;color:#202020;font-family:Poppins,Inter,Arial,sans-serif"><main style="max-width:600px;margin:0 auto;padding:32px 20px"><section style="background:#fff;border-radius:20px;padding:24px">${board}<h1 style="font-size:22px;line-height:28px">${escapeHtml(subject)}</h1><p style="font-size:16px;line-height:24px">${safeBody}</p></section></main></body></html>`;
+  return `<!doctype html><html lang="${language}"><head><meta charset="utf-8"><meta name="robots" content="noindex,nofollow"></head><body style="margin:0;background:#f1f1f1;color:#202020;font-family:Poppins,Inter,Arial,sans-serif"><main style="max-width:600px;margin:0 auto;padding:32px 20px"><section style="background:#fff;border-radius:20px;padding:24px">${board}<h1 style="font-size:22px;line-height:28px">${escapeHtml(subject)}</h1><p style="font-size:16px;line-height:24px">${safeBody}</p>${footer}</section></main></body></html>`;
 }

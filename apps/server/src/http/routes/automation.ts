@@ -3,7 +3,7 @@ import { supportedLanguage } from "@hotel/i18n";
 import type { FastifyInstance } from "fastify";
 import { DEMO_OFFER_PATH, demoOfferSnapshot, renderDemoOfferPage, renderPublicOfferPage, type OfferSnapshot } from "@hotel/templates";
 import { z } from "zod";
-import { dashboardQuerySchema, inquiryFormInputSchema, manualInquiryInputSchema, offerSettingsSchema, reservationOfferInputSchema, sendReservationOffersSchema } from "@hotel/contracts";
+import { dashboardQuerySchema, inquiryFormInputSchema, manualInquiryInputSchema, offerSettingsUpdateSchema, reservationOfferInputSchema, sendReservationOffersSchema, templateLanguageFor, templateLanguages } from "@hotel/contracts";
 
 import { AppError, errors } from "../../lib/errors.js";
 import type { AuthService } from "../../services/auth.js";
@@ -111,7 +111,7 @@ export async function registerAutomationRoutes(
 
   app.get("/proposal/test/:token", async (request, reply) => {
     const { token } = publicOfferParamsSchema.parse(request.params);
-    const snapshot = await automationService.testProposalPage(token);
+    const { snapshot, hotel } = await automationService.testProposalPage(token);
     const { option } = z.object({ option: previewOptionSchema(snapshot.options.length).optional() }).parse(request.query);
     const accepted = (request.query as { accepted?: unknown }).accepted === "1";
     const html = renderPublicOfferPage(snapshot as unknown as OfferSnapshot, {
@@ -119,6 +119,7 @@ export async function registerAutomationRoutes(
       state: accepted ? "accepted" : "active",
       acceptActionPath: `/proposal/test/${token}/accept`,
       testMode: true,
+      hotel,
       ...(option === undefined ? {} : { selectedOptionIndex: option }),
       ...(supportedLanguage((request.query as { lang?: string }).lang) ? { locale: supportedLanguage((request.query as { lang?: string }).lang)! } : {}),
     });
@@ -131,19 +132,23 @@ export async function registerAutomationRoutes(
 
   app.post("/proposal/test/:token/accept", async (request, reply) => {
     const { token } = publicOfferParamsSchema.parse(request.params);
-    const snapshot = await automationService.testProposalPage(token);
+    const { snapshot } = await automationService.testProposalPage(token);
     const { option } = z.object({ option: previewOptionSchema(snapshot.options.length).prefault(0) }).parse(request.body ?? {});
     return reply.redirect(`/proposal/test/${token}?accepted=1&option=${option}${supportedLanguage((request.body as { lang?: string } | undefined)?.lang) ? `&lang=${supportedLanguage((request.body as { lang?: string }).lang)}` : ""}`, 303);
   });
 
   app.get("/proposal/:token", async (request, reply) => {
     const { token } = publicOfferParamsSchema.parse(request.params);
-    const { offer, state, websiteUrl } = await automationService.proposalPage(token);
-    const html = renderPublicOfferPage(offer.snapshot as unknown as OfferSnapshot, {
+    const { offer, state, websiteUrl, hotel, guestLanguage, bookingFinalised } = await automationService.proposalPage(token);
+    const snapshot = offer.snapshot as unknown as OfferSnapshot;
+    const { lang } = request.query as { lang?: unknown };
+    const html = renderPublicOfferPage(snapshot, {
       ...(app.signalPageContext ? { monitoring: app.signalPageContext } : {}),
       state,
       websiteUrl,
-      ...(supportedLanguage((request.query as { lang?: string }).lang) ? { locale: supportedLanguage((request.query as { lang?: string }).lang)! } : {}),
+      hotel,
+      bookingFinalised,
+      locale: (typeof lang === "string" ? templateLanguageFor(lang) : undefined) ?? snapshot.guestSnapshot.language ?? guestLanguage,
       acceptActionPath: `/proposal/${token}/accept`,
       ...(offer.selectedOptionIndex === null ? {} : { selectedOptionIndex: offer.selectedOptionIndex }),
     });
@@ -157,13 +162,15 @@ export async function registerAutomationRoutes(
   app.post("/proposal/:token/accept", async (request, reply) => {
     const { token } = publicOfferParamsSchema.parse(request.params);
     const { option } = acceptOfferSchema.parse(request.body ?? {});
+    const requestedLanguage = (request.body as { lang?: unknown } | undefined)?.lang;
+    const language = typeof requestedLanguage === "string" ? templateLanguageFor(requestedLanguage) : undefined;
     try {
       await automationService.acceptProposal(token, option);
     } catch (error) {
       // A stale browser form should land on the same expired screen as the email link.
       if (!(error instanceof AppError) || error.statusCode !== 410) throw error;
     }
-    return reply.redirect(`/proposal/${token}${supportedLanguage((request.body as { lang?: string } | undefined)?.lang) ? `?lang=${supportedLanguage((request.body as { lang?: string }).lang)}` : ""}`, 303);
+    return reply.redirect(`/proposal/${token}${language ? `?lang=${language}` : ""}`, 303);
   });
 
   const authenticate = requireAuthentication(authService);
@@ -173,7 +180,7 @@ export async function registerAutomationRoutes(
   });
   app.put("/v1/offer-settings", { preHandler: authenticate }, async (request, reply) => {
     reply.header("Cache-Control", "private, no-store");
-    return { data: { settings: await automationService.saveOfferSettings(request.currentUser!.id, offerSettingsSchema.parse(request.body)) } };
+    return { data: { settings: await automationService.saveOfferSettings(request.currentUser!.id, offerSettingsUpdateSchema.parse(request.body)) } };
   });
   app.get("/v1/inquiries/:inquiryId/offer-editor", { preHandler: authenticate }, async (request, reply) => {
     const { inquiryId } = z.object({ inquiryId: z.uuid() }).parse(request.params);
@@ -225,7 +232,7 @@ export async function registerAutomationRoutes(
     const { inquiryId } = z.object({ inquiryId: z.uuid() }).parse(request.params);
     const key = z.string().trim().min(1).max(153).safeParse(request.headers["idempotency-key"]);
     if (!key.success) throw errors.idempotencyKeyRequired();
-    const { offerId, channel, language } = z.object({ offerId: z.uuid(), channel: z.enum(["email", "whatsapp"]), language: z.enum(["en", "it"]) }).parse(request.body);
+    const { offerId, channel, language } = z.object({ offerId: z.uuid(), channel: z.enum(["email", "whatsapp"]), language: z.enum(templateLanguages) }).parse(request.body);
     reply.header("Cache-Control", "private, no-store");
     return { data: await automationService.markManualOfferSent(request.currentUser!.id, inquiryId, key.data, offerId, channel, language) };
   });

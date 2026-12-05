@@ -1,4 +1,4 @@
-import { hotelSchema, inquirySchema, offerSettingsSchema, ratePeriodSchema, roomSchema, type OfferEditorData, type OfferQuote, type OfferSettings, type SendReservationOffersInput } from "@hotel/contracts";
+import { OFFER_VALIDITY_MS, hotelSchema, inquirySchema, offerSettingsSchema, proposalExpiresAt, ratePeriodSchema, roomSchema, type OfferEditorData, type OfferQuote, type OfferSettings, type SendReservationOffersInput } from "@hotel/contracts";
 import { buildOfferDraft, calculateOfferTotal } from "@hotel/domain";
 import { hasAcceptedOffer } from "../requests/status";
 import type { HotelRequest } from "./types";
@@ -25,6 +25,11 @@ export function saveDemoOfferSettings(value: OfferSettings): OfferSettings {
   settings = offerSettingsSchema.parse(value);
   return getDemoOfferSettings();
 }
+
+export function newDemoProposalExpiry(): string {
+  return proposalExpiresAt(new Date(), settings.proposalDeadlineHours).toISOString();
+}
+
 type RequestStay = Pick<HotelRequest, "id" | "guestName" | "checkIn" | "checkOut" | "occupancy" | "mealPlan">;
 function draftFor(request: RequestStay, choice?: SendReservationOffersInput["offers"][number]) {
   return buildOfferDraft({ hotel, rooms: choice ? rooms.filter(({ id }) => id === choice.roomId) : rooms, ratePeriods: rates,
@@ -60,7 +65,7 @@ export function prefillDemoOffers(request: HotelRequest): HotelRequest {
   if (request.offers !== undefined || request.totalCents <= 0 || request.attentionReason === "manual_review") return request;
   const room = rooms.find(({ name }) => name === request.roomLabel) ?? rooms[0]!;
   const offerId = `00000000-0000-4000-9000-${request.reservationNumber.padStart(12, "0")}`;
-  const expiresAt = request.offerExpiresAt ?? new Date(Date.now() + 7 * 86400000).toISOString();
+  const expiresAt = request.offerExpiresAt ?? new Date(Date.now() + OFFER_VALIDITY_MS).toISOString();
   request.currentOfferId = offerId;
   request.offers = [{ id: `${offerId}:0`, roomId: room.id, roomName: room.name, planCode: "standard", planName: "Flexible rate",
     checkIn: request.checkIn, checkOut: request.checkOut, occupancy: request.occupancy, mealPlan: request.mealPlan, currency: "EUR",

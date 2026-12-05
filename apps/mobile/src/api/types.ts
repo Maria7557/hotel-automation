@@ -2,7 +2,7 @@ export type RequestStatus = "payment" | "completed" | "booked" | "attention" | "
 export type { DashboardQuery, DashboardPagination } from "@hotel/contracts";
 export type { ClientFilters, ClientFilterOptions } from "@hotel/contracts";
 export type { ManualInquiryInput, ManualInquiryResult, ManualRequestSource } from "@hotel/contracts";
-import type { ReceivedEnquiryDetails, ManualRequestSource, MessageTemplateSettings, ReservationOffer } from "@hotel/contracts";
+import type { ReceivedEnquiryDetails, ManualRequestSource, MessageTemplateSettings, ReservationOffer, TemplateLanguage } from "@hotel/contracts";
 export type { MessageTemplates } from "@hotel/contracts";
 
 export type DeliverySummary = {
@@ -14,7 +14,7 @@ export type DeliverySummary = {
   processedAt?: string | null;
 };
 
-export type OfferShareMessage = { offerId: string; offers: ReservationOffer[]; proposalUrl: string } & (
+export type OfferShareMessage = { offerId: string; offers: ReservationOffer[]; proposalUrl: string; language: TemplateLanguage } & (
   | { channel: "email"; subject: string; text: string }
   | { channel: "whatsapp"; text: string }
 );
@@ -71,6 +71,7 @@ export type HotelProfile = {
   id?: string;
   name: string;
   city: string;
+  address: string;
   countryCode: string;
   email: string;
   currency: string;

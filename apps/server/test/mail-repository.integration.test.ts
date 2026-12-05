@@ -43,7 +43,7 @@ describe.skipIf(!databaseUrl)("mail repository PostgreSQL integration", () => {
   }
   async function claim(hotelId: string) {
     await core.db.insert(deliveries).values({ hotelId, kind: "offer", channel: "email", state: "scheduled", recipient: "synthetic@example.com", payload: {}, idempotencyKey: randomUUID(), nextAttemptAt: new Date(0) });
-    return repositories.deliveryWorker.claimNextOfferDelivery(new Date());
+    return repositories.deliveryWorker.claimNextDelivery(new Date());
   }
 
   it("selects the connected account even when another provider was inserted first", async () => {

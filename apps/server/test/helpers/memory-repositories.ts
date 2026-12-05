@@ -1,14 +1,15 @@
 import { isMailConnection, selectMailConnection } from "../../src/repositories/mail-selection.js";
 import { randomUUID } from "node:crypto";
 import { dashboardIncludesRequest } from "@hotel/contracts";
-import type { DashboardQuery, OfferSettings } from "@hotel/contracts";
+import { offerSettingsSchema, type DashboardQuery, type OfferSettings, type OfferSettingsUpdate } from "@hotel/contracts";
 import { AUTOMATIC_SENDING_TIMEOUT_MS } from "@hotel/contracts";
+import { INQUIRY_CONFIRMATION_KIND } from "../../src/repositories/types.js";
 
 import type {
   AuthRepository,
   AutomationRepository,
   ChannelRepository,
-  ClaimedOfferDelivery,
+  ClaimedDelivery,
   ConnectionKind,
   ConnectionRecord,
   DashboardFacts,
@@ -29,6 +30,7 @@ import type {
   ManualOfferSentCreate,
   NotificationPreferences,
   NotificationRepository,
+  OfferPageRecord,
   OfferRecord,
   ReservationOffersCreate,
   PlatformAdminRepository,
@@ -178,6 +180,10 @@ class MemoryHotelRepository implements HotelRepository {
   readonly hotels = new Map<string, HotelProfile>();
   readonly memberships = new Map<string, string>();
 
+  async findById(hotelId: string): Promise<HotelProfile | null> {
+    return this.hotels.get(hotelId) ?? null;
+  }
+
   async createForUser(userId: string, input: HotelCreate): Promise<HotelProfile> {
     if (this.memberships.has(userId)) {
       const error = new Error("membership conflict");
@@ -191,6 +197,7 @@ class MemoryHotelRepository implements HotelRepository {
       allowedOrigins: [],
       widgetCss: "",
       ...input,
+      address: input.address ?? null,
       createdAt: now,
       updatedAt: now,
     };
@@ -253,16 +260,12 @@ class MemoryAutomationRepository implements AutomationRepository {
     return null;
   }
 
-  async saveOfferSettingsForUser(userId: string, settings: OfferSettings): Promise<OfferSettings | null> {
+  async saveOfferSettingsForUser(userId: string, settings: OfferSettingsUpdate): Promise<OfferSettings | null> {
     const hotel = await this.hotels.findForUser(userId);
     if (!hotel) return null;
-    this.offerSettings.set(hotel.id, settings);
-    return settings;
-  }
-
-  async findPublicHotelWebsite(hotelId: string): Promise<string | null> {
-    const hotel = this.hotels.hotels.get(hotelId);
-    return hotel?.website || hotel?.allowedOrigins[0] || null;
+    const saved = offerSettingsSchema.parse({ ...this.offerSettings.get(hotel.id), ...settings });
+    this.offerSettings.set(hotel.id, saved);
+    return saved;
   }
 
   async listCatalogForHotel(hotelId: string) {
@@ -315,6 +318,19 @@ class MemoryAutomationRepository implements AutomationRepository {
 
   async findOfferByTokenHash(tokenHash: string): Promise<OfferRecord | null> {
     return [...this.offers.values()].find(({ publicTokenHash }) => publicTokenHash === tokenHash) ?? null;
+  }
+
+  async findOfferPageByTokenHash(tokenHash: string): Promise<OfferPageRecord | null> {
+    const offer = await this.findOfferByTokenHash(tokenHash);
+    if (!offer) return null;
+    const inquiry = this.inquiries.get(offer.inquiryId);
+    if (!inquiry || inquiry.hotelId !== offer.hotelId) return null;
+    return {
+      offer,
+      hotel: await this.hotels.findById(offer.hotelId),
+      guestLanguage: inquiry.locale,
+      bookingFinalised: inquiry.currentOfferId === offer.id && inquiry.bookingFinalisedAt !== null,
+    };
   }
 
   async replaceReservationOffers(input: ReservationOffersCreate): Promise<{ replayed: boolean } | null> {
@@ -1000,25 +1016,29 @@ class MemoryDeliveryWorkerRepository implements DeliveryWorkerRepository {
     private readonly channels: MemoryChannelRepository,
   ) {}
 
-  async claimNextOfferDelivery(now: Date): Promise<ClaimedOfferDelivery | null> {
+  async claimNextDelivery(now: Date): Promise<ClaimedDelivery | null> {
     const candidate = [...this.automation.deliveries.values()]
       .filter(
         (delivery) =>
-          delivery.kind === "offer" &&
           delivery.state === "scheduled" &&
+          delivery.nextAttemptAt <= now &&
+          (delivery.kind === INQUIRY_CONFIRMATION_KIND && delivery.channel === "email" ||
+          delivery.kind === "offer" && (delivery.channel === "email" || delivery.channel === "whatsapp") &&
           ![...this.automation.deliveries.values()].some((manual) => manual.hotelId === delivery.hotelId
             && manual.offerVersionId === delivery.offerVersionId && manual.channel === delivery.channel
-            && manual.payload.source === "manual" && (manual.state === "provider_accepted" || manual.state === "delivered")) &&
-          delivery.nextAttemptAt <= now &&
-          (delivery.channel === "email" || delivery.channel === "whatsapp"),
+            && manual.payload.source === "manual" && (manual.state === "provider_accepted" || manual.state === "delivered"))),
       )
       .sort(
         (left, right) =>
           left.nextAttemptAt.getTime() - right.nextAttemptAt.getTime() ||
-          left.createdAt.getTime() - right.createdAt.getTime(),
+          left.createdAt.getTime() - right.createdAt.getTime() ||
+          Number(right.kind === INQUIRY_CONFIRMATION_KIND) - Number(left.kind === INQUIRY_CONFIRMATION_KIND),
       )[0];
     if (!candidate) return null;
     const claimed = { ...candidate, state: "processing" as const, updatedAt: now };
+    const inquiry = claimed.kind === INQUIRY_CONFIRMATION_KIND && claimed.inquiryId
+      ? this.automation.inquiries.get(claimed.inquiryId)
+      : undefined;
     this.automation.deliveries.set(claimed.id, claimed);
     const hotel = this.hotels.hotels.get(claimed.hotelId) ?? null;
     const connection = claimed.channel === "email"
@@ -1026,6 +1046,7 @@ class MemoryDeliveryWorkerRepository implements DeliveryWorkerRepository {
       : this.channels.connections.get(`${claimed.hotelId}:waha`) ?? null;
     return {
       delivery: claimed,
+      inquiry: inquiry?.hotelId === claimed.hotelId ? inquiry : null,
       offer: claimed.offerVersionId
         ? (this.automation.offers.get(claimed.offerVersionId) ?? null)
         : null,
