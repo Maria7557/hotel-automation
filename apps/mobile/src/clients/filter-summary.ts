@@ -1,11 +1,13 @@
 import { locale as uiLocale, t, locale } from "../i18n";
 import type { ClientFilters, ClientFilterOptions } from "../api/types";
+import { requestStatusLabels } from "../requests/status";
 
 export const statusOptions = [
   { value: "new", label: "New request" },
   { value: "waiting", label: "Waiting for reply" },
   { value: "payment", label: "Payment link needed" },
   { value: "completed", label: "Waiting for client" },
+  { value: "booked", label: requestStatusLabels.booked },
   { value: "attention", label: "Needs attention" },
 ];
 export const boardOptions = [

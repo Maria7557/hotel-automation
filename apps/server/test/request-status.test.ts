@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { deliverySendingLabel, requestAppearance, requestLabel, requestSendingDetails } from "../../mobile/src/requests/status.js";
+import { requestWait } from "../../mobile/src/requests/presentation.js";
 import type { DeliverySummary } from "../../mobile/src/api/types.js";
 import { AUTOMATIC_SENDING_TIMEOUT_REASON } from "@hotel/contracts";
 
@@ -9,6 +10,13 @@ describe("responsibility-based reservation status groups", () => {
   it("keeps waiting for the client in the done group after our work is complete", () => {
     expect(requestAppearance({ ...channels, status: "completed" }).group).toBe("done");
     expect(requestLabel("completed")).toBe("Waiting for client");
+  });
+  it("gives a finalised booking its own status and removes the wait indicator", () => {
+    const booked = requestAppearance({ ...channels, status: "booked" });
+    expect(booked.group).toBe("done");
+    expect(booked.color).not.toBe(requestAppearance({ ...channels, status: "completed" }).color);
+    expect(requestLabel("booked")).toBe("Booking finalised");
+    expect(requestWait({ status: "booked", receivedAt: "2027-01-01T00:00:00Z" })).toBeNull();
   });
   it("separates an unanswered offer from the done group", () => {
     const awaitingReply = requestAppearance({ ...channels, status: "waiting" });

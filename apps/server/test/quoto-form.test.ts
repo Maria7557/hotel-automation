@@ -1,3 +1,4 @@
+import { runInNewContext } from "node:vm";
 import type { FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
@@ -32,12 +33,12 @@ describe("website multipart enquiries", () => {
 
   afterEach(async () => { await app.close(); });
 
-  async function submit(fields: Record<string, string>, headers: Record<string, string> = {}, extraPart?: (form: FormData) => void) {
+  async function submit(fields: Record<string, string>, headers: Record<string, string> = {}, extraPart?: (form: FormData) => void, endpoint = url) {
     const form = new FormData();
     for (const [name, value] of Object.entries(fields)) form.append(name, value);
     extraPart?.(form);
     const encoded = new Response(form);
-    return app.inject({ method: "POST", url, headers: { origin, "content-type": encoded.headers.get("content-type")!, ...headers },
+    return app.inject({ method: "POST", url: endpoint, headers: { origin, "content-type": encoded.headers.get("content-type")!, ...headers },
       payload: Buffer.from(await encoded.arrayBuffer()) });
   }
 
@@ -70,6 +71,93 @@ describe("website multipart enquiries", () => {
         consents: { privacy: true, marketing: false },
       },
     });
+  });
+
+  it("returns the original browser confirmation POST with the Ospio reservation number", async () => {
+    const navigation = { "sec-fetch-mode": "navigate", accept: "text/html,application/xhtml+xml" };
+    const fields = { ...capturedFields, urlback: `${origin}/en/rooms/?res=stale&campaign=summer` };
+    const sent = await submit(fields, navigation);
+    expect(sent.statusCode, sent.body).toBe(200);
+    expect(sent.headers["content-type"]).toContain("text/html");
+    expect(sent.headers["content-security-policy"]).toContain(`form-action ${origin}`);
+    const [enquiry] = repositories.automation.inquiries.values();
+    const number = enquiry!.reservationNumber;
+    const encoded = Buffer.from(number).toString("base64");
+    expect(sent.body).toContain(`<form id="confirmation" action="${origin}/en/rooms/?res=sent&amp;TnVtZXJvUHJlbm90YXppb25l=${encoded}&amp;campaign=summer" method="post">`);
+    expect(sent.body).toContain(`name="NumeroPrenotazione" value="${number}"`);
+    expect(sent.body).toContain('name="idsito" value="9000"');
+    expect(sent.body).not.toContain(capturedFields.email);
+
+    const replay = await submit(fields, { accept: navigation.accept });
+    expect(replay.statusCode).toBe(200);
+    expect(replay.body).toContain(`name="NumeroPrenotazione" value="${number}"`);
+    expect(repositories.automation.inquiries.size).toBe(1);
+    const json = await submit(fields, { "sec-fetch-mode": "cors", accept: "application/json" });
+    expect(json.json().data).toMatchObject({ reservationNumber: number, replayed: true });
+  });
+
+  it("allows a confirmation only on the submitting company's configured website", async () => {
+    for (const address of ["https://other.example/en/rooms/", `https://guest@${new URL(origin).host}/en/rooms/`, "javascript:alert(1)", ""]) {
+      const response = await submit({ ...capturedFields, urlback: address }, { "sec-fetch-mode": "navigate" });
+      expect(response.statusCode).toBe(400);
+      expect(response.json().error.code).toBe("INVALID_FORM_RETURN_URL");
+    }
+    expect(repositories.automation.inquiries.size).toBe(0);
+  });
+
+  it("routes by the company key in the URL and validates that company's allowlist", async () => {
+    const account = await app.inject({ method: "POST", url: "/v1/auth/register", payload: { email: "second-owner@example.test", password: "a-strong-test-password" } });
+    const secondAuthorization = `Bearer ${account.json().data.accessToken}`;
+    const created = await app.inject({ method: "POST", url: "/v1/hotel", headers: { authorization: secondAuthorization }, payload: { name: "Another hotel", city: "Milano" } });
+    const { id, publicKey } = created.json().data.hotel;
+    const otherOrigin = "https://other.example";
+    const otherEndpoint = `/v1/public/hotels/${publicKey}/inquiries`;
+    await app.inject({ method: "PUT", url: "/v1/hotel/intake-settings", headers: { authorization: secondAuthorization }, payload: { allowedOrigins: [otherOrigin] } });
+
+    const fields = { ...capturedFields, hotel: "Another hotel", idsito: id, id_sito: id };
+    const denied = await submit(fields, {}, undefined, otherEndpoint);
+    expect(denied.statusCode).toBe(403);
+    const accepted = await submit(fields);
+    expect(accepted.statusCode).toBe(202);
+    const { inquiryId } = accepted.json().data;
+    expect(repositories.automation.inquiries.get(inquiryId)?.hotelId).not.toBe(id);
+    const path = `/v1/inquiries/${inquiryId}`;
+    expect((await app.inject({ method: "GET", url: path, headers: { authorization } })).statusCode).toBe(200);
+    expect((await app.inject({ method: "GET", url: path, headers: { authorization: secondAuthorization } })).statusCode).toBe(404);
+    const second = await submit(fields, { origin: otherOrigin }, undefined, otherEndpoint);
+    expect(second.statusCode).toBe(202);
+    expect(repositories.automation.inquiries.get(second.json().data.inquiryId)?.hotelId).toBe(id);
+  });
+
+  it("connects a Quoto form created after the website connection script loads", async () => {
+    const embed = await app.inject({ method: "GET", url: "/embed.js" });
+    const publicKey = url.split("/").at(-2);
+    const attributes = new Map([["action", "https://legacy.example/send"], ["method", "GET"]]);
+    const form = {
+      tagName: "FORM", action: { name: "action", value: "send" },
+      setAttribute: (name: string, value: string) => attributes.set(name, value),
+      querySelector: () => ({ value: `${origin}/en/rooms/` }),
+    };
+    let activeForm: typeof form | undefined;
+    let onMutation = () => {};
+    let disconnected = false;
+    runInNewContext(embed.body, {
+      URL, location: { origin, pathname: "/en/rooms/" },
+      document: {
+        currentScript: { src: "https://api.example/embed.js", dataset: { publicKey, mode: "multipart", form: "#form_quoto" } },
+        querySelector: (selector: string) => selector === "#form_quoto" ? activeForm : undefined, documentElement: {},
+      },
+      MutationObserver: class {
+        constructor(callback: () => void) { onMutation = callback; }
+        observe() {}
+        disconnect() { disconnected = true; }
+      },
+    });
+    activeForm = form;
+    onMutation();
+    expect(Object.fromEntries(attributes)).toEqual({ action: `https://api.example${url}`, method: "post", enctype: "multipart/form-data" });
+    expect(form.action.value).toBe("send");
+    expect(disconnected).toBe(true);
   });
 
   it("normalizes an explicit international number and lets a single supported room use ordinary pricing", async () => {

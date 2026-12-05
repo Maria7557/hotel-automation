@@ -169,6 +169,7 @@ export type InquiryRecord = {
   attentionReason: InquiryAttentionReason | null;
   currentOfferId: string | null;
   closedAt: Date | null;
+  bookingFinalisedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -280,6 +281,7 @@ export interface AutomationRepository {
   acceptOfferByTokenHash(tokenHash: string, now: Date, selectedOptionIndex: number): Promise<OfferRecord | null>;
   recordManualOfferSentForUser(input: ManualOfferSentCreate): Promise<DeliveryRecord | null>;
   markPaymentLinkSentForUser(userId: string, inquiryId: string, now: Date): Promise<InquiryRecord | null>;
+  finaliseBookingForUser(userId: string, inquiryId: string, now: Date): Promise<InquiryRecord | null>;
   dashboardFactsForUser(userId: string, inquiryIds?: string[]): Promise<DashboardFacts | null>;
   dashboardPageForUser(userId: string, query: DashboardQuery): Promise<DashboardPageFacts | null>;
 }

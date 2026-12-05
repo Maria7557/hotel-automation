@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { AUTOMATIC_SENDING_TIMEOUT_MS, AUTOMATIC_SENDING_TIMEOUT_REASON, receivedEnquiryDetailsSchema, enquiryNeedsReview, type ReceivedEnquiryDetails } from "@hotel/contracts";
-import { DEFAULT_GUEST_LANGUAGE, OFFER_VALIDITY_MS, manualRequestSourceSchema, mealPlanSchema, occupancySchema, offerSettingsSchema, offerExtraLineSchema, type DashboardQuery, type InquiryFormInput, type ManualInquiryInput, type MealPlan, type OfferEditorData, type OfferSettings, type ReservationOffer, type SendReservationOffersInput } from "@hotel/contracts";
+import { DEFAULT_GUEST_LANGUAGE, OFFER_VALIDITY_MS, manualRequestSourceSchema, mealPlanSchema, occupancySchema, offerSettingsSchema, offerExtraLineSchema, offerNightSchema, type DashboardQuery, type InquiryFormInput, type ManualInquiryInput, type MealPlan, type OfferEditorData, type OfferSettings, type ReservationOffer, type SendReservationOffersInput } from "@hotel/contracts";
+import { z } from "zod";
 
 import { buildOfferDraft } from "@hotel/domain";
 import { observe } from "@hotel/monitoring";
@@ -105,6 +106,7 @@ export class AutomationService {
       attentionReason: sendOffer ? null : "manual_review",
       currentOfferId: null,
       closedAt: null,
+      bookingFinalisedAt: null,
       createdAt: now,
       updatedAt: now,
     };
@@ -395,6 +397,12 @@ export class AutomationService {
     return { inquiryId: inquiry.id, reservationNumber: inquiry.reservationNumber, paymentLinkSentAt: inquiry.closedAt?.toISOString() ?? null };
   }
 
+  async finaliseBooking(userId: string, inquiryId: string) {
+    const inquiry = await this.repository.finaliseBookingForUser(userId, inquiryId, new Date());
+    if (!inquiry) throw errors.bookingUnavailable();
+    return { inquiry: await this.request(userId, inquiryId) };
+  }
+
   async markManualOfferSent(userId: string, inquiryId: string, idempotencyKey: string, offerId: string, channel: "email" | "whatsapp", language: "en" | "it") {
     const delivery = await this.repository.recordManualOfferSentForUser({
       userId, inquiryId, idempotencyKey, offerId, channel, language, now: new Date(),
@@ -490,23 +498,17 @@ export class AutomationService {
       const processingDeadlineAt = new Date((latest?.createdAt ?? inquiry.createdAt).getTime() + AUTOMATIC_SENDING_TIMEOUT_MS);
       const offerUnavailable = latest && (latest.state === "expired" || latest.state === "revoked" || latest.expiresAt <= now);
       const offerWasSent = latest && deliveries.some(({ state }) => ["provider_accepted", "delivered"].includes(state));
-      const waitingForSending = !inquiry.closedAt && !latest?.acceptedAt && !inquiry.attentionReason && !offerUnavailable && !offerWasSent;
+      const waitingForSending = !inquiry.bookingFinalisedAt && !inquiry.closedAt && !latest?.acceptedAt && !inquiry.attentionReason && !offerUnavailable && !offerWasSent;
       const sendingTimedOut = waitingForSending && processingDeadlineAt <= now;
       const sentAt = deliveries
         .filter(({ state }) => state === "provider_accepted" || state === "delivered")
         .map((delivery) => delivery.processedAt ?? delivery.createdAt)
         .sort((left, right) => left.getTime() - right.getTime())[0];
-      const workflowState = inquiry.closedAt
-        ? "payment_link_sent"
-        : latest?.acceptedAt
-          ? "requires_confirmation"
-          : inquiry.attentionReason
-            ? "needs_attention"
-            : offerUnavailable
-              ? "needs_attention"
-              : offerWasSent
-                ? "offer_sent"
-                : sendingTimedOut ? "needs_attention" : "new";
+      const workflowState = inquiry.bookingFinalisedAt ? "booking_finalised"
+        : inquiry.closedAt ? "payment_link_sent"
+        : latest?.acceptedAt ? "requires_confirmation"
+        : inquiry.attentionReason || offerUnavailable || sendingTimedOut ? "needs_attention"
+        : offerWasSent ? "offer_sent" : "new";
       return {
         id: inquiry.id,
         reservationNumber: inquiry.reservationNumber,
@@ -539,6 +541,7 @@ export class AutomationService {
         offerSentAt: sentAt?.toISOString() ?? null,
         acceptedAt: latest?.acceptedAt?.toISOString() ?? null,
         paymentLinkSentAt: inquiry.closedAt?.toISOString() ?? null,
+        bookingFinalisedAt: inquiry.bookingFinalisedAt?.toISOString() ?? null,
         createdAt: inquiry.createdAt.toISOString(),
       };
     });
@@ -617,7 +620,7 @@ export class AutomationService {
       checkIn: sample.checkIn, checkOut: sample.checkOut,
       occupancy: { adults: sample.adults, childAges: [] }, source: { test: true }, note: "",
       mealPlan: sample.mealPlan,
-      attentionReason: null, currentOfferId: null, closedAt: null, createdAt: now, updatedAt: now,
+      attentionReason: null, currentOfferId: null, closedAt: null, bookingFinalisedAt: null, createdAt: now, updatedAt: now,
     };
     const result = buildOfferDraft({
       hotel: toDomainHotel(hotel),
@@ -659,6 +662,8 @@ export class AutomationService {
   }
 }
 
+const offerNightsSchema = z.array(offerNightSchema);
+
 function reservationOffers(offer: OfferRecord, now: Date): ReservationOffer[] {
   if (!Array.isArray(offer.snapshot.options)) return [];
   const guest = isRecord(offer.snapshot.guestSnapshot) ? offer.snapshot.guestSnapshot : {};
@@ -668,6 +673,7 @@ function reservationOffers(offer: OfferRecord, now: Date): ReservationOffer[] {
     const status = offer.state === "accepted" && offer.selectedOptionIndex === index ? "accepted" as const
       : offer.state === "active" && !offer.revokedAt && offer.expiresAt > now ? "available" as const : "expired" as const;
     const occupancy = occupancySchema.safeParse(option.occupancy ?? guest.occupancy);
+    const nights = offerNightsSchema.safeParse(option.nights);
     const extras = Array.isArray(option.extras) ? option.extras.flatMap((extra) => {
       const parsed = offerExtraLineSchema.safeParse(extra);
       return parsed.success ? [parsed.data] : [];
@@ -680,6 +686,7 @@ function reservationOffers(offer: OfferRecord, now: Date): ReservationOffer[] {
       ...(occupancy.success ? { occupancy: occupancy.data } : {}),
       description: typeof option.description === "string" ? option.description : "",
       pricingSource: option.pricingSource === "rates" || (Array.isArray(option.nights) && option.nights.length > 0) ? "rates" as const : "staff" as const,
+      ...(nights.success ? { nights: nights.data } : {}),
       accommodationCents: typeof option.accommodationCents === "number" ? option.accommodationCents : option.totalCents,
       extras, discountPercent: typeof option.discountPercent === "number" ? option.discountPercent : 0,
       discountCents: typeof option.discountCents === "number" ? option.discountCents : 0,

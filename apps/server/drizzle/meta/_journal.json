@@ -127,6 +127,13 @@
       "when": 1794516852401,
       "tag": "0017_widget_css",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796420869174,
+      "tag": "0018_booking_finalised",
+      "breakpoints": true
     }
   ]
 }

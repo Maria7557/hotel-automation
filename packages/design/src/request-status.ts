@@ -10,5 +10,6 @@ export const requestStatusAppearance = {
   reviewNeeded: { group: "action", color: "#A82363", backgroundColor: "#FCE8F1" },
   newRequest: { group: "action", color: "#D97706", backgroundColor: "#FFFFFF", textColor: "#4A4A4A" },
   ourWorkDone: { group: "done", color: "#217A55", backgroundColor: "#E5F6EE" },
+  bookingFinalised: { group: "done", color: "#086B73", backgroundColor: "#DCF4F3" },
   waitingForReply: { group: "reply", color: "#FFB000", backgroundColor: "#FFF3CC", textColor: "#202020" },
 } as const satisfies Record<string, StatusAppearance>;

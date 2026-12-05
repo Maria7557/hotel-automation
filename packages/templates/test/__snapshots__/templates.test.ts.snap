@@ -18,8 +18,7 @@ exports[`message renderers > renders stable Italian email and WhatsApp output 1`
           <p style="margin:0 0 8px"><strong>Ospiti:</strong> 2 adulti, 1 bambino</p>
           <p style="margin:0"><strong>Totale soggiorno:</strong> 220,00 €</p>
         </div>
-        <p style="font-size:14px;line-height:24px;white-space:pre-line">1. Camera Doppia · Tariffa flessibile · 220,00 €
-2. Junior Suite · Camera e colazione · 280,00 €</p>
+        <p style="font-size:14px;line-height:24px">1. Camera Doppia · Tariffa flessibile · 220,00 €<br>Dettaglio del prezzo<br>Camera: 200,00 € (100,00 € a notte × 2 notti)<br>Bambini aggiuntivi: 20,00 € (10,00 € a notte × 2 notti)<br><br>2. Junior Suite · Camera e colazione · 280,00 €<br>Dettaglio del prezzo<br>Camera: 280,00 € (140,00 € a notte × 2 notti)</p>
         <p style="margin:24px 0"><a href="https://offers.example.com/o/opaque-token" style="display:inline-block;padding:16px 24px;border-radius:12px;background:#1769ff;color:#ffffff;text-decoration:none;font-size:14px;font-weight:600">Vedi la proposta</a></p>
         <p style="margin:0;color:#4a4a4a;font-size:14px;line-height:20px">Saremo lieti di accoglierla.<br>Hotel Sole</p>
       </td></tr>
@@ -35,7 +34,13 @@ Soggiorno: 10 gennaio 2027 – 12 gennaio 2027
 Ospiti: 2 adulti, 1 bambino
 Totale soggiorno: 220,00 €
 1. Camera Doppia · Tariffa flessibile · 220,00 €
+Dettaglio del prezzo
+Camera: 200,00 € (100,00 € a notte × 2 notti)
+Bambini aggiuntivi: 20,00 € (10,00 € a notte × 2 notti)
+
 2. Junior Suite · Camera e colazione · 280,00 €
+Dettaglio del prezzo
+Camera: 280,00 € (140,00 € a notte × 2 notti)
 
 Vedi la proposta: https://offers.example.com/o/opaque-token
 
@@ -47,7 +52,13 @@ BB · Camera e colazione
 Soggiorno: 10 gennaio 2027 – 12 gennaio 2027
 Totale soggiorno: 220,00 €
 1. Camera Doppia · Tariffa flessibile · 220,00 €
+Dettaglio del prezzo
+Camera: 200,00 € (100,00 € a notte × 2 notti)
+Bambini aggiuntivi: 20,00 € (10,00 € a notte × 2 notti)
+
 2. Junior Suite · Camera e colazione · 280,00 €
+Dettaglio del prezzo
+Camera: 280,00 € (140,00 € a notte × 2 notti)
 https://offers.example.com/o/opaque-token
 Hotel Sole",
 }
@@ -129,7 +140,7 @@ exports[`public offer page > renders a stable mobile-first active page 1`] = `
           <strong class="room-name">Camera Doppia</strong>
           <span class="description">Camera luminosa con vista sul cortile.</span>
           <span class="room-facts"><span>Fino a 3 ospiti</span><span>Letto queen size × 1</span></span><span class="amenities" aria-label="Servizi in camera"><span>Wi-Fi</span><span>Aria condizionata</span></span>
-          <span class="plan">Tariffa flessibile</span>
+          <span class="plan">Tariffa flessibile</span><span class="offer-details"><span>Dettaglio del prezzo</span><span>Camera: 200,00 € (100,00 € a notte × 2 notti)</span><span>Bambini aggiuntivi: 20,00 € (10,00 € a notte × 2 notti)</span></span>
           <span class="plan">Attiva</span>
           <span class="description">Inviata, non ancora accettata</span>
           <span class="price"><small>Totale soggiorno</small>220,00 €</span>
@@ -178,7 +189,7 @@ exports[`public offer page > renders a stable mobile-first active page 1`] = `
           <strong class="room-name">Junior Suite</strong>
           <span class="description">Più spazio per il soggiorno.</span>
           <span class="room-facts"><span>Fino a 4 ospiti</span><span>Letto king size × 1</span><span>Divano letto × 1</span></span><span class="amenities" aria-label="Servizi in camera"><span>Wi-Fi</span><span>Minibar</span><span>Balcone</span></span>
-          <span class="plan">Camera e colazione</span>
+          <span class="plan">Camera e colazione</span><span class="offer-details"><span>Dettaglio del prezzo</span><span>Camera: 280,00 € (140,00 € a notte × 2 notti)</span></span>
           <span class="plan">Attiva</span>
           <span class="description">Inviata, non ancora accettata</span>
           <span class="price"><small>Totale soggiorno</small>280,00 €</span>

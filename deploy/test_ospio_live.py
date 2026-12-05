@@ -57,15 +57,16 @@ class LiveReleaseTest(unittest.TestCase):
         entries = json.loads((db / "meta/_journal.json").read_text())["entries"]
         history = [(str(e["when"]), sha256(db / (e["tag"] + ".sql"))) for e in entries]
         self.assertEqual(migration_sql(root, history), "")
-        plan = migration_sql(root, history[:-2])
         approved = json.loads((root / "deploy/approved-migrations.json").read_text())["migrations"]
+        first_approved = next(index for index, entry in enumerate(entries) if entry["tag"] in approved)
+        plan = migration_sql(root, history[:first_approved])
         for digest in (entry["sha256"] for entry in approved.values()):
             self.assertIn(digest, plan)
         self.assertIn('ADD COLUMN "widget_css"', plan)
         with self.assertRaisesRegex(ValueError, "history differs"):
             migration_sql(root, [(history[0][0], "0" * 64)])
         with self.assertRaisesRegex(ValueError, "Unreviewed"):
-            migration_sql(root, history[:-3])
+            migration_sql(root, history[:first_approved - 1])
 
     def test_new_reviewed_migration_needs_no_installed_helper_edit(self):
         original = Path(__file__).resolve().parents[1]
@@ -77,7 +78,8 @@ class LiveReleaseTest(unittest.TestCase):
             approval = json.loads((original / "deploy/approved-migrations.json").read_text())
             journal = json.loads((directory / "meta/_journal.json").read_text())
             history = [(str(e["when"]), sha256(directory / (e["tag"] + ".sql"))) for e in journal["entries"]]
-            tag, contents = "0018_team_fixture", b'ALTER TABLE "hotels" ADD COLUMN "fixture" text;'
+            tag = f"{len(journal['entries']):04d}_team_fixture"
+            contents = b'ALTER TABLE "hotels" ADD COLUMN "fixture" text;'
             when = journal["entries"][-1]["when"] + 1
             journal["entries"].append({"tag": tag, "when": when})
             (directory / (tag + ".sql")).write_bytes(contents)

@@ -1,6 +1,9 @@
+import { randomBytes } from "node:crypto";
 import { DEFAULT_GUEST_LANGUAGE, enquiryDateRangeSchema, enquiryDetailsSchema, enquiryRoomSchema, requestedMealPlanSchema, templateLanguageFor, type MealPlan } from "@hotel/contracts";
+import { resolveLanguage, translate } from "@hotel/i18n";
+import { escapeHtml } from "@hotel/templates";
 import { z } from "zod";
-import { AppError } from "../lib/errors.js";
+import { AppError, errors } from "../lib/errors.js";
 import { clientIdentity } from "../services/client-identity.js";
 import type { PublicInquiryInput } from "../services/automation.js";
 
@@ -12,7 +15,7 @@ const boardCodes: ReadonlyMap<string, MealPlan> = new Map([
 
 const textFields = new Set([
   "nome", "cognome", "email", "telefono", "language", "lang_dizionario", "messaggio", "consenso",
-  "data_arrivo", "data_partenza", "DataArrivo", "DataPartenza",
+  "data_arrivo", "data_partenza", "DataArrivo", "DataPartenza", "urlback", "idsito", "id_sito",
 ]);
 const roomField = /^(?:TipoSoggiorno|NumAdulti|NumBambini|EtaB([1-9]\d?))_([1-9]\d?)$/;
 const count = z.string().regex(/^\d{1,2}$/, "Enter a valid guest count.").transform(Number);
@@ -40,7 +43,7 @@ function invalidForm(message: string) {
   return new AppError(400, "INVALID_MULTIPART_FORM", message);
 }
 
-export async function readQuotoForm(body: Buffer, contentType: string): Promise<PublicInquiryInput> {
+export async function readQuotoForm(body: Buffer, contentType: string) {
   let form: FormData;
   try {
     form = await new Response(new Uint8Array(body), { headers: { "content-type": contentType } }).formData();
@@ -83,7 +86,7 @@ export async function readQuotoForm(body: Buffer, contentType: string): Promise<
   const phone = clientIdentity({ email: null, phone: input.phone }).normalizedPhone;
   if (!phone && /^(?:\+|00)/.test(input.phone)) throw invalidForm("Enter a valid phone number with country code.");
 
-  return {
+  const inquiry: PublicInquiryInput = {
     guest: { name: `${input.firstName} ${input.lastName}`, email: input.email, phone,
       language: templateLanguageFor(read("language")) ?? templateLanguageFor(read("lang_dizionario")) ?? DEFAULT_GUEST_LANGUAGE },
     ...input.dates,
@@ -96,5 +99,44 @@ export async function readQuotoForm(body: Buffer, contentType: string): Promise<
       ...(!phone ? { phoneWithoutCountryCode: input.phone } : {}),
     },
     source: { type: "existing_form", adapter: "quoto" },
+  };
+  return { inquiry, returnAddress: read("urlback"), siteId: read("idsito") || read("id_sito") };
+}
+
+const encodedNumberField = Buffer.from("NumeroPrenotazione").toString("base64");
+
+export function quotoReturnUrl(address: string, origin: string | undefined) {
+  if (!origin || origin === "null") throw errors.originNotAllowed();
+  const url = URL.parse(address);
+  if (!url || !["http:", "https:"].includes(url.protocol) || url.origin !== origin || url.username || url.password) {
+    throw new AppError(400, "INVALID_FORM_RETURN_URL", "The form's return URL must be on the submitting website.");
+  }
+  return url;
+}
+
+export function quotoConfirmation(url: URL, reservationNumber: string, siteId: string, guestLanguage: string) {
+  const language = resolveLanguage(guestLanguage);
+  const title = escapeHtml(translate(language, "Request received"));
+  const continueLabel = escapeHtml(translate(language, "Continue"));
+  const nonce = randomBytes(18).toString("base64");
+  url.searchParams.delete("res");
+  url.searchParams.delete(encodedNumberField);
+  const remainingQuery = url.searchParams.toString();
+  const encodedNumber = Buffer.from(reservationNumber).toString("base64");
+  // The legacy confirmation script reads these first two query fields and calls atob on the number.
+  url.search = `res=sent&${encodedNumberField}=${encodedNumber}${remainingQuery ? `&${remainingQuery}` : ""}`;
+
+  return {
+    policy: `default-src 'none'; script-src 'nonce-${nonce}'; form-action ${url.origin}; base-uri 'none'; frame-ancestors 'none'`,
+    html: `<!doctype html>
+<html lang="${language}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title></head>
+<body><main><h1>${title}</h1>
+<form id="confirmation" action="${escapeHtml(url.href)}" method="post">
+  <input type="hidden" name="NumeroPrenotazione" value="${escapeHtml(reservationNumber)}">
+  <input type="hidden" name="idsito" value="${escapeHtml(siteId.slice(0, 80))}">
+  <button type="submit">${continueLabel}</button>
+</form></main>
+<script nonce="${nonce}">document.getElementById("confirmation").submit();</script>
+</body></html>`,
   };
 }

@@ -20,6 +20,43 @@ import type { HotelIntakeSettings, HotelProfile } from "@/api/types";
 import { Button, Field, InlineState, SectionTitle, uiStyles } from "@/components/ui";
 import { WidgetPreview } from "@/components/WidgetPreview";
 
+const integrationMethods = [
+  { mode: "api", title: "Website form API" },
+  { mode: "widget", title: "Ready-made form" },
+  { mode: "adapter", title: "CMS adapter" },
+] as const;
+
+const apiUsageRules = [
+  {
+    title: "Request format",
+    detail: "Send a POST with multipart/form-data and text fields only, up to 32 KiB. With fetch, pass FormData as the body so the browser sets the multipart boundary.",
+  },
+  {
+    title: "Allowed origin",
+    detail: "Save the exact origin of the form page under Allowed websites. Include its scheme, domain and any port. For example, use https://www.hotel.it for https://www.hotel.it/booking.",
+  },
+  {
+    title: "Guest and stay fields",
+    detail: "Send nome, cognome, email, telefono, data_arrivo, data_partenza and consenso=on for data-processing consent. Use YYYY-MM-DD for both dates, with check-out after check-in. language and messaggio are optional. The default language is Italian.",
+  },
+  {
+    title: "Room fields",
+    detail: "Send 1–6 rooms. For each room N, send TipoSoggiorno_N and NumAdulti_N (1–50). NumBambini_N can be blank for no children or 0–20. Send one age from 0 to 17 per child in EtaB1_N, EtaB2_N and so on. Room indices can skip numbers.",
+  },
+  {
+    title: "Staff review",
+    detail: "Use BB, HB or FB for pricing and an international phone number for WhatsApp. Requests with multiple rooms, a guest note, a local phone number or an unsupported meal plan such as All Inclusive go to staff review.",
+  },
+  {
+    title: "Responses and retries",
+    detail: "For fetch or cURL, a new request returns 202 with data.inquiryId and data.reservationNumber. A retry returns 200 with the same IDs and data.replayed set to true. Use the same Idempotency-Key (up to 154 characters) for retries of a submission. Without a key, identical normalized requests are deduplicated within the company. A 400 indicates invalid input, 403 a disallowed origin, 404 an unknown company URL, and 413 a request above the size limit.",
+  },
+  {
+    title: "Website confirmation",
+    detail: "For a native form submission, send urlback as a full URL on the form’s origin. The connection script fills in the current page if this field is empty. After saving, the browser posts NumeroPrenotazione and idsito to that page. The query contains res=sent and the Base64 reservation number under TnVtZXJvUHJlbm90YXppb25l.",
+  },
+] as const;
+
 export function SiteIntegrationScreen({
   initialProfile,
   demo,
@@ -39,8 +76,8 @@ export function SiteIntegrationScreen({
   const [saving, setSaving] = useState<"origins" | "css" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
-  const [integrationMode, setIntegrationMode] = useState<"adapter" | "widget">("widget");
+  const [copied, setCopied] = useState<"code" | "url" | "guide" | null>(null);
+  const [integrationMode, setIntegrationMode] = useState<typeof integrationMethods[number]["mode"]>("api");
   const [previewDevice, setPreviewDevice] = useState<"desktop" | "mobile">("desktop");
 
   const applySettings = (next: HotelIntakeSettings) => {
@@ -68,7 +105,7 @@ export function SiteIntegrationScreen({
   useEffect(() => { void load(); }, [demo, initialProfile.id, initialProfile.publicKey]);
   useEffect(() => {
     if (!copied) return;
-    const timeout = setTimeout(() => setCopied(false), 2200);
+    const timeout = setTimeout(() => setCopied(null), 2200);
     return () => clearTimeout(timeout);
   }, [copied]);
 
@@ -78,6 +115,34 @@ export function SiteIntegrationScreen({
   const cssDirty = widgetCss !== (settings?.widgetCss ?? "");
   const cssError = widgetCss.length > 60_000 ? t("Custom CSS must be 60,000 characters or fewer.") : null;
   const apiOrigin = demo ? "https://api.example.com" : getApiOrigin();
+  const publicKey = settings?.publicKey;
+  const companyApiUrl = publicKey && apiOrigin
+    ? `${apiOrigin}/v1/public/hotels/${encodeURIComponent(publicKey)}/inquiries`
+    : "";
+  const exampleEndpoint = companyApiUrl || "https://api.example.com/v1/public/hotels/YOUR_PUBLIC_KEY/inquiries";
+  const exampleOrigin = settings?.allowedOrigins[0] ?? "https://www.hotel.it";
+  const apiRequestExample = [
+    "curl --request POST " + quoteShellArgument(exampleEndpoint),
+    "  --header " + quoteShellArgument("Origin: " + exampleOrigin),
+    "  --header 'Accept: application/json'",
+    "  --form-string 'nome=Sample'",
+    "  --form-string 'cognome=Guest'",
+    "  --form-string 'email=guest@example.test'",
+    "  --form-string 'telefono=02079460958'",
+    "  --form-string 'data_arrivo=2030-07-14'",
+    "  --form-string 'data_partenza=2030-07-19'",
+    "  --form-string 'TipoSoggiorno_1=HB'",
+    "  --form-string 'NumAdulti_1=2'",
+    "  --form-string 'NumBambini_1=0'",
+    "  --form-string 'consenso=on'",
+    "  --form-string 'messaggio=API integration test'",
+  ].join(" \\\n");
+  const apiSnippet = companyApiUrl
+    ? `<script defer src="${apiOrigin}/embed.js"
+  data-public-key="${publicKey}"
+  data-mode="multipart"
+  data-form="#form_quoto"></script>`
+    : "";
   const widgetSnippet = settings?.publicKey && apiOrigin
     ? `<script async src="${apiOrigin}/embed.js" data-public-key="${settings.publicKey}"></script>`
     : "";
@@ -99,7 +164,8 @@ export function SiteIntegrationScreen({
   data-meal-plan="[name='mealPlan']"
   data-note="[name='message']"></script>`
     : "";
-  const snippet = integrationMode === "adapter" ? adapterSnippet : widgetSnippet;
+  const snippet = { api: apiSnippet, adapter: adapterSnippet, widget: widgetSnippet }[integrationMode];
+  const snippetTitle = { api: "Website connection script", adapter: "Copy Existing form adapter", widget: "Copy script for Form widget" }[integrationMode];
 
   const save = monitoredAction("action.SiteIntegrationScreen.save", "SiteIntegrationScreen.save", async (signalScope) => {
     const apiClient = scopedApiClient(signalScope);
@@ -145,18 +211,21 @@ export function SiteIntegrationScreen({
     }
   });
 
-  const copySnippet = monitoredAction("action.SiteIntegrationScreen.copySnippet", "SiteIntegrationScreen.copySnippet", async (signalScope) => {
-    const apiClient = scopedApiClient(signalScope);
+  const copyIntegration = monitoredAction("action.SiteIntegrationScreen.copyIntegration", "SiteIntegrationScreen.copyIntegration", async (signalScope, kind: "code" | "url" | "guide") => {
     setError(null);
-    if (!snippet) {
-      setError("Embed code is unavailable: check the public key and EXPO_PUBLIC_API_URL.");
-      return;
-    }
+    const guide = () => [
+      t("Website form API"),
+      "POST " + exampleEndpoint,
+      ...apiUsageRules.map(({ title, detail }) => t(title) + "\n" + t(detail)),
+      t("Example request") + "\n" + t("Set the Origin header to one of your saved websites.") + "\n" + apiRequestExample,
+    ].join("\n\n");
+    const value = kind === "guide" ? guide() : kind === "url" ? companyApiUrl : snippet;
+    if (!value) return;
     try {
-      await Clipboard.setStringAsync(snippet);
-      setCopied(true);
+      await Clipboard.setStringAsync(value);
+      setCopied(kind);
     } catch { signalScope.fail(undefined);
-      setError("Could not copy the code. Select it manually.");
+      setError(t("Could not copy. Select the text manually."));
     }
   });
 
@@ -164,7 +233,7 @@ export function SiteIntegrationScreen({
     <KeyboardAvoidingView style={uiStyles.screen} behavior={Platform.OS === "ios" ? "padding" : undefined}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         <ScreenHeader title={t("Website form")} onBack={onBack} />
-        <Text style={styles.lead}>{t("Choose which websites may send requests to your hotel account, then copy the ready-made form code.")}</Text>
+        <Text style={styles.lead}>{t("Connect a website form to your company’s Ospio account.")}</Text>
         {demo ? <InlineState tone="warning">{t("Demo mode: settings and embed code are local; no API requests are made")}</InlineState> : null}
         {error ? <InlineState tone="danger">{translateLabel(error)}</InlineState> : null}
         {notice ? <InlineState tone="success">{translateLabel(notice)}</InlineState> : null}
@@ -183,6 +252,54 @@ export function SiteIntegrationScreen({
           </View>
         ) : (
           <>
+            <View style={styles.section}>
+              <SectionTitle>{t("Integration method")}</SectionTitle>
+              <View style={styles.modeRow} accessibilityRole="tablist">
+                {integrationMethods.map(({ mode, title }) => (
+                  <Pressable key={mode} signalAction="ui.SiteIntegrationScreen.setIntegrationMode.press" signalPlacement="SiteIntegrationScreen.setIntegrationMode"
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected: integrationMode === mode }}
+                    aria-selected={integrationMode === mode}
+                    onPress={() => { setIntegrationMode(mode); setCopied(null); }}
+                    style={[styles.modeOption, integrationMode === mode && styles.modeOptionActive]}
+                  >
+                    <Text style={[styles.modeTitle, integrationMode === mode && styles.modeTitleActive]}>{t(title)}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            </View>
+            {integrationMode === "api" ? (
+              <View style={styles.codeCard}>
+                <View style={styles.codeHeading}>
+                  <View style={styles.codeIcon}><Globe2 size={20} color={theme.colors.action} /></View>
+                  <Text style={styles.codeTitle}>{t("Company API endpoint")}</Text>
+                </View>
+                <Text style={styles.helper}>{t("POST the existing form as multipart/form-data. This URL routes requests to your company.")}</Text>
+                <Text selectable accessibilityLabel={t("Company API endpoint")} style={styles.codeText}>{companyApiUrl || t("Code is not available yet")}</Text>
+                <View style={styles.apiCopyActions}>
+                  <Button signalAction="ui.SiteIntegrationScreen.copyApiUrl.press" signalPlacement="SiteIntegrationScreen.copyApiUrl"
+                    variant="secondary" icon={copied === "url" ? ClipboardCheck : Copy} disabled={!companyApiUrl} onPress={() => void copyIntegration("url")}>
+                    {copied === "url" ? t("Copied") : t("Copy API URL")}
+                  </Button>
+                  <Button signalAction="ui.SiteIntegrationScreen.copyApiGuide.press" signalPlacement="SiteIntegrationScreen.copyApiGuide"
+                    variant="secondary" icon={copied === "guide" ? ClipboardCheck : Copy} onPress={() => void copyIntegration("guide")}>
+                    {copied === "guide" ? t("Copied") : t("Copy API guide")}
+                  </Button>
+                </View>
+                <Text accessibilityRole="header" style={styles.apiUsageTitle}>{t("API usage")}</Text>
+                {apiUsageRules.map(({ title, detail }) => (
+                  <View key={title} style={styles.apiRule}>
+                    <Text accessibilityRole="header" style={styles.installTitle}>{t(title)}</Text>
+                    <Text selectable style={styles.installText}>{t(detail)}</Text>
+                  </View>
+                ))}
+                <View style={styles.apiRule}>
+                  <Text accessibilityRole="header" style={styles.installTitle}>{t("Example request")}</Text>
+                  <Text style={styles.installText}>{t("Set the Origin header to one of your saved websites.")}</Text>
+                  <Text selectable style={[styles.codeText, styles.apiExample]}>{apiRequestExample}</Text>
+                </View>
+              </View>
+            ) : null}
             <View style={styles.section}>
               <SectionTitle>{t("Allowed websites")}</SectionTitle>
               <Text style={styles.helper}>{t("Add the website address where your form will appear, for example https://www.hotel.it. Use one address per line, up to 20.")}</Text>
@@ -206,35 +323,12 @@ export function SiteIntegrationScreen({
                 <Text style={styles.exampleBad}>{t("not")} https://hotel.it/booking</Text>
               </View>
               <Button signalAction="ui.SiteIntegrationScreen.save.press" signalPlacement="SiteIntegrationScreen.save" icon={Check} loading={saving === "origins"} disabled={!dirty || !!saving} onPress={() => void save()}>
-                {dirty ? t("Save websites") : t("Websites saved")}
+                {dirty || !settings.allowedOrigins.length ? t("Save websites") : t("Websites saved")}
               </Button>
             </View>
 
             <View style={styles.section}>
-              <SectionTitle>{t("Integration method")}</SectionTitle>
-              <View style={styles.modeRow} accessibilityRole="tablist">
-                <Pressable signalAction="ui.SiteIntegrationScreen.setIntegrationMode.press" signalPlacement="SiteIntegrationScreen.setIntegrationMode"
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected: integrationMode === "widget" }}
-                  onPress={() => { setIntegrationMode("widget"); setCopied(false); }}
-                  style={[styles.modeOption, integrationMode === "widget" && styles.modeOptionActive]}
-                >
-                  <Text style={styles.modeEyebrow}>{t("MODE 1")}</Text>
-                  <Text style={[styles.modeTitle, integrationMode === "widget" && styles.modeTitleActive]}>{t("Ready-made form")}</Text>
-                  <Text style={styles.modeText}>{t("Preview and insert our complete form")}</Text>
-                </Pressable>
-                <Pressable signalAction="ui.SiteIntegrationScreen.setIntegrationMode.press" signalPlacement="SiteIntegrationScreen.setIntegrationMode"
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected: integrationMode === "adapter" }}
-                  onPress={() => { setIntegrationMode("adapter"); setCopied(false); }}
-                  style={[styles.modeOption, integrationMode === "adapter" && styles.modeOptionActive]}
-                >
-                  <Text style={styles.modeEyebrow}>{t("MODE 2")}</Text>
-                  <Text style={[styles.modeTitle, integrationMode === "adapter" && styles.modeTitleActive]}>{t("Existing WordPress / CMS form")}</Text>
-                  <Text style={styles.modeText}>{t("Keep its design and original submit")}</Text>
-                </Pressable>
-              </View>
-              {integrationMode === "adapter" ? (
+              {integrationMode === "api" ? null : integrationMode === "adapter" ? (
                 <>
                   <InlineState tone="success">{t("Form connected.")}</InlineState>
                   <View style={styles.flowCard}>
@@ -287,22 +381,22 @@ export function SiteIntegrationScreen({
               <View style={styles.codeCard}>
                 <View style={styles.codeHeading}>
                   <View style={styles.codeIcon}><Code2 size={20} color={theme.colors.action} /></View>
-                  <Text style={styles.codeTitle}>{integrationMode === "adapter" ? t("Copy Existing form adapter") : t("Copy script for Form widget")}</Text>
+                  <Text style={styles.codeTitle}>{t(snippetTitle)}</Text>
                 </View>
+                {integrationMode === "api" ? <Text style={styles.helper}>{t("Add this script to the page with your existing QuotoCRM form. It uses #form_quoto by default and sends the same form fields to Ospio. The visitor returns to the website’s confirmation page.")}</Text> : null}
                 <Text selectable accessibilityLabel={t("Website integration code")} style={styles.codeText}>{snippet || t("Code is not available yet")}</Text>
                 <Button signalAction="ui.SiteIntegrationScreen.copySnippet.press" signalPlacement="SiteIntegrationScreen.copySnippet"
                   variant="secondary"
-                  icon={copied ? ClipboardCheck : Copy}
+                  icon={copied === "code" ? ClipboardCheck : Copy}
                   disabled={!snippet}
-                  onPress={() => void copySnippet()}
+                  onPress={() => void copyIntegration("code")}
                 >
-                  {copied ? t("Copied") : t("Copy code")}
+                  {copied === "code" ? t("Copied") : t("Copy code")}
                 </Button>
               </View>
-              {copied ? <InlineState tone="success">{t("Code copied to the clipboard")}</InlineState> : null}
             </View>
 
-            <View style={styles.installCard}>
+            {integrationMode === "api" ? null : <View style={styles.installCard}>
               <View style={styles.stepNumber}><Text style={styles.stepNumberText}>1</Text></View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.installTitle}>{integrationMode === "adapter" ? t("Match your form and fields") : t("Paste it before the closing tag")}</Text>
@@ -312,8 +406,8 @@ export function SiteIntegrationScreen({
                     : <>{t("Open your website HTML template and add the copied script immediately before")}{" "}<Text style={styles.inlineCode}>{"</body>"}</Text>.</>}
                 </Text>
               </View>
-            </View>
-            <View style={styles.installCard}>
+            </View>}
+            {integrationMode === "api" ? null : <View style={styles.installCard}>
               <View style={styles.stepNumber}><Text style={styles.stepNumberText}>2</Text></View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.installTitle}>{t("Check and allow your website address")}</Text>
@@ -332,7 +426,7 @@ export function SiteIntegrationScreen({
                     : t("Address not allowed.")}
                 </Text>
               </View>
-            </View>
+            </View>}
             {integrationMode === "adapter" ? (
               <View style={styles.installCard}>
                 <View style={styles.stepNumber}><Text style={styles.stepNumberText}>3</Text></View>
@@ -405,6 +499,10 @@ function parseOrigins(value: string): string[] {
   return value.split(/\r?\n/).map((origin) => origin.trim()).filter(Boolean);
 }
 
+function quoteShellArgument(value: string): string {
+  return "'" + value.replaceAll("'", "'\\''") + "'";
+}
+
 function validateOrigins(origins: string[]): string | null {
   if (origins.length > 20) return t("You can add up to 20 websites.");
   if (new Set(origins).size !== origins.length) return t("Remove duplicate origins.");
@@ -448,12 +546,10 @@ const styles = StyleSheet.create({
   loadFailureText: { ...theme.typography.bodySmall, color: theme.colors.textSecondary, textAlign: "center", marginBottom: theme.spacing[2] },
   section: { gap: theme.spacing[4], marginTop: theme.spacing[2] },
   modeRow: { flexDirection: "row", gap: theme.spacing[3] },
-  modeOption: { flex: 1, minHeight: 118, gap: theme.spacing[1], padding: theme.spacing[3], borderRadius: theme.radii.md, borderWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.surface },
+  modeOption: { flex: 1, minHeight: 54, justifyContent: "center", alignItems: "center", padding: theme.spacing[2], borderRadius: theme.radii.md, borderWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.surface },
   modeOptionActive: { borderColor: theme.colors.action, backgroundColor: theme.colors.actionTint },
-  modeEyebrow: { ...theme.typography.captionMedium, color: theme.colors.textMuted },
-  modeTitle: { ...theme.typography.bodySmallMedium, color: theme.colors.text },
+  modeTitle: { ...theme.typography.bodySmallMedium, color: theme.colors.text, textAlign: "center" },
   modeTitleActive: { color: theme.colors.action },
-  modeText: { ...theme.typography.caption, color: theme.colors.textSecondary },
   flowCard: { gap: theme.spacing[3], padding: theme.spacing[4], borderRadius: theme.radii.lg, backgroundColor: theme.colors.surface, borderWidth: 1, borderColor: theme.colors.border },
   flowRow: { flexDirection: "row", gap: theme.spacing[3], alignItems: "flex-start" },
   flowNumber: { width: 28, height: 28, borderRadius: theme.radii.pill, alignItems: "center", justifyContent: "center", backgroundColor: theme.colors.actionTint },
@@ -481,6 +577,10 @@ const styles = StyleSheet.create({
   codeIcon: { width: 44, height: 44, borderRadius: theme.radii.md, alignItems: "center", justifyContent: "center", backgroundColor: theme.colors.actionTint },
   codeTitle: { ...theme.typography.bodySmallMedium, color: theme.colors.text, flex: 1 },
   codeText: { ...theme.typography.bodySmall, color: theme.colors.text, backgroundColor: theme.colors.surfaceMuted, borderRadius: theme.radii.md, padding: theme.spacing[4] },
+  apiCopyActions: { flexDirection: "row", flexWrap: "wrap", gap: theme.spacing[2] },
+  apiUsageTitle: { ...theme.typography.h4, color: theme.colors.text },
+  apiRule: { gap: theme.spacing[1] },
+  apiExample: { fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace", marginTop: theme.spacing[2] },
   installCard: { minHeight: 96, flexDirection: "row", alignItems: "flex-start", gap: theme.spacing[3], padding: theme.spacing[4], borderRadius: theme.radii.lg, backgroundColor: theme.colors.surface, borderWidth: 1, borderColor: theme.colors.border },
   stepNumber: { width: 44, height: 44, borderRadius: theme.radii.pill, alignItems: "center", justifyContent: "center", backgroundColor: theme.colors.action },
   stepNumberText: { ...theme.typography.button, color: theme.colors.onAction },

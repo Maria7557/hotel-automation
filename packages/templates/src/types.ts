@@ -1,5 +1,6 @@
-import type { OfferExtraLine } from "@hotel/contracts";
+import type { OfferExtraLine, OfferNight } from "@hotel/contracts";
 export type OfferPageState = "active" | "expired" | "accepted" | "revoked";
+type SnapshotNight = Omit<OfferNight, "boardCents"> & { boardCents?: number };
 
 export type OfferSnapshot = Readonly<{
   inquiryId: string;
@@ -49,14 +50,7 @@ export type OfferSnapshot = Readonly<{
     planName: string;
     mealPlan: "BB" | "HB" | "FB";
     currency: string;
-    nights: readonly Readonly<{
-      date: string;
-      ratePeriodId: string;
-      baseCents: number;
-      extraAdultCents: number;
-      extraChildCents: number;
-      totalCents: number;
-    }>[];
+    nights: readonly Readonly<SnapshotNight>[];
     totalCents: number;
     note?: string;
     description?: string;

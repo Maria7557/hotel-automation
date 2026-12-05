@@ -99,6 +99,7 @@ export class PostgresClientRepository implements ClientRepository {
       ${filters.mealPlan ? this.db`and i.meal_plan = ${filters.mealPlan}` : this.db``}
       ${filters.roomId ? this.db`and (o.snapshot->'options'->coalesce(o.selected_option_index, 0)->>'roomId') = ${filters.roomId}` : this.db``}
       ${filters.status ? this.db`and (case
+        when i.booking_finalised_at is not null then 'booked'
         when i.closed_at is not null then 'completed'
         when o.accepted_at is not null then 'payment'
         when i.attention_reason is not null then 'attention'

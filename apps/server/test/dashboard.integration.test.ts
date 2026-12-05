@@ -177,6 +177,44 @@ describe.skipIf(!databaseUrl)("dashboard PostgreSQL pagination", () => {
     expect((await page(hotel, { status: "new" })).inquiries.map(({ id }) => id)).toContain(queued!.id);
   });
 
+  it("finalises accepted bookings once and exposes them in dashboard and client filters", async () => {
+    const hotel = await owner(), other = await owner();
+    const [withLink, withoutLink] = await seed(hotel, 2, "payment");
+    const [unaccepted] = await seed(hotel, 1, "waiting");
+    const finalise = (actor: Owner, id: string) => app.inject({
+      method: "POST", url: `/v1/inquiries/${id}/finalise-booking`, headers: auth(actor.token),
+    });
+    const sent = await app.inject({ method: "POST", url: `/v1/inquiries/${withLink!.id}/payment-link-sent`, headers: auth(hotel.token) });
+    expect(sent.statusCode, sent.body).toBe(200);
+    const paymentLinkSentAt = sent.json().data.paymentLinkSentAt;
+    expect((await page(hotel, { status: "completed" })).inquiries).toMatchObject([{ id: withLink!.id, workflowState: "payment_link_sent", bookingFinalisedAt: null }]);
+    expect((await page(hotel, { status: "booked" })).inquiries).toEqual([]);
+    expect((await finalise(other, withLink!.id)).statusCode).toBe(404);
+    expect((await finalise(hotel, unaccepted!.id)).statusCode).toBe(404);
+
+    const added = await app.inject({ method: "POST", url: `/v1/inquiries/${withLink!.id}/client`, headers: auth(hotel.token) });
+    expect(added.statusCode, added.body).toBe(201);
+    const clientId = added.json().data.client.id as string;
+    const attempts = await Promise.all([finalise(hotel, withLink!.id), finalise(hotel, withLink!.id)]);
+    for (const response of attempts) expect(response.statusCode, response.body).toBe(200);
+    const bookingFinalisedAt = attempts[0]!.json().data.inquiry.bookingFinalisedAt;
+    expect(Number.isFinite(Date.parse(bookingFinalisedAt))).toBe(true);
+    const expected = { id: withLink!.id, workflowState: "booking_finalised", paymentLinkSentAt, bookingFinalisedAt };
+    expect(attempts[1]!.json().data.inquiry).toMatchObject(expected);
+    const detail = await app.inject({ method: "GET", url: `/v1/inquiries/${withLink!.id}`, headers: auth(hotel.token) });
+    expect(detail.json().data.inquiry).toMatchObject(expected);
+    expect((await page(hotel, { status: "booked", search: "Booking finalised" })).inquiries).toMatchObject([expected]);
+    expect((await page(hotel, { status: "completed" })).inquiries).toEqual([]);
+
+    const direct = await finalise(hotel, withoutLink!.id);
+    expect(direct.statusCode, direct.body).toBe(200);
+    expect(direct.json().data.inquiry).toMatchObject({ workflowState: "booking_finalised", paymentLinkSentAt: null });
+    expect((await page(hotel, { scope: "actions" })).inquiries).toEqual([]);
+    const clients = await app.inject({ method: "GET", url: "/v1/clients?status=booked", headers: auth(hotel.token) });
+    expect(clients.statusCode, clients.body).toBe(200);
+    expect(clients.json().data.clients.map(({ id }: { id: string }) => id)).toEqual([clientId]);
+  });
+
   it("finds prior-day reservations by exact number and text without changing today's incoming total", async () => {
     const hotel = await owner(), other = await owner();
     await seed(hotel, 2);

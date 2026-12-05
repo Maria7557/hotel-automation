@@ -10,6 +10,11 @@
       "created_at": 1794516852401,
       "sha256": "727ca2a80bc1a145d4f2c2da81acf0326b1aad2bc187d518f9e3fe84b4a1be20",
       "kind": "additive"
+    },
+    "0018_booking_finalised": {
+      "created_at": 1796420869174,
+      "sha256": "cebaba1411284cf6c0659cb4a83c360adcff98591989349913a12b97259309fb",
+      "kind": "additive"
     }
   }
 }

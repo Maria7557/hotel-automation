@@ -1,0 +1,1 @@
+ALTER TABLE "inquiries" ADD COLUMN "booking_finalised_at" timestamp with time zone;

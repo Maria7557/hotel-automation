@@ -109,8 +109,7 @@ export function Field({ label, error, helper, tooltip, style, ...inputProps }: F
         {...inputProps}
         accessibilityLabel={translateLabel(label)}
         accessibilityHint={error ? t(error) : helper ? t(helper) : tooltip ? t(tooltip) : undefined}
-        style={[styles.field, error ? styles.fieldError : undefined, style]}
-        placeholderTextColor={theme.colors.textMuted}
+        style={[styles.field, inputProps.multiline && styles.fieldMultiline, error && styles.fieldError, style]}
         selectionColor={theme.colors.action}
       />
       {error ? <Text style={styles.errorText}>{translateLabel(error)}</Text> : null}
@@ -227,9 +226,8 @@ const styles = StyleSheet.create({
     borderColor: theme.colors.borderStrong,
     backgroundColor: theme.colors.surface,
     paddingHorizontal: theme.spacing[4],
-    ...theme.typography.body,
-    color: theme.colors.text,
   },
+  fieldMultiline: { minHeight: 76 },
   fieldError: { borderWidth: 2, borderColor: theme.colors.danger },
   errorText: { ...theme.typography.captionMedium, color: theme.colors.danger },
   helperText: { ...theme.typography.caption, color: theme.colors.textMuted },

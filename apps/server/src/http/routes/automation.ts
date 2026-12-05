@@ -9,7 +9,7 @@ import { AppError, errors } from "../../lib/errors.js";
 import type { AuthService } from "../../services/auth.js";
 import type { AutomationService } from "../../services/automation.js";
 import { requireAuthentication } from "../authenticate.js";
-import { readQuotoForm } from "../quoto-form.js";
+import { quotoConfirmation, quotoReturnUrl, readQuotoForm } from "../quoto-form.js";
 import {
   publicHotelParamsSchema,
   publicInquirySchema,
@@ -39,12 +39,26 @@ export async function registerAutomationRoutes(
         const idempotencyHeader = request.headers["idempotency-key"];
         const idempotencyKey = Array.isArray(idempotencyHeader) ? idempotencyHeader[0] : idempotencyHeader;
         if (Buffer.isBuffer(request.body)) {
-          const inquiry = await readQuotoForm(request.body, request.headers["content-type"] ?? "");
+          const { inquiry, returnAddress, siteId } = await readQuotoForm(request.body, request.headers["content-type"] ?? "");
+          const origin = request.headers.origin;
+          const fetchMode = request.headers["sec-fetch-mode"];
+          const acceptsHtml = request.headers.accept?.split(",", 1)[0]?.trim() === "text/html";
+          const navigation = fetchMode === "navigate" || (!fetchMode && acceptsHtml);
+          const returnUrl = navigation ? quotoReturnUrl(returnAddress, origin) : null;
           if (idempotencyKey !== undefined && (!idempotencyKey.trim() || idempotencyKey.length > 154)) throw errors.idempotencyKeyRequired();
           const key = idempotencyKey === undefined
             ? `quoto-body:${createHash("sha256").update(JSON.stringify(inquiry)).digest("hex")}`
             : `quoto:${idempotencyKey}`;
-          const result = await automationService.intake(publicKey, request.headers.origin, key, inquiry);
+          const result = await automationService.intake(publicKey, origin, key, inquiry);
+          reply.header("Cache-Control", "no-store");
+          if (returnUrl) {
+            const confirmation = quotoConfirmation(returnUrl, result.reservationNumber, siteId, inquiry.guest.language);
+            return reply.header("Content-Security-Policy", confirmation.policy)
+              .header("Referrer-Policy", "origin")
+              .header("X-Content-Type-Options", "nosniff")
+              .type("text/html; charset=utf-8")
+              .send(confirmation.html);
+          }
           return reply.code(result.replayed ? 200 : 202).send({ data: result });
         }
 
@@ -224,6 +238,12 @@ export async function registerAutomationRoutes(
     if (!request.currentUser) throw errors.unauthorized();
     const { inquiryId } = z.object({ inquiryId: z.uuid() }).parse(request.params);
     return { data: await automationService.markPaymentLinkSent(request.currentUser.id, inquiryId) };
+  });
+
+  app.post("/v1/inquiries/:inquiryId/finalise-booking", { preHandler: authenticate }, async (request, reply) => {
+    const { inquiryId } = z.object({ inquiryId: z.uuid() }).parse(request.params);
+    reply.header("Cache-Control", "private, no-store");
+    return { data: await automationService.finaliseBooking(request.currentUser!.id, inquiryId) };
   });
 
   app.get("/v1/dashboard", { preHandler: authenticate }, async (request, reply) => {

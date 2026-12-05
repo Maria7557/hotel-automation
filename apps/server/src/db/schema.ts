@@ -256,6 +256,7 @@ export const inquiries = pgTable(
     attentionReason: varchar("attention_reason", { length: 40 }),
     currentOfferId: uuid("current_offer_id"),
     closedAt: timestamp("closed_at", { withTimezone: true }),
+    bookingFinalisedAt: timestamp("booking_finalised_at", { withTimezone: true }),
     ...timestamps,
   },
   (table) => [

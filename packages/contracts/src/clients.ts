@@ -16,7 +16,7 @@ export const clientFiltersSchema = z.object({
   maxNights: countFilter,
   roomId: z.uuid().optional(),
   mealPlan: z.enum(["BB", "HB", "FB"]).optional(),
-  status: z.enum(["new", "waiting", "payment", "completed", "attention"]).optional(),
+  status: z.enum(["new", "waiting", "payment", "completed", "booked", "attention"]).optional(),
   source: z.enum(["manual", "inquiry"]).optional(),
   locale: z.string().trim().min(2).max(16).optional(),
   contact: z.enum(["email", "phone", "both"]).optional(),

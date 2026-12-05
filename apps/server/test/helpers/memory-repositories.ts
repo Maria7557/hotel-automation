@@ -376,6 +376,17 @@ class MemoryAutomationRepository implements AutomationRepository {
     return updated;
   }
 
+  async finaliseBookingForUser(userId: string, inquiryId: string, now: Date): Promise<InquiryRecord | null> {
+    const hotel = await this.hotels.findForUser(userId);
+    const inquiry = this.inquiries.get(inquiryId);
+    if (!hotel || !inquiry || inquiry.hotelId !== hotel.id || !inquiry.currentOfferId) return null;
+    if (!this.offers.get(inquiry.currentOfferId)?.acceptedAt) return null;
+    if (inquiry.bookingFinalisedAt) return inquiry;
+    const updated = { ...inquiry, bookingFinalisedAt: now, updatedAt: now };
+    this.inquiries.set(inquiryId, updated);
+    return updated;
+  }
+
   async recordManualOfferSentForUser(input: ManualOfferSentCreate): Promise<DeliveryRecord | null> {
     const hotel = await this.hotels.findForUser(input.userId);
     const inquiry = this.inquiries.get(input.inquiryId);
@@ -416,7 +427,7 @@ class MemoryAutomationRepository implements AutomationRepository {
     const items = facts.inquiries.map((inquiry) => {
       const latest = facts.offers.filter((offer) => offer.inquiryId === inquiry.id).sort((a, b) => b.version - a.version)[0];
       const currentDeliveries = facts.deliveries.filter((delivery) => delivery.inquiryId === inquiry.id && (!latest || delivery.offerVersionId === latest.id));
-      const status = inquiry.closedAt ? "completed" : latest?.acceptedAt ? "payment" : inquiry.attentionReason ? "attention"
+      const status = inquiry.bookingFinalisedAt ? "booked" : inquiry.closedAt ? "completed" : latest?.acceptedAt ? "payment" : inquiry.attentionReason ? "attention"
         : latest && (latest.state === "expired" || latest.state === "revoked" || latest.expiresAt <= now) ? "attention"
         : latest && currentDeliveries.some(({ state }) => state === "provider_accepted" || state === "delivered") ? "waiting"
         : (latest?.createdAt ?? inquiry.createdAt).getTime() + AUTOMATIC_SENDING_TIMEOUT_MS <= now.getTime() ? "attention" : "new";
@@ -426,7 +437,7 @@ class MemoryAutomationRepository implements AutomationRepository {
       return { inquiry, status, option, processingDeadlineAt };
     });
     const reservationNumber = /^#?\s*(\d+)$/.exec(query.search)?.[1];
-    const labels: Record<string, string> = { new: "New", waiting: "Waiting for reply", payment: "Payment link needed", completed: "Waiting for client", attention: "Not delivered" };
+    const labels: Record<string, string> = { new: "New", waiting: "Waiting for reply", payment: "Payment link needed", completed: "Waiting for client", booked: "Booking finalised Prenotazione confermata", attention: "Not delivered" };
     const filtered = items.filter(({ inquiry, status, option }) => dashboardIncludesRequest(query, status, receivedToday(inquiry)) && (query.status === "all" || query.status === status) && (!query.search ||
       (reservationNumber !== undefined ? inquiry.reservationNumber === reservationNumber :
         [inquiry.guestName, inquiry.guestEmail, inquiry.guestPhone, inquiry.mealPlan, option?.roomName, inquiry.checkIn, inquiry.checkOut, labels[status]]
