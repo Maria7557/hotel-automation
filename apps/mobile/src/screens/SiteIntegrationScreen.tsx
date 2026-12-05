@@ -44,14 +44,74 @@ const apiUsageRules = [
   },
   {
     title: "Website confirmation",
-    detail: "For a native form submission, send urlback as a full URL on the form’s origin. The connection script fills in the current page if this field is empty. After saving, the browser posts NumeroPrenotazione and idsito to that page. The query contains res=sent and the Base64 reservation number under TnVtZXJvUHJlbm90YXppb25l.",
+    detail: "For a native form submission, send urlback as the full confirmation page URL on the form’s origin. After saving, the browser posts NumeroPrenotazione and idsito to that page. The query contains res=sent and the Base64 reservation number under TnVtZXJvUHJlbm90YXppb25l.",
   },
 ] as const;
 
-const originHelp = "Save the form page’s exact origin, including its scheme, host and any port. For https://www.hotel.it/booking, enter https://www.hotel.it. Enter one origin per line, up to 20.";
-const connectionHelp = "Set your existing form’s action to the company URL, its method to POST, and its enctype to multipart/form-data. The connection script sets those attributes for #form_quoto. Change data-form if your form uses a different selector.";
+const originHelp = "Save the origin of the website that hosts your form. Enter its scheme, host, and optional port, one origin per line, up to 20.";
+const formSetup = "Set the existing form’s action to the company API URL, its method to POST, and its enctype to multipart/form-data.";
 const apiExampleTitle = "Website form submit example";
-const apiExampleHelp = "Use a saved website as Origin and set urlback to its confirmation page. For one room, omit the fields ending in _3 and set adulti to 2. Use Accept: application/json for a JSON response.";
+const apiRequestExample = [
+  "curl --request POST '<COMPANY_API_URL>' \\",
+  "  --header 'Origin: <FORM_WEBSITE_ORIGIN>' \\",
+  "  --header 'Accept: text/html' \\",
+  "  --form-string 'oggetto_email=Enquiry for OrganisationName' \\",
+  "  --form-string 'id_sito=' \\",
+  "  --form-string 'idsito=' \\",
+  "  --form-string 'id_lingua=' \\",
+  "  --form-string 'language=en' \\",
+  "  --form-string 'lang_dizionario=en' \\",
+  "  --form-string 'id_lang=' \\",
+  "  --form-string 'captcha=' \\",
+  "  --form-string 'REMOTE_ADDR=' \\",
+  "  --form-string 'HTTP_USER_AGENT=' \\",
+  "  --form-string 'urlback=<CONFIRMATION_PAGE_URL>' \\",
+  "  --form-string 'adulti=5' \\",
+  "  --form-string 'bambini=1' \\",
+  "  --form-string 'utm_source=' \\",
+  "  --form-string 'utm_medium=' \\",
+  "  --form-string 'utm_campaign=' \\",
+  "  --form-string 'HTTP_REFERRER=' \\",
+  "  --form-string '_ga=' \\",
+  "  --form-string 'CLIENT_ID=' \\",
+  "  --form-string 'action=send' \\",
+  "  --form-string 'hotel=OrganisationName' \\",
+  "  --form-string 'nome=ClientFirstName' \\",
+  "  --form-string 'cognome=ClientLastName' \\",
+  "  --form-string 'email=client@example.test' \\",
+  "  --form-string 'telefono=+12025550123' \\",
+  "  --form-string 'data_arrivo=2030-07-14' \\",
+  "  --form-string 'data_partenza=2030-07-19' \\",
+  "  --form-string 'DataArrivo=' \\",
+  "  --form-string 'DataPartenza=' \\",
+  "  --form-string 'TipoSoggiorno_1=All Inclusive' \\",
+  "  --form-string 'NumAdulti_1=2' \\",
+  "  --form-string 'NumBambini_1=1' \\",
+  "  --form-string 'EtaB1_1=4' \\",
+  "  --form-string 'EtaB2_1=' \\",
+  "  --form-string 'EtaB3_1=' \\",
+  "  --form-string 'EtaB4_1=' \\",
+  "  --form-string 'EtaB5_1=' \\",
+  "  --form-string 'EtaB6_1=' \\",
+  "  --form-string 'TipoSoggiorno_3=Half Board' \\",
+  "  --form-string 'NumAdulti_3=3' \\",
+  "  --form-string 'NumBambini_3=' \\",
+  "  --form-string 'EtaB1_3=' \\",
+  "  --form-string 'EtaB2_3=' \\",
+  "  --form-string 'EtaB3_3=' \\",
+  "  --form-string 'EtaB4_3=' \\",
+  "  --form-string 'EtaB5_3=' \\",
+  "  --form-string 'EtaB6_3=' \\",
+  "  --form-string 'messaggio=Please include availability for the requested rooms.' \\",
+  "  --form-string 'consenso=on' \\",
+  "  --form-string 'apbct_visible_fields='",
+].join("\n");
+const apiExamplePlaceholders = [
+  { name: "COMPANY_API_URL", detail: "The full Ospio endpoint from Copy API URL." },
+  { name: "FORM_WEBSITE_ORIGIN", detail: "The origin of the website that hosts your form, as saved under Allowed websites." },
+  { name: "CONFIRMATION_PAGE_URL", detail: "The full URL of the confirmation page, including its path, on FORM_WEBSITE_ORIGIN." },
+] as const;
+const apiExampleHelp = "Replace the URL placeholders before running the cURL command. The contact and stay details are fictional. Leave unused legacy fields blank. For one room, omit the fields ending in _3 and set adulti to 2. Use Accept: application/json to receive JSON in cURL.";
 
 export function SiteIntegrationScreen({
   initialProfile,
@@ -70,7 +130,7 @@ export function SiteIntegrationScreen({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [copied, setCopied] = useState<"code" | "url" | "guide" | null>(null);
+  const [copied, setCopied] = useState<"curl" | "url" | "guide" | null>(null);
 
   const applySettings = ({ publicKey, allowedOrigins }: WebsiteFormSettings) => {
     setSettings({ publicKey, allowedOrigins });
@@ -106,69 +166,6 @@ export function SiteIntegrationScreen({
   const companyApiUrl = publicKey && apiOrigin
     ? `${apiOrigin}/v1/public/hotels/${encodeURIComponent(publicKey)}/inquiries`
     : "";
-  const exampleEndpoint = companyApiUrl || "https://api.example.com/v1/public/hotels/YOUR_PUBLIC_KEY/inquiries";
-  const exampleOrigin = settings?.allowedOrigins[0] ?? "https://www.hotel.it";
-  const apiRequestExample = [
-    "curl --request POST " + quoteShellArgument(exampleEndpoint),
-    "  --header " + quoteShellArgument("Origin: " + exampleOrigin),
-    "  --header 'Accept: text/html'",
-    "  --form-string 'oggetto_email=Enquiry for OrganisationName'",
-    "  --form-string 'id_sito=1000'",
-    "  --form-string 'idsito=1000'",
-    "  --form-string 'id_lingua=2'",
-    "  --form-string 'language=en'",
-    "  --form-string 'lang_dizionario=en'",
-    "  --form-string 'id_lang=2'",
-    "  --form-string 'captcha='",
-    "  --form-string 'REMOTE_ADDR='",
-    "  --form-string 'HTTP_USER_AGENT='",
-    "  --form-string " + quoteShellArgument("urlback=" + exampleOrigin + "/en/rooms/"),
-    "  --form-string 'adulti=5'",
-    "  --form-string 'bambini=1'",
-    "  --form-string 'utm_source='",
-    "  --form-string 'utm_medium='",
-    "  --form-string 'utm_campaign='",
-    "  --form-string 'HTTP_REFERRER='",
-    "  --form-string '_ga='",
-    "  --form-string 'CLIENT_ID='",
-    "  --form-string 'action=send'",
-    "  --form-string 'hotel=OrganisationName'",
-    "  --form-string 'nome=ClientFirstName'",
-    "  --form-string 'cognome=ClientLastName'",
-    "  --form-string 'email=client@example.test'",
-    "  --form-string 'telefono=02079460958'",
-    "  --form-string 'data_arrivo=2030-07-14'",
-    "  --form-string 'data_partenza=2030-07-19'",
-    "  --form-string 'DataArrivo='",
-    "  --form-string 'DataPartenza='",
-    "  --form-string 'TipoSoggiorno_1=All Inclusive'",
-    "  --form-string 'NumAdulti_1=2'",
-    "  --form-string 'NumBambini_1=1'",
-    "  --form-string 'EtaB1_1=4'",
-    "  --form-string 'EtaB2_1='",
-    "  --form-string 'EtaB3_1='",
-    "  --form-string 'EtaB4_1='",
-    "  --form-string 'EtaB5_1='",
-    "  --form-string 'EtaB6_1='",
-    "  --form-string 'TipoSoggiorno_3=Half Board'",
-    "  --form-string 'NumAdulti_3=3'",
-    "  --form-string 'NumBambini_3='",
-    "  --form-string 'EtaB1_3='",
-    "  --form-string 'EtaB2_3='",
-    "  --form-string 'EtaB3_3='",
-    "  --form-string 'EtaB4_3='",
-    "  --form-string 'EtaB5_3='",
-    "  --form-string 'EtaB6_3='",
-    "  --form-string 'messaggio=Please include availability for both rooms.'",
-    "  --form-string 'consenso=on'",
-    "  --form-string 'apbct_visible_fields='",
-  ].join(" \\\n");
-  const apiSnippet = companyApiUrl
-    ? `<script defer src="${apiOrigin}/embed.js"
-  data-public-key="${publicKey}"
-  data-mode="multipart"
-  data-form="#form_quoto"></script>`
-    : "";
   const save = monitoredAction("action.SiteIntegrationScreen.save", "SiteIntegrationScreen.save", async (signalScope) => {
     const apiClient = scopedApiClient(signalScope);
     setError(null);
@@ -192,17 +189,18 @@ export function SiteIntegrationScreen({
     }
   });
 
-  const copyIntegration = monitoredAction("action.SiteIntegrationScreen.copyIntegration", "SiteIntegrationScreen.copyIntegration", async (signalScope, kind: "code" | "url" | "guide") => {
+  const copyIntegration = monitoredAction("action.SiteIntegrationScreen.copyIntegration", "SiteIntegrationScreen.copyIntegration", async (signalScope, kind: "curl" | "url" | "guide") => {
     setError(null);
     const guide = () => [
       t("Website form API"),
-      "POST " + exampleEndpoint,
+      t(formSetup),
       t("Allowed websites") + "\n" + t(originHelp),
-      t("Website connection script") + "\n" + t(connectionHelp) + (apiSnippet ? "\n" + apiSnippet : ""),
       ...apiUsageRules.map(({ title, detail }) => t(title) + "\n" + t(detail)),
-      t(apiExampleTitle) + "\n" + t(apiExampleHelp) + "\n" + apiRequestExample,
+      t(apiExampleTitle) + "\n" + t(apiExampleHelp),
+      ...apiExamplePlaceholders.map(({ name, detail }) => name + "\n" + t(detail)),
+      apiRequestExample,
     ].join("\n\n");
-    const value = kind === "guide" ? guide() : kind === "url" ? companyApiUrl : apiSnippet;
+    const value = kind === "guide" ? guide() : kind === "url" ? companyApiUrl : apiRequestExample;
     if (!value) return;
     try {
       await Clipboard.setStringAsync(value);
@@ -234,7 +232,7 @@ export function SiteIntegrationScreen({
           <>
             <View style={styles.card}>
               <Text accessibilityRole="header" style={styles.sectionTitle}>{t("Website form API")}</Text>
-              <Text style={styles.bodyText}>{t("POST the existing form as multipart/form-data. This URL routes requests to your company.")}</Text>
+              <Text style={styles.bodyText}>{t(formSetup)}</Text>
               {companyApiUrl ? (
                 <Text selectable accessibilityLabel={t("Company API endpoint")} style={styles.codeText}>{companyApiUrl}</Text>
               ) : (
@@ -257,7 +255,7 @@ export function SiteIntegrationScreen({
               <Text style={styles.bodyText}>{t(originHelp)}</Text>
               <Field
                 label={t("Website addresses")}
-                placeholder="https://www.hotel.it"
+                placeholder="https://your-form-website.example"
                 value={originsText}
                 onChangeText={(value) => { setOriginsText(value); setError(null); setNotice(null); }}
                 autoCapitalize="none"
@@ -276,16 +274,6 @@ export function SiteIntegrationScreen({
             </View>
 
             <View style={styles.card}>
-              <Text accessibilityRole="header" style={styles.sectionTitle}>{t("Website connection script")}</Text>
-              <Text style={styles.bodyText}>{t(connectionHelp)}</Text>
-              <Text selectable accessibilityLabel={t("Website integration code")} style={styles.codeText}>{apiSnippet || t("Code is not available yet")}</Text>
-              <Button signalAction="ui.SiteIntegrationScreen.copySnippet.press" signalPlacement="SiteIntegrationScreen.copySnippet"
-                variant="secondary" icon={copied === "code" ? ClipboardCheck : Copy} disabled={!apiSnippet} onPress={() => void copyIntegration("code")}>
-                {copied === "code" ? t("Copied") : t("Copy connection script")}
-              </Button>
-            </View>
-
-            <View style={styles.card}>
               <Text accessibilityRole="header" style={styles.sectionTitle}>{t("API usage")}</Text>
               {apiUsageRules.map(({ title, detail }) => (
                 <View key={title} style={styles.apiRule}>
@@ -298,6 +286,16 @@ export function SiteIntegrationScreen({
             <View style={styles.card}>
               <Text accessibilityRole="header" style={styles.sectionTitle}>{t(apiExampleTitle)}</Text>
               <Text style={styles.bodyText}>{t(apiExampleHelp)}</Text>
+              {apiExamplePlaceholders.map(({ name, detail }) => (
+                <View key={name} style={styles.apiRule}>
+                  <Text style={styles.ruleTitle}>{name}</Text>
+                  <Text style={styles.bodyText}>{t(detail)}</Text>
+                </View>
+              ))}
+              <Button signalAction="ui.SiteIntegrationScreen.copyCurl.press" signalPlacement="SiteIntegrationScreen.copyCurl"
+                variant="secondary" icon={copied === "curl" ? ClipboardCheck : Copy} onPress={() => void copyIntegration("curl")}>
+                {copied === "curl" ? t("Copied") : t("Copy cURL example")}
+              </Button>
               <Text selectable style={[styles.codeText, styles.apiExample]}>{apiRequestExample}</Text>
             </View>
           </>
@@ -323,10 +321,6 @@ function parseOrigins(value: string): string[] {
   return value.split(/\r?\n/).map((origin) => origin.trim()).filter(Boolean);
 }
 
-function quoteShellArgument(value: string): string {
-  return "'" + value.replaceAll("'", "'\\''") + "'";
-}
-
 function validateOrigins(origins: string[]): string | null {
   if (origins.length > 20) return t("You can add up to 20 websites.");
   if (new Set(origins).size !== origins.length) return t("Remove duplicate origins.");
@@ -338,7 +332,7 @@ function validateOrigins(origins: string[]): string | null {
         return t("Line {{v0}}: keep only the scheme, domain and optional port.", { v0: index + 1 });
       }
     } catch {
-      return t("Line {{v0}}: enter a complete origin, for example https://hotel.it.", { v0: index + 1 });
+      return t("Line {{v0}} needs a full origin, such as https://your-form-website.example.", { v0: index + 1 });
     }
   }
   return null;

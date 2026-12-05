@@ -102,82 +102,17 @@ The dashboard API accepts `scope=today` (default) or `scope=actions`. Deploy the
 
 ## Website form API
 
-Open **Settings → Website form** to configure your **Website form API**. Add the exact address of the website containing the form under **Allowed websites**, then copy the company API URL or the website connection script. For Gargano Mizar's Rooms page, save `https://www.garganomizarhotel.com`.
+**Settings → Website form** contains the company endpoint, **Allowed websites**, and **Copy cURL example**. The cURL command uses named placeholders for the company endpoint, the form website origin, and the confirmation page URL.
 
-For the existing QuotoCRM widget, add the copied script to the page alongside the widget. It finds `#form_quoto` even when the widget creates it later, then sets the form action to the company's Ospio URL. Set `data-form` to the form's selector if it uses a different ID. If you edit the form markup directly, use the company URL as `action`, `method="post"`, and `enctype="multipart/form-data"`.
+The form submits directly to the company URL with `method="post"` and `enctype="multipart/form-data"`.
 
 The company URL is `POST /v1/public/hotels/:publicKey/inquiries`. Ospio selects the company from that URL and checks the submitting origin against that company's saved websites. The QuotoCRM fields `hotel`, `id_sito` and `idsito` require no change for routing.
 
 - Send `nome`, `cognome`, `email`, `telefono`, `data_arrivo` and `data_partenza` (`YYYY-MM-DD`), plus `consenso=on` for data-processing consent. `language` and `messaggio` carry the guest language and optional note.
 - Include one room and up to five additional rooms if requested. Send each room using its own index `N` in `TipoSoggiorno_N`, `NumAdulti_N`, `NumBambini_N`, and `EtaB1_N`, `EtaB2_N`, and subsequent child-age fields. Room indices can skip numbers. A blank child count means zero, and age `0` is valid.
 - Include the phone country code for WhatsApp delivery. Local numbers and unsupported meal plans such as All Inclusive are saved for staff review. Multiple rooms or a guest note also require review.
-- With a native browser submission, provide the confirmation page in `urlback` on the same origin as the form. The connection script fills in the current page if `urlback` is empty. After Ospio saves the enquiry, the browser posts `NumeroPrenotazione` and `idsito` to that page with `res=sent` and the base64-encoded reservation number in the query, as in the existing form flow.
+- With a native browser submission, provide the full confirmation page URL in `urlback` on the same origin as the form. After Ospio saves the enquiry, the browser posts `NumeroPrenotazione` and `idsito` to that page with `res=sent` and the Base64 reservation number in the query.
 - With `fetch`, send `FormData` as the body so the browser sets the multipart boundary. The API returns JSON with `data.inquiryId` and `data.reservationNumber` (`202` for a new enquiry, `200` with `data.replayed: true` for a retry). A stable `Idempotency-Key` of up to 154 characters identifies a submission. Without the header, Ospio deduplicates identical normalized enquiries within the company.
-
-### Website form submit example
-
-This example shows the booking enquiry POST to Ospio with all 50 multipart fields and synthetic guest and organisation details. Replace `api_url` with the company URL from **Copy API URL** and use one of the company’s allowed websites for `site_origin`. Update `/en/rooms/` to the form’s confirmation page. The example includes an optional additional room. To send one room, omit the fields ending in `_3` and set `adulti=2`.
-
-```bash
-api_url="https://api.example.com/v1/public/hotels/YOUR_HOTEL_PUBLIC_KEY/inquiries"
-site_origin="https://hotel.example"
-
-curl --request POST "$api_url" \
-  --header "Origin: $site_origin" \
-  --header 'Accept: text/html' \
-  --form-string 'oggetto_email=Enquiry for OrganisationName' \
-  --form-string 'id_sito=1000' \
-  --form-string 'idsito=1000' \
-  --form-string 'id_lingua=2' \
-  --form-string 'language=en' \
-  --form-string 'lang_dizionario=en' \
-  --form-string 'id_lang=2' \
-  --form-string 'captcha=' \
-  --form-string 'REMOTE_ADDR=' \
-  --form-string 'HTTP_USER_AGENT=' \
-  --form-string "urlback=$site_origin/en/rooms/" \
-  --form-string 'adulti=5' \
-  --form-string 'bambini=1' \
-  --form-string 'utm_source=' \
-  --form-string 'utm_medium=' \
-  --form-string 'utm_campaign=' \
-  --form-string 'HTTP_REFERRER=' \
-  --form-string '_ga=' \
-  --form-string 'CLIENT_ID=' \
-  --form-string 'action=send' \
-  --form-string 'hotel=OrganisationName' \
-  --form-string 'nome=ClientFirstName' \
-  --form-string 'cognome=ClientLastName' \
-  --form-string 'email=client@example.test' \
-  --form-string 'telefono=02079460958' \
-  --form-string 'data_arrivo=2030-07-14' \
-  --form-string 'data_partenza=2030-07-19' \
-  --form-string 'DataArrivo=' \
-  --form-string 'DataPartenza=' \
-  --form-string 'TipoSoggiorno_1=All Inclusive' \
-  --form-string 'NumAdulti_1=2' \
-  --form-string 'NumBambini_1=1' \
-  --form-string 'EtaB1_1=4' \
-  --form-string 'EtaB2_1=' \
-  --form-string 'EtaB3_1=' \
-  --form-string 'EtaB4_1=' \
-  --form-string 'EtaB5_1=' \
-  --form-string 'EtaB6_1=' \
-  --form-string 'TipoSoggiorno_3=Half Board' \
-  --form-string 'NumAdulti_3=3' \
-  --form-string 'NumBambini_3=' \
-  --form-string 'EtaB1_3=' \
-  --form-string 'EtaB2_3=' \
-  --form-string 'EtaB3_3=' \
-  --form-string 'EtaB4_3=' \
-  --form-string 'EtaB5_3=' \
-  --form-string 'EtaB6_3=' \
-  --form-string 'messaggio=Please include availability for both rooms.' \
-  --form-string 'consenso=on' \
-  --form-string 'apbct_visible_fields='
-```
-
-`Accept: text/html` requests the native confirmation response. In a browser, that response POSTs `NumeroPrenotazione` and `idsito` to `urlback`. Use `Accept: application/json` to read the result in cURL. The example is saved for staff review.
 
 ## Подключения
 
