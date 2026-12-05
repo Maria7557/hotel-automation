@@ -12,7 +12,7 @@ export type MailConfig = Partial<Pick<AppEnv,
   "MICROSOFT_CLIENT_ID" | "MICROSOFT_CLIENT_SECRET" | "MICROSOFT_REDIRECT_URI"
 >>;
 
-// Test sends and queued offers must use the same credential and provider dispatch.
+// Test sends and queued guest emails use the same credential and provider dispatch.
 export class MailSender {
   constructor(
     private readonly repository: ChannelRepository,

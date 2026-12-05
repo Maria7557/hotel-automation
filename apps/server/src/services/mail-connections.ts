@@ -1,3 +1,4 @@
+import { renderHotelEmailFooter, type HotelEmailProfile } from "@hotel/templates";
 import type { AppEnv } from "../config/env.js";
 import { errors } from "../lib/errors.js";
 import { createOAuthNonce, createOAuthState, hashOAuthNonce, verifyOAuthState } from "../lib/oauth-state.js";
@@ -30,6 +31,8 @@ export class MailConnectionService {
   async completeOAuth(provider: "google" | "microsoft", state: string, code: string) {
     const now = new Date(); const verified = verifyOAuthState(state, this.secret, now); if (!verified) throw errors.oauthStateInvalid();
     const connection = await this.repository.consumeMailOAuthState({ hotelId: verified.h, kind: provider, nonceHash: hashOAuthNonce(verified.n), now }); if (!connection) throw errors.oauthStateInvalid();
+    const hotel = await this.hotels.findById(connection.hotelId);
+    if (!hotel) throw errors.oauthStateInvalid();
     const cfg = this.oauthConfig(provider);
     const credentials = provider === "google" ? await this.google.exchangeAuthorizationCode(code, cfg) : await this.microsoft.exchangeAuthorizationCode(code, cfg);
     return this.repository.withMailConnectionLock(connection.hotelId, async (repository) => {
@@ -37,7 +40,7 @@ export class MailConnectionService {
       const current = (await repository.listConnectionsForHotel(connection.hotelId)).find((row) => row.kind === provider);
       if (current?.state !== "connecting" || current.metadata.oauthAttemptId !== attemptId) throw errors.oauthStateInvalid();
       const senderEmail = String(connection.metadata.senderEmail ?? "");
-      const test = { to: senderEmail, subject: "Your hotel mail connection is ready", html: "<p>This test confirms that your hotel can send email.</p>" };
+      const test = renderConnectionTest(hotel, senderEmail);
       const sent = provider === "google" ? await this.google.send(credentials as never, cfg, test, undefined, repository.mailConnectionSignal()) : await this.microsoft.send(credentials as never, cfg, test, undefined, repository.mailConnectionSignal());
       const updated = await repository.activateMailConnectionForHotel({
         hotelId: connection.hotelId, kind: provider, expectedOAuthAttemptId: attemptId,
@@ -52,7 +55,7 @@ export class MailConnectionService {
   async connectSmtp(userId: string, credentials: SmtpCredentials) {
     const hotel = await this.hotels.findForUser(userId); if (!hotel) throw errors.hotelNotFound();
     return this.repository.withMailConnectionLock(hotel.id, async (repository) => {
-      await this.smtp.send(credentials, { to: credentials.email, subject: "Your hotel mail connection is ready", html: "<p>This test confirms that your hotel can send email.</p>" }, repository.mailConnectionSignal());
+      await this.smtp.send(credentials, renderConnectionTest(hotel, credentials.email), repository.mailConnectionSignal());
       const record = await repository.configureMailForUser({ userId, kind: "smtp", encryptedCredentials: sealPrivateValue(JSON.stringify(credentials), this.secret), metadata: { senderEmail: credentials.email.toLowerCase(), provider: "smtp", hostname: credentials.hostname, port: credentials.port, encryption: credentials.encryption } });
       if (!record) throw errors.hotelNotFound(); return publicMail(record);
     });
@@ -85,6 +88,14 @@ export class MailConnectionService {
     if (!clientId || !clientSecret || !redirectUri) throw errors.configRequired(provider);
     return { clientId, clientSecret, redirectUri };
   }
+}
+
+function renderConnectionTest(hotel: HotelEmailProfile, to: string) {
+  return {
+    to,
+    subject: "Your hotel mail connection is ready",
+    html: `<p>This test confirms that your hotel can send email.</p>${renderHotelEmailFooter(hotel).html}`,
+  };
 }
 
 function publicMail(record: { kind: string; state: string; metadata: Record<string, unknown>; lastCheckedAt: Date | null }) { return { kind: "mail", provider: record.kind, configured: true, available: true, state: record.state, senderEmail: typeof record.metadata.senderEmail === "string" ? record.metadata.senderEmail : null, lastCheckedAt: record.lastCheckedAt?.toISOString() ?? null, lastErrorCode: null }; }

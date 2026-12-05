@@ -10,7 +10,7 @@ import { Pressable } from "@/monitoring/Pressable";
 import { ArrowLeft, Check, CopyPlus, Plus } from "lucide-react-native";
 import { theme } from "@hotel/design";
 import { apiClient } from "@/api/client";
-import type { HotelRequest } from "@/api/types";
+import type { HotelProfile, HotelRequest } from "@/api/types";
 import { RequestCard } from "@/components/RequestCard";
 import { actionStyles } from "@/components/actionStyles";
 import { PaymentLinkSentAction } from "@/components/PaymentLinkSentAction";
@@ -18,7 +18,7 @@ import { Button, EmptyState, InlineState, uiStyles } from "@/components/ui";
 import { ReservationOffers } from "../requests/ReservationOffers";
 import { ManualRequestModal } from "../requests/ManualRequestModal";
 
-export function ReservationScreen({ id, demo, onBack, onOpenClient, onOpenRequest, onChanged }: { id: string; demo: boolean; onBack: () => void; onOpenClient: (id: string) => void; onOpenRequest: (id: string) => void; onChanged: () => void }) {
+export function ReservationScreen({ id, hotel, demo, onBack, onOpenClient, onOpenRequest, onChanged }: { id: string; hotel: HotelProfile; demo: boolean; onBack: () => void; onOpenClient: (id: string) => void; onOpenRequest: (id: string) => void; onChanged: () => void }) {
   const [request, setRequest] = useState<HotelRequest | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -78,7 +78,7 @@ export function ReservationScreen({ id, demo, onBack, onOpenClient, onOpenReques
     {loading && !request ? <ActivityIndicator color={theme.colors.action} /> : null}
     {error ? <InlineState tone="danger">{translateLabel(error)}</InlineState> : null}
     {!loading && !request ? <><EmptyState title={t("Request unavailable")} description={t("Try again or go back to the request list.")} /><Button signalAction="ui.ReservationScreen.setReload.press" signalPlacement="ReservationScreen.setReload" onPress={() => setReload((value) => value + 1)}>{t("Try again")}</Button></> : null}
-    {request ? <RequestCard request={request} demo={demo} onOpenClient={onOpenClient} variant="page" onManualSent={(updated) => { setRequest(updated); onChanged(); }}>
+    {request ? <RequestCard request={request} hotel={hotel} demo={demo} onOpenClient={onOpenClient} variant="page" onManualSent={(updated) => { setRequest(updated); onChanged(); }}>
       {request.status === "payment" ? <PaymentLinkSentAction busy={saving || loading} onPress={() => void markSent()} /> : null}
       {hasAcceptedOffer(request) && request.status !== "booked" ? <Button signalAction="ui.ReservationScreen.confirmBooking.press" signalPlacement="ReservationScreen.confirmBooking" variant="secondary" icon={Check} disabled={loading || saving} onPress={confirmBooking}>{t("Finalise booking")}</Button> : null}
     </RequestCard> : null}

@@ -58,7 +58,7 @@ describe("public intake and proposal automation", () => {
     expect(replacement.snapshot.guestSnapshot).toMatchObject({ language: expected });
   });
 
-  it("previews the current offer in either language without changing delivery or its immutable snapshot", async () => {
+  it("keeps email in the guest language while previewing WhatsApp in either language", async () => {
     const owner = await setupHotel(app, "share-owner@example.com", true);
     const created = await intake(app, owner.publicKey, "share-preview");
     expect(created.statusCode, created.body).toBe(202);
@@ -66,23 +66,52 @@ describe("public intake and proposal automation", () => {
     const offerId = repositories.automation.inquiries.get(inquiryId)!.currentOfferId!;
     const beforeOffer = structuredClone(repositories.automation.offers.get(offerId));
     const beforeDeliveries = structuredClone([...repositories.automation.deliveries.values()]);
+    const profile = await app.inject({ method: "PATCH", url: "/v1/hotel", headers: auth(owner.token),
+      payload: { name: "Casa Blu", address: "Via Roma 30", phone: "+39 06 1234567", website: "https://hotel.example", email: "hello@hotel.example" } });
+    expect(profile.statusCode, profile.body).toBe(200);
     for (const channel of ["email", "whatsapp"] as const) {
       for (const language of ["en", "it"] as const) {
         const response = await app.inject({ method: "GET", url: `/v1/inquiries/${inquiryId}/share-message?channel=${channel}&language=${language}`, headers: auth(owner.token) });
         expect(response.statusCode, response.body).toBe(200);
         expect(response.headers["cache-control"]).toBe("private, no-store");
         const message = response.json().data.message;
-        expect(message).toMatchObject({ channel, offerId, offers: [{ roomName: "Camera Deluxe", checkIn: "2026-06-10", checkOut: "2026-06-12" }] });
-        expect(new URL(message.proposalUrl).searchParams.get("lang")).toBe(language);
+        const expectedLanguage = channel === "email" ? "it" : language;
+        expect(message).toMatchObject({ channel, language: expectedLanguage, offerId, offers: [{ roomName: "Camera Deluxe", checkIn: "2026-06-10", checkOut: "2026-06-12" }] });
+        expect(new URL(message.proposalUrl).searchParams.get("lang")).toBe(expectedLanguage);
         expect(message.text).toContain(message.proposalUrl);
+        if (channel === "email") {
+          expect(message.text).toMatch(/Casa Blu\nVia Roma 30\nTel: \+39 06 1234567\nWeb: https:\/\/hotel\.example\nEmail: hello@hotel\.example$/);
+        } else {
+          expect(message.text).not.toContain("hello@hotel.example");
+        }
         const url = new URL(message.proposalUrl);
         const page = await app.inject({ method: "GET", url: url.pathname + url.search });
         expect(page.statusCode).toBe(200);
-        expect(page.body).toContain(`<html lang="${language}">`);
+        expect(page.body).toContain(`<html lang="${expectedLanguage}">`);
       }
     }
     expect(repositories.automation.offers.get(offerId)).toEqual(beforeOffer);
     expect([...repositories.automation.deliveries.values()]).toEqual(beforeDeliveries);
+  });
+
+  it("shares and records a French email using the guest language despite an English preview request", async () => {
+    const owner = await setupHotel(app, "french-share@example.com", true);
+    const created = await formIntake(app, owner.token, "french-share", {
+      guest: { name: "Camille", email: "camille@example.com", phone: "+33612345678", language: "fr-CA" },
+    });
+    expect(created.statusCode, created.body).toBe(202);
+    const { inquiryId } = created.json().data;
+    const preview = await app.inject({ method: "GET", url: `/v1/inquiries/${inquiryId}/share-message?channel=email&language=en`, headers: auth(owner.token) });
+    expect(preview.statusCode, preview.body).toBe(200);
+    const message = preview.json().data.message;
+    expect(message).toMatchObject({
+      language: "fr", subject: expect.stringContaining("Proposition de séjour"),
+      text: expect.stringContaining("Bonjour Camille"), html: expect.stringContaining('<html lang="fr">'),
+    });
+    const confirmed = await app.inject({ method: "POST", url: `/v1/inquiries/${inquiryId}/manual-sent`,
+      headers: { ...auth(owner.token), "idempotency-key": "french-manual-email" },
+      payload: { offerId: message.offerId, channel: "email", language: message.language } });
+    expect(confirmed.statusCode, confirmed.body).toBe(200);
   });
 
   it("returns the same current version for preview content and message after an offer replacement", async () => {
@@ -131,7 +160,7 @@ describe("public intake and proposal automation", () => {
       sendOffer: true,
     });
     const inquiryId = created.json().data.inquiryId as string;
-    expect([...repositories.automation.deliveries.values()].filter(({ state }) => state === "scheduled")).toHaveLength(2);
+    expect([...repositories.automation.deliveries.values()].filter(({ kind, state }) => kind === "offer" && state === "scheduled")).toHaveLength(2);
 
     const confirmed = await app.inject({
       method: "POST",
@@ -196,13 +225,13 @@ describe("public intake and proposal automation", () => {
     expect(new Set(responses.map((response) => response.json().data.inquiryId)).size).toBe(1);
     expect(repositories.automation.inquiries.size).toBe(1);
     expect(repositories.automation.offers.size).toBe(1);
-    expect(repositories.automation.deliveries.size).toBe(2);
+    expect(repositories.automation.deliveries.size).toBe(3);
     const unavailable = await formIntake(app, owner.token, "no-hb-rates", { mealPlan: "HB" });
     expect(unavailable.statusCode).toBe(202);
     expect(unavailable.json().data).toMatchObject({ automated: false, attentionReason: "meal_plan_unavailable", deliveriesScheduled: 0 });
     expect(repositories.automation.inquiries.size).toBe(2);
     expect(repositories.automation.offers.size).toBe(1);
-    expect(repositories.automation.deliveries.size).toBe(2);
+    expect(repositories.automation.deliveries.size).toBe(4);
   });
 
   it("requires authentication and hotel membership for the settings form and isolates hotel data", async () => {
@@ -273,7 +302,10 @@ describe("public intake and proposal automation", () => {
     });
     expect(repositories.automation.inquiries.get(original.inquiryId)).toEqual(originalInquiry);
     expect([...repositories.automation.offers.values()].filter(({ inquiryId }) => inquiryId === original.inquiryId)).toEqual(originalOffers);
-    expect([...repositories.automation.deliveries.values()]).toEqual(oldDeliveries);
+    expect([...repositories.automation.deliveries.values()].filter(({ inquiryId }) => inquiryId === original.inquiryId)).toEqual(oldDeliveries);
+    expect([...repositories.automation.deliveries.values()].filter(({ inquiryId }) => inquiryId === result.inquiryId)).toEqual([
+      expect.objectContaining({ kind: "inquiry_confirmation", recipient: originalInquiry.guestEmail }),
+    ]);
     const replay = await manualIntake(app, owner.token, "duplicate-reservation", input);
     expect(replay.statusCode).toBe(200);
     expect(replay.json().data).toMatchObject({ inquiryId: result.inquiryId, reservationNumber: result.reservationNumber, replayed: true });
@@ -340,7 +372,7 @@ describe("public intake and proposal automation", () => {
     expect(replay.statusCode).toBe(200);
     expect(replay.json().data.replayed).toBe(true);
     expect(repositories.automation.offers.size).toBe(2);
-    expect(repositories.automation.deliveries.size).toBe(4);
+    expect(repositories.automation.deliveries.size).toBe(5);
     // A retry must still replay its immutable quote after the room leaves the catalog.
     const room = repositories.inventory.rooms.get(owner.roomId)!;
     repositories.inventory.rooms.set(room.id, { ...room, active: false });
@@ -390,6 +422,45 @@ describe("public intake and proposal automation", () => {
     expect(detail).toMatchObject({ id: inquiryId, reservationNumber, workflowState: "requires_confirmation", offerSummary: { totalCents: 20_000 + accepted.selectedOptionIndex } });
     expect(detail.offers).toEqual(accepted.offers.map((offer: object) => ({ ...offer, expiresAt: new Date(0).toISOString() })));
     expect(repositories.automation.inquiries.size).toBe(1);
+  });
+
+  it("applies the proposal deadline to new offers and keeps existing deadlines", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-06-01T10:00:00Z"));
+    const owner = await setupHotel(app, "proposal-deadline@example.com", true);
+    const saveDeadline = (proposalDeadlineHours: number) => app.inject({
+      method: "PUT", url: "/v1/offer-settings", headers: auth(owner.token), payload: { proposalDeadlineHours },
+    });
+
+    expect((await saveDeadline(24)).statusCode).toBe(200);
+    const automatic = await intake(app, owner.publicKey, "proposal-deadline");
+    expect(automatic.statusCode, automatic.body).toBe(202);
+    const token = automatic.json().data.proposalUrl.split("/").at(-1);
+    const publicUrl = `/v1/public/offers/${token}`;
+    const expiresAt = new Date("2026-06-02T10:00:00Z");
+    const original = await app.inject({ method: "GET", url: publicUrl });
+    expect(original.json().data.offer.expiresAt).toBe(expiresAt.toISOString());
+
+    const offers = [{ roomId: owner.roomId, totalCents: 20_000 }];
+    const manual = await manualIntake(app, owner.token, "staff-proposal-deadline", { offers, sendOffer: true });
+    expect(manual.statusCode, manual.body).toBe(201);
+    const { inquiryId } = manual.json().data;
+    const baseOfferId = repositories.automation.inquiries.get(inquiryId)!.currentOfferId!;
+    expect(repositories.automation.offers.get(baseOfferId)?.expiresAt).toEqual(expiresAt);
+
+    expect((await saveDeadline(48)).statusCode).toBe(200);
+    const replacement = await app.inject({
+      method: "POST", url: `/v1/inquiries/${inquiryId}/offers`,
+      headers: { ...auth(owner.token), "idempotency-key": "updated-proposal-deadline" },
+      payload: { baseOfferId, offers },
+    });
+    expect(replacement.statusCode, replacement.body).toBe(201);
+    expect(replacement.json().data.inquiry.offers[0].expiresAt).toBe("2026-06-03T10:00:00.000Z");
+
+    vi.setSystemTime(expiresAt.getTime() - 1);
+    expect((await app.inject({ method: "GET", url: publicUrl })).statusCode).toBe(200);
+    vi.setSystemTime(expiresAt);
+    expect((await app.inject({ method: "POST", url: `${publicUrl}/accept` })).statusCode).toBe(410);
   });
 
   it("keeps expired email links working and directs stale form submissions to the expired reservation screen", async () => {
@@ -459,7 +530,9 @@ describe("public intake and proposal automation", () => {
       mealPlan: "BB", note: "Late arrival", source: { type: "manual", receivedVia: "phone" } });
     expect(stored.source.createdByUserId).toEqual(expect.any(String));
     expect(repositories.automation.offers.size).toBe(0);
-    expect(repositories.automation.deliveries.size).toBe(0);
+    expect([...repositories.automation.deliveries.values()]).toEqual([
+      expect.objectContaining({ kind: "inquiry_confirmation", recipient: stored.guestEmail }),
+    ]);
     const dashboard = await app.inject({ method: "GET", url: "/v1/dashboard", headers: auth(owner.token) });
     expect(dashboard.json().data.inquiries).toEqual([expect.objectContaining({ id: result.inquiryId, receivedVia: "phone", workflowState: "needs_attention" })]);
   });
@@ -517,7 +590,7 @@ describe("public intake and proposal automation", () => {
     expect(response.statusCode).toBe(201);
     expect(response.json().data).toMatchObject({ mealPlan: "HB", automated: false, attentionReason: "meal_plan_unavailable", deliveriesScheduled: 0 });
     expect(repositories.automation.offers.size).toBe(0);
-    expect(repositories.automation.deliveries.size).toBe(0);
+    expect([...repositories.automation.deliveries.values()]).toEqual([expect.objectContaining({ kind: "inquiry_confirmation" })]);
   });
 
   it("replays concurrent manual submissions without duplicating requests, offers or deliveries", async () => {
@@ -529,7 +602,7 @@ describe("public intake and proposal automation", () => {
     expect(new Set(responses.map((response) => response.json().data.reservationNumber)).size).toBe(1);
     expect(repositories.automation.inquiries.size).toBe(1);
     expect(repositories.automation.offers.size).toBe(1);
-    expect(repositories.automation.deliveries.size).toBe(2);
+    expect(repositories.automation.deliveries.size).toBe(3);
     await intake(app, owner.publicKey, "same-call");
     expect(repositories.automation.inquiries.size).toBe(2);
   });
@@ -921,7 +994,7 @@ describe("public intake and proposal automation", () => {
     const detail = await app.inject({ method: "GET", url: `/v1/inquiries/${inquiryId}`, headers: auth(owner.token) });
     expect(detail.json().data.inquiry).toMatchObject({ workflowState: "needs_attention", attentionReason: AUTOMATIC_SENDING_TIMEOUT_REASON });
     // A late successful send clears the derived timeout; a second channel may still be pending.
-    const email = [...repositories.automation.deliveries.values()].find(({ channel }) => channel === "email")!;
+    const email = [...repositories.automation.deliveries.values()].find(({ kind, channel }) => kind === "offer" && channel === "email")!;
     repositories.automation.deliveries.set(email.id, { ...email, state: "provider_accepted", processedAt: new Date() });
     expect((await dashboard("waiting")).inquiries[0]).toMatchObject({ workflowState: "offer_sent", attentionReason: null, processingDeadlineAt: null });
   });
@@ -941,7 +1014,7 @@ describe("public intake and proposal automation", () => {
     expect(rawToken).toBeTruthy();
     expect(repositories.automation.inquiries).toHaveLength(1);
     expect(repositories.automation.offers).toHaveLength(1);
-    expect(repositories.automation.deliveries).toHaveLength(2);
+    expect(repositories.automation.deliveries).toHaveLength(3);
     expect(JSON.stringify([...repositories.automation.offers.values()])).not.toContain(rawToken);
     expect(JSON.stringify([...repositories.automation.deliveries.values()])).not.toContain(rawToken);
     expect([...repositories.automation.offers.values()][0]?.publicTokenHash).toBe(
@@ -1069,7 +1142,10 @@ describe("public intake and proposal automation", () => {
     expect(acceptedPage.statusCode).toBe(200);
     expect(acceptedPage.body).not.toContain("<form");
     expect(acceptedPage.body).toContain('class="confirmation"');
-    expect(acceptedPage.body).toContain("Riceverà presto la conferma della prenotazione da Hotel owner@example.com.");
+    expect(acceptedPage.body).toContain("Gentile Hotel owner@example.com,");
+    expect(acceptedPage.body).toContain("Firenze, IT");
+    expect(acceptedPage.body).toContain("Attenzione!");
+    expect(acceptedPage.body).toContain("La prenotazione è ancora in attesa di conferma. Attenda l’e-mail di conferma dell’hotel.");
     expect(acceptedPage.body).not.toContain("payment link");
 
     const noGetAccept = await app.inject({ method: "GET", url: `/v1/public/offers/${rawToken}/accept` });
@@ -1087,7 +1163,7 @@ describe("public intake and proposal automation", () => {
     expect(gap.json().data).toMatchObject({ automated: false, attentionReason: "meal_plan_unavailable" });
     expect(gap.json().data.reservationNumber).toBe("1");
     expect(repositories.automation.offers).toHaveLength(0);
-    expect(repositories.automation.deliveries).toHaveLength(0);
+    expect([...repositories.automation.deliveries.values()]).toEqual([expect.objectContaining({ kind: "inquiry_confirmation" })]);
     expect(JSON.stringify([...repositories.automation.inquiries.values()])).not.toContain("totalCents");
 
     const dashboard = await app.inject({ method: "GET", url: "/v1/dashboard", headers: auth(owner.token) });

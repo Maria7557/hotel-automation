@@ -16,6 +16,7 @@ export type GoogleCredentials = {
 
 export type GmailMessage = {
   to: string;
+  replyTo?: string;
   subject: string;
   html: string;
 };
@@ -120,14 +121,20 @@ export class GoogleProvider {
 export function buildRfc2822Base64Url(message: GmailMessage): string {
   const to = safeHeader(message.to);
   const subject = encodeHeader(message.subject);
+  const lines = message.html.split(/\r?\n/);
+  const encodeBody = lines.some((line) => Buffer.byteLength(line) > 998);
+  const body = encodeBody
+    ? (Buffer.from(lines.join("\r\n")).toString("base64").match(/.{1,76}/g) ?? []).join("\r\n")
+    : lines.join("\r\n");
   const mime = [
     `To: ${to}`,
+    ...(message.replyTo ? [`Reply-To: ${safeHeader(message.replyTo)}`] : []),
     `Subject: ${subject}`,
     "MIME-Version: 1.0",
     "Content-Type: text/html; charset=UTF-8",
-    "Content-Transfer-Encoding: 8bit",
+    `Content-Transfer-Encoding: ${encodeBody ? "base64" : "8bit"}`,
     "",
-    message.html.replace(/\r?\n/g, "\r\n"),
+    body,
   ].join("\r\n");
   return Buffer.from(mime, "utf8").toString("base64url");
 }

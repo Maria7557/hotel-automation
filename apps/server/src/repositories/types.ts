@@ -1,4 +1,4 @@
-import type { DashboardPagination, DashboardQuery, MealPlan, MessageTemplateSettings, OfferSettings } from "@hotel/contracts";
+import type { DashboardPagination, DashboardQuery, MealPlan, MessageTemplateSettings, OfferSettings, OfferSettingsUpdate, TemplateLanguage } from "@hotel/contracts";
 export type { MessageTemplates } from "@hotel/contracts";
 
 export type UserRecord = {
@@ -22,6 +22,7 @@ export type HotelProfile = {
   widgetCss: string;
   name: string;
   city: string;
+  address: string | null;
   countryCode: string;
   locale: string;
   description: string | null;
@@ -39,8 +40,8 @@ export type HotelProfile = {
 
 export type HotelCreate = Omit<
   HotelProfile,
-  "id" | "publicKey" | "allowedOrigins" | "widgetCss" | "createdAt" | "updatedAt"
->;
+  "id" | "publicKey" | "allowedOrigins" | "widgetCss" | "createdAt" | "updatedAt" | "address"
+> & { address?: HotelProfile["address"] };
 export type HotelUpdate = Partial<HotelCreate>;
 export type HotelIntakeUpdate = Partial<Pick<HotelProfile, "allowedOrigins" | "widgetCss">>;
 
@@ -136,6 +137,7 @@ export interface AuthRepository {
 
 export interface HotelRepository {
   createForUser(userId: string, input: HotelCreate): Promise<HotelProfile>;
+  findById(hotelId: string): Promise<HotelProfile | null>;
   findForUser(userId: string): Promise<HotelProfile | null>;
   updateForUser(userId: string, input: HotelUpdate): Promise<HotelProfile | null>;
   updateIntakeSettingsForUser(userId: string, settings: HotelIntakeUpdate): Promise<HotelProfile | null>;
@@ -188,6 +190,15 @@ export type OfferRecord = {
   revokedAt: Date | null;
   createdAt: Date;
 };
+
+export type OfferPageRecord = {
+  offer: OfferRecord;
+  hotel: Pick<HotelProfile, "name" | "address" | "city" | "countryCode" | "phone" | "website" | "allowedOrigins"> | null;
+  guestLanguage: string;
+  bookingFinalised: boolean;
+};
+
+export const INQUIRY_CONFIRMATION_KIND = "inquiry_confirmation";
 
 export type DeliveryRecord = {
   id: string;
@@ -262,7 +273,7 @@ export type ManualOfferSentCreate = {
   userId: string;
   inquiryId: string;
   channel: "email" | "whatsapp";
-  language: "en" | "it";
+  language: TemplateLanguage;
   idempotencyKey: string;
   now: Date;
 };
@@ -270,14 +281,14 @@ export type ManualOfferSentCreate = {
 export interface AutomationRepository {
   findOfferSettingsForHotel(hotelId: string): Promise<OfferSettings | null>;
   findMessageSettingsForHotel(hotelId: string): Promise<MessageSettings | null>;
-  saveOfferSettingsForUser(userId: string, settings: OfferSettings): Promise<OfferSettings | null>;
+  saveOfferSettingsForUser(userId: string, settings: OfferSettingsUpdate): Promise<OfferSettings | null>;
   findPublicHotelByKey(publicKey: string): Promise<HotelProfile | null>;
-  findPublicHotelWebsite(hotelId: string): Promise<string | null>;
   listCatalogForHotel(hotelId: string): Promise<{ rooms: RoomProfile[]; ratePeriods: RatePeriodProfile[] }>;
   findInquiryByIdempotency(hotelId: string, idempotencyKey: string): Promise<InquiryRecord | null>;
   createInquiryBundle(input: InquiryBundleCreate): Promise<InquiryBundle>;
   replaceReservationOffers(input: ReservationOffersCreate): Promise<{ replayed: boolean } | null>;
   findOfferByTokenHash(tokenHash: string): Promise<OfferRecord | null>;
+  findOfferPageByTokenHash(tokenHash: string): Promise<OfferPageRecord | null>;
   acceptOfferByTokenHash(tokenHash: string, now: Date, selectedOptionIndex: number): Promise<OfferRecord | null>;
   recordManualOfferSentForUser(input: ManualOfferSentCreate): Promise<DeliveryRecord | null>;
   markPaymentLinkSentForUser(userId: string, inquiryId: string, now: Date): Promise<InquiryRecord | null>;
@@ -459,8 +470,9 @@ export interface PlatformAdminRepository {
   }): Promise<ConnectionRecord | null>;
 }
 
-export type ClaimedOfferDelivery = {
+export type ClaimedDelivery = {
   delivery: DeliveryRecord;
+  inquiry: InquiryRecord | null;
   offer: OfferRecord | null;
   hotel: HotelProfile | null;
   settings: MessageSettings | null;
@@ -468,7 +480,7 @@ export type ClaimedOfferDelivery = {
 };
 
 export interface DeliveryWorkerRepository {
-  claimNextOfferDelivery(now: Date): Promise<ClaimedOfferDelivery | null>;
+  claimNextDelivery(now: Date): Promise<ClaimedDelivery | null>;
   settleClaimedDelivery(input: {
     deliveryId: string;
     state: "scheduled" | "provider_accepted" | "failed" | "unknown";

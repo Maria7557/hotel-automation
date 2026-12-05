@@ -116,7 +116,7 @@ describe("message settings and channel connections", () => {
     expect(JSON.stringify(invalid.json())).toContain("Unknown template variable");
   });
 
-  it("saves European translations and uses Legacy copy for missing languages in previews and test sends", async () => {
+  it("uses saved translations and each channel's fallback in previews and test sends", async () => {
     const owner = await onboard(app, "owner@example.com", "Casa Blu");
     const legacy = {
       emailSubjectTemplate: "Offerta {{hotel_name}}",
@@ -142,7 +142,7 @@ describe("message settings and channel connections", () => {
       const fallback = await app.inject({ method: "POST", url: "/v1/hotel/message-settings/preview", headers: auth(owner.token),
         payload: { channel, sample: { language: "de" } } });
       expect(fallback.statusCode, fallback.body).toBe(200);
-      expect(fallback.json().data.preview.text).toContain("italiano per Mario Rossi");
+      expect(fallback.json().data.preview.text).toContain(channel === "email" ? "Guten Tag Mario Rossi" : "italiano per Mario Rossi");
       const test = await app.inject({ method: "POST", url: "/v1/hotel/message-settings/test-send", headers: auth(owner.token),
         payload: { channel, recipient: channel === "email" ? "guest@example.com" : "+393331234567", sample: { language: "fr" } } });
       expect(test.statusCode, test.body).toBe(202);
@@ -153,6 +153,9 @@ describe("message settings and channel connections", () => {
 
   it("renders safe preview HTML and never appends PII to the offer URL", async () => {
     const owner = await onboard(app, "owner@example.com", "Casa <Blu>");
+    const profile = await app.inject({ method: "PATCH", url: "/v1/hotel", headers: auth(owner.token),
+      payload: { address: "Via Roma 30", phone: "+39 06 1234567", website: "https://hotel.example", email: "hello+stay@hotel.example" } });
+    expect(profile.statusCode, profile.body).toBe(200);
     await app.inject({
       method: "PUT",
       url: "/v1/hotel/message-settings",
@@ -186,6 +189,10 @@ describe("message settings and channel connections", () => {
     expect(rendered.html).not.toContain("<img src=x");
     expect(rendered.html).toContain("&lt;script&gt;");
     expect(rendered.html).not.toContain("Anna%20");
+    expect(rendered.text).toMatch(/Casa <Blu>\nVia Roma 30\nTel: \+39 06 1234567\nWeb: https:\/\/hotel\.example\nEmail: hello\+stay@hotel\.example$/);
+    expect(rendered.html).toContain('<strong>Casa &lt;Blu&gt;</strong><br>Via Roma 30<br>Tel: +39 06 1234567');
+    expect(rendered.html).toContain('href="https://hotel.example/"');
+    expect(rendered.html).toContain('href="mailto:hello%2Bstay@hotel.example"');
   });
 
   it("builds a working test offer from the hotel's real rooms and rates", async () => {
@@ -844,6 +851,9 @@ describe("mail OAuth provider switches", () => {
       const state = new URL(start.json().data.authorizationUrl).searchParams.get("state")!;
       const callback = await app.inject({ method: "GET", url: `/v1/connections/mail/microsoft/oauth/callback?state=${encodeURIComponent(state)}&code=synthetic` });
       expect(callback.statusCode).toBe(200);
+      const testEmail = JSON.parse(String(fetcher.mock.calls[1]?.[1]?.body)).message.body.content;
+      expect(testEmail).toContain("<strong>Mail Hotel</strong><br>Firenze, IT");
+      expect(testEmail).not.toContain("Other Hotel");
       expect(repositories.channels.connections.get(`${owner.hotelId}:microsoft`)?.state).toBe("connected");
       expect(repositories.channels.connections.get(`${owner.hotelId}:google`)).toMatchObject({ state: "disconnected", encryptedCredentials: null });
       expect(repositories.channels.connections.get(`${other.hotelId}:google`)).toMatchObject({ state: "connected", encryptedCredentials: "old" });

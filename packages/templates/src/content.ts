@@ -1,4 +1,6 @@
+import { templateLanguageFor } from "@hotel/contracts";
 import { resolveLanguage, formatLocale } from "@hotel/i18n";
+import { additionalGuestOfferCopy } from "./guest-offer-copy.js";
 import type { OfferSnapshot } from "./types.js";
 
 type SupportedLanguage = "it" | "en";
@@ -10,10 +12,20 @@ export function languageFor(locale?: string): SupportedLanguage {
 }
 
 export function localeFor(locale?: string): string {
+  const language = templateLanguageFor(locale);
+  if (language && language !== "en" && language !== "it") return language;
   return formatLocale(languageFor(locale));
 }
 
 export function copyFor(locale?: string) {
+  const language = templateLanguageFor(locale);
+  const base = baseCopyFor(locale);
+  return language && language !== "en" && language !== "it"
+    ? { ...base, ...additionalGuestOfferCopy(language) }
+    : base;
+}
+
+function baseCopyFor(locale?: string) {
   if (languageFor(locale) === "en") {
     return {
       greeting: (name: string) => `Hello ${name},`,
@@ -38,6 +50,7 @@ export function copyFor(locale?: string) {
       roomOnly: "Room only",
       breakfast: "Breakfast included",
       board: "Board",
+      boardNeedsConfirmation: "needs confirmation",
       boardNames: { BB: "Bed and breakfast", HB: "Half board", FB: "Full board" },
       upToGuests: (count: number) => `Up to ${count} ${count === 1 ? "guest" : "guests"}`,
       amenities: "Room amenities",
@@ -56,8 +69,18 @@ export function copyFor(locale?: string) {
       expiredNext: "Visit our website to check current availability and make a new booking.",
       expired: "Expired",
       accepted: "Accepted",
-      acceptedTitle: (name: string) => `Thank you, ${name}.`,
-      acceptedNext: (hotel: string) => `You will receive the booking confirmation soon from ${hotel}.`,
+      acceptedTitle: (hotel: string) => `Dear ${hotel},`,
+      acceptedMessage: "We would like to accept your stay proposal.",
+      acceptedSignOff: "Kind regards,",
+      selectedStay: "Selected stay",
+      arrival: "Arrival",
+      departure: "Departure",
+      adultCount: "Adults",
+      childCount: "Children",
+      roomPrice: "Room price",
+      warning: "Warning!",
+      bookingPending: "You’ve accepted the stay proposal. Your booking is still pending. Please wait for the hotel’s confirmation email.",
+      bookingConfirmed: "Booking confirmed",
       revoked: "This proposal is no longer available.",
       noOptions: "No options are available.",
       title: (hotel: string) => `Stay proposal — ${hotel}`,
@@ -87,6 +110,7 @@ export function copyFor(locale?: string) {
     roomOnly: "Solo camera",
     breakfast: "Colazione inclusa",
     board: "Trattamento",
+    boardNeedsConfirmation: "da confermare",
     boardNames: { BB: "Camera e colazione", HB: "Mezza pensione", FB: "Pensione completa" },
     upToGuests: (count: number) => `Fino a ${count} ${count === 1 ? "ospite" : "ospiti"}`,
     amenities: "Servizi in camera",
@@ -105,8 +129,18 @@ export function copyFor(locale?: string) {
     expiredNext: "Visiti il nostro sito per verificare la disponibilità attuale e fare una nuova prenotazione.",
     expired: "Scaduta",
     accepted: "Accettata",
-    acceptedTitle: (name: string) => `Grazie, ${name}.`,
-    acceptedNext: (hotel: string) => `Riceverà presto la conferma della prenotazione da ${hotel}.`,
+    acceptedTitle: (hotel: string) => `Gentile ${hotel},`,
+    acceptedMessage: "desideriamo accettare la sua proposta di soggiorno.",
+    acceptedSignOff: "Cordiali saluti,",
+    selectedStay: "Soggiorno scelto",
+    arrival: "Arrivo",
+    departure: "Partenza",
+    adultCount: "Adulti",
+    childCount: "Bambini",
+    roomPrice: "Prezzo camera",
+    warning: "Attenzione!",
+    bookingPending: "Ha accettato la proposta di soggiorno. La prenotazione è ancora in attesa di conferma. Attenda l’e-mail di conferma dell’hotel.",
+    bookingConfirmed: "Prenotazione confermata",
     revoked: "Questa proposta non è più disponibile.",
     noOptions: "Nessuna opzione disponibile.",
     title: (hotel: string) => `Proposta di soggiorno — ${hotel}`,

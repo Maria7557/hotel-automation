@@ -7,9 +7,9 @@ import { monitor } from "../monitoring";
 import { identifyMonitoringUser, identifyMonitoringHotel, clearMonitoringUser, monitoringIdentity as captureMonitoringIdentity } from "../monitoring/identity";
 import { locale as uiLocale, getLanguage, t } from "../i18n";
 import { hasAcceptedOffer, requestLabel } from "../requests/status";
-import { AUTOMATIC_SENDING_TIMEOUT_MS, AUTOMATIC_SENDING_TIMEOUT_REASON, type TemplateLanguage } from "@hotel/contracts";
-import { DASHBOARD_PAGE_SIZE, OFFER_VALIDITY_MS, dashboardQuerySchema, dashboardIncludesRequest, type DashboardQuery, type InquiryFormInput, type OfferEditorData, type OfferQuote, type OfferSettings, type ReservationOffer, type SendReservationOffersInput } from "@hotel/contracts";
-import { demoOfferEditor, getDemoOfferSettings, prefillDemoOffers, quoteDemoOffer, saveDemoOfferSettings } from "./demo-offers";
+import { AUTOMATIC_SENDING_TIMEOUT_MS, AUTOMATIC_SENDING_TIMEOUT_REASON, guestEmailLanguageFor, type TemplateLanguage } from "@hotel/contracts";
+import { DASHBOARD_PAGE_SIZE, dashboardQuerySchema, dashboardIncludesRequest, type DashboardQuery, type InquiryFormInput, type OfferEditorData, type OfferQuote, type OfferSettings, type ReservationOffer, type SendReservationOffersInput } from "@hotel/contracts";
+import { demoOfferEditor, getDemoOfferSettings, newDemoProposalExpiry, prefillDemoOffers, quoteDemoOffer, saveDemoOfferSettings } from "./demo-offers";
 import { demoOfferSnapshot } from "@hotel/templates";
 import { demoMessageSettings, renderDemoMessagePreview } from "./demo-message-preview";
 import type { ClientFilters, ClientFilterOptions, ClientPage, ClientHistory, ClientInput, ClientProfile, OfferShareMessage, RequestClientStatus } from "./types";
@@ -61,6 +61,7 @@ type ApiHotel = {
   id?: string;
   name: string;
   city?: string;
+  address?: string | null;
   countryCode?: string;
   locale?: string;
   email?: string | null;
@@ -226,6 +227,7 @@ function mapHotel(hotel: ApiHotel): HotelProfile {
     ...(hotel.id ? { id: hotel.id } : {}),
     name: hotel.name,
     city: hotel.city?.trim() ?? "",
+    address: hotel.address ?? "",
     countryCode: hotel.countryCode?.trim().toUpperCase() ?? "IT",
     email: hotel.email ?? "",
     currency: hotel.currency ?? "EUR",
@@ -409,6 +411,7 @@ return {
         method: "PATCH",
         body: JSON.stringify({
           ...input,
+          address: input.address || null,
           email: input.email || null,
           phone: input.phone || null,
           website: input.website || null,
@@ -707,7 +710,7 @@ return {
       const needsReview = !!(input.details?.additionalRooms?.length || input.details?.alternativeDates?.length);
       const choices = needsReview ? [] : input.offers ?? (input.sendOffer ? demoOfferEditor(offerContext).suggestions.map(({ roomId, planCode }) => ({ roomId, planCode, note: "" })) : []);
       const currentOfferId = choices.length ? `00000000-0000-4000-8000-${reservationNumber.padStart(12, "0")}` : null;
-      const expiresAt = new Date(Date.now() + OFFER_VALIDITY_MS).toISOString();
+      const expiresAt = newDemoProposalExpiry();
       const offers: ReservationOffer[] = choices.map((offer, index) => ({
         ...quoteDemoOffer(offerContext, offer), id: `${currentOfferId}:${index}`, status: "available", expiresAt,
       }));
@@ -794,8 +797,9 @@ return {
           occupancy: request.occupancy, mealPlan: request.mealPlan ?? "BB" as const },
         options: offers.map((offer) => ({ ...offer, planCode: offer.planCode ?? "personal", mealPlan: offer.mealPlan ?? request.mealPlan ?? "BB" as const, nights: offer.nights ?? [] })),
       };
-      const preview = renderDemoMessagePreview(channel, { ...demoMessageSettings, templateLanguage: options.language ?? "it" }, apiUrl ?? "https://ospio.online", options.language ?? "it", snapshot);
-      const summary = { offerId: request.currentOfferId ?? request.id, offers, proposalUrl: preview.offer.url };
+      const language = channel === "email" ? guestEmailLanguageFor(request.locale) : options.language ?? "it";
+      const preview = renderDemoMessagePreview(channel, demoMessageSettings, apiUrl ?? "https://ospio.online", language, snapshot);
+      const summary = { offerId: request.currentOfferId ?? request.id, offers, proposalUrl: preview.offer.url, language };
       return preview.channel === "email"
         ? { ...summary, channel: "email", subject: preview.subject, text: preview.text }
         : { ...summary, channel: "whatsapp", text: preview.text };
@@ -808,7 +812,7 @@ return {
     );
     return response.data.message;
   },
-  async markManualOfferSent(id: string, offerId: string, channel: "email" | "whatsapp", language: "en" | "it", idempotencyKey: string, options: { demo?: boolean } = {}): Promise<HotelRequest> {
+  async markManualOfferSent(id: string, offerId: string, channel: "email" | "whatsapp", language: TemplateLanguage, idempotencyKey: string, options: { demo?: boolean } = {}): Promise<HotelRequest> {
     if (options.demo) {
       const request = mockDashboard.requests.find((item) => item.id === id);
       if (!request) throw new ApiError("INQUIRY_NOT_FOUND", "Request was not found.");
@@ -836,7 +840,7 @@ return {
       const currentOfferId = idempotencyKey;
       if (request.currentOfferId === currentOfferId) return request;
       if ((request.currentOfferId ?? null) !== input.baseOfferId) throw new ApiError("OFFERS_CHANGED", "Refresh the reservation before editing.");
-      const expiresAt = new Date(Date.now() + OFFER_VALIDITY_MS).toISOString();
+      const expiresAt = newDemoProposalExpiry();
       const offers: ReservationOffer[] = input.offers.map((offer, index) => ({
         ...quoteDemoOffer(request, offer), id: `${currentOfferId}:${index}`, status: "available", expiresAt,
       }));

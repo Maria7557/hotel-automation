@@ -2,6 +2,8 @@ export * from "./content.js";
 export * from "./demo.js";
 export * from "./board.js";
 export * from "./messages.js";
+export { renderHotelEmailFooter, type HotelEmailProfile } from "./hotel-email-footer.js";
+export { renderInquiryConfirmation } from "./inquiry-confirmation.js";
 export { offerAccommodationLines } from "./offer-details.js";
 export * from "./page.js";
 export * from "./security.js";

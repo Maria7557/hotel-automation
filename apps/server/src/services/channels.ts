@@ -399,6 +399,7 @@ export class ChannelService {
     const proposalUrl = `${testOffer.proposalUrl}${input.sample?.language ? `?lang=${languageFor(input.sample.language)}` : ""}`;
     const rendered = renderOfferDelivery({
       snapshot: { ...testOffer.snapshot, guestSnapshot: { ...(testOffer.snapshot.guestSnapshot as Record<string, unknown>), language: input.sample?.language ?? DEFAULT_GUEST_LANGUAGE } },
+      hotel,
       proposalUrl,
       channel: input.channel,
       settings: { hotelId: hotel.id, ...settings, createdAt: new Date(), updatedAt: new Date() },

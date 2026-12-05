@@ -13,7 +13,7 @@ import { ArrowLeft, Mail, Phone, Plus, Search, SlidersHorizontal, Users, X } fro
 import { theme } from "@hotel/design";
 import { DEFAULT_GUEST_LANGUAGE } from "@hotel/contracts";
 import { apiClient } from "@/api/client";
-import type { ClientFilterOptions, ClientFilters, ClientHistory, ClientInput, ClientPage, ClientProfile } from "@/api/types";
+import type { ClientFilterOptions, ClientFilters, ClientHistory, ClientInput, ClientPage, ClientProfile, HotelProfile } from "@/api/types";
 import { Button, EmptyState, Field, InlineState, uiStyles } from "@/components/ui";
 import { demoClientHistory, demoCreateClient, demoListClients, demoGetClient, demoClientFilterOptions } from "../clients/demo";
 import { ClientFiltersModal } from "../clients/ClientFiltersModal";
@@ -125,7 +125,7 @@ function ClientCard({ client, onOpenClient }: { client: ClientProfile; onOpenCli
   </View>;
 }
 
-function ClientHistoryPanel({ id, demo, onOpenRequest, onOpenClient }: { id: string; demo: boolean } & NavigationProps) {
+function ClientHistoryPanel({ id, hotel, demo, onOpenRequest, onOpenClient }: { id: string; hotel: HotelProfile; demo: boolean } & NavigationProps) {
   const [history, setHistory] = useState<ClientHistory | null>(null);
   const [error, setError] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -145,13 +145,13 @@ function ClientHistoryPanel({ id, demo, onOpenRequest, onOpenClient }: { id: str
   return <View style={{ gap: 8 }}><Text style={styles.historyTitle}>{t("Requests")}</Text>
     {error ? <><Text style={styles.error}>{t("Could not load requests.")}</Text><Button signalAction="ui.ClientHistoryPanel.setRetry.press" signalPlacement="ClientHistoryPanel.setRetry" variant="tertiary" onPress={() => setRetry((v) => v + 1)}>{t("Retry requests")}</Button></> : null}
     {!history && !error ? <ActivityIndicator color={theme.colors.action} /> : null}
-    {history?.requests.map((request) => <RequestCard key={request.id} request={request} demo={demo} onOpen={() => onOpenRequest(request.id)} onOpenClient={onOpenClient} onManualSent={(updated) => setHistory((current) => current ? { ...current, requests: current.requests.map((item) => item.id === updated.id ? updated : item) } : current)} />)}
+    {history?.requests.map((request) => <RequestCard key={request.id} request={request} hotel={hotel} demo={demo} onOpen={() => onOpenRequest(request.id)} onOpenClient={onOpenClient} onManualSent={(updated) => setHistory((current) => current ? { ...current, requests: current.requests.map((item) => item.id === updated.id ? updated : item) } : current)} />)}
     {history && !history.requests.length ? <Text style={styles.meta}>{t("No requests yet.")}</Text> : null}
     {history?.nextCursor ? <Button signalAction="ui.ClientHistoryPanel.more.press" signalPlacement="ClientHistoryPanel.more" variant="tertiary" loading={busy} onPress={() => void more()}>{t("More requests")}</Button> : null}
   </View>;
 }
 
-export function ClientScreen({ id, demo, onBack, onOpenRequest, onOpenClient }: { id: string; demo: boolean; onBack: () => void } & NavigationProps) {
+export function ClientScreen({ id, hotel, demo, onBack, onOpenRequest, onOpenClient }: { id: string; hotel: HotelProfile; demo: boolean; onBack: () => void } & NavigationProps) {
   const [client, setClient] = useState<ClientProfile | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
@@ -170,13 +170,13 @@ export function ClientScreen({ id, demo, onBack, onOpenRequest, onOpenClient }: 
     {client ? <View style={{ gap: 16 }}>
       <View style={styles.card}>
         <CopyValue value={client.name} label={t("client name")} />
-        {client.email ? <ContactDetail channel="email" detail={{ status: "unused", recipient: client.email }} showDeliveryStatus={false} /> : null}
+        {client.email ? <ContactDetail channel="email" hotel={hotel} guestLanguage={client.locale} detail={{ status: "unused", recipient: client.email }} showDeliveryStatus={false} /> : null}
         {client.phone ? <ContactDetail channel="whatsapp" detail={{ status: "unused", recipient: client.phone }} showDeliveryStatus={false} /> : null}
         <Text style={styles.meta}>{t("Language:")}{" "}{client.locale}</Text>
         <Text style={styles.meta}>{client.requestCount} {client.requestCount === 1 ? t("request") : t("requests")}</Text>
         {client.notes ? <Text style={styles.contactText}>{client.notes}</Text> : null}
       </View>
-      <ClientHistoryPanel id={client.id} demo={demo} onOpenRequest={onOpenRequest} onOpenClient={onOpenClient} />
+      <ClientHistoryPanel id={client.id} hotel={hotel} demo={demo} onOpenRequest={onOpenRequest} onOpenClient={onOpenClient} />
     </View> : null}
   </ScrollView>;
 }

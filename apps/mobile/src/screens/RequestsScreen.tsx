@@ -197,7 +197,7 @@ export function RequestsScreen({ profile, demo, reloadVersion, onOpenProfile, on
     contentContainerStyle={styles.content}
     data={visibleRequests}
     keyExtractor={(item) => item.id}
-    renderItem={({ item }) => <RequestCard request={item} demo={demo} onOpen={() => onOpenRequest(item.id)} onOpenClient={onOpenClient} onManualSent={() => { void latestLoad.current(true); }}>
+    renderItem={({ item }) => <RequestCard request={item} hotel={profile} demo={demo} onOpen={() => onOpenRequest(item.id)} onOpenClient={onOpenClient} onManualSent={() => { void latestLoad.current(true); }}>
       {viewMode === "actions" && item.status === "payment" ? <PaymentLinkSentAction busy={busyRequestId === item.id} onPress={() => void markPaymentLinkSent(item)} /> : null}
     </RequestCard>}
     ItemSeparatorComponent={() => <View style={{ height: theme.spacing[3] }} />}

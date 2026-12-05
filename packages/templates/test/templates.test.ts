@@ -59,14 +59,17 @@ describe("message renderers", () => {
     }).toMatchSnapshot();
   });
 
-  it("uses English when requested and as the unknown-locale fallback", () => {
+  it("localizes guest emails and falls back to Italian for unsupported languages", () => {
     const snapshot = offerSnapshot();
     expect(
       renderEmailText(snapshot, { ...messageContext, locale: "en-US" }),
     ).toContain("Hello Anna,");
     expect(
       renderEmailText(snapshot, { ...messageContext, locale: "fr-FR" }),
-    ).toContain("Hello Anna,");
+    ).toContain("Bonjour Anna,");
+    expect(
+      renderEmailText(snapshot, { ...messageContext, locale: "ja-JP" }),
+    ).toContain("Gentile Anna,");
   });
 
   it("always formats monetary values as EUR", () => {
@@ -194,18 +197,39 @@ describe("public offer page", () => {
     },
   );
 
-  it("shows a clear final confirmation after acceptance", () => {
-    const html = renderPublicOfferPage(offerSnapshot(), {
+  it("shows the Italian pending warning, selected stay and hotel contacts after acceptance", () => {
+    const snapshot = offerSnapshot();
+    const selected = {
+      ...snapshot.options[1]!,
+      mealPlan: "HB" as const,
+      checkIn: "2027-01-15",
+      checkOut: "2027-01-17",
+      occupancy: { adults: 3, childAges: [] },
+    };
+    const html = renderPublicOfferPage({ ...snapshot, options: [snapshot.options[0]!, selected] }, {
       state: "accepted",
       acceptActionPath: "/o/opaque-token/accept",
       selectedOptionIndex: 1,
+      hotel: { name: "Hotel Sole & Spa", address: "Via Roma 30", phone: "+39 06 1234567", website: "https://hotel.example" },
     });
     expect(html).toContain('class="confirmation"');
-    expect(html).toContain("Grazie, Anna.");
-    expect(html).toContain("Soggiorno");
-    expect(html).toContain("Riceverà presto la conferma della prenotazione da Hotel Sole.");
-    expect(html).not.toContain("Usually within 15 minutes");
-    expect(html).not.toContain("payment link");
+    expect(html).toContain("Gentile Hotel Sole &amp; Spa,");
+    expect(html).toContain("Cordiali saluti,<br><strong>Anna</strong>");
+    expect(html).toContain("Junior Suite");
+    expect(html).toContain("Più spazio per il soggiorno.");
+    expect(html).toContain("<dt>Arrivo</dt><dd>15 gennaio 2027</dd>");
+    expect(html).toContain("<dt>Partenza</dt><dd>17 gennaio 2027</dd>");
+    expect(html).toContain("HB · Mezza pensione");
+    expect(html).toContain("<dt>Adulti</dt><dd>3</dd>");
+    expect(html).toContain("<dt>Bambini</dt><dd>0</dd>");
+    expect(html).toContain(formatMoney(28_000, "it"));
+    expect(html).toContain('class="booking-status booking-warning"');
+    expect(html).toContain("Attenzione!");
+    expect(html).toContain("La prenotazione è ancora in attesa di conferma. Attenda l’e-mail di conferma dell’hotel.");
+    expect(html).toContain('<footer class="confirmation-footer">');
+    expect(html).toContain("Via Roma 30\nTel: +39 06 1234567");
+    expect(html).toContain('href="https://hotel.example/"');
+    expect(html).not.toContain("Camera Doppia");
     expect(html).not.toContain('class="option-card"');
   });
 
@@ -267,7 +291,12 @@ describe("security boundaries", () => {
       state: "active",
       acceptActionPath: "/o/opaque-token/accept",
     });
-    for (const html of [email, page]) {
+    const acceptedPage = renderPublicOfferPage(snapshot, {
+      state: "accepted",
+      acceptActionPath: "/o/opaque-token/accept",
+      hotel: { name: snapshot.hotelSnapshot.name, address: "<script>alert(1)</script>", website: "javascript:alert(1)" },
+    });
+    for (const html of [email, page, acceptedPage]) {
       expect(html).not.toContain("<script>alert");
       expect(html).not.toContain("<svg onload");
       expect(html).not.toContain("javascript:alert");

@@ -112,7 +112,10 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
     const repository = createPostgresRepositories(core.db);
     // Isolate this channel, then claim as the real worker does.
     await core.client`update deliveries set state = 'cancelled' where inquiry_id = ${context.inquiryId} and channel = 'whatsapp'`;
-    const claim = await repository.deliveryWorker.claimNextOfferDelivery(new Date());
+    const acknowledgement = await repository.deliveryWorker.claimNextDelivery(new Date());
+    expect(acknowledgement?.delivery.kind).toBe("inquiry_confirmation");
+    expect(acknowledgement?.inquiry).toMatchObject({ id: context.inquiryId, guestName: "Phone guest" });
+    const claim = await repository.deliveryWorker.claimNextDelivery(new Date());
     expect(claim?.delivery.offerVersionId).toBe(offerId);
     expect((await confirm(context, offerId, randomUUID())).statusCode).toBe(200);
     const [processing] = await core.client`select state from deliveries where id = ${claim!.delivery.id}`;
@@ -121,7 +124,7 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
     // must not be claimed once staff have confirmed sending this version.
     await repository.deliveryWorker.settleClaimedDelivery({ deliveryId: claim!.delivery.id, state: "scheduled", attemptCount: 1,
       nextAttemptAt: new Date(), providerMessageId: null, lastErrorCode: "RETRY", lastErrorMessage: null, processedAt: null, now: new Date() });
-    expect(await repository.deliveryWorker.claimNextOfferDelivery(new Date())).toBeNull();
+    expect(await repository.deliveryWorker.claimNextDelivery(new Date())).toBeNull();
     // Force a creation-time tie to ensure manual confirmation remains visible
     // rather than letting UUID ordering select the old automatic attempt.
     await core.client`update deliveries set created_at = now() where offer_version_id = ${offerId}`;
@@ -164,6 +167,49 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
     expect((await app.inject({ method: "POST", url: `/v1/public/offers/${token}/accept` })).statusCode).toBe(200);
     const [stay] = await core.client`select reservation_number::text, locale, check_in::text, check_out::text, meal_plan, occupancies from inquiries where id = ${context.inquiryId}`;
     expect(stay).toMatchObject({ reservation_number: context.reservationNumber, locale: "en-GB", check_in: "2027-02-01", check_out: "2027-02-04", meal_plan: "HB", occupancies: [{ adults: 2, childrenAges: [] }] });
+
+    const updatedHotel = await app.inject({ method: "PATCH", url: "/v1/hotel", headers: context.headers,
+      payload: { name: "Casa Blu", address: "Via Roma 30", phone: "+39 06 1234567", website: "https://hotel.example/contact" } });
+    expect(updatedHotel.statusCode, updatedHotel.body).toBe(200);
+    const pending = await app.inject({ method: "GET", url: `/proposal/${token}` });
+    expect(pending.statusCode, pending.body).toBe(200);
+    expect(pending.body).toContain('<html lang="en">');
+    expect(pending.body).toContain("Dear Casa Blu,");
+    expect(pending.body).toContain("Via Roma 30\nTel: +39 06 1234567");
+    expect(pending.body).toContain('href="https://hotel.example/contact"');
+    expect(pending.body).toContain("1 February 2027");
+    expect(pending.body).toContain("4 February 2027");
+    expect(pending.body).toContain("€492.00");
+    expect(pending.body).toContain("Warning!");
+    expect(pending.body).toContain("Your booking is still pending. Please wait for the hotel’s confirmation email.");
+
+    const finalised = await app.inject({ method: "POST", url: `/v1/inquiries/${context.inquiryId}/finalise-booking`, headers: context.headers });
+    expect(finalised.statusCode, finalised.body).toBe(200);
+    const confirmed = await app.inject({ method: "GET", url: `/proposal/${token}?lang=it` });
+    expect(confirmed.statusCode, confirmed.body).toBe(200);
+    expect(confirmed.body).toContain('<html lang="it">');
+    expect(confirmed.body).toContain("Prenotazione confermata");
+    expect(confirmed.body).not.toContain('class="booking-status booking-warning"');
+  });
+
+  it("defaults the proposal deadline for stored legacy settings and preserves it when older clients save", async () => {
+    const context = await setup();
+    const getSettings = () => app.inject({ method: "GET", url: "/v1/offer-settings", headers: context.headers });
+    const saveSettings = (payload: Record<string, unknown>) => app.inject({ method: "PUT", url: "/v1/offer-settings", headers: context.headers, payload });
+    await core.client`insert into hotel_offer_settings (hotel_id, settings)
+      values (${context.hotelId}, '{"extras":[],"defaultDepositPercent":30,"cancellationPolicy":""}')`;
+    expect((await getSettings()).json().data.settings.proposalDeadlineHours).toBe(168);
+
+    const saved = await saveSettings({ proposalDeadlineHours: 36 });
+    expect(saved.statusCode, saved.body).toBe(200);
+    expect(saved.json().data.settings.proposalDeadlineHours).toBe(36);
+    for (const invalid of [0, -1, 1.5, "24"]) {
+      expect((await saveSettings({ proposalDeadlineHours: invalid })).statusCode).toBe(400);
+    }
+
+    const legacySave = await saveSettings({ defaultDepositPercent: 45 });
+    expect(legacySave.statusCode, legacySave.body).toBe(200);
+    expect((await getSettings()).json().data.settings).toMatchObject({ defaultDepositPercent: 45, proposalDeadlineHours: 36 });
   });
 
   it("retries sending concurrently without creating another reservation, offer set, or delivery", async () => {
@@ -177,7 +223,7 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
       (select count(*)::int from inquiries where hotel_id = ${context.hotelId}) as reservations,
       (select count(*)::int from offer_versions where inquiry_id = ${context.inquiryId}) as offers,
       (select count(*)::int from deliveries where inquiry_id = ${context.inquiryId}) as deliveries`;
-    expect(counts).toEqual({ reservations: 1, offers: 1, deliveries: 2 });
+    expect(counts).toEqual({ reservations: 1, offers: 1, deliveries: 3 });
   });
 
   it("allows only one concurrent choice and prevents later editing or switching", async () => {

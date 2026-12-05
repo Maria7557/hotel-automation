@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { MailConnectionLostError, MailConnectionBusyError, mailKinds, selectMailConnection } from "./mail-selection.js";
-import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, ne, sql } from "drizzle-orm";
-import type { DashboardQuery, MealPlan, OfferSettings } from "@hotel/contracts";
-import { AUTOMATIC_SENDING_TIMEOUT_MS, receivedEnquiryDetailsSchema } from "@hotel/contracts";
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
+import type { DashboardQuery, MealPlan, OfferSettings, OfferSettingsUpdate } from "@hotel/contracts";
+import { AUTOMATIC_SENDING_TIMEOUT_MS, offerSettingsSchema, receivedEnquiryDetailsSchema } from "@hotel/contracts";
 
 import { createMailDatabase, type Database } from "../db/client.js";
 import {
@@ -22,11 +22,12 @@ import {
   rooms,
   users,
 } from "../db/schema.js";
+import { INQUIRY_CONFIRMATION_KIND } from "./types.js";
 import type {
   AutomationRepository,
   AuthRepository,
   ChannelRepository,
-  ClaimedOfferDelivery,
+  ClaimedDelivery,
   ConnectionKind,
   ConnectionRecord,
   DeliveryWorkerRepository,
@@ -42,6 +43,7 @@ import type {
   InquiryBundle,
   InquiryBundleCreate,
   InquiryRecord,
+  OfferPageRecord,
   MessageSettings,
   MessageSettingsUpdate,
   ManualOfferSentCreate,
@@ -92,6 +94,7 @@ function mapHotel(row: typeof hotels.$inferSelect): HotelProfile {
     widgetCss: row.widgetCss,
     name: row.name,
     city: row.city,
+    address: row.address,
     countryCode: row.countryCode,
     locale: row.locale,
     description: row.description,
@@ -369,6 +372,12 @@ class PostgresAuthRepository implements AuthRepository {
 class PostgresHotelRepository implements HotelRepository {
   constructor(private readonly db: Database) {}
 
+  async findById(hotelId: string): Promise<HotelProfile | null> {
+    const [row] = await this.db.select().from(hotels)
+      .where(and(eq(hotels.id, hotelId), isNull(hotels.deletedAt))).limit(1);
+    return row ? mapHotel(row) : null;
+  }
+
   async createForUser(userId: string, input: HotelCreate): Promise<HotelProfile> {
     return this.db.transaction(async (transaction) => {
       const existing = await transaction
@@ -446,7 +455,7 @@ class PostgresAutomationRepository implements AutomationRepository {
 
   async findOfferSettingsForHotel(hotelId: string): Promise<OfferSettings | null> {
     const [row] = await this.db.select().from(hotelOfferSettings).where(eq(hotelOfferSettings.hotelId, hotelId)).limit(1);
-    return row?.settings ?? null;
+    return row ? offerSettingsSchema.parse(row.settings) : null;
   }
 
   async findMessageSettingsForHotel(hotelId: string): Promise<MessageSettings | null> {
@@ -454,19 +463,18 @@ class PostgresAutomationRepository implements AutomationRepository {
     return row ? mapMessageSettings(row) : null;
   }
 
-  async saveOfferSettingsForUser(userId: string, settings: OfferSettings): Promise<OfferSettings | null> {
+  async saveOfferSettingsForUser(userId: string, settings: OfferSettingsUpdate): Promise<OfferSettings | null> {
     const [membership] = await this.db.select({ hotelId: hotels.id }).from(hotelMembers)
       .innerJoin(hotels, and(eq(hotels.id, hotelMembers.hotelId), isNull(hotels.deletedAt)))
       .where(eq(hotelMembers.userId, userId)).limit(1);
     if (!membership) return null;
+    // Older clients omit the deadline. Merge the settings atomically to retain it.
     const [row] = await this.db.insert(hotelOfferSettings).values({ hotelId: membership.hotelId, settings })
-      .onConflictDoUpdate({ target: hotelOfferSettings.hotelId, set: { settings, updatedAt: new Date() } }).returning();
-    return row?.settings ?? null;
-  }
-
-  async findPublicHotelWebsite(hotelId: string): Promise<string | null> {
-    const [hotel] = await this.db.select().from(hotels).where(and(eq(hotels.id, hotelId), isNull(hotels.deletedAt))).limit(1);
-    return hotel?.website || hotel?.allowedOrigins[0] || null;
+      .onConflictDoUpdate({
+        target: hotelOfferSettings.hotelId,
+        set: { settings: sql`${hotelOfferSettings.settings} || excluded.settings`, updatedAt: new Date() },
+      }).returning();
+    return row ? offerSettingsSchema.parse(row.settings) : null;
   }
 
   async findPublicHotelByKey(publicKey: string): Promise<HotelProfile | null> {
@@ -592,6 +600,36 @@ class PostgresAutomationRepository implements AutomationRepository {
       .where(eq(offerVersions.publicTokenHash, tokenHash))
       .limit(1);
     return row ? mapOffer(row) : null;
+  }
+
+  async findOfferPageByTokenHash(tokenHash: string): Promise<OfferPageRecord | null> {
+    const [row] = await this.db
+      .select({
+        offer: offerVersions,
+        hotel: {
+          name: hotels.name,
+          address: hotels.address,
+          city: hotels.city,
+          countryCode: hotels.countryCode,
+          phone: hotels.phone,
+          website: hotels.website,
+          allowedOrigins: hotels.allowedOrigins,
+        },
+        guestLanguage: inquiries.locale,
+        currentOfferId: inquiries.currentOfferId,
+        bookingFinalisedAt: inquiries.bookingFinalisedAt,
+      })
+      .from(offerVersions)
+      .innerJoin(inquiries, and(eq(inquiries.id, offerVersions.inquiryId), eq(inquiries.hotelId, offerVersions.hotelId)))
+      .leftJoin(hotels, and(eq(hotels.id, offerVersions.hotelId), isNull(hotels.deletedAt)))
+      .where(eq(offerVersions.publicTokenHash, tokenHash))
+      .limit(1);
+    return row ? {
+      offer: mapOffer(row.offer),
+      hotel: row.hotel,
+      guestLanguage: row.guestLanguage,
+      bookingFinalised: row.currentOfferId === row.offer.id && row.bookingFinalisedAt !== null,
+    } : null;
   }
 
   async replaceReservationOffers(input: ReservationOffersCreate): Promise<{ replayed: boolean } | null> {
@@ -1513,29 +1551,32 @@ class PostgresPlatformAdminRepository implements PlatformAdminRepository {
 class PostgresDeliveryWorkerRepository implements DeliveryWorkerRepository {
   constructor(private readonly db: Database) {}
 
-  async claimNextOfferDelivery(now: Date): Promise<ClaimedOfferDelivery | null> {
+  async claimNextDelivery(now: Date): Promise<ClaimedDelivery | null> {
     return this.db.transaction(async (transaction) => {
       const [candidate] = await transaction
         .select()
         .from(deliveries)
         .where(
           and(
-            eq(deliveries.kind, "offer"),
             eq(deliveries.state, "scheduled"),
-            // A processing attempt may have scheduled a retry after manual
-            // confirmation. Do not claim that retry; an in-flight send itself
-            // cannot be recalled by this check.
-            sql`not exists (select 1 from deliveries manual_confirmation
-              where manual_confirmation.hotel_id = ${deliveries.hotelId}
-                and manual_confirmation.offer_version_id = ${deliveries.offerVersionId}
-                and manual_confirmation.channel = ${deliveries.channel}
-                and manual_confirmation.payload->>'source' = 'manual'
-                and manual_confirmation.state in ('provider_accepted', 'delivered'))`,
             lte(deliveries.nextAttemptAt, now),
-            inArray(deliveries.channel, ["email", "whatsapp"]),
+            or(
+              and(eq(deliveries.kind, INQUIRY_CONFIRMATION_KIND), eq(deliveries.channel, "email")),
+              and(
+                eq(deliveries.kind, "offer"),
+                inArray(deliveries.channel, ["email", "whatsapp"]),
+                // A processing attempt may have scheduled a retry after a manual send.
+                sql`not exists (select 1 from deliveries manual_confirmation
+                  where manual_confirmation.hotel_id = ${deliveries.hotelId}
+                    and manual_confirmation.offer_version_id = ${deliveries.offerVersionId}
+                    and manual_confirmation.channel = ${deliveries.channel}
+                    and manual_confirmation.payload->>'source' = 'manual'
+                    and manual_confirmation.state in ('provider_accepted', 'delivered'))`,
+              ),
+            ),
           ),
         )
-        .orderBy(asc(deliveries.nextAttemptAt), asc(deliveries.createdAt))
+        .orderBy(asc(deliveries.nextAttemptAt), asc(deliveries.createdAt), desc(eq(deliveries.kind, INQUIRY_CONFIRMATION_KIND)))
         .limit(1)
         .for("update", { skipLocked: true });
       if (!candidate) return null;
@@ -1547,12 +1588,21 @@ class PostgresDeliveryWorkerRepository implements DeliveryWorkerRepository {
         .returning();
       if (!claimed) return null;
 
-      const [offer, hotel, settings, connectionRows] = await Promise.all([
+      const confirmation = claimed.kind === INQUIRY_CONFIRMATION_KIND;
+      const [offer, inquiry, hotel, settings, connectionRows] = await Promise.all([
         claimed.offerVersionId
           ? transaction
               .select()
               .from(offerVersions)
               .where(eq(offerVersions.id, claimed.offerVersionId))
+              .limit(1)
+              .then((rows) => rows[0] ?? null)
+          : Promise.resolve(null),
+        confirmation && claimed.inquiryId
+          ? transaction
+              .select()
+              .from(inquiries)
+              .where(and(eq(inquiries.id, claimed.inquiryId), eq(inquiries.hotelId, claimed.hotelId)))
               .limit(1)
               .then((rows) => rows[0] ?? null)
           : Promise.resolve(null),
@@ -1562,12 +1612,14 @@ class PostgresDeliveryWorkerRepository implements DeliveryWorkerRepository {
           .where(and(eq(hotels.id, claimed.hotelId), isNull(hotels.deletedAt)))
           .limit(1)
           .then((rows) => rows[0] ?? null),
-        transaction
-          .select()
-          .from(hotelMessageSettings)
-          .where(eq(hotelMessageSettings.hotelId, claimed.hotelId))
-          .limit(1)
-          .then((rows) => rows[0] ?? null),
+        confirmation
+          ? Promise.resolve(null)
+          : transaction
+              .select()
+              .from(hotelMessageSettings)
+              .where(eq(hotelMessageSettings.hotelId, claimed.hotelId))
+              .limit(1)
+              .then((rows) => rows[0] ?? null),
         transaction
           .select()
           .from(connections)
@@ -1582,6 +1634,7 @@ class PostgresDeliveryWorkerRepository implements DeliveryWorkerRepository {
       return {
         delivery: mapDelivery(claimed),
         offer: offer ? mapOffer(offer) : null,
+        inquiry: inquiry ? mapInquiry(inquiry) : null,
         hotel: hotel ? mapHotel(hotel) : null,
         settings: settings ? mapMessageSettings(settings) : null,
         connection: claimed.channel === "email"

@@ -3,7 +3,14 @@ import { isoDateSchema } from "./common.js";
 import { mealPlanSchema, occupancySchema, type OfferNight } from "./entities.js";
 
 export const MAX_RESERVATION_OFFERS = 6;
-export const OFFER_VALIDITY_MS = 7 * 24 * 60 * 60 * 1_000;
+const HOUR_MS = 60 * 60 * 1_000;
+export const DEFAULT_PROPOSAL_DEADLINE_HOURS = 7 * 24;
+export const OFFER_VALIDITY_MS = DEFAULT_PROPOSAL_DEADLINE_HOURS * HOUR_MS;
+
+export function proposalExpiresAt(createdAt: Date, deadlineHours: number): Date {
+  return new Date(createdAt.getTime() + deadlineHours * HOUR_MS);
+}
+
 export const reservationOfferStatusSchema = z.enum(["available", "expired", "accepted"]);
 export type ReservationOfferStatus = z.infer<typeof reservationOfferStatusSchema>;
 
@@ -41,12 +48,18 @@ export const offerExtraSchema = z.object({
   defaultSelected: z.boolean().default(false),
 }).strict();
 export type OfferExtra = z.infer<typeof offerExtraSchema>;
-export const offerSettingsSchema = z.object({
+const proposalDeadlineHoursSchema = z.int32().positive();
+export const offerSettingsUpdateSchema = z.object({
   extras: z.array(offerExtraSchema).max(50).default([]),
   defaultDepositPercent: z.number().min(0).max(100).default(30),
   cancellationPolicy: z.string().trim().max(4_000).default(""),
+  proposalDeadlineHours: proposalDeadlineHoursSchema.optional(),
 }).strict().refine(({ extras }) => new Set(extras.map(({ id }) => id)).size === extras.length, {
   message: "Each extra must have a unique ID.", path: ["extras"],
+});
+export type OfferSettingsUpdate = z.infer<typeof offerSettingsUpdateSchema>;
+export const offerSettingsSchema = offerSettingsUpdateSchema.safeExtend({
+  proposalDeadlineHours: proposalDeadlineHoursSchema.default(DEFAULT_PROPOSAL_DEADLINE_HOURS),
 });
 export type OfferSettings = z.infer<typeof offerSettingsSchema>;
 export const offerExtraLineSchema = z.object({

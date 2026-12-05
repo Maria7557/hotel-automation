@@ -15,6 +15,11 @@
       "created_at": 1796420869174,
       "sha256": "cebaba1411284cf6c0659cb4a83c360adcff98591989349913a12b97259309fb",
       "kind": "additive"
+    },
+    "0019_hotel_address": {
+      "created_at": 1796511413587,
+      "sha256": "66eb6a1ecf97bc0625855910770a97158221218dbc3a7a3609153bf2e583b246",
+      "kind": "additive"
     }
   }
 }

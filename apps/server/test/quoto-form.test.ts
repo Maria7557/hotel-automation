@@ -1,10 +1,15 @@
 import { runInNewContext } from "node:vm";
 import type { FastifyInstance } from "fastify";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.js";
+import { sealPrivateValue } from "../src/lib/public-token.js";
+import { GoogleProvider } from "../src/providers/google.js";
+import { WahaProvider } from "../src/providers/waha.js";
+import { DeliveryWorker } from "../src/services/delivery-worker.js";
 import { createMemoryRepositories } from "./helpers/memory-repositories.js";
 
 const origin = "https://hotel.example";
+const secret = "quoto-form-test-secret-123456789012";
 const capturedFields = {
   id_sito: "9000", idsito: "9000", action: "send", hotel: "Another hotel", captcha: "", REMOTE_ADDR: "192.0.2.10",
   CLIENT_ID: "analytics-example", urlback: "https://hotel.example/en/rooms/?res=sent",
@@ -23,12 +28,77 @@ describe("website multipart enquiries", () => {
 
   beforeEach(async () => {
     repositories = createMemoryRepositories();
-    app = await createApp({ env: { AUTH_SECRET: "quoto-form-test-secret-123456789012", SESSION_TTL_DAYS: 30, corsOrigins: [] }, repositories });
+    app = await createApp({ env: { AUTH_SECRET: secret, SESSION_TTL_DAYS: 30, corsOrigins: [] }, repositories });
     const account = await app.inject({ method: "POST", url: "/v1/auth/register", payload: { email: "owner@example.test", password: "a-strong-test-password" } });
     authorization = `Bearer ${account.json().data.accessToken}`;
     const hotel = await app.inject({ method: "POST", url: "/v1/hotel", headers: { authorization }, payload: { name: "Test hotel", city: "Roma" } });
     url = `/v1/public/hotels/${hotel.json().data.hotel.publicKey}/inquiries`;
     await app.inject({ method: "PUT", url: "/v1/hotel/intake-settings", headers: { authorization }, payload: { allowedOrigins: [origin] } });
+  });
+
+  it("sends one branded confirmation with all requested rooms, even when the enquiry needs review", async () => {
+    const profile = {
+      name: "Hotel & Spa", address: "Via Roma 10, Roma", email: "reception@hotel.example",
+      phone: "+39 06 1234567", website: origin, logoUrl: `${origin}/hotel-logo.png`,
+    };
+    const saved = await app.inject({ method: "PATCH", url: "/v1/hotel", headers: { authorization }, payload: profile });
+    expect(saved.statusCode, saved.body).toBe(200);
+    expect(saved.json().data.hotel).toMatchObject(profile);
+
+    const fields = { ...capturedFields, language: "eng", messaggio: `<script>guest note</script>\n${"é".repeat(900)}` };
+    const created = await submit(fields);
+    expect(created.statusCode, created.body).toBe(202);
+    const { inquiryId } = created.json().data;
+    const [delivery] = repositories.automation.deliveries.values();
+    expect(delivery).toMatchObject({ inquiryId, kind: "inquiry_confirmation", offerVersionId: null });
+    const fetcher = vi.fn(async (_url: string | URL, _init?: RequestInit) => Response.json({ id: "confirmation-1" }));
+    const worker = new DeliveryWorker(repositories.deliveryWorker, repositories.channels, secret, {
+      GOOGLE_CLIENT_ID: "test-id", GOOGLE_CLIENT_SECRET: "test-secret", GOOGLE_REDIRECT_URI: "https://api.example/callback",
+    }, new GoogleProvider(fetcher), new WahaProvider(fetcher));
+    const now = new Date();
+    expect(await worker.processNext(now)).toBe(true);
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(repositories.automation.deliveries.get(delivery!.id)).toMatchObject({
+      state: "scheduled", lastErrorCode: "EMAIL_CONNECTION_NOT_READY", attemptCount: 0,
+    });
+
+    await repositories.channels.activateMailConnectionForHotel({
+      hotelId: saved.json().data.hotel.id,
+      kind: "google",
+      encryptedCredentials: sealPrivateValue(JSON.stringify({
+        accessToken: "test-access", refreshToken: "test-refresh", accessTokenExpiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+      }), secret),
+      metadata: { senderEmail: "sender@hotel.example" },
+      lastCheckedAt: now,
+      lastErrorCode: null,
+    });
+    const due = new Date(now.getTime() + 5 * 60_000);
+    expect(await worker.processNext(due)).toBe(true);
+    expect(repositories.automation.deliveries.get(delivery!.id)).toMatchObject({ state: "provider_accepted", providerMessageId: "confirmation-1" });
+    expect(fetcher).toHaveBeenCalledExactlyOnceWith("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", expect.any(Object));
+    const raw = JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body)).raw;
+    const mime = Buffer.from(raw, "base64url").toString("utf8");
+    const [headers, body] = mime.split("\r\n\r\n");
+    expect(headers).toContain(`To: ${fields.email}`);
+    expect(headers).toContain(`Reply-To: ${profile.email}`);
+    expect(headers).toContain("Content-Transfer-Encoding: base64");
+    const html = Buffer.from(body!, "base64").toString("utf8");
+    for (const fragment of [
+      "Thank you for your request!", `href="mailto:${profile.email}">Click here to answer:`,
+      profile.logoUrl, "Hotel &amp; Spa", profile.address, profile.phone, profile.website,
+      'scope="row" width="36%"', ">Sample</td>", ">Guest</td>", `href="mailto:${fields.email}"`, fields.telefono,
+      "13 June 2027", "20 June 2027", "Total Adults</th><td", ">5</td>", "Total Children</th><td", ">1</td>",
+      "All Inclusive", "HB · Half board", "<strong>Age</strong><br>0",
+      "&lt;script&gt;guest note&lt;/script&gt;<br>", "é".repeat(900),
+    ]) expect(html).toContain(fragment);
+    expect(html).not.toContain("<script>");
+
+    expect((await submit(fields)).json().data).toMatchObject({ replayed: true, inquiryId });
+    expect(await worker.processNext(due)).toBe(false);
+    const detail = await app.inject({ method: "GET", url: `/v1/inquiries/${inquiryId}`, headers: { authorization } });
+    expect(detail.json().data.inquiry).toMatchObject({
+      workflowState: "needs_attention", channelStates: { email: null, whatsapp: null }, offerSentAt: null,
+    });
   });
 
   afterEach(async () => { await app.close(); });
@@ -54,7 +124,9 @@ describe("website multipart enquiries", () => {
     expect(replay!.json().data).toMatchObject({ inquiryId, reservationNumber, replayed: true });
     expect(repositories.automation.inquiries.size).toBe(1);
     expect(repositories.automation.offers.size).toBe(0);
-    expect(repositories.automation.deliveries.size).toBe(0);
+    expect([...repositories.automation.deliveries.values()]).toEqual([
+      expect.objectContaining({ kind: "inquiry_confirmation", inquiryId, recipient: capturedFields.email }),
+    ]);
     expect(repositories.automation.inquiries.get(inquiryId)?.source).toEqual({
       adapter: "quoto", type: "existing_form", origin, heldForGuestNote: true,
       automationIssues: [], consentRecordedAt: expect.any(String), enquiryDetails: expect.any(Object),

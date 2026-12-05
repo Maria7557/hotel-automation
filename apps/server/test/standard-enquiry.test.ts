@@ -72,8 +72,10 @@ describe("standard enquiry fields", () => {
     expect(response.statusCode, response.body).toBe(channel === "manual" ? 201 : 202);
     expect(response.json().data).toMatchObject({ automated: false, attentionReason: "manual_review", deliveriesScheduled: 0 });
     expect(repositories.automation.offers.size).toBe(0);
-    expect(repositories.automation.deliveries.size).toBe(0);
     const inquiryId = response.json().data.inquiryId;
+    expect([...repositories.automation.deliveries.values()]).toEqual([
+      expect.objectContaining({ kind: "inquiry_confirmation", inquiryId, recipient: input.guest.email }),
+    ]);
     expect(repositories.automation.inquiries.get(inquiryId)?.source.enquiryDetails).toEqual(input.details);
     const detail = await app.inject({ method: "GET", url: `/v1/inquiries/${inquiryId}`, headers });
     expect(detail.json().data.inquiry.details).toEqual(input.details);

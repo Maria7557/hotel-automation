@@ -55,7 +55,7 @@ export function snapshotForOption(snapshot: OfferSnapshot, option?: Option): Off
     checkIn: option.checkIn ?? snapshot.guestSnapshot.checkIn, checkOut: option.checkOut ?? snapshot.guestSnapshot.checkOut,
     occupancy: option.occupancy ?? snapshot.guestSnapshot.occupancy, mealPlan: option.mealPlan } };
 }
-export function offerDetailsText(snapshot: OfferSnapshot, option: Option, locale?: string): string {
+export function offerDetailsText(snapshot: OfferSnapshot, option: Option, locale?: string, includeOverview = true): string {
   const copy = copyFor(locale);
   const stay = snapshotForOption(snapshot, option);
   const money = (cents: number) => formatMoney(cents, locale, option.currency);
@@ -65,8 +65,8 @@ export function offerDetailsText(snapshot: OfferSnapshot, option: Option, locale
   const extras = option.extras ?? [];
   const stayNights = (Date.parse(stay.guestSnapshot.checkOut) - Date.parse(stay.guestSnapshot.checkIn)) / 86_400_000;
   return [
-    option.checkIn ? `${copy.stay}: ${formatStay(stay, locale)} · ${copy.nights(stayNights)} · ${guests} · ${boardLabel(option.mealPlan, locale)}` : null,
-    option.description || null,
+    includeOverview && option.checkIn ? `${copy.stay}: ${formatStay(stay, locale)} · ${copy.nights(stayNights)} · ${guests} · ${boardLabel(option.mealPlan, locale)}` : null,
+    includeOverview ? option.description || null : null,
     accommodation.length || extras.length || option.discountPercent ? copy.priceBreakdown : null,
     ...accommodation.map(({ label, cents, calculation }) => `${label}: ${money(cents)}${calculation ? ` (${calculation})` : ""}`),
     ...extras.map((extra) => `${copy.extras} · ${extra.name}: ${extra.quantity} × ${money(extra.unitPriceCents)} = ${money(extra.totalCents)} (${copy.extraChargeModes[extra.chargeMode]})${extra.description ? ` · ${extra.description}` : ""}`),
@@ -76,7 +76,7 @@ export function offerDetailsText(snapshot: OfferSnapshot, option: Option, locale
     option.cancellationPolicy ? `${copy.cancellationPolicy}: ${option.cancellationPolicy}` : null,
   ].filter((line): line is string => line !== null).join("\n");
 }
-export function renderOfferDetails(snapshot: OfferSnapshot, option: Option, locale?: string): string {
-  const text = offerDetailsText(snapshot, option, locale);
+export function renderOfferDetails(snapshot: OfferSnapshot, option: Option, locale?: string, includeOverview = true): string {
+  const text = offerDetailsText(snapshot, option, locale, includeOverview);
   return text ? `<span class="offer-details">${text.split("\n").map((line) => `<span>${escapeHtml(line)}</span>`).join("")}</span>` : "";
 }

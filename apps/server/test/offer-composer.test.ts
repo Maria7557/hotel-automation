@@ -82,7 +82,7 @@ describe("automatic offer composer and extras", () => {
     for (const channel of ["email", "whatsapp"] as const) {
       const delivery = [...repositories.automation.deliveries.values()].find((item) => item.offerVersionId === offer.id && item.channel === channel)!;
       const proposalUrl = unsealPrivateValue(String(delivery.payload.proposalUrlCiphertext), env.AUTH_SECRET);
-      const message = renderOfferDelivery({ snapshot: offer.snapshot, proposalUrl, channel, settings: null });
+      const message = renderOfferDelivery({ snapshot: offer.snapshot, hotel: repositories.hotels.hotels.get(owner.hotelId)!, proposalUrl, channel, settings: null });
       expect(message.text).toContain(greeting);
       const page = await app.inject({ method: "GET", url: `/proposal/${proposalUrl.split("/").at(-1)}` });
       expect(page.statusCode, page.body).toBe(200);
@@ -114,7 +114,7 @@ describe("automatic offer composer and extras", () => {
     expect(repositories.automation.offers.get(firstOfferId)!.snapshot.guestSnapshot).toMatchObject({ language: "en-GB" });
     const french = { emailSubjectTemplate: "Offre pour {{guest_name}}", emailBodyTemplate: "Bonjour {{guest_name}} {{offer_url}}", whatsappBodyTemplate: "Bonjour {{guest_name}} {{offer_url}}" };
     for (const channel of ["email", "whatsapp"] as const) {
-      const message = renderOfferDelivery({ snapshot, proposalUrl: "https://offers.example/proposal/token", channel, settings: {
+      const message = renderOfferDelivery({ snapshot, hotel: repositories.hotels.hotels.get(owner.hotelId)!, proposalUrl: "https://offers.example/proposal/token", channel, settings: {
         ...french, templateLanguage: "it", translations: { fr: french }, hotelId: owner.hotelId, createdAt: new Date(), updatedAt: new Date(),
       } });
       expect(message.text).toContain("Bonjour Anna");
@@ -200,7 +200,7 @@ describe("automatic offer composer and extras", () => {
       whatsappBodyTemplate: "Hello {{guest_name}}", translations: {}, hotelId: owner.hotelId, createdAt: new Date(), updatedAt: new Date() };
     for (const channel of ["email", "whatsapp"] as const) {
       for (const settings of [null, customSettings]) {
-        const message = renderOfferDelivery({ snapshot: offer.snapshot, proposalUrl, channel, settings });
+        const message = renderOfferDelivery({ snapshot: offer.snapshot, hotel: repositories.hotels.hotels.get(owner.hotelId)!, proposalUrl, channel, settings });
         for (const line of expected) {
           expect(message.text).toContain(line);
           if (message.channel === "email") expect(message.html).toContain(line);
@@ -222,7 +222,7 @@ describe("automatic offer composer and extras", () => {
     }] } });
     expect(sent.statusCode, sent.body).toBe(201);
     expect(sent.json().data.inquiry.offers[0]).toMatchObject({ accommodationCents: 57000, totalCents: 61200, depositCents: 30600 });
-    const delivery = [...repositories.automation.deliveries.values()][0]!;
+    const delivery = [...repositories.automation.deliveries.values()].find(({ kind }) => kind === "offer")!;
     const token = unsealPrivateValue(String(delivery.payload.proposalUrlCiphertext), env.AUTH_SECRET).split("/").at(-1)!;
     expect((await app.inject({ method: "POST", url: `/v1/public/offers/${token}/accept`, payload: { option: 0 } })).statusCode).toBe(200);
     const detail = (await app.inject({ method: "GET", url: `/v1/inquiries/${created.inquiryId}`, headers: owner.headers })).json().data.inquiry;
@@ -246,7 +246,7 @@ describe("automatic offer composer and extras", () => {
       expect(response.statusCode, response.body).toBe(422);
     }
     expect(repositories.automation.offers.size).toBe(0);
-    expect(repositories.automation.deliveries.size).toBe(0);
+    expect([...repositories.automation.deliveries.values()]).toEqual([expect.objectContaining({ kind: "inquiry_confirmation" })]);
   });
 
   it("isolates the settings and composer by hotel and validates extra IDs and prices", async () => {
