@@ -1,42 +1,34 @@
-# Ospio deployment for a team
+# Ospio deployment
 
-## The scheme
+## Release ownership
 
-**Each of the 2–3 developers uses their own GitHub account. Deployment credentials
-belong to GitHub Actions, not to a developer or their laptop.**
+One developer with GitHub Write access handles each release from commit through
+production verification, without a reviewer or a separate approval step. This
+applies to infrastructure, workflow, and database migration releases. GitHub
+Actions uses its own deployment credential.
 
 ```mermaid
 flowchart LR
-  A["Developer 1 / 2 / 3<br/>Individual GitHub login"] --> B["GitHub Actions<br/>main + operation=deploy"]
+  A["One developer<br/>Individual GitHub login"] --> B["GitHub Actions<br/>main + operation=deploy"]
   B --> C["Environment: ospio-hotel-production<br/>One CI service credential"]
   C --> D["ospio-hotel-deploy@ospio.online<br/>Restricted receiver"]
   D --> E["Frontend + API + contact worker<br/>Backup, migration checks, health checks"]
 ```
 
-The CI credential is **already configured and successfully authenticates**.
-Start with the existing-key installer below. **No developer sends Maria a
-laptop SSH key. No developer needs SSH for an ordinary release.**
+The CI credential is already configured. Routine releases run from GitHub
+Actions using that credential.
 
-## Maria TODO 1 — GitHub accounts and environment
+## 1. GitHub access and release workflow
 
-Repository: **https://github.com/Maria7557/hotel-automation**
+Use the [hotel-automation repository](https://github.com/Maria7557/hotel-automation).
 
-1. **Settings → Collaborators → Add people**: keep `Maria7557` as owner;
-   `KseniaKuntsevich` already has **Write**. Add the third developer's own
-   GitHub username with **Write**, then have them accept the invitation.
-2. **Settings → Environments → ospio-hotel-production**: allow deployments
-   only from the exact **main** branch.
-3. Do not require Maria's approval on every environment deployment. Every
-   developer with Write access must be able to dispatch the workflow.
-4. Keep main protected and retain code-owner review of infrastructure,
-   workflow and migration changes. Add a third maintainer's username to
-   `.github/CODEOWNERS` if they should review those changes too.
-5. Review and merge the PR containing this installer/runbook before TODO 3.
-   Do not turn off branch protection to merge it.
+1. Use your individual GitHub account with **Write** access.
+2. Keep `main` protected by the required `verify` CI check. The developer can
+   merge their own release PR after CI passes.
+3. Configure **Settings → Environments → ospio-hotel-production** to allow
+   deployments from the exact `main` branch with no required reviewers.
 
-These are individual accounts. Do not share Maria's login, token or password.
-
-## Maria TODO 2 — confirm these exact GitHub values
+## 2. GitHub variables and secrets
 
 Open **Settings → Environments → ospio-hotel-production**.
 
@@ -81,7 +73,7 @@ Backend credentials remain in `/etc/hotel-automation/server.env`. Do not put
 that file or its credentials into public frontend variables.
 Optional Signal configuration follows [monitoring.md](../docs/monitoring.md).
 
-## Maria TODO 3 — one-time server installation, using the existing CI key
+## 3. One-time server installation
 
 Correct target: **server1.paddock.ae / 199.192.27.68 / ospio.online**.
 
@@ -96,7 +88,7 @@ hostname -f
 ip -4 address
 ```
 
-After TODO 1's PR is merged, paste this block **inside the server's root shell**.
+After the installer is on `main`, paste this block **inside the server's root shell**.
 It downloads the exact main commit to a separate root-only setup directory:
 
 ```bash
@@ -142,23 +134,21 @@ restrict,command="/usr/local/libexec/ospio-hotel-receive" ssh-ed25519 AAAAC3... 
 The installer reuses existing public key material. It never reads or copies a
 private key. It leaves nginx, server passwords, uploads and the running app alone.
 
-## Maria TODO 4 — prove every teammate can release
+## 4. Run and verify a release
 
-For **each developer, signed into their own GitHub account on any computer**:
-
-1. Open [Actions → Deploy Ospio Hotel](https://github.com/Maria7557/hotel-automation/actions/workflows/ospio-hotel-deploy.yml).
-2. **Run workflow → main → operation=status → Run workflow**.
+1. Open and merge the release PR when CI passes, then verify CI for the exact
+   commit on `main`.
+2. Open [Actions → Deploy Ospio Hotel](https://github.com/Maria7557/hotel-automation/actions/workflows/ospio-hotel-deploy.yml).
+   After an installation or credential change, run **main → operation=status**.
    It must pass and show `production_enabled: true`. No build, migration or restart.
-3. **Run workflow → main → operation=deploy → Run workflow**.
+3. Run **main → operation=deploy**.
 4. Wait for green **access**, **build**, **production** jobs.
 5. **https://ospio.online/release.json** must show the workflow commit.
    **https://ospio.online/health** must return `status: ok`.
    The workflow also checks the installed backend commit through the status helper.
-6. Repeat with the other accounts. Releasing the already-live commit checks
-   health without another service restart.
 
-Each run records the individual GitHub actor and commit. Ordinary releases
-do not require Maria to approve the environment, log in by SSH or toggle a file.
+Each run records the GitHub actor and commit. Releasing the already-live commit
+checks health without another service restart.
 
 CLI alternative on any machine with the developer's own GitHub login, without
 a server key:
@@ -186,14 +176,15 @@ Maria then:
    environment secret `OSPIO_HOTEL_DEPLOY_KEY`.
 2. Places **entire contents** of `/root/ospio-ci-key/known_hosts` in
    `OSPIO_HOTEL_KNOWN_HOSTS`. This comes from the real server host public key.
-3. Uses TODO 3's same pinned setup directory and runs:
+3. Uses the pinned setup directory from [server installation](#3-one-time-server-installation)
+   and runs the installer with the new public key.
 
    ```sh
    python3 "$OSPIO_SETUP_DIR/deploy/install_ospio_deploy.py" --commit "$OSPIO_SETUP_COMMIT" --public-key /root/ospio-ci-key/id_ed25519.pub --enable-production
    ```
 
-4. Completes TODO 4, then removes the temporary private-key file from
-   `/root/ospio-ci-key`. The permanent private-key copy belongs in GitHub, not
+4. Completes [release verification](#4-run-and-verify-a-release), then removes the
+   temporary private-key file from `/root/ospio-ci-key`. The permanent private-key copy belongs in GitHub, not
    on a teammate's computer. Do not send it to anyone or paste it in chat.
 
 If GitHub CLI is available in that administrator session, upload without
@@ -208,15 +199,15 @@ CLI is optional; the GitHub environment's secret fields accept the same contents
 
 ## Future migrations and upgrades
 
-For a new additive SQL migration, review SQL + Drizzle journal and add its tag,
+For a new additive SQL migration, check the SQL and Drizzle journal and add its tag,
 exact journal timestamp, SHA-256 and `"kind": "additive"` to
-`deploy/approved-migrations.json`. Obtain the required code-owner review and merge.
-The installed helper reads this approval from the GitHub-verified, root-private
-artifact. No Maria SSH edit is needed for each approved additive migration.
+`deploy/approved-migrations.json`. The installed helper validates the manifest
+against the GitHub-verified release artifact.
 
-Destructive/data-changing migrations need an appropriate reviewed operator and
-rollback procedure; do not label them additive. Changes to privileged helper
-code itself require a reviewed installer upgrade using TODO 3.
+For destructive or data-changing migrations, the developer prepares an operator
+procedure and rollback plan and uses the appropriate migration path. Reserve the
+additive manifest for additive migrations. To change the installed privileged
+helper, use the [server installer](#3-one-time-server-installation).
 
 ## Troubleshooting
 
@@ -224,10 +215,10 @@ code itself require a reviewed installer upgrade using TODO 3.
 | --- | --- |
 | Private key missing/malformed | Environment secret needs the whole multiline private service key, not a path or public key. |
 | Host key rejected | Maria verifies the actual host public key and updates the known_hosts environment secret. |
-| Old receiver/non-JSON status | Maria completes TODO 3 once. |
-| Production disabled | TODO 3 with `--enable-production`. No developer-specific or expiring permission is involved. |
+| Old receiver/non-JSON status | Run the [one-time server installation](#3-one-time-server-installation). |
+| Production disabled | Run the [server installer](#3-one-time-server-installation) with `--enable-production`. |
 | SSH permission denied | Check matching CI public key and forced command in the service account's actual authorization file. |
-| Unreviewed migration | Review SQL/journal and the exact approval in `approved-migrations.json`. |
+| Unreviewed migration | Check the SQL, journal, and matching entry in `approved-migrations.json`. |
 | Main moved | Start a new deploy for current main. |
 | Application health failure | The runner restores previous FE/BE directories. Inspect logs before another run. |
 
