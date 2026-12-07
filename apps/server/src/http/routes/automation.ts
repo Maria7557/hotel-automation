@@ -3,7 +3,7 @@ import { supportedLanguage } from "@hotel/i18n";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { DEMO_OFFER_PATH, demoOfferSnapshot, renderDemoOfferPage, renderPublicOfferPage, type OfferSnapshot } from "@hotel/templates";
 import { z } from "zod";
-import { dashboardQuerySchema, inquiryFormInputSchema, manualInquiryInputSchema, offerSettingsUpdateSchema, reactivateReservationOfferSchema, reservationOfferInputSchema, sendReservationOffersSchema, templateLanguageFor, templateLanguages } from "@hotel/contracts";
+import { dashboardQuerySchema, expirationSettingsSchema, inquiryFormInputSchema, manualInquiryInputSchema, offerSettingsUpdateSchema, reactivateReservationOfferSchema, reservationOfferInputSchema, sendReservationOffersSchema, templateLanguageFor, templateLanguages } from "@hotel/contracts";
 
 import { AppError, errors } from "../../lib/errors.js";
 import type { AuthService } from "../../services/auth.js";
@@ -184,6 +184,14 @@ export async function registerAutomationRoutes(
   });
 
   const authenticate = requireAuthentication(authService);
+  app.get("/v1/expiration-settings", { preHandler: authenticate }, async (request, reply) => {
+    reply.header("Cache-Control", "private, no-store");
+    return { data: { settings: await automationService.expirationSettings(request.currentUser!.id) } };
+  });
+  app.put("/v1/expiration-settings", { preHandler: authenticate }, async (request, reply) => {
+    reply.header("Cache-Control", "private, no-store");
+    return { data: { settings: await automationService.saveExpirationSettings(request.currentUser!.id, expirationSettingsSchema.parse(request.body)) } };
+  });
   app.get("/v1/offer-settings", { preHandler: authenticate }, async (request, reply) => {
     reply.header("Cache-Control", "private, no-store");
     return { data: { settings: await automationService.offerSettings(request.currentUser!.id) } };
@@ -230,6 +238,11 @@ export async function registerAutomationRoutes(
     const input = reactivateReservationOfferSchema.parse(request.body);
     reply.header("Cache-Control", "private, no-store");
     return { data: await automationService.reactivateReservationOffer(request.currentUser!.id, inquiryId, input) };
+  });
+  app.delete("/v1/inquiries/:inquiryId/offers/:offerId", { preHandler: authenticate }, async (request, reply) => {
+    const { inquiryId, offerId } = z.object({ inquiryId: z.uuid(), offerId: z.uuid() }).parse(request.params);
+    reply.header("Cache-Control", "private, no-store");
+    return { data: await automationService.deleteReservationOffer(request.currentUser!.id, inquiryId, offerId) };
   });
   app.post("/v1/inquiries", { preHandler: authenticate }, async (request, reply) => {
     const key = z.string().trim().min(1).max(153).safeParse(request.headers["idempotency-key"]);

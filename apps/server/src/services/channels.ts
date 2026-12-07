@@ -1,5 +1,6 @@
-import { DEFAULT_GUEST_LANGUAGE } from "@hotel/contracts";
-import { guestEmailTemplateDefaults, languageFor } from "@hotel/templates";
+import { DEFAULT_GUEST_LANGUAGE, type TemplateLanguage } from "@hotel/contracts";
+import { resolveLanguage } from "@hotel/i18n";
+import { guestEmailTemplateDefaults, languageFor, renderHotelEmailTemplate, renderHotelMessageTemplates } from "@hotel/templates";
 import { randomUUID } from "node:crypto";
 
 import type { AppEnv } from "../config/env.js";
@@ -7,6 +8,7 @@ import type { z } from "zod";
 import {
   allowedMessageVariables,
   type previewInputSchema,
+  type testHotelEmailTemplateSchema,
   type testSendInputSchema,
 } from "../http/channel-schemas.js";
 import { AppError, errors } from "../lib/errors.js";
@@ -44,6 +46,7 @@ export const defaultMessageSettings: MessageSettingsUpdate = {
 };
 
 type PreviewInput = z.infer<typeof previewInputSchema>;
+type TestHotelEmailInput = z.infer<typeof testHotelEmailTemplateSchema>;
 type TestSendInput = z.infer<typeof testSendInputSchema>;
 type OAuthConfig = Pick<AppEnv, "GOOGLE_CLIENT_ID" | "GOOGLE_CLIENT_SECRET" | "GOOGLE_REDIRECT_URI">;
 type WahaPlatformConfig = { baseUrl?: string; apiKey?: string };
@@ -72,11 +75,31 @@ export class ChannelService {
     };
   }
 
-  async updateMessageSettings(userId: string, input: MessageSettingsUpdate) {
-    await this.requireHotel(userId);
-    const settings = await this.repository.upsertMessageSettingsForUser(userId, input);
-    if (!settings) throw errors.hotelNotFound();
-    return { ...settings, allowedVariables: [...allowedMessageVariables] };
+  async listMessageTemplates(userId: string, language: TemplateLanguage, staffLocale?: string | null) {
+    return renderHotelMessageTemplates(await this.emailTemplateContext(userId, language, staffLocale));
+  }
+
+  async testEmailTemplate(userId: string, input: TestHotelEmailInput, staffLocale?: string | null) {
+    const context = await this.emailTemplateContext(userId, input.language, staffLocale);
+    const { connection, ambiguous } = selectMailConnection((await this.repository.listConnectionsForUser(userId)) ?? []);
+    if (ambiguous) throw new AppError(409, "MAIL_CONNECTION_AMBIGUOUS", "Choose one connected email account before sending a test.");
+    if (!connection?.encryptedCredentials) {
+      throw new AppError(409, "EMAIL_CONNECTION_NOT_READY", "Connect an email account before sending a test.");
+    }
+
+    const { subject, html } = renderHotelEmailTemplate(input.kind, context);
+    try {
+      await this.mailSender().send(connection, { to: input.recipient, subject, html });
+    } catch (error) {
+      if (error instanceof ProviderError && error.code === "EMAIL_CONNECTION_NOT_READY") {
+        throw new AppError(409, "EMAIL_CONNECTION_NOT_READY", "Connect an email account before sending a test.");
+      }
+      if (error instanceof ProviderError && (error.ambiguous || error.code.endsWith("_TIMEOUT"))) {
+        throw new AppError(502, "TEST_EMAIL_UNCONFIRMED", "The email provider did not confirm the test. Check the recipient’s inbox before trying again.");
+      }
+      throw new AppError(502, "TEST_EMAIL_FAILED", "The test email could not be sent. Check the email connection and try again.");
+    }
+    return { accepted: true as const };
   }
 
   async preview(userId: string, input: PreviewInput) {
@@ -114,8 +137,7 @@ export class ChannelService {
         if (!("subject" in rendered) || typeof rendered.html !== "string") {
           throw new ProviderError("GMAIL_MESSAGE_INVALID", false);
         }
-        const sender = new MailSender(this.repository, this.authSecret, { ...this.google, ...this.microsoft }, this.googleProvider, this.microsoftProvider, this.smtpProvider);
-        const sent = await sender.send(connection, {
+        const sent = await this.mailSender().send(connection, {
           to: input.recipient,
           subject: rendered.subject,
           html: rendered.html,
@@ -388,6 +410,16 @@ export class ChannelService {
 
   private async effectiveSettings(userId: string): Promise<MessageSettingsUpdate> {
     return (await this.repository.findMessageSettingsForUser(userId)) ?? defaultMessageSettings;
+  }
+
+  private async emailTemplateContext(userId: string, language: TemplateLanguage, staffLocale?: string | null) {
+    const hotel = await this.requireHotel(userId);
+    const settings = await this.repository.findMessageSettingsForUser(userId);
+    return { hotel, settings, language, staffLanguage: resolveLanguage(staffLocale) };
+  }
+
+  private mailSender() {
+    return new MailSender(this.repository, this.authSecret, { ...this.google, ...this.microsoft }, this.googleProvider, this.microsoftProvider, this.smtpProvider);
   }
 
   private renderTestPreview(

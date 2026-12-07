@@ -5,9 +5,9 @@ export function offerChoiceKey(choice: Choice): string {
   return JSON.stringify([choice.roomId, choice.planCode, choice.mealPlan, choice.checkIn, choice.checkOut]);
 }
 
-export function hasDuplicateOfferChoices(choices: Choice[]): boolean {
+export function hasDuplicateOfferChoices<T extends Choice>(choices: T[], key: (choice: T) => string = offerChoiceKey): boolean {
   const complete = choices.filter(({ roomId, planCode, mealPlan }) => roomId && planCode && mealPlan);
-  return new Set(complete.map(offerChoiceKey)).size !== complete.length;
+  return new Set(complete.map(key)).size !== complete.length;
 }
 
 export function nextOfferAlternative(

@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 import { MailConnectionLostError, MailConnectionBusyError, mailKinds, selectMailConnection } from "./mail-selection.js";
 import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import type { DashboardQuery, MealPlan, OfferSettings, OfferSettingsUpdate } from "@hotel/contracts";
-import { AUTOMATIC_SENDING_TIMEOUT_MS, offerSettingsSchema, proposalExpiresAt, receivedEnquiryDetailsSchema } from "@hotel/contracts";
+import type { DashboardQuery, MealPlan, OfferSettings } from "@hotel/contracts";
+import { AUTOMATIC_SENDING_TIMEOUT_MS, proposalExpiresAt, receivedEnquiryDetailsSchema } from "@hotel/contracts";
 
 import { createMailDatabase, type Database } from "../db/client.js";
 import {
@@ -24,7 +24,7 @@ import {
   rooms,
   users,
 } from "../db/schema.js";
-import { BANK_TRANSFER_CONFIRMATION_KIND, CONFIRMATION_SUPPRESSED_BY_PROPOSAL_STATES, HOTEL_PAYMENT_NOTICE_KIND, INQUIRY_CONFIRMATION_KIND, PAYMENT_LINK_KIND, PENDING_PROPOSAL_DELIVERY_STATES } from "./types.js";
+import { BANK_TRANSFER_CONFIRMATION_KIND, CONFIRMATION_SUPPRESSED_BY_PROPOSAL_STATES, HOTEL_PAYMENT_NOTICE_KIND, INQUIRY_CONFIRMATION_KIND, OFFER_REMINDER_KIND, PAYMENT_LINK_KIND, PAYMENT_REMINDER_KIND, PENDING_PROPOSAL_DELIVERY_STATES } from "./types.js";
 import type {
   AutomationRepository,
   AuthRepository,
@@ -56,6 +56,7 @@ import type {
   NotificationRepository,
   OfferRecord,
   ReservationOffersCreate,
+  ReservationOfferChange,
   PlatformAdminRepository,
   RatePeriodCreate,
   RatePeriodProfile,
@@ -67,13 +68,18 @@ import type {
   PushDeviceRecord,
   SystemRepository,
   SocialProvider,
+  StoredOfferSettings,
   UserRecord,
   WhatsAppSupportRecord,
 } from "./types.js";
 import { AppError, errors } from "../lib/errors.js";
 import { proposalUrlCiphertext } from "../lib/offer-proposal-url.js";
-import { manualPaymentDeliveries, paymentDelivery, paymentLinkRecipients } from "../lib/payment-delivery.js";
+import { manualPaymentDeliveries, paymentDelivery, paymentLinkExpired, paymentLinkRecipients } from "../lib/payment-delivery.js";
 import { acceptedDeposit, acceptedStay } from "../lib/accepted-stay.js";
+import { offerIsActive, primaryProposal, proposalHeads, validateOfferWrite } from "../lib/reservation-proposals.js";
+import { expirationSettingsFromStorage, offerSettingsFromStorage } from "../lib/expiration-settings.js";
+import { guestReminderDelivery, isGuestReminder, paymentAwaitingGuest, reminderSuppressed } from "../lib/guest-reminder.js";
+import { sentMessagesForDelivery } from "../lib/offer-message-history.js";
 
 function requireRow<T>(rows: T[], operation: string): T {
   const row = rows[0];
@@ -151,12 +157,16 @@ function mapOffer(row: typeof offerVersions.$inferSelect): OfferRecord {
 
 const currentProposalOffer = alias(offerVersions, "current_proposal_offer");
 const sameProposal = and(
-  eq(currentProposalOffer.id, inquiries.currentOfferId),
   eq(currentProposalOffer.inquiryId, offerVersions.inquiryId),
-  ne(offerVersions.state, "revoked"),
-  isNull(offerVersions.revokedAt),
   sql`coalesce(${currentProposalOffer.proposalId}, ${currentProposalOffer.id}) = coalesce(${offerVersions.proposalId}, ${offerVersions.id})`,
 );
+
+async function offerForDelivery(db: Pick<Database, "select">, offerId: string) {
+  const [row] = await db.select({ original: offerVersions, current: currentProposalOffer })
+    .from(offerVersions).innerJoin(currentProposalOffer, sameProposal)
+    .where(eq(offerVersions.id, offerId)).orderBy(desc(currentProposalOffer.version)).limit(1);
+  return row && (row.current.deliveryVersionId === offerId ? row.current : row.original);
+}
 
 function mapDelivery(row: typeof deliveries.$inferSelect): DeliveryRecord {
   return { ...row };
@@ -386,12 +396,45 @@ class PostgresAuthRepository implements AuthRepository {
   }
 }
 
-function saveHotelOfferSettings(db: Pick<Database, "insert">, hotelId: string, settings: Partial<OfferSettingsUpdate>) {
+function saveHotelOfferSettings(db: Pick<Database, "insert">, hotelId: string, settings: StoredOfferSettings) {
   return db.insert(hotelOfferSettings).values({ hotelId, settings })
     .onConflictDoUpdate({
       target: hotelOfferSettings.hotelId,
       set: { settings: sql`${hotelOfferSettings.settings} || excluded.settings`, updatedAt: new Date() },
     }).returning();
+}
+
+async function hotelExpirations(db: Pick<Database, "select">, hotelId: string) {
+  const [row] = await db.select({ settings: hotelOfferSettings.settings }).from(hotelOfferSettings)
+    .where(eq(hotelOfferSettings.hotelId, hotelId));
+  return expirationSettingsFromStorage(row?.settings);
+}
+
+function paymentLinkOpenAt(now: Date) {
+  return or(isNull(depositPayments.expiresAt), gt(depositPayments.expiresAt, now));
+}
+
+async function queueGuestReminder(db: Pick<Database, "select" | "insert">, source: DeliveryRecord, now: Date) {
+  if (source.kind !== "offer" && source.kind !== PAYMENT_LINK_KIND) return;
+  const settings = await hotelExpirations(db, source.hotelId);
+  if (source.kind === "offer" ? settings.offerReminderHours === null : settings.paymentReminderHours === null) return;
+  const [offer, payment] = await Promise.all([
+    source.kind === "offer" && source.offerVersionId ? offerForDelivery(db, source.offerVersionId) : undefined,
+    source.kind === PAYMENT_LINK_KIND && source.inquiryId
+      ? db.select().from(depositPayments).where(eq(depositPayments.inquiryId, source.inquiryId)).then(([row]) => row)
+      : undefined,
+  ]);
+  if (source.kind === "offer" && (!offer || !offerIsActive(offer, now))) return;
+  if (source.kind === PAYMENT_LINK_KIND && (!payment || !paymentAwaitingGuest(payment, now))) return;
+  let urlCiphertext = source.kind === PAYMENT_LINK_KIND ? source.payload.urlCiphertext : offer?.proposalUrlCiphertext ?? source.payload.proposalUrlCiphertext;
+  if (offer && typeof urlCiphertext !== "string") {
+    const sources = await db.select().from(deliveries).where(and(eq(deliveries.offerVersionId, source.offerVersionId!), eq(deliveries.kind, "offer")));
+    urlCiphertext = proposalUrlCiphertext(offer, sources);
+  }
+  const reminder = guestReminderDelivery(source, settings, now, { ...(offer ? { offer } : {}), ...(payment ? { payment } : {}), urlCiphertext });
+  if (reminder) await db.insert(deliveries).values(reminder).onConflictDoNothing({
+    target: [deliveries.hotelId, deliveries.idempotencyKey],
+  });
 }
 
 class PostgresHotelRepository implements HotelRepository {
@@ -487,7 +530,11 @@ class PostgresAutomationRepository implements AutomationRepository {
 
   async findOfferSettingsForHotel(hotelId: string): Promise<OfferSettings | null> {
     const [row] = await this.db.select().from(hotelOfferSettings).where(eq(hotelOfferSettings.hotelId, hotelId)).limit(1);
-    return row ? offerSettingsSchema.parse(row.settings) : null;
+    return row ? offerSettingsFromStorage(row.settings) : null;
+  }
+
+  findExpirationSettingsForHotel(hotelId: string) {
+    return hotelExpirations(this.db, hotelId);
   }
 
   async findMessageSettingsForHotel(hotelId: string): Promise<MessageSettings | null> {
@@ -495,14 +542,14 @@ class PostgresAutomationRepository implements AutomationRepository {
     return row ? mapMessageSettings(row) : null;
   }
 
-  async saveOfferSettingsForUser(userId: string, settings: OfferSettingsUpdate): Promise<OfferSettings | null> {
+  async saveOfferSettingsForUser(userId: string, settings: StoredOfferSettings): Promise<OfferSettings | null> {
     const [membership] = await this.db.select({ hotelId: hotels.id }).from(hotelMembers)
       .innerJoin(hotels, and(eq(hotels.id, hotelMembers.hotelId), isNull(hotels.deletedAt)))
       .where(eq(hotelMembers.userId, userId)).limit(1);
     if (!membership) return null;
     // Older clients omit the deadline. Merge the settings atomically to retain it.
     const [row] = await saveHotelOfferSettings(this.db, membership.hotelId, settings);
-    return row ? offerSettingsSchema.parse(row.settings) : null;
+    return row ? offerSettingsFromStorage(row.settings) : null;
   }
 
   async findPublicHotelByKey(publicKey: string): Promise<HotelProfile | null> {
@@ -623,19 +670,18 @@ class PostgresAutomationRepository implements AutomationRepository {
 
   async findOfferByTokenHash(tokenHash: string, db: Pick<Database, "select"> = this.db): Promise<OfferRecord | null> {
     const [row] = await db
-      .select({ linked: offerVersions, current: currentProposalOffer })
+      .select({ current: currentProposalOffer })
       .from(offerVersions)
-      .innerJoin(inquiries, eq(inquiries.id, offerVersions.inquiryId))
-      .leftJoin(currentProposalOffer, sameProposal)
+      .innerJoin(currentProposalOffer, sameProposal)
       .where(eq(offerVersions.publicTokenHash, tokenHash))
+      .orderBy(desc(currentProposalOffer.version))
       .limit(1);
-    return row ? mapOffer(row.current ?? row.linked) : null;
+    return row ? mapOffer(row.current) : null;
   }
 
   async findOfferPageByTokenHash(tokenHash: string): Promise<OfferPageRecord | null> {
     const [row] = await this.db
       .select({
-        linked: offerVersions,
         current: currentProposalOffer,
         hotel: {
           name: hotels.name,
@@ -655,12 +701,13 @@ class PostgresAutomationRepository implements AutomationRepository {
       })
       .from(offerVersions)
       .innerJoin(inquiries, and(eq(inquiries.id, offerVersions.inquiryId), eq(inquiries.hotelId, offerVersions.hotelId)))
-      .leftJoin(currentProposalOffer, sameProposal)
+      .innerJoin(currentProposalOffer, sameProposal)
       .leftJoin(hotels, and(eq(hotels.id, offerVersions.hotelId), isNull(hotels.deletedAt)))
       .where(eq(offerVersions.publicTokenHash, tokenHash))
+      .orderBy(desc(currentProposalOffer.version))
       .limit(1);
     if (!row) return null;
-    const offer = mapOffer(row.current ?? row.linked);
+    const offer = mapOffer(row.current);
     return {
       offer,
       hotel: row.hotel,
@@ -669,43 +716,43 @@ class PostgresAutomationRepository implements AutomationRepository {
     };
   }
 
-  async replaceReservationOffers(input: ReservationOffersCreate): Promise<{ replayed: boolean } | null> {
+  async saveReservationOffers(input: ReservationOffersCreate): Promise<{ replayed: boolean } | null> {
     return this.db.transaction(async (transaction) => {
       // Editing and accepting take this same reservation lock. No new inquiry is inserted.
       const [row] = await transaction.select({ inquiry: inquiries }).from(inquiries)
         .innerJoin(hotelMembers, and(eq(hotelMembers.hotelId, inquiries.hotelId), eq(hotelMembers.userId, input.userId)))
-        .where(and(eq(inquiries.id, input.inquiryId), eq(inquiries.hotelId, input.offer.hotelId)))
+        .where(and(eq(inquiries.id, input.inquiryId), eq(inquiries.hotelId, input.offers[0]!.hotelId)))
         .for("update", { of: inquiries });
       if (!row) return null;
       const existing = await transaction.select().from(offerVersions).where(eq(offerVersions.inquiryId, input.inquiryId));
-      if (existing.some(({ id }) => id === input.offer.id)) return { replayed: true };
+      if (existing.some(({ id }) => id === input.offers[0]!.id)) return { replayed: true };
       if (row.inquiry.closedAt || existing.some(({ state }) => state === "accepted")) throw errors.reservationAccepted();
-      if (row.inquiry.currentOfferId !== input.baseOfferId) throw errors.offersChanged();
-      const base = existing.find(({ id }) => id === input.baseOfferId);
-      const linked = base?.state === "revoked" || base?.revokedAt ? undefined : base;
-      if (!input.sendNotifications && !linked) throw errors.offerRevoked();
-      await transaction.update(offerVersions).set({ state: "expired" })
-        .where(and(eq(offerVersions.inquiryId, input.inquiryId), eq(offerVersions.state, "active")));
-      if (input.sendNotifications) {
-        await transaction.update(deliveries).set({ state: "cancelled", updatedAt: input.now })
-          .where(and(eq(deliveries.inquiryId, input.inquiryId), eq(deliveries.kind, "offer"), eq(deliveries.state, "scheduled")));
+      const base = validateOfferWrite(existing, input);
+      if (base) {
+        await transaction.update(offerVersions).set({ state: "expired" }).where(eq(offerVersions.id, base.id));
+        if (input.sendNotifications) {
+          await transaction.update(deliveries).set({ state: "cancelled", updatedAt: input.now })
+            .where(and(eq(deliveries.offerVersionId, base.deliveryVersionId ?? base.id),
+              eq(deliveries.kind, "offer"), eq(deliveries.state, "scheduled")));
+        }
       }
-      await transaction.insert(offerVersions).values({
-        ...input.offer, version: Math.max(0, ...existing.map(({ version }) => version)) + 1,
-        proposalId: linked?.proposalId ?? linked?.id ?? null,
-        deliveryVersionId: input.sendNotifications ? null : linked?.deliveryVersionId ?? linked?.id ?? null,
-      });
+      const previousVersion = Math.max(0, ...existing.map(({ version }) => version));
+      await transaction.insert(offerVersions).values(input.offers.map((offer, index) => ({
+        ...offer, version: previousVersion + index + 1,
+        proposalId: base?.proposalId ?? base?.id ?? null,
+        deliveryVersionId: input.sendNotifications ? null : base?.deliveryVersionId ?? base?.id ?? null,
+      })));
       if (input.deliveries.length) await transaction.insert(deliveries).values(input.deliveries);
-      await transaction.update(inquiries).set({ currentOfferId: input.offer.id, locale: input.locale,
+      await transaction.update(inquiries).set({ currentOfferId: input.offers.at(-1)!.id, locale: input.locale,
         attentionReason: input.sendNotifications ? null : row.inquiry.attentionReason, updatedAt: input.now })
         .where(eq(inquiries.id, input.inquiryId));
       return { replayed: false };
     });
   }
 
-  async setReservationOfferAvailability(
+  async changeReservationOffer(
     userId: string, inquiryId: string, offerId: string, now: Date,
-    reactivation?: { revokedAt: string | null; keepDeadline: boolean; validityHours: number },
+    change: ReservationOfferChange,
   ): Promise<boolean> {
     return this.db.transaction(async (transaction) => {
       const [inquiry] = await transaction.select({
@@ -717,27 +764,50 @@ class PostgresAutomationRepository implements AutomationRepository {
         .where(eq(inquiries.id, inquiryId))
         .for("update", { of: inquiries });
       if (!inquiry) return false;
-      if (inquiry.currentOfferId !== offerId) throw errors.offersChanged();
-      const [offer] = await transaction.select().from(offerVersions)
-        .where(and(eq(offerVersions.id, offerId), eq(offerVersions.inquiryId, inquiryId), eq(offerVersions.hotelId, inquiry.hotelId)));
-      if (!offer) return false;
-      if (inquiry.closedAt || inquiry.bookingFinalisedAt || offer.state === "accepted" || offer.acceptedAt) throw errors.reservationAccepted();
+      const existing = await transaction.select().from(offerVersions)
+        .where(and(eq(offerVersions.inquiryId, inquiryId), eq(offerVersions.hotelId, inquiry.hotelId)));
+      const resend = change.action === "reactivate" ? change.resend : undefined;
+      if (resend && existing.some(({ id }) => id === resend.id)) return true;
+      if (change.action === "delete" && !existing.some(({ id }) => id === offerId)) return true;
+      const heads = proposalHeads(existing);
+      const offer = heads.find(({ id }) => id === offerId);
+      if (!offer) throw errors.offersChanged();
+      if (inquiry.closedAt || inquiry.bookingFinalisedAt || existing.some(({ acceptedAt, state }) => acceptedAt || state === "accepted")) throw errors.reservationAccepted();
       const isRevoked = offer.state === "revoked" || offer.revokedAt !== null;
       const proposal = and(eq(offerVersions.inquiryId, inquiryId),
         sql`coalesce(${offerVersions.proposalId}, ${offerVersions.id}) = ${offer.proposalId ?? offer.id}`);
-      if (reactivation) {
-        if (!isRevoked && offer.state === "active") return true;
-        if (!isRevoked || (offer.revokedAt?.toISOString() ?? null) !== reactivation.revokedAt) throw errors.offersChanged();
+      if (change.action === "delete") {
+        // Deleting every revision invalidates old guest links and cascades to their deliveries.
+        const deleted = await transaction.delete(offerVersions).where(proposal).returning({ id: offerVersions.id });
+        const currentOfferId = deleted.some(({ id }) => id === inquiry.currentOfferId)
+          ? primaryProposal(heads.filter(({ id }) => id !== offerId), now)?.id ?? null
+          : inquiry.currentOfferId;
+        await transaction.update(inquiries).set({ currentOfferId, updatedAt: now }).where(eq(inquiries.id, inquiryId));
+        return true;
+      }
+      if (change.action === "reactivate") {
+        if (!resend && !isRevoked && offer.state === "active") return true;
+        if (!isRevoked || (offer.revokedAt?.toISOString() ?? null) !== change.revokedAt) throw errors.offersChanged();
         const keepDeadline = offer.expiresAt > now;
-        if (keepDeadline !== reactivation.keepDeadline) throw errors.offerReactivationDeadlineChanged();
-        const expiresAt = keepDeadline ? offer.expiresAt : proposalExpiresAt(now, reactivation.validityHours);
+        if (keepDeadline !== change.keepDeadline) throw errors.offerReactivationDeadlineChanged();
+        const expiresAt = keepDeadline ? offer.expiresAt : proposalExpiresAt(now, change.validityHours);
+        const snapshot = { ...offer.snapshot, proposalValidityHours: change.validityHours };
         await transaction.update(offerVersions).set({ state: "expired", revokedAt: null })
-          .where(and(proposal, ne(offerVersions.id, offerId)));
-        await transaction.update(offerVersions).set({
-          state: "active", revokedAt: null, expiresAt,
-          snapshot: { ...offer.snapshot, proposalValidityHours: reactivation.validityHours },
-        }).where(eq(offerVersions.id, offerId));
-        await transaction.update(inquiries).set({ updatedAt: now }).where(eq(inquiries.id, inquiryId));
+          .where(resend ? proposal : and(proposal, ne(offerVersions.id, offerId)));
+        if (resend) {
+          // A fresh revision gives the resend its own delivery history while keeping the guest link.
+          await transaction.insert(offerVersions).values({
+            ...offer, id: resend.id, publicTokenHash: resend.publicTokenHash, proposalUrlCiphertext: resend.proposalUrlCiphertext,
+            proposalId: offer.proposalId ?? offer.id, deliveryVersionId: null, version: Math.max(...existing.map(({ version }) => version)) + 1,
+            state: "active", revokedAt: null, expiresAt, snapshot, createdAt: now,
+          });
+          await transaction.insert(deliveries).values(resend.deliveries);
+        } else {
+          await transaction.update(offerVersions).set({ state: "active", revokedAt: null, expiresAt, snapshot }).where(eq(offerVersions.id, offerId));
+        }
+        await transaction.update(inquiries).set({
+          updatedAt: now, ...(resend ? { currentOfferId: resend.id, attentionReason: null } : {}),
+        }).where(eq(inquiries.id, inquiryId));
         return true;
       }
       if (isRevoked) return true;
@@ -774,8 +844,8 @@ class PostgresAutomationRepository implements AutomationRepository {
       const [result] = await transaction.update(offerVersions).set({ state: "accepted", acceptedAt: now, selectedOptionIndex })
         .where(and(eq(offerVersions.id, current.id), eq(offerVersions.state, "active"), gt(offerVersions.expiresAt, now))).returning();
       if (!result) return current;
-      await transaction.update(offerVersions).set({ state: "expired" }).where(and(eq(offerVersions.inquiryId, current.inquiryId),
-        ne(offerVersions.id, current.id), eq(offerVersions.state, "active")));
+      await transaction.update(offerVersions).set({ state: "expired", revokedAt: null }).where(and(eq(offerVersions.inquiryId, current.inquiryId),
+        ne(offerVersions.id, current.id), or(inArray(offerVersions.state, ["active", "revoked"]), isNotNull(offerVersions.revokedAt))));
       await transaction.update(deliveries).set({ state: "cancelled", updatedAt: now }).where(and(eq(deliveries.inquiryId, current.inquiryId),
         eq(deliveries.kind, "offer"), eq(deliveries.state, "scheduled")));
       const stay = acceptedStay(current.snapshot, selectedOptionIndex);
@@ -800,9 +870,27 @@ class PostgresAutomationRepository implements AutomationRepository {
       if (!row) throw errors.inquiryNotFound();
       const { inquiry, offer } = row;
       const previous = await transaction.select().from(deliveries)
-        .where(and(eq(deliveries.inquiryId, inquiry.id), eq(deliveries.kind, PAYMENT_LINK_KIND)));
+        .where(and(eq(deliveries.inquiryId, inquiry.id), eq(deliveries.kind, PAYMENT_LINK_KIND))).for("update");
       const previousChannels = previous.flatMap(({ channel }) => channel === "push" ? [] : [channel]);
-      if (inquiry.closedAt || inquiry.bookingFinalisedAt) {
+      const [payment] = await transaction.select().from(depositPayments).where(eq(depositPayments.inquiryId, inquiry.id));
+      const renew = payment && !payment.paidAt && !inquiry.bookingFinalisedAt && paymentLinkExpired(payment, input.now)
+        && !previous.some(({ state }) => state === "processing");
+      if (renew) {
+        const { paymentLinkHours } = await hotelExpirations(transaction, inquiry.hotelId);
+        const updated = await transaction.update(depositPayments).set({
+          expiresAt: proposalExpiresAt(input.now, paymentLinkHours), updatedAt: input.now,
+        }).where(and(eq(depositPayments.id, payment.id), isNull(depositPayments.paidAt))).returning({ id: depositPayments.id });
+        if (updated.length) for (const delivery of previous) {
+          await transaction.update(deliveries).set({
+            state: "scheduled", attemptCount: 0, nextAttemptAt: input.now, updatedAt: input.now,
+            providerMessageId: null, lastErrorCode: null, lastErrorMessage: null, processedAt: null,
+            payload: { ...delivery.payload, renewed: true, sentMessages: sentMessagesForDelivery(delivery) },
+          }).where(eq(deliveries.id, delivery.id));
+        }
+        return { channels: previousChannels };
+      }
+      const retryingRenewal = !payment?.paidAt && previous.some(({ payload, state }) => payload.renewed === true && state === "failed");
+      if (inquiry.bookingFinalisedAt || (inquiry.closedAt && !retryingRenewal)) {
         if (previousChannels.length > 0) return { channels: previousChannels };
         throw new AppError(409, "PAYMENT_LINK_NOT_NEEDED", "This request is no longer waiting for a payment link.");
       }
@@ -817,9 +905,11 @@ class PostgresAutomationRepository implements AutomationRepository {
       }
       const deposit = acceptedDeposit(offer.snapshot, offer.selectedOptionIndex);
       if (!deposit) throw new AppError(409, "PAYMENT_DEPOSIT_MISSING", "This accepted offer has no deposit to collect.");
+      const { paymentLinkHours } = await hotelExpirations(transaction, inquiry.hotelId);
       await transaction.insert(depositPayments).values({
         ...deposit, id: input.paymentId, inquiryId: inquiry.id, offerVersionId: offer.id,
-        tokenHash: input.tokenHash, staffEmail: row.staffEmail, createdAt: input.now, updatedAt: input.now,
+        tokenHash: input.tokenHash, staffEmail: row.staffEmail, expiresAt: proposalExpiresAt(input.now, paymentLinkHours),
+        createdAt: input.now, updatedAt: input.now,
       });
       await transaction.insert(deliveries).values(recipients.map(({ channel, recipient }) => paymentDelivery({
         hotelId: inquiry.hotelId, inquiryId: inquiry.id, offerVersionId: offer.id, kind: PAYMENT_LINK_KIND,
@@ -851,7 +941,7 @@ class PostgresAutomationRepository implements AutomationRepository {
   async savePaypalOrder(paymentId: string, attempt: number, orderId: string, approvalUrl: string, now: Date) {
     const rows = await this.db.update(depositPayments).set({ paypalOrderId: orderId, paypalApprovalUrl: approvalUrl, updatedAt: now })
       .where(and(eq(depositPayments.id, paymentId), eq(depositPayments.paypalAttempt, attempt),
-        isNull(depositPayments.paypalOrderId), isNull(depositPayments.paidAt)))
+        isNull(depositPayments.paypalOrderId), isNull(depositPayments.paidAt), paymentLinkOpenAt(now)))
       .returning({ id: depositPayments.id });
     return rows.length === 1;
   }
@@ -866,6 +956,9 @@ class PostgresAutomationRepository implements AutomationRepository {
 
   async recordPaypalDeposit(paymentId: string, orderId: string, captureId: string, now: Date) {
     return this.db.transaction(async (transaction) => {
+      await transaction.select({ id: inquiries.id }).from(inquiries)
+        .innerJoin(depositPayments, eq(depositPayments.inquiryId, inquiries.id))
+        .where(eq(depositPayments.id, paymentId)).for("update", { of: inquiries });
       const [payment] = await transaction.update(depositPayments)
         .set({ paypalCaptureId: captureId, paidAt: now, updatedAt: now })
         .where(and(eq(depositPayments.id, paymentId), eq(depositPayments.paypalOrderId, orderId), isNull(depositPayments.paidAt)))
@@ -882,7 +975,7 @@ class PostgresAutomationRepository implements AutomationRepository {
     const field = method === "bank" ? "bankRequestedAt" : "nexiRequestedAt";
     return this.db.transaction(async (transaction) => {
       const [payment] = await transaction.update(depositPayments).set({ [field]: now, updatedAt: now })
-        .where(and(eq(depositPayments.id, paymentId), isNull(depositPayments[field]), isNull(depositPayments.paidAt)))
+        .where(and(eq(depositPayments.id, paymentId), isNull(depositPayments[field]), isNull(depositPayments.paidAt), paymentLinkOpenAt(now)))
         .returning();
       if (!payment) return false;
       const [row] = await transaction.select({ inquiry: inquiries, hotel: hotels }).from(inquiries)
@@ -949,11 +1042,10 @@ class PostgresAutomationRepository implements AutomationRepository {
   async recordManualOfferSentForUser(input: ManualOfferSentCreate): Promise<DeliveryRecord | null> {
     return this.db.transaction(async (transaction) => {
       const [row] = await transaction
-        .select({ inquiry: inquiries, offer: offerVersions })
+        .select({ inquiry: inquiries })
         .from(inquiries)
         .innerJoin(hotelMembers, and(eq(hotelMembers.hotelId, inquiries.hotelId), eq(hotelMembers.userId, input.userId)))
         .innerJoin(hotels, and(eq(hotels.id, inquiries.hotelId), isNull(hotels.deletedAt)))
-        .innerJoin(offerVersions, eq(offerVersions.id, inquiries.currentOfferId))
         .where(eq(inquiries.id, input.inquiryId))
         .for("update", { of: inquiries });
       if (!row) return null;
@@ -969,12 +1061,14 @@ class PostgresAutomationRepository implements AutomationRepository {
           || existing.payload.language !== input.language || existing.payload.actorUserId !== input.userId || existing.payload.source !== "manual") throw errors.idempotencyConflict();
         return mapDelivery(existing);
       }
-      if (row.offer.id !== input.offerId) throw errors.offersChanged();
-
-      if (row.offer.state !== "active" || row.offer.expiresAt <= input.now || row.inquiry.closedAt) return null;
+      const offers = await transaction.select().from(offerVersions).where(eq(offerVersions.inquiryId, input.inquiryId));
+      if (!offers.length) return null;
+      const offer = proposalHeads(offers).find(({ id }) => id === input.offerId);
+      if (!offer) throw errors.offersChanged();
+      if (!offerIsActive(offer, input.now) || row.inquiry.closedAt) return null;
       const recipient = input.channel === "email" ? row.inquiry.guestEmail : row.inquiry.guestPhone;
       if (!recipient) return null;
-      const deliveryVersionId = row.offer.deliveryVersionId ?? row.offer.id;
+      const deliveryVersionId = offer.deliveryVersionId ?? offer.id;
 
       await transaction.update(deliveries).set({ state: "cancelled", updatedAt: input.now })
         .where(and(
@@ -995,7 +1089,7 @@ class PostgresAutomationRepository implements AutomationRepository {
         payload: {
           schemaVersion: 1,
           source: "manual",
-          offerId: row.offer.id,
+          offerId: offer.id,
           actorUserId: input.userId,
           confirmedAt: input.now.toISOString(),
           language: input.language,
@@ -1007,6 +1101,7 @@ class PostgresAutomationRepository implements AutomationRepository {
         lastErrorMessage: null,
         processedAt: input.now,
       }).returning();
+      if (created) await queueGuestReminder(transaction, mapDelivery(created), input.now);
       return created ? mapDelivery(created) : null;
     });
   }
@@ -1024,7 +1119,9 @@ class PostgresAutomationRepository implements AutomationRepository {
       const hotel = membership.hotel;
       const latest = db.selectDistinctOn([offerVersions.inquiryId]).from(offerVersions)
         .where(eq(offerVersions.hotelId, hotel.id))
-        .orderBy(asc(offerVersions.inquiryId), desc(offerVersions.version)).as("latest_offer");
+        .orderBy(asc(offerVersions.inquiryId), desc(isNotNull(offerVersions.acceptedAt)),
+          desc(and(eq(offerVersions.state, "active"), isNull(offerVersions.revokedAt), sql`${offerVersions.expiresAt} > now()`)!), desc(offerVersions.version))
+        .as("latest_offer");
       const option = sql`${latest.snapshot}->'options'->coalesce(${latest.selectedOptionIndex}, 0)`;
       const deliveryVersion = alias(offerVersions, "delivery_version");
       const processingDeadline = sql<Date>`coalesce(${deliveryVersion.createdAt}, ${latest.createdAt}, ${inquiries.createdAt}) + ${AUTOMATIC_SENDING_TIMEOUT_MS} * interval '1 millisecond'`;
@@ -1811,7 +1908,8 @@ class PostgresDeliveryWorkerRepository implements DeliveryWorkerRepository {
             or(
               and(eq(deliveries.kind, INQUIRY_CONFIRMATION_KIND), eq(deliveries.channel, "email"),
                 or(isNull(proposalOutcome.state), inArray(proposalOutcome.state, CONFIRMATION_SUPPRESSED_BY_PROPOSAL_STATES))),
-              and(eq(deliveries.kind, PAYMENT_LINK_KIND), inArray(deliveries.channel, ["email", "whatsapp"])),
+              and(inArray(deliveries.kind, [PAYMENT_LINK_KIND, OFFER_REMINDER_KIND, PAYMENT_REMINDER_KIND]),
+                inArray(deliveries.channel, ["email", "whatsapp"])),
               and(inArray(deliveries.kind, [HOTEL_PAYMENT_NOTICE_KIND, BANK_TRANSFER_CONFIRMATION_KIND]), eq(deliveries.channel, "email")),
               and(
                 eq(deliveries.kind, "offer"),
@@ -1840,21 +1938,9 @@ class PostgresDeliveryWorkerRepository implements DeliveryWorkerRepository {
       if (!claimed) return null;
 
       const confirmation = claimed.kind === INQUIRY_CONFIRMATION_KIND;
-      const [offer, inquiry, hotel, settings, connectionRows] = await Promise.all([
-        claimed.offerVersionId
-          ? transaction
-              .select({ original: offerVersions, current: currentProposalOffer })
-              .from(offerVersions)
-              .innerJoin(inquiries, eq(inquiries.id, offerVersions.inquiryId))
-              .leftJoin(currentProposalOffer, and(
-                eq(currentProposalOffer.id, inquiries.currentOfferId),
-                eq(currentProposalOffer.inquiryId, inquiries.id),
-                eq(currentProposalOffer.deliveryVersionId, offerVersions.id),
-              ))
-              .where(eq(offerVersions.id, claimed.offerVersionId))
-              .limit(1)
-              .then(([row]) => row ? row.current ?? row.original : null)
-          : Promise.resolve(null),
+      const reminder = isGuestReminder(claimed.kind);
+      const [offer, inquiry, hotel, settings, connectionRows, expirations, payment] = await Promise.all([
+        claimed.offerVersionId ? offerForDelivery(transaction, claimed.offerVersionId) : Promise.resolve(null),
         claimed.kind !== "offer" && claimed.inquiryId
           ? transaction
               .select()
@@ -1886,13 +1972,20 @@ class PostgresDeliveryWorkerRepository implements DeliveryWorkerRepository {
               claimed.channel === "email" ? inArray(connections.kind, ["google", "microsoft", "smtp"]) : eq(connections.kind, "waha"),
             ),
           ),
+        reminder ? hotelExpirations(transaction, claimed.hotelId) : null,
+        (claimed.kind === PAYMENT_LINK_KIND || claimed.kind === PAYMENT_REMINDER_KIND) && claimed.inquiryId
+          ? transaction.select().from(depositPayments).where(eq(depositPayments.inquiryId, claimed.inquiryId)).then(([row]) => row ?? null)
+          : null,
       ]);
 
+      const mappedInquiry = inquiry ? mapInquiry(inquiry) : null;
       return {
         delivery: mapDelivery(claimed),
         suppressConfirmation: candidate.proposalState !== null && CONFIRMATION_SUPPRESSED_BY_PROPOSAL_STATES.includes(candidate.proposalState),
+        suppressReminder: expirations !== null && reminderSuppressed(claimed, expirations, mappedInquiry, offer ?? null, payment, now),
+        payment,
         offer: offer ? mapOffer(offer) : null,
-        inquiry: inquiry ? mapInquiry(inquiry) : null,
+        inquiry: mappedInquiry,
         hotel: hotel ? mapHotel(hotel) : null,
         settings: settings ? mapMessageSettings(settings) : null,
         connection: claimed.channel === "email"
@@ -1902,21 +1995,9 @@ class PostgresDeliveryWorkerRepository implements DeliveryWorkerRepository {
     });
   }
 
-  async settleClaimedDelivery(input: {
-    deliveryId: string;
-    state: "scheduled" | "provider_accepted" | "failed" | "unknown" | "cancelled";
-    attemptCount: number;
-    nextAttemptAt: Date;
-    providerMessageId: string | null;
-    lastErrorCode: string | null;
-    lastErrorMessage: string | null;
-    processedAt: Date | null;
-    now: Date;
-  }): Promise<boolean> {
+  async settleClaimedDelivery(input: Parameters<DeliveryWorkerRepository["settleClaimedDelivery"]>[0]): Promise<boolean> {
     return this.db.transaction(async (transaction) => {
-      const [delivery] = await transaction.select({
-        kind: deliveries.kind, inquiryId: deliveries.inquiryId, offerVersionId: deliveries.offerVersionId,
-      })
+      const [delivery] = await transaction.select()
         .from(deliveries).where(eq(deliveries.id, input.deliveryId));
       const linkInquiryId = delivery?.kind === PAYMENT_LINK_KIND ? delivery.inquiryId : null;
       const retryOfferId = input.state === "scheduled" && delivery?.kind === "offer" ? delivery.offerVersionId : null;
@@ -1924,12 +2005,12 @@ class PostgresDeliveryWorkerRepository implements DeliveryWorkerRepository {
       const [inquiry] = lockedInquiryId
         ? await transaction.select({ closedAt: inquiries.closedAt }).from(inquiries).where(eq(inquiries.id, lockedInquiryId)).for("update")
         : [];
-      // Check after taking the reservation lock so revocation and retries can't leave a queued send behind.
-      const [retryOffer] = retryOfferId
-        ? await transaction.select({ state: offerVersions.state, revokedAt: offerVersions.revokedAt }).from(offerVersions).where(eq(offerVersions.id, retryOfferId))
-        : [];
-      const state = input.state === "scheduled" && ((linkInquiryId && inquiry?.closedAt) || retryOffer?.state === "revoked" || retryOffer?.revokedAt)
+      // Check after taking the reservation lock so acceptance, edits and revocation also cover retries.
+      const retryOffer = retryOfferId ? await offerForDelivery(transaction, retryOfferId) : null;
+      const state = input.state === "scheduled" && ((linkInquiryId && inquiry?.closedAt && !delivery?.payload.renewed) || (retryOfferId && (!retryOffer || !offerIsActive(retryOffer, input.now))))
         ? "cancelled" : input.state;
+      const sentMessage = state === "provider_accepted" && delivery && input.sentMessage
+        ? { ...input.sentMessage, sentAt: (input.processedAt ?? input.now).toISOString() } : null;
       const rows = await transaction.update(deliveries)
         .set({
           state,
@@ -1939,11 +2020,13 @@ class PostgresDeliveryWorkerRepository implements DeliveryWorkerRepository {
           lastErrorCode: input.lastErrorCode,
           lastErrorMessage: input.lastErrorMessage,
           processedAt: input.processedAt,
+          ...(delivery && sentMessage ? { payload: { ...delivery.payload, sentMessages: [...sentMessagesForDelivery(delivery), sentMessage] } } : {}),
           updatedAt: input.now,
         })
         .where(and(eq(deliveries.id, input.deliveryId), eq(deliveries.state, "processing")))
-        .returning({ id: deliveries.id });
-      if (rows.length === 0) return false;
+        .returning();
+      if (!rows[0]) return false;
+      if (state === "provider_accepted") await queueGuestReminder(transaction, mapDelivery(rows[0]), input.now);
       if (linkInquiryId && input.state === "provider_accepted") {
         await transaction.update(inquiries).set({ closedAt: input.now, updatedAt: input.now }).where(and(
           eq(inquiries.id, linkInquiryId), isNull(inquiries.closedAt),

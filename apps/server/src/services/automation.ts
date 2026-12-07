@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { AUTOMATIC_SENDING_TIMEOUT_MS, AUTOMATIC_SENDING_TIMEOUT_REASON, receivedEnquiryDetailsSchema, enquiryNeedsReview, guestEmailLanguageFor, type ReceivedEnquiryDetails, type TemplateLanguage } from "@hotel/contracts";
-import { DEFAULT_GUEST_LANGUAGE, DEFAULT_PROPOSAL_DEADLINE_HOURS, manualRequestSourceSchema, mealPlanSchema, occupancySchema, offerSettingsSchema, offerExtraLineSchema, offerNightSchema, proposalExpiresAt, type DashboardQuery, type InquiryFormInput, type ManualInquiryInput, type MealPlan, type OfferEditorData, type OfferSettings, type OfferSettingsUpdate, type ReactivateReservationOfferInput, type ReservationOffer, type SendReservationOffersInput } from "@hotel/contracts";
+import { DEFAULT_GUEST_LANGUAGE, DEFAULT_PROPOSAL_DEADLINE_HOURS, manualRequestSourceSchema, mealPlanSchema, occupancySchema, offerSettingsSchema, offerExtraLineSchema, offerNightSchema, proposalExpiresAt, type DashboardQuery, type ExpirationSettings, type InquiryFormInput, type ManualInquiryInput, type MealPlan, type OfferEditorData, type OfferSettings, type OfferSettingsUpdate, type ReactivateReservationOfferInput, type ReservationOffer, type SendReservationOffersInput } from "@hotel/contracts";
 import { z } from "zod";
 
 import { buildOfferDraft } from "@hotel/domain";
@@ -14,6 +14,9 @@ import { toDomainHotel, toDomainInquiry, toDomainRatePeriod, toDomainRoom } from
 import { errors } from "../lib/errors.js";
 import { createPublicToken, hashPublicToken, sealPrivateValue, unsealPrivateValue } from "../lib/public-token.js";
 import { proposalUrlCiphertext as recoverProposalUrl } from "../lib/offer-proposal-url.js";
+import { primaryProposal, proposalHeads } from "../lib/reservation-proposals.js";
+import { offerMessageHistory } from "../lib/offer-message-history.js";
+import type { ReservationProposal } from "@hotel/contracts";
 import { createTestOfferToken, verifyTestOfferToken } from "../lib/test-offer-token.js";
 import { INQUIRY_CONFIRMATION_KIND, PAYMENT_LINK_KIND } from "../repositories/types.js";
 import type {
@@ -234,6 +237,17 @@ export class AutomationService {
     return this.settingsForHotel(facts.hotel);
   }
 
+  async expirationSettings(userId: string) {
+    const facts = await this.repository.dashboardFactsForUser(userId, []);
+    if (!facts) throw errors.hotelNotFound();
+    return this.repository.findExpirationSettingsForHotel(facts.hotel.id);
+  }
+
+  async saveExpirationSettings(userId: string, expirations: ExpirationSettings) {
+    if (!await this.repository.saveOfferSettingsForUser(userId, { expirations })) throw errors.hotelNotFound();
+    return expirations;
+  }
+
   async saveOfferSettings(userId: string, settings: OfferSettingsUpdate) {
     const saved = await this.repository.saveOfferSettingsForUser(userId, settings);
     if (!saved) throw errors.hotelNotFound();
@@ -308,60 +322,70 @@ export class AutomationService {
     const inquiry = facts.inquiries.find(({ id }) => id === inquiryId);
     if (!inquiry) throw errors.inquiryNotFound();
     // A stable revision ID makes both save and resend retries safe.
-    const digest = createHash("sha256").update(JSON.stringify([facts.hotel.id, inquiryId, idempotencyKey])).digest("hex");
-    const offerId = `${digest.slice(0, 8)}-${digest.slice(8, 12)}-8${digest.slice(13, 16)}-a${digest.slice(17, 20)}-${digest.slice(20, 32)}`;
-    if (facts.offers.some(({ id }) => id === offerId)) return { inquiry: await this.request(userId, inquiryId), replayed: true };
+    const revisionId = (index: number) => {
+      const key = [facts.hotel.id, inquiryId, idempotencyKey];
+      if (index > 0) key.push(String(index));
+      return offerRevisionId(key);
+    };
+    if (facts.offers.some(({ id }) => id === revisionId(0))) return { inquiry: await this.request(userId, inquiryId), replayed: true };
     const sendNotifications = input.sendNotifications !== false;
     if (sendNotifications && !inquiry.guestEmail && !inquiry.guestPhone) throw errors.offerContactRequired();
     const base = facts.offers.find(({ id }) => id === input.baseOfferId);
-    const linkedOffer = base?.state === "revoked" || base?.revokedAt ? undefined : base;
     const locale = input.language ?? inquiry.locale;
     const { draft, proposalDeadlineHours } = await this.buildStaffInquiryOffer(facts.hotel, { ...inquiry, locale }, input.offers);
     const now = new Date();
-    const rawToken = createPublicToken();
-    const proposalUrlCiphertext = (linkedOffer && recoverProposalUrl(linkedOffer, facts.deliveries))
-      ?? sealPrivateValue(`${this.publicBaseUrl}/proposal/${rawToken}`, this.authSecret);
-    const offer = {
-      id: offerId, hotelId: facts.hotel.id, inquiryId, state: "active" as const,
-      publicTokenHash: hashPublicToken(rawToken),
-      proposalUrlCiphertext,
-      snapshot: { schemaVersion: 2, ...draft, proposalValidityHours: !sendNotifications && base ? offerValidityHours(base, facts.offers) : proposalDeadlineHours },
-      expiresAt: !sendNotifications && base ? base.expiresAt : proposalExpiresAt(now, proposalDeadlineHours),
-      acceptedAt: null, selectedOptionIndex: null, revokedAt: null,
-    };
-    const recipients = sendNotifications ? [
-      ...(inquiry.guestEmail ? [{ channel: "email" as const, recipient: inquiry.guestEmail }] : []),
-      ...(inquiry.guestPhone ? [{ channel: "whatsapp" as const, recipient: inquiry.guestPhone }] : []),
-    ] : [];
-    const result = await this.repository.replaceReservationOffers({
-      userId, inquiryId, baseOfferId: input.baseOfferId, sendNotifications, locale, offer, now,
-      deliveries: recipients.map(({ channel, recipient }) => ({
-        id: randomUUID(), hotelId: facts.hotel.id, inquiryId, offerVersionId: offerId, kind: "offer", channel,
-        state: "scheduled", idempotencyKey: `${offerId}:${channel}`, recipient,
-        payload: { schemaVersion: 1, proposalUrlCiphertext, monitoring: monitoringCarrier() },
-        attemptCount: 0, nextAttemptAt: now, providerMessageId: null, lastErrorCode: null, lastErrorMessage: null, processedAt: null,
-      })),
+    const optionGroups = input.baseOfferId ? [draft.options] : draft.options.map((option) => [option]);
+    const offers = optionGroups.map((options, index) => {
+      const rawToken = createPublicToken();
+      const validityHours = !sendNotifications && base ? offerValidityHours(base, facts.offers) : proposalDeadlineHours;
+      return {
+        id: revisionId(index), hotelId: facts.hotel.id, inquiryId, state: "active" as const,
+        publicTokenHash: hashPublicToken(rawToken),
+        proposalUrlCiphertext: (base && recoverProposalUrl(base, facts.deliveries))
+          ?? sealPrivateValue(`${this.publicBaseUrl}/proposal/${rawToken}`, this.authSecret),
+        snapshot: { schemaVersion: 2, ...draft, options, proposalValidityHours: validityHours },
+        expiresAt: !sendNotifications && base ? base.expiresAt : proposalExpiresAt(now, validityHours),
+        acceptedAt: null, selectedOptionIndex: null, revokedAt: null,
+      };
+    });
+    const result = await this.repository.saveReservationOffers({
+      userId, inquiryId, baseOfferId: input.baseOfferId, sendNotifications, locale, offers, now,
+      deliveries: sendNotifications ? offers.flatMap((offer) => scheduledOfferDeliveries(inquiry, offer, now)) : [],
     });
     if (!result) throw errors.inquiryNotFound();
     return { inquiry: await this.request(userId, inquiryId), replayed: result.replayed };
   }
 
   async deactivateReservationOffer(userId: string, inquiryId: string, offerId: string) {
-    const updated = await this.repository.setReservationOfferAvailability(userId, inquiryId, offerId, new Date());
+    const updated = await this.repository.changeReservationOffer(userId, inquiryId, offerId, new Date(), { action: "deactivate" });
     if (!updated) throw errors.inquiryNotFound();
     return { inquiry: await this.request(userId, inquiryId) };
   }
 
-  async reactivateReservationOffer(userId: string, inquiryId: string, { offerId, revokedAt, keepDeadline }: ReactivateReservationOfferInput) {
-    const facts = await this.repository.dashboardFactsForUser(userId, [inquiryId]);
-    if (!facts?.inquiries.some(({ id }) => id === inquiryId)) throw errors.inquiryNotFound();
-    const offer = facts.offers.find(({ id }) => id === offerId);
-    if (!offer) throw errors.offersChanged();
-    const updated = await this.repository.setReservationOfferAvailability(userId, inquiryId, offerId, new Date(), {
-      revokedAt, keepDeadline, validityHours: offerValidityHours(offer, facts.offers),
-    });
+  async deleteReservationOffer(userId: string, inquiryId: string, offerId: string) {
+    const updated = await this.repository.changeReservationOffer(userId, inquiryId, offerId, new Date(), { action: "delete" });
     if (!updated) throw errors.inquiryNotFound();
     return { inquiry: await this.request(userId, inquiryId) };
+  }
+
+  async reactivateReservationOffer(userId: string, inquiryId: string, { offerId, revokedAt, keepDeadline, sendNotifications }: ReactivateReservationOfferInput) {
+    const facts = await this.repository.dashboardFactsForUser(userId, [inquiryId]);
+    const inquiry = facts?.inquiries.find(({ id }) => id === inquiryId);
+    if (!facts || !inquiry) throw errors.inquiryNotFound();
+    const offer = facts.offers.find(({ id }) => id === offerId);
+    if (!offer) throw errors.offersChanged();
+    const now = new Date();
+    const validityHours = keepDeadline ? offerValidityHours(offer, facts.offers) : (await this.settingsForHotel(facts.hotel)).proposalDeadlineHours;
+    const resend = sendNotifications ? offerReactivationResend(inquiry, offer, revokedAt, facts.deliveries, now) : undefined;
+    const updated = await this.repository.changeReservationOffer(userId, inquiryId, offerId, now, {
+      action: "reactivate", revokedAt, keepDeadline, validityHours,
+      ...(resend ? { resend } : {}),
+    });
+    if (!updated) throw errors.inquiryNotFound();
+    const request = await this.request(userId, inquiryId);
+    const reactivatedId = resend?.id ?? offerId;
+    const expiresAt = request.offers.find(({ proposalVersionId }) => proposalVersionId === reactivatedId)?.expiresAt ?? null;
+    return { inquiry: request, expiresAt };
   }
 
   async getProposal(rawToken: string) {
@@ -382,7 +406,7 @@ export class AutomationService {
       checkOut: snapshot.guestSnapshot.checkOut,
       adults: snapshot.guestSnapshot.occupancy.adults,
       mealPlan: snapshot.guestSnapshot.mealPlan,
-    }, new Date(Date.now() + 48 * 60 * 60_000), this.authSecret);
+    }, proposalExpiresAt(new Date(), settings.proposalDeadlineHours), this.authSecret);
     return {
       proposalUrl: `${this.publicBaseUrl}/proposal/test/${token}`,
       snapshot: JSON.parse(JSON.stringify(snapshot)) as Record<string, unknown>,
@@ -499,24 +523,36 @@ export class AutomationService {
     const facts = await this.repository.dashboardFactsForUser(userId, [inquiryId]);
     if (!facts) throw errors.hotelNotFound();
     const [inquiry] = this.requestSummaries(facts);
-    if (!inquiry) throw errors.inquiryNotFound();
-    const offer = facts.offers.find(({ id }) => id === inquiry.currentOfferId);
-    const reactivation = offer && (offer.state === "revoked" || offer.revokedAt)
-      ? { revokedAt: offer.revokedAt?.toISOString() ?? null, validityHours: offerValidityHours(offer, facts.offers) }
-      : null;
-    const sealedUrl = offer && !reactivation && recoverProposalUrl(offer, facts.deliveries);
-    let proposalLinks = null;
+    const [record] = facts.inquiries;
+    if (!inquiry || !record) throw errors.inquiryNotFound();
+    const offerDeadlineHours = (await this.settingsForHotel(facts.hotel)).proposalDeadlineHours;
+    const offers = facts.offers.filter(({ inquiryId: id }) => id === inquiryId);
+    const history = offerMessageHistory(facts.hotel, record, offers, facts.deliveries, this.authSecret);
+    const proposals = proposalHeads(offers).map((offer) => ({
+      ...this.reservationProposal(offer, facts, offerDeadlineHours),
+      messageHistory: history.get(offer.proposalId ?? offer.id) ?? [],
+    }));
+    const primary = proposals.find(({ id }) => id === inquiry.currentOfferId);
+    return { ...inquiry, proposals, proposalLinks: primary?.links ?? null, offerReactivation: primary?.reactivation ?? null };
+  }
+
+  private reservationProposal(offer: OfferRecord, facts: DashboardFacts, offerDeadlineHours: number): ReservationProposal {
+    const validityHours = offerValidityHours(offer, facts.offers);
+    const reactivation = offer.state === "revoked" || offer.revokedAt
+      ? { revokedAt: offer.revokedAt?.toISOString() ?? null, validityHours: offerDeadlineHours } : null;
+    const sealedUrl = !reactivation && recoverProposalUrl(offer, facts.deliveries);
+    let links = null;
     if (sealedUrl) {
       try {
         const guestUrl = requirePublicOfferUrl(unsealPrivateValue(sealedUrl, this.authSecret));
         const previewUrl = new URL(guestUrl);
         previewUrl.pathname += "/preview";
-        proposalLinks = { guestUrl, previewUrl: previewUrl.href };
+        links = { guestUrl, previewUrl: previewUrl.href };
       } catch {
         // The reservation is still available if its stored link cannot be recovered.
       }
     }
-    return { ...inquiry, proposalLinks, offerReactivation: reactivation };
+    return { id: offer.id, links, reactivation, validityHours };
   }
 
   async offerShareMessage(userId: string, inquiryId: string, channel: "email" | "whatsapp", requestedLanguage?: "en" | "it") {
@@ -524,7 +560,7 @@ export class AutomationService {
     if (!facts) throw errors.hotelNotFound();
     const inquiry = facts.inquiries.find(({ id }) => id === inquiryId);
     if (!inquiry) throw errors.inquiryNotFound();
-    const offer = facts.offers.filter((item) => item.inquiryId === inquiryId).sort((a, b) => b.version - a.version)[0];
+    const offer = primaryProposal(proposalHeads(facts.offers.filter((item) => item.inquiryId === inquiryId)), new Date());
     if (!offer) throw errors.offerNotFound();
     this.ensurePublicOfferAvailable(offer, new Date());
     const sealedUrl = recoverProposalUrl(offer, facts.deliveries);
@@ -561,7 +597,10 @@ export class AutomationService {
         ? inquiry.source.receivedVia
         : typeof inquiry.source.origin === "string" || inquiry.source.type === "embed" || inquiry.source.type === "existing_form" ? "website" : null);
       const offers = facts.offers.filter(({ inquiryId }) => inquiryId === inquiry.id);
-      const latest = offers.sort((a, b) => b.version - a.version)[0];
+      const heads = proposalHeads(offers);
+      const latest = primaryProposal(heads, now);
+      const versions = new Map(offers.map(({ id, version }) => [id, version]));
+      const firstVersion = (offer: OfferRecord) => versions.get(offer.proposalId ?? offer.id) ?? offer.version;
       const deliveryVersion = latest?.deliveryVersionId ? offers.find(({ id }) => id === latest.deliveryVersionId) : latest;
       const deliveries = facts.deliveries
         .filter(
@@ -611,7 +650,7 @@ export class AutomationService {
         details: receivedEnquiryDetailsSchema.safeParse(inquiry.source.enquiryDetails).data ?? null,
         offerSummary: latest ? offerSummary(latest) : null,
         currentOfferId: latest?.id ?? null,
-        offers: latest ? reservationOffers(latest, now) : [],
+        offers: heads.sort((a, b) => firstVersion(a) - firstVersion(b)).flatMap((offer) => reservationOffers(offer, now)),
         channelStates: {
           email: emailDelivery?.state ?? null,
           whatsapp: whatsappDelivery?.state ?? null,
@@ -627,6 +666,7 @@ export class AutomationService {
         offerSentAt: sentAt?.toISOString() ?? null,
         acceptedAt: latest?.acceptedAt?.toISOString() ?? null,
         paymentLinkSentAt: inquiry.closedAt?.toISOString() ?? null,
+        paymentLinkExpiresAt: depositPayment?.expiresAt?.toISOString() ?? null,
         paymentLinkChannels: { email: paymentLinkChannel("email"), whatsapp: paymentLinkChannel("whatsapp") },
         depositPaidAt: depositPayment?.paidAt?.toISOString() ?? null,
         bankTransferRequestedAt: depositPayment?.bankRequestedAt?.toISOString() ?? null,
@@ -764,6 +804,35 @@ export class AutomationService {
 
 const offerNightsSchema = z.array(offerNightSchema);
 
+function offerRevisionId(parts: Array<string | null>): string {
+  const digest = createHash("sha256").update(JSON.stringify(parts)).digest("hex");
+  return `${digest.slice(0, 8)}-${digest.slice(8, 12)}-8${digest.slice(13, 16)}-a${digest.slice(17, 20)}-${digest.slice(20, 32)}`;
+}
+
+function offerReactivationResend(inquiry: InquiryRecord, offer: OfferRecord, revokedAt: string | null, deliveries: DeliveryRecord[], now: Date) {
+  if (!inquiry.guestEmail && !inquiry.guestPhone) throw errors.offerContactRequired();
+  const proposalUrlCiphertext = recoverProposalUrl(offer, deliveries);
+  if (!proposalUrlCiphertext) throw errors.offerNotFound();
+  const id = offerRevisionId(["reactivate", inquiry.hotelId, inquiry.id, offer.id, revokedAt]);
+  return {
+    id, publicTokenHash: hashPublicToken(createPublicToken()), proposalUrlCiphertext,
+    deliveries: scheduledOfferDeliveries(inquiry, { id, proposalUrlCiphertext }, now),
+  };
+}
+
+function scheduledOfferDeliveries(inquiry: InquiryRecord, offer: { id: string; proposalUrlCiphertext: string }, now: Date) {
+  const recipients = [
+    ...(inquiry.guestEmail ? [{ channel: "email" as const, recipient: inquiry.guestEmail }] : []),
+    ...(inquiry.guestPhone ? [{ channel: "whatsapp" as const, recipient: inquiry.guestPhone }] : []),
+  ];
+  return recipients.map(({ channel, recipient }) => ({
+    id: randomUUID(), hotelId: inquiry.hotelId, inquiryId: inquiry.id, offerVersionId: offer.id, kind: "offer",
+    channel, state: "scheduled" as const, idempotencyKey: `${offer.id}:${channel}`, recipient,
+    payload: { schemaVersion: 1, proposalUrlCiphertext: offer.proposalUrlCiphertext, monitoring: monitoringCarrier() },
+    attemptCount: 0, nextAttemptAt: now, providerMessageId: null, lastErrorCode: null, lastErrorMessage: null, processedAt: null,
+  }));
+}
+
 function offerValidityHours(offer: OfferRecord, revisions: OfferRecord[]): number {
   const savedHours = offer.snapshot.proposalValidityHours;
   if (typeof savedHours === "number" && Number.isSafeInteger(savedHours) && savedHours > 0) return savedHours;
@@ -795,7 +864,7 @@ function reservationOffers(offer: OfferRecord, now: Date): ReservationOffer[] {
       const parsed = offerExtraLineSchema.safeParse(extra);
       return parsed.success ? [parsed.data] : [];
     }) : [];
-    return [{ id: `${offer.id}:${index}`, roomId: option.roomId, roomName: option.roomName,
+    return [{ id: `${offer.id}:${index}`, proposalVersionId: offer.id, roomId: option.roomId, roomName: option.roomName,
       planName: typeof option.planName === "string" ? option.planName : "Personal offer",
       planCode: typeof option.planCode === "string" ? option.planCode : "personal",
       ...(typeof (option.checkIn ?? guest.checkIn) === "string" ? { checkIn: String(option.checkIn ?? guest.checkIn) } : {}),

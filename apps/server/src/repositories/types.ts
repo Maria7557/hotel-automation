@@ -1,4 +1,6 @@
-import type { DashboardPagination, DashboardQuery, MealPlan, MessageTemplateSettings, OfferSettings, OfferSettingsUpdate, TemplateLanguage } from "@hotel/contracts";
+import type { DashboardPagination, DashboardQuery, ExpirationSettings, MealPlan, MessageTemplateSettings, OfferSettings, OfferSettingsUpdate, TemplateLanguage } from "@hotel/contracts";
+
+export type StoredOfferSettings = Partial<OfferSettingsUpdate> & { expirations?: ExpirationSettings };
 export type { MessageTemplates } from "@hotel/contracts";
 
 export type UserRecord = {
@@ -204,8 +206,22 @@ export type OfferPageRecord = {
   bookingFinalised: boolean;
 };
 
+type ReservationOfferReactivation = {
+  revokedAt: string | null;
+  keepDeadline: boolean;
+  validityHours: number;
+  resend?: Pick<OfferRecord, "id" | "publicTokenHash"> & {
+    proposalUrlCiphertext: string;
+    deliveries: Array<Omit<DeliveryRecord, "createdAt" | "updatedAt">>;
+  };
+};
+export type ReservationOfferChange = { action: "deactivate" | "delete" }
+  | ({ action: "reactivate" } & ReservationOfferReactivation);
+
 export const INQUIRY_CONFIRMATION_KIND = "inquiry_confirmation";
 export const PAYMENT_LINK_KIND = "payment_link";
+export const OFFER_REMINDER_KIND = "offer_review_reminder";
+export const PAYMENT_REMINDER_KIND = "payment_reminder";
 export const HOTEL_PAYMENT_NOTICE_KIND = "hotel_payment_notice";
 export const BANK_TRANSFER_CONFIRMATION_KIND = "bank_transfer_confirmation";
 
@@ -219,6 +235,7 @@ export type DepositPayment = {
   amountCents: number;
   currency: string;
   staffEmail: string;
+  expiresAt: Date | null;
   paypalAttempt: number;
   paypalOrderId: string | null;
   paypalApprovalUrl: string | null;
@@ -310,7 +327,7 @@ export type ReservationOffersCreate = {
   baseOfferId: string | null;
   sendNotifications: boolean;
   locale: string;
-  offer: Omit<OfferRecord, "createdAt" | "version">;
+  offers: Array<Omit<OfferRecord, "createdAt" | "version">>;
   deliveries: Array<Omit<DeliveryRecord, "createdAt" | "updatedAt">>;
   now: Date;
 };
@@ -337,16 +354,17 @@ export interface PaymentRepository {
 
 export interface AutomationRepository extends PaymentRepository {
   findOfferSettingsForHotel(hotelId: string): Promise<OfferSettings | null>;
+  findExpirationSettingsForHotel(hotelId: string): Promise<ExpirationSettings>;
   findMessageSettingsForHotel(hotelId: string): Promise<MessageSettings | null>;
-  saveOfferSettingsForUser(userId: string, settings: OfferSettingsUpdate): Promise<OfferSettings | null>;
+  saveOfferSettingsForUser(userId: string, settings: StoredOfferSettings): Promise<OfferSettings | null>;
   findPublicHotelByKey(publicKey: string): Promise<HotelProfile | null>;
   listCatalogForHotel(hotelId: string): Promise<{ rooms: RoomProfile[]; ratePeriods: RatePeriodProfile[] }>;
   findInquiryByIdempotency(hotelId: string, idempotencyKey: string): Promise<InquiryRecord | null>;
   createInquiryBundle(input: InquiryBundleCreate): Promise<InquiryBundle>;
-  replaceReservationOffers(input: ReservationOffersCreate): Promise<{ replayed: boolean } | null>;
-  setReservationOfferAvailability(
+  saveReservationOffers(input: ReservationOffersCreate): Promise<{ replayed: boolean } | null>;
+  changeReservationOffer(
     userId: string, inquiryId: string, offerId: string, now: Date,
-    reactivation?: { revokedAt: string | null; keepDeadline: boolean; validityHours: number },
+    change: ReservationOfferChange,
   ): Promise<boolean>;
   findOfferByTokenHash(tokenHash: string): Promise<OfferRecord | null>;
   findOfferPageByTokenHash(tokenHash: string): Promise<OfferPageRecord | null>;
@@ -534,6 +552,8 @@ export interface PlatformAdminRepository {
 export type ClaimedDelivery = {
   delivery: DeliveryRecord;
   suppressConfirmation: boolean;
+  suppressReminder: boolean;
+  payment: DepositPayment | null;
   inquiry: InquiryRecord | null;
   offer: OfferRecord | null;
   hotel: HotelProfile | null;
@@ -552,6 +572,7 @@ export interface DeliveryWorkerRepository {
     lastErrorCode: string | null;
     lastErrorMessage: string | null;
     processedAt: Date | null;
+    sentMessage?: import("../lib/offer-message-history.js").SentMessageMetadata;
     now: Date;
   }): Promise<boolean>;
 }

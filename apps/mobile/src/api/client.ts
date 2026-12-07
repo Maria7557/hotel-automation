@@ -7,9 +7,9 @@ import { monitor } from "../monitoring";
 import { identifyMonitoringUser, identifyMonitoringHotel, clearMonitoringUser, monitoringIdentity as captureMonitoringIdentity } from "../monitoring/identity";
 import { locale as uiLocale, getLanguage, t } from "../i18n";
 import { hasAcceptedOffer, requestLabel } from "../requests/status";
-import { AUTOMATIC_SENDING_TIMEOUT_MS, AUTOMATIC_SENDING_TIMEOUT_REASON, DEFAULT_PROPOSAL_DEADLINE_HOURS, guestEmailLanguageFor, proposalExpiresAt, type ReactivateReservationOfferInput, type TemplateLanguage } from "@hotel/contracts";
-import { DASHBOARD_PAGE_SIZE, dashboardQuerySchema, dashboardIncludesRequest, type DashboardQuery, type InquiryFormInput, type OfferEditorData, type OfferQuote, type OfferSettings, type ReservationOffer, type SendReservationOffersInput } from "@hotel/contracts";
-import { demoOfferEditor, findDemoRoom, getDemoOfferSettings, newDemoProposalExpiry, prefillDemoOffers, quoteDemoOffer, saveDemoOfferSettings } from "./demo-offers";
+import { AUTOMATIC_SENDING_TIMEOUT_MS, AUTOMATIC_SENDING_TIMEOUT_REASON, DEFAULT_PROPOSAL_DEADLINE_HOURS, guestEmailLanguageFor, proposalExpiresAt, type HotelEmailTemplate, type HotelEmailTemplateKind, type HotelWhatsAppTemplate, type ReactivateReservationOfferInput, type TemplateLanguage } from "@hotel/contracts";
+import { DASHBOARD_PAGE_SIZE, MAX_RESERVATION_OFFERS, dashboardQuerySchema, dashboardIncludesRequest, type DashboardQuery, type ExpirationSettings, type OfferEditorData, type OfferQuote, type OfferSettings, type OfferSettingsUpdate, type ReservationOffer, type ReservationProposal, type SendReservationOffersInput } from "@hotel/contracts";
+import { demoOfferEditor, findDemoRoom, getDemoExpirationSettings, getDemoOfferSettings, newDemoProposalExpiry, prefillDemoOffers, quoteDemoOffer, saveDemoExpirationSettings, saveDemoOfferSettings } from "./demo-offers";
 import { demoOfferSnapshot } from "@hotel/templates";
 import { demoMessageSettings, renderDemoMessagePreview } from "./demo-message-preview";
 import type { ClientFilters, ClientFilterOptions, ClientPage, ClientHistory, ClientInput, ClientProfile, OfferShareMessage, RequestClientStatus } from "./types";
@@ -31,10 +31,6 @@ import type {
   HotelProfileInput,
   HotelIntakeSettings,
   ConnectionStatus,
-  MessageChannel,
-  MessagePreview,
-  MessageSettings,
-  MessageSettingsInput,
   NotificationSettings,
   PlatformWhatsAppSession,
   PlatformWhatsAppSnapshot,
@@ -44,7 +40,6 @@ import type {
   Room,
   RoomInput,
   SessionUser,
-  TestSendResult,
 } from "./types";
 
 const apiUrl = process.env.EXPO_PUBLIC_API_URL?.replace(/\/$/, "");
@@ -101,6 +96,7 @@ type ApiDashboard = {
     offerSentAt: string | null;
     acceptedAt: string | null;
     paymentLinkSentAt: string | null;
+    paymentLinkExpiresAt?: string | null;
     paymentLinkChannels?: HotelRequest["paymentLinkChannels"];
     depositPaidAt?: string | null;
     bankTransferRequestedAt?: string | null;
@@ -114,6 +110,7 @@ type ApiDashboard = {
     offerSummary: { roomName: string; totalCents: number; currency: string } | null;
     currentOfferId?: string | null;
     proposalLinks?: HotelRequest["proposalLinks"];
+    proposals?: HotelRequest["proposals"];
     offerReactivation?: HotelRequest["offerReactivation"];
     offers?: ReservationOffer[];
     channelStates: { email: ApiDeliveryState | null; whatsapp: ApiDeliveryState | null };
@@ -140,7 +137,7 @@ export class ApiError extends Error {
   }
 }
 
-const demoOfferValidityHours = new Map<string, number>();
+const demoOfferSends = new Set<string>();
 
 function requireApiUrl(): string {
   if (!apiUrl) {
@@ -552,41 +549,21 @@ return {
     return response.data.preview;
   },
 
-  async getMessageSettings(): Promise<MessageSettings> {
+  async listMessageTemplates(language: TemplateLanguage) {
     const token = await requireToken();
-    const response = await apiRequest<{ data: { settings: MessageSettings } }>(
-      "/v1/hotel/message-settings",
+    const response = await apiRequest<{ data: { templates: HotelEmailTemplate[]; whatsappTemplates: HotelWhatsAppTemplate[] } }>(
+      `/v1/hotel/email-templates?language=${encodeURIComponent(language)}`,
       {},
       token,
     );
-    return response.data.settings;
+    return response.data;
   },
 
-  async updateMessageSettings(input: MessageSettingsInput): Promise<MessageSettings> {
+  async sendTestEmail(kind: HotelEmailTemplateKind, language: TemplateLanguage, recipient: string): Promise<{ accepted: true }> {
     const token = await requireToken();
-    const response = await apiRequest<{ data: { settings: MessageSettings } }>(
-      "/v1/hotel/message-settings",
-      { method: "PUT", body: JSON.stringify(input) },
-      token,
-    );
-    return response.data.settings;
-  },
-
-  async previewMessage(channel: MessageChannel, language?: TemplateLanguage): Promise<MessagePreview> {
-    const token = await requireToken();
-    const response = await apiRequest<{ data: { preview: MessagePreview } }>(
-      "/v1/hotel/message-settings/preview",
-      { method: "POST", body: JSON.stringify({ channel, sample: { language } }) },
-      token,
-    );
-    return response.data.preview;
-  },
-
-  async testMessage(channel: MessageChannel, recipient: string, language?: TemplateLanguage): Promise<TestSendResult> {
-    const token = await requireToken();
-    const response = await apiRequest<{ data: TestSendResult }>(
-      "/v1/hotel/message-settings/test-send",
-      { method: "POST", body: JSON.stringify({ channel, recipient, sample: { language } }), timeoutMs: SLOW_REQUEST_TIMEOUT_MS },
+    const response = await apiRequest<{ data: { accepted: true } }>(
+      "/v1/hotel/email-templates/test-send",
+      { method: "POST", body: JSON.stringify({ kind, language, recipient }), timeoutMs: SLOW_REQUEST_TIMEOUT_MS },
       token,
     );
     return response.data;
@@ -716,17 +693,6 @@ return {
     const token = await requireToken(); const response = await apiRequest<{ data: { connection: ConnectionStatus } }>("/v1/connections/mail/smtp", { method: "POST", body: JSON.stringify(input), timeoutMs: SLOW_REQUEST_TIMEOUT_MS }, token); return response.data.connection;
   },
 
-  async createFormRequest(input: InquiryFormInput, idempotencyKey: string, options: { demo?: boolean } = {}): Promise<ManualInquiryResult> {
-    if (options.demo) {
-      return this.createManualRequest({ ...input, guest: { ...input.guest, email: input.guest.email ?? "", phone: input.guest.phone ?? "" }, receivedVia: "website", sendOffer: !input.note.trim() }, `form:${idempotencyKey}`, options);
-    }
-    const token = await requireToken();
-    const response = await apiRequest<{ data: ManualInquiryResult }>("/v1/inquiries/form", {
-      method: "POST", headers: { "Idempotency-Key": idempotencyKey }, body: JSON.stringify(input),
-    }, token);
-    return response.data;
-  },
-
   async createManualRequest(input: ManualInquiryInput, idempotencyKey: string, options: { demo?: boolean } = {}): Promise<ManualInquiryResult> {
     if (options.demo) {
       const id = `manual:${idempotencyKey}`;
@@ -818,7 +784,7 @@ return {
       const source = mockDashboard.requests.find((item) => item.id === id);
       if (!source) throw new ApiError("INQUIRY_NOT_FOUND", "Request was not found.");
       const request = prefillDemoOffers(source);
-      const offers = request.offers ?? [];
+      const offers = (request.offers ?? []).filter((offer) => demoProposalId(offer) === request.currentOfferId);
       if (offers.some(({ status }) => status === "revoked")) throw new ApiError("OFFER_REVOKED", "This offer has been revoked.");
       const snapshot = { ...demoOfferSnapshot, inquiryId: request.id,
         hotelSnapshot: { ...demoOfferSnapshot.hotelSnapshot, name: mockProfile.name },
@@ -851,6 +817,14 @@ return {
       if (request.offers?.some(({ status }) => status === "revoked")) throw new ApiError("OFFER_REVOKED", "This offer has been revoked.");
       const sentAt = new Date().toISOString();
       request[channel] = { status: "sent", state: "provider_accepted", attemptCount: 0, recipient, lastErrorCode: null, processedAt: sentAt };
+      request.proposals = demoProposals(request).map((proposal) => {
+        const history = proposal.messageHistory ?? [];
+        if (proposal.id !== offerId || history.some(({ id: messageId }) => messageId === idempotencyKey)) return proposal;
+        return { ...proposal, messageHistory: [
+          { id: idempotencyKey, template: { channel, kind: "stay_proposal", language }, sentAt, recipient },
+          ...history,
+        ] };
+      });
       Object.assign(request, { status: "waiting", statusLabel: requestLabel("waiting"), offerSentAt: sentAt, processingDeadlineAt: null, attentionReason: null, nextAction: undefined });
       return { ...request };
     }
@@ -866,29 +840,40 @@ return {
     if (options.demo) {
       const request = mockDashboard.requests.find((item) => item.id === id);
       if (!request) throw new ApiError("INQUIRY_NOT_FOUND", "Reservation was not found.");
+      const sendKey = JSON.stringify([id, idempotencyKey]);
+      if (demoOfferSends.has(sendKey)) return request;
       if (hasAcceptedOffer(request) || request.paymentLinkSentAt) throw new ApiError("RESERVATION_ACCEPTED", "An offer has already been accepted.");
-      const currentOfferId = idempotencyKey;
-      if (request.currentOfferId === currentOfferId) return request;
-      if ((request.currentOfferId ?? null) !== input.baseOfferId) throw new ApiError("OFFERS_CHANGED", "Refresh the reservation before editing.");
+      const previous = prefillDemoOffers(request).offers ?? [];
+      const base = previous.filter((offer) => demoProposalId(offer) === input.baseOfferId);
       const sendNotifications = input.sendNotifications !== false;
-      if (!sendNotifications && request.offers?.some(({ status }) => status === "revoked")) throw new ApiError("OFFER_REVOKED", "This offer has been revoked.");
-      const expiresAt = sendNotifications ? newDemoProposalExpiry() : request.offerExpiresAt ?? newDemoProposalExpiry();
-      const offers: ReservationOffer[] = input.offers.map((offer, index) => ({
-        ...quoteDemoOffer(request, offer), id: `${currentOfferId}:${index}`,
-        status: Date.parse(expiresAt) > Date.now() ? "available" : "expired", expiresAt,
-      }));
-      const first = offers[0]!;
-      if (sendNotifications) {
-        for (const channel of ["email", "whatsapp"] as const) {
-          const recipient = request[channel].recipient;
-          request[channel] = recipient ? { status: "pending", state: "scheduled", attemptCount: 0, recipient, lastErrorCode: null, processedAt: null } : { status: "unused" };
-        }
-        Object.assign(request, { status: "new", statusLabel: requestLabel("new"), attentionReason: null, nextAction: undefined,
-          offerSentAt: null, processingDeadlineAt: new Date(Date.now() + AUTOMATIC_SENDING_TIMEOUT_MS).toISOString() });
+      if (input.baseOfferId && !base.length) throw new ApiError("OFFERS_CHANGED", "Refresh the reservation before editing.");
+      if (base.some(({ status }) => status === "revoked")) throw new ApiError("OFFER_REVOKED", "This offer has been revoked.");
+      if (previous.length - base.length + input.offers.length > MAX_RESERVATION_OFFERS) {
+        throw new ApiError("OFFER_LIMIT", "A reservation can have up to 10 offers.");
       }
-      Object.assign(request, { currentOfferId, offers, locale: input.language ?? request.locale, offerExpiresAt: expiresAt, roomLabel: first.roomName,
-        offerReactivation: null, totalCents: first.totalCents, totalLabel: new Intl.NumberFormat(uiLocale(), { style: "currency", currency: first.currency }).format(first.totalCents / 100) });
-      if (sendNotifications) demoOfferValidityHours.set(id, getDemoOfferSettings().proposalDeadlineHours);
+      const currentProposals = demoProposals(request);
+      const proposals = currentProposals.filter(({ id }) => id !== input.baseOfferId);
+      const baseProposal = currentProposals.find(({ id }) => id === input.baseOfferId);
+      const baseValidity = baseProposal?.validityHours;
+      const defaultValidity = getDemoOfferSettings().proposalDeadlineHours;
+      const now = new Date();
+      const offers: ReservationOffer[] = input.offers.map((offer, index) => {
+        const proposalVersionId = input.baseOfferId || index === 0 ? idempotencyKey : `${idempotencyKey}-${index}`;
+        const validityHours = !sendNotifications ? baseValidity ?? defaultValidity : defaultValidity;
+        const expiresAt = !sendNotifications && base[0] ? base[0].expiresAt : proposalExpiresAt(now, validityHours).toISOString();
+        if (!proposals.some(({ id }) => id === proposalVersionId)) {
+          proposals.push({ id: proposalVersionId, validityHours, reactivation: null, links: null, messageHistory: baseProposal?.messageHistory ?? [] });
+        }
+        return { ...quoteDemoOffer(request, offer), id: `${proposalVersionId}:${index}`, proposalVersionId,
+          status: Date.parse(expiresAt) > now.getTime() ? "available" : "expired", expiresAt };
+      });
+      if (sendNotifications) queueDemoOfferDelivery(request);
+      Object.assign(request, {
+        offers: [...previous.filter((offer) => demoProposalId(offer) !== input.baseOfferId), ...offers],
+        proposals, locale: input.language ?? request.locale,
+      });
+      updateDemoPrimaryProposal(request);
+      demoOfferSends.add(sendKey);
       return { ...request };
     }
     const token = await requireToken();
@@ -900,22 +885,26 @@ return {
   async deactivateReservationOffer(id: string, offerId: string, options: { demo?: boolean } = {}): Promise<HotelRequest> {
     if (options.demo) {
       const request = await this.getRequest(id, options);
-      if (request.currentOfferId !== offerId) throw new ApiError("OFFERS_CHANGED", "These offers have changed. Refresh the reservation before editing.");
       if (hasAcceptedOffer(request)) throw new ApiError("RESERVATION_ACCEPTED", "An offer has already been accepted for this reservation.");
       const offers = request.offers ?? [];
-      if (offers.some(({ status }) => status === "revoked")) return request;
-      if (!offers.some(({ status, expiresAt }) => status === "available" && Date.parse(expiresAt) > Date.now())) {
+      const proposal = demoProposals(request).find(({ id }) => id === offerId);
+      if (!proposal) throw new ApiError("OFFERS_CHANGED", "These offers have changed. Refresh the reservation before editing.");
+      if (proposal.reactivation) return request;
+      if (!offers.some((offer) => demoProposalId(offer) === offerId && demoOfferIsActive(offer))) {
         throw new ApiError("OFFER_EXPIRED", "This offer has expired.");
       }
-      request.offers = offers.map((offer) => ({ ...offer, status: "revoked" }));
-      request.offerReactivation = { revokedAt: new Date().toISOString(), validityHours: demoOfferValidityHours.get(id) ?? DEFAULT_PROPOSAL_DEADLINE_HOURS };
-      request.proposalLinks = null;
-      request.processingDeadlineAt = null;
-      request.status = "attention";
-      request.statusLabel = requestLabel("attention");
-      request.nextAction = "Review rates and request";
-      for (const channel of ["email", "whatsapp"] as const) {
-        if (request[channel].state === "scheduled") request[channel] = { ...request[channel], status: "unused", state: "cancelled" };
+      request.proposals = demoProposals(request).map((item) => item.id === offerId
+        ? { ...item, links: null, reactivation: { revokedAt: new Date().toISOString(), validityHours: getDemoExpirationSettings().offerLinkHours } } : item);
+      request.offers = offers.map((offer) => demoProposalId(offer) === offerId ? { ...offer, status: "revoked" } : offer);
+      updateDemoPrimaryProposal(request);
+      if (!request.offers.some(demoOfferIsActive)) {
+        request.processingDeadlineAt = null;
+        request.status = "attention";
+        request.statusLabel = requestLabel("attention");
+        request.nextAction = "Review rates and request";
+        for (const channel of ["email", "whatsapp"] as const) {
+          if (request[channel].state === "scheduled") request[channel] = { ...request[channel], status: "unused", state: "cancelled" };
+        }
       }
       return { ...request };
     }
@@ -927,46 +916,93 @@ return {
     );
     return mapRequest(response.data.inquiry);
   },
-  async reactivateReservationOffer(id: string, input: ReactivateReservationOfferInput, options: { demo?: boolean } = {}): Promise<HotelRequest> {
+  async deleteReservationOffer(id: string, offerId: string, options: { demo?: boolean } = {}): Promise<HotelRequest> {
     if (options.demo) {
       const request = await this.getRequest(id, options);
-      if (request.currentOfferId !== input.offerId || !request.offerExpiresAt) {
-        throw new ApiError("OFFERS_CHANGED", "These offers have changed. Refresh the reservation before editing.");
-      }
+      if (!demoProposals(request).some(({ id }) => id === offerId)) return request;
       if (hasAcceptedOffer(request)) throw new ApiError("RESERVATION_ACCEPTED", "An offer has already been accepted for this reservation.");
-      const reactivation = request.offerReactivation;
-      if (!reactivation) return request;
-      if (reactivation.revokedAt !== input.revokedAt) throw new ApiError("OFFERS_CHANGED", "These offers have changed. Refresh the reservation before editing.");
-      const now = new Date();
-      const keepDeadline = Date.parse(request.offerExpiresAt) > now.getTime();
-      if (keepDeadline !== input.keepDeadline) {
-        throw new ApiError("OFFER_DEADLINE_CHANGED", "The offer deadline changed. Reopen this dialog to review the new deadline.");
-      }
-      const expiresAt = keepDeadline ? request.offerExpiresAt : proposalExpiresAt(now, reactivation.validityHours).toISOString();
-      request.offers = (request.offers ?? []).map((offer) => ({ ...offer, status: "available", expiresAt }));
-      request.offerExpiresAt = expiresAt;
-      request.offerReactivation = null;
-      if (request.email.status === "sent" || request.whatsapp.status === "sent") {
-        request.status = "waiting";
-        request.statusLabel = requestLabel("waiting");
-        delete request.nextAction;
+      request.proposals = demoProposals(request).filter(({ id }) => id !== offerId);
+      request.offers = (request.offers ?? []).filter((offer) => demoProposalId(offer) !== offerId);
+      if (request.offers.length) {
+        updateDemoPrimaryProposal(request);
+      } else {
+        const status = request.attentionReason ? "attention" : "new";
+        Object.assign(request, {
+          currentOfferId: null, proposalLinks: null, offerExpiresAt: null, offerReactivation: null, offerSentAt: null,
+          roomLabel: "No offer created", totalCents: 0, totalLabel: "—", processingDeadlineAt: null,
+          status, statusLabel: requestLabel(status), nextAction: status === "attention" ? "Review rates and request" : undefined,
+        });
+        for (const channel of ["email", "whatsapp"] as const) {
+          const recipient = request[channel].recipient;
+          request[channel] = { status: "unused", ...(recipient ? { recipient } : {}) };
+        }
       }
       return { ...request };
     }
     const token = await requireToken();
     const response = await apiRequest<{ data: { inquiry: ApiDashboard["inquiries"][number] } }>(
+      `/v1/inquiries/${encodeURIComponent(id)}/offers/${encodeURIComponent(offerId)}`,
+      { method: "DELETE" },
+      token,
+    );
+    return mapRequest(response.data.inquiry);
+  },
+  async reactivateReservationOffer(id: string, input: ReactivateReservationOfferInput, options: { demo?: boolean } = {}): Promise<{ inquiry: HotelRequest; expiresAt: string | null }> {
+    if (options.demo) {
+      const request = await this.getRequest(id, options);
+      if (hasAcceptedOffer(request)) throw new ApiError("RESERVATION_ACCEPTED", "An offer has already been accepted for this reservation.");
+      const choice = request.offers?.find((offer) => demoProposalId(offer) === input.offerId);
+      const proposal = demoProposals(request).find(({ id }) => id === input.offerId);
+      if (!choice || !proposal) throw new ApiError("OFFERS_CHANGED", "These offers have changed. Refresh the reservation before editing.");
+      const reactivation = proposal.reactivation;
+      if (!reactivation) return { inquiry: request, expiresAt: choice.expiresAt };
+      if (reactivation.revokedAt !== input.revokedAt) throw new ApiError("OFFERS_CHANGED", "These offers have changed. Refresh the reservation before editing.");
+      const now = new Date();
+      const keepDeadline = Date.parse(choice.expiresAt) > now.getTime();
+      if (keepDeadline !== input.keepDeadline) {
+        throw new ApiError("OFFER_DEADLINE_CHANGED", "The offer deadline changed. Reopen this dialog to review the new deadline.");
+      }
+      if (input.sendNotifications && !request.email.recipient && !request.whatsapp.recipient) {
+        throw new ApiError("OFFER_CONTACT_REQUIRED", "Add an email or WhatsApp number to the request before sending offers.");
+      }
+      const validityHours = keepDeadline ? proposal.validityHours : getDemoExpirationSettings().offerLinkHours;
+      const expiresAt = keepDeadline ? choice.expiresAt : proposalExpiresAt(now, validityHours).toISOString();
+      request.offers = (request.offers ?? []).map((offer) => demoProposalId(offer) === input.offerId ? { ...offer, status: "available", expiresAt } : offer);
+      request.proposals = demoProposals(request).map((item) => item.id === input.offerId ? { ...item, validityHours, reactivation: null } : item);
+      updateDemoPrimaryProposal(request);
+      if (input.sendNotifications) {
+        queueDemoOfferDelivery(request);
+      } else if (request.email.status === "sent" || request.whatsapp.status === "sent") {
+        request.status = "waiting";
+        request.statusLabel = requestLabel("waiting");
+        delete request.nextAction;
+      }
+      return { inquiry: { ...request }, expiresAt };
+    }
+    const token = await requireToken();
+    const response = await apiRequest<{ data: { inquiry: ApiDashboard["inquiries"][number]; expiresAt: string | null } }>(
       `/v1/inquiries/${encodeURIComponent(id)}/offers/reactivate`,
       { method: "POST", body: JSON.stringify(input) },
       token,
     );
-    return mapRequest(response.data.inquiry);
+    return { inquiry: mapRequest(response.data.inquiry), expiresAt: response.data.expiresAt };
+  },
+  async getExpirationSettings(options: { demo?: boolean } = {}): Promise<ExpirationSettings> {
+    if (options.demo) return getDemoExpirationSettings();
+    const response = await apiRequest<{ data: { settings: ExpirationSettings } }>("/v1/expiration-settings", {}, await requireToken());
+    return response.data.settings;
+  },
+  async saveExpirationSettings(settings: ExpirationSettings, options: { demo?: boolean } = {}): Promise<ExpirationSettings> {
+    if (options.demo) return saveDemoExpirationSettings(settings);
+    const response = await apiRequest<{ data: { settings: ExpirationSettings } }>("/v1/expiration-settings", { method: "PUT", body: JSON.stringify(settings) }, await requireToken());
+    return response.data.settings;
   },
   async getOfferSettings(options: { demo?: boolean } = {}): Promise<OfferSettings> {
     if (options.demo) return getDemoOfferSettings();
     const response = await apiRequest<{ data: { settings: OfferSettings } }>("/v1/offer-settings", {}, await requireToken());
     return response.data.settings;
   },
-  async saveOfferSettings(settings: OfferSettings, options: { demo?: boolean } = {}): Promise<OfferSettings> {
+  async saveOfferSettings(settings: OfferSettingsUpdate, options: { demo?: boolean } = {}): Promise<OfferSettings> {
     if (options.demo) return saveDemoOfferSettings(settings);
     const response = await apiRequest<{ data: { settings: OfferSettings } }>("/v1/offer-settings", { method: "PUT", body: JSON.stringify(settings) }, await requireToken());
     return response.data.settings;
@@ -983,8 +1019,10 @@ return {
   },
   async sendPaymentLink(inquiryId: string, options: { demo?: boolean } = {}): Promise<void> {
     if (options.demo) {
-      mockDashboard.requests = mockDashboard.requests.map((request) => request.id === inquiryId && request.status === "payment" ? {
+      mockDashboard.requests = mockDashboard.requests.map((request) => request.id === inquiryId && (request.status === "payment" ||
+        (request.status === "completed" && !request.depositPaidAt && Date.parse(request.paymentLinkExpiresAt ?? "") <= Date.now())) ? {
         ...request, status: "completed", statusLabel: requestLabel("completed"), paymentLinkSentAt: new Date().toISOString(),
+        paymentLinkExpiresAt: proposalExpiresAt(new Date(), getDemoExpirationSettings().paymentLinkHours).toISOString(),
         paymentLinkChannels: { email: request.email.recipient ? "provider_accepted" : null, whatsapp: request.whatsapp.recipient ? "provider_accepted" : null },
       } : request);
       return;
@@ -1041,6 +1079,42 @@ export const apiClient = new Proxy(unscopedClient, {
   },
 });
 export function scopedApiClient(scope: ActionScope) { return createApiClient(scope); }
+
+function demoProposalId(offer: ReservationOffer) {
+  return offer.proposalVersionId ?? offer.id.split(":")[0]!;
+}
+
+function demoProposals(request: HotelRequest): ReservationProposal[] {
+  return request.proposals ?? (request.currentOfferId ? [{
+    id: request.currentOfferId, links: request.proposalLinks ?? null, reactivation: request.offerReactivation ?? null,
+    validityHours: DEFAULT_PROPOSAL_DEADLINE_HOURS,
+  }] : []);
+}
+
+function demoOfferIsActive(offer: ReservationOffer) {
+  return offer.status === "available" && Date.parse(offer.expiresAt) > Date.now();
+}
+
+function updateDemoPrimaryProposal(request: HotelRequest) {
+  const offers = request.offers ?? [];
+  const primary = offers.findLast(demoOfferIsActive) ?? offers.at(-1);
+  if (!primary) return;
+  const proposal = demoProposals(request).find(({ id }) => id === demoProposalId(primary));
+  Object.assign(request, {
+    currentOfferId: demoProposalId(primary), offerExpiresAt: primary.expiresAt, offerReactivation: proposal?.reactivation ?? null,
+    proposalLinks: proposal?.links ?? null, roomLabel: primary.roomName, totalCents: primary.totalCents,
+    totalLabel: new Intl.NumberFormat(uiLocale(), { style: "currency", currency: primary.currency }).format(primary.totalCents / 100),
+  });
+}
+
+function queueDemoOfferDelivery(request: HotelRequest) {
+  for (const channel of ["email", "whatsapp"] as const) {
+    const recipient = request[channel].recipient;
+    request[channel] = recipient ? { status: "pending", state: "scheduled", attemptCount: 0, recipient, lastErrorCode: null, processedAt: null } : { status: "unused" };
+  }
+  Object.assign(request, { status: "new", statusLabel: requestLabel("new"), attentionReason: null,
+    nextAction: undefined, offerSentAt: null, processingDeadlineAt: new Date(Date.now() + AUTOMATIC_SENDING_TIMEOUT_MS).toISOString() });
+}
 
 function mapDeliveryState(state: ApiDeliveryState | null): "sent" | "pending" | "failed" | "unused" {
   if (state === null || state === "cancelled") return "unused";
@@ -1110,6 +1184,7 @@ function mapRequest(inquiry: ApiDashboard["inquiries"][number]): HotelRequest {
     offerSentAt: inquiry.offerSentAt,
     acceptedAt: inquiry.acceptedAt,
     paymentLinkSentAt: inquiry.paymentLinkSentAt,
+    paymentLinkExpiresAt: inquiry.paymentLinkExpiresAt ?? null,
     paymentLinkChannels: inquiry.paymentLinkChannels ?? { email: null, whatsapp: null },
     depositPaidAt: inquiry.depositPaidAt ?? null,
     bankTransferRequestedAt: inquiry.bankTransferRequestedAt ?? null,
@@ -1117,6 +1192,7 @@ function mapRequest(inquiry: ApiDashboard["inquiries"][number]): HotelRequest {
     bookingFinalisedAt: inquiry.bookingFinalisedAt ?? null,
     currentOfferId: inquiry.currentOfferId ?? null,
     proposalLinks: inquiry.proposalLinks ?? null,
+    proposals: inquiry.proposals ?? [],
     offerReactivation: inquiry.offerReactivation ?? null,
     offers: inquiry.offers ?? [],
     stayLabel: `${inquiry.checkIn} — ${inquiry.checkOut} · ${countLabel(nights, "night", "nights")}`,
@@ -1175,6 +1251,10 @@ export function authErrorMessage(error: unknown): string {
     INVALID_RATE_OCCUPANCY: "Included guests cannot exceed this room's capacity.",
     ROOM_CAPACITY_EXCEEDED: "The number of guests exceeds the room capacity.",
     CONFIG_REQUIRED: "This connection is temporarily unavailable. Please try again later.",
+    EMAIL_CONNECTION_NOT_READY: "Connect an email account before sending a test.",
+    MAIL_CONNECTION_AMBIGUOUS: "Choose one connected email account before sending a test.",
+    TEST_EMAIL_UNCONFIRMED: "The email provider did not confirm the test. Check the recipient’s inbox before trying again.",
+    TEST_EMAIL_FAILED: "The test email could not be sent. Check the email connection and try again.",
     SOCIAL_AUTH_NOT_CONFIGURED: error.message,
     SOCIAL_AUTH_UNAVAILABLE: error.message,
     SOCIAL_AUTH_FAILED: error.message,

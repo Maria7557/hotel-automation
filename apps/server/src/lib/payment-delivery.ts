@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { BANK_TRANSFER_CONFIRMATION_KIND, HOTEL_PAYMENT_NOTICE_KIND } from "../repositories/types.js";
-import type { DeliveryRecord, DepositPaymentContext, InquiryRecord, ManualPaymentRequest } from "../repositories/types.js";
+import type { DeliveryRecord, DepositPayment, DepositPaymentContext, InquiryRecord, ManualPaymentRequest } from "../repositories/types.js";
+
+export function paymentLinkExpired(payment: Pick<DepositPayment, "expiresAt">, now: Date) {
+  return payment.expiresAt !== null && payment.expiresAt <= now;
+}
 
 export function paymentLinkRecipients(inquiry: Pick<InquiryRecord, "guestEmail" | "guestPhone">) {
   return [

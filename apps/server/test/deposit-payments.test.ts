@@ -47,16 +47,17 @@ describe("deposit payment links", () => {
     const depositLink = `/v1/inquiries/${inquiryId}/payment-link`;
     const offered = await app.inject({ method: "POST", url: `/v1/inquiries/${inquiryId}/offers`, headers: { ...headers, "idempotency-key": randomUUID() },
       payload: { baseOfferId: null, offers: [
-        { roomId: room.json().data.room.id, planName: "Offer one", totalCents: 20_000, depositPercent: 20 },
-        { roomId: room.json().data.room.id, planName: "Offer two", totalCents: 24_000, depositPercent: 30 },
+        { roomId: room.json().data.room.id, planName: "Offer one", totalCents: 24_000, depositPercent: 30 },
+        { roomId: room.json().data.room.id, planName: "Offer two", totalCents: 20_000, depositPercent: 20 },
       ] },
     });
     expect(offered.statusCode, offered.body).toBe(201);
-    const delivery = [...repositories.automation.deliveries.values()].find((row) => row.kind === "offer")!;
+    const offerId = offered.json().data.inquiry.offers[0].proposalVersionId;
+    const delivery = [...repositories.automation.deliveries.values()].find((row) => row.kind === "offer" && row.offerVersionId === offerId)!;
     const offerUrl = unsealPrivateValue(String(delivery.payload.proposalUrlCiphertext), env.AUTH_SECRET);
     const offerToken = offerUrl.split("/").at(-1);
     expect((await app.inject({ method: "POST", url: depositLink, headers })).statusCode).toBe(404);
-    const accepted = await app.inject({ method: "POST", url: `/proposal/${offerToken}/accept`, payload: { option: 1 } });
+    const accepted = await app.inject({ method: "POST", url: `/proposal/${offerToken}/accept`, payload: { option: 0, offerId } });
     expect(accepted.statusCode, accepted.body).toBe(303);
     const queue = () => app.inject({ method: "POST", url: depositLink, headers });
     return { repositories, inquiryId, hotelId, headers, queue, depositLink, offerUrl };
@@ -125,10 +126,20 @@ describe("deposit payment links", () => {
     const status = async () => (await app.inject({ method: "GET", url: `/v1/inquiries/${inquiryId}`, headers })).json().data.inquiry;
     expect((await status()).paymentLinkSentAt).toBeNull();
     while (await worker.processNext(new Date(now.getTime() + 1_000))) { /* Drain test outbox. */ }
-    expect(await status()).toMatchObject({
+    const delivered = await status();
+    expect(delivered).toMatchObject({
       workflowState: "payment_link_sent", paymentLinkChannels: { email: "provider_accepted", whatsapp: "provider_accepted" },
       bankTransferRequestedAt: expect.any(String), nexiRequestedAt: expect.any(String), depositPaidAt: null,
     });
+    const [history, empty] = delivered.proposals.map(({ messageHistory }: { messageHistory: unknown[] }) => messageHistory)
+      .sort((a: unknown[], b: unknown[]) => b.length - a.length);
+    expect(empty).toEqual([]);
+    expect(history).toEqual(expect.arrayContaining([
+      expect.objectContaining({ subject: "Lien de paiement — Hotel Payment", recipient: "guest@example.com",
+        template: { channel: "email", kind: "payment_link", language: "fr" } }),
+      expect.objectContaining({ recipient: "+33612345678", template: { channel: "whatsapp", kind: "payment_link", language: "fr" } }),
+      expect.objectContaining({ template: { channel: "email", kind: "bank_transfer_confirmation", language: "fr" } }),
+    ]));
     const emailBodies = transport.mock.calls
       .filter(([url]) => String(url).includes("gmail"))
       .map(([, request]) => decodeGmailMessage(JSON.parse(String(request?.body)).raw).html);
@@ -142,6 +153,45 @@ describe("deposit payment links", () => {
     expect(confirmation).toContain("team@hotel.example");
     const whatsapp = transport.mock.calls.find(([url]) => String(url).endsWith("/api/sendText"));
     expect(JSON.parse(String(whatsapp?.[1]?.body)).text).toContain(paymentUrl);
+  });
+
+  it("expires payment links, renders their contact details and renews them with the current hotel duration", async () => {
+    const { repositories, inquiryId, headers, queue } = await setup();
+    const save = (paymentLinkHours: number) => app.inject({
+      method: "PUT", url: "/v1/expiration-settings", headers, payload: { paymentLinkHours },
+    });
+    expect((await save(24)).statusCode).toBe(200);
+    expect((await queue()).statusCode).toBe(202);
+    const payment = [...repositories.automation.payments.values()][0]!;
+    const job = [...repositories.automation.deliveries.values()].find(({ kind }) => kind === "payment_link")!;
+    repositories.automation.deliveries.set(job.id, { ...job, state: "provider_accepted", processedAt: job.createdAt });
+    expect(payment.expiresAt!.getTime() - job.createdAt.getTime()).toBe(24 * 3_600_000);
+    const path = new URL(unsealPrivateValue(String(job.payload.urlCiphertext), env.AUTH_SECRET)).pathname;
+
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(payment.expiresAt!);
+      const expired = await app.inject(`${path}?lang=en`);
+      expect(expired.statusCode).toBe(410);
+      expect(expired.body).toContain("This payment link has expired.");
+      expect(expired.body).toContain("team@hotel.example");
+      expect(expired.body).not.toContain('method="post"');
+      expect((await app.inject({ method: "POST", url: `${path}/nexi` })).headers.location).toBe(path);
+      expect(repositories.automation.payments.get(payment.id)?.nexiRequestedAt).toBeNull();
+      expect((await save(12)).statusCode).toBe(200);
+      expect((await queue()).statusCode).toBe(202);
+      expect(repositories.automation.payments.get(payment.id)?.expiresAt?.getTime()).toBe(Date.now() + 12 * 3_600_000);
+      expect((await app.inject(path)).statusCode).toBe(200);
+      const inquiry = (await app.inject({ url: `/v1/inquiries/${inquiryId}`, headers })).json().data.inquiry;
+      expect(inquiry.paymentLinkExpiresAt).toBe(repositories.automation.payments.get(payment.id)?.expiresAt?.toISOString());
+      expect(repositories.automation.deliveries.get(job.id)?.state).toBe("scheduled");
+      expect(inquiry.proposals.flatMap(({ messageHistory }: { messageHistory: unknown[] }) => messageHistory)).toEqual([
+        expect.objectContaining({ sentAt: job.createdAt.toISOString(), recipient: job.recipient,
+          template: { kind: "payment_link", channel: job.channel, language: "fr" } }),
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("keeps the existing mark-as-sent action manual", async () => {

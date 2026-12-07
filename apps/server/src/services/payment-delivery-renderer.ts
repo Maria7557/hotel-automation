@@ -1,4 +1,4 @@
-import { escapeHtml, guestPaymentCopy, renderBankTransferConfirmation, renderHotelEmailFooter, renderPaymentLinkMessage } from "@hotel/templates";
+import { renderBankTransferConfirmation, renderHotelPaymentRequest, renderPaymentLinkMessage } from "@hotel/templates";
 import { guestEmailLanguageFor } from "@hotel/contracts";
 import { z } from "zod";
 import { unsealPrivateValue } from "../lib/public-token.js";
@@ -21,18 +21,11 @@ export function renderPaymentLinkDelivery(hotel: HotelProfile, inquiry: InquiryR
 }
 
 export function renderHotelPaymentNotice(hotel: HotelProfile, inquiry: InquiryRecord, delivery: DeliveryRecord) {
-  const { amountCents, currency, method } = hotelNoticePayload.parse(delivery.payload);
-  const language = guestEmailLanguageFor(hotel.locale) === "it" ? "it" : "en";
-  const methodLabel = method === "bank" ? guestPaymentCopy(language).bank : "Nexi";
-  const amount = new Intl.NumberFormat(language, { style: "currency", currency }).format(amountCents / 100);
-  const subject = language === "it" ? `Richiesta di pagamento #${inquiry.reservationNumber} · ${methodLabel}`
-    : `Payment request #${inquiry.reservationNumber} · ${methodLabel}`;
-  const message = language === "it"
-    ? `${inquiry.guestName} ha scelto ${methodLabel} per l’acconto di ${amount}. Contatta l’ospite per fornire le istruzioni di pagamento.`
-    : `${inquiry.guestName} chose ${methodLabel} for the ${amount} deposit. Contact the guest with payment instructions.`;
   return {
-    channel: "email" as const, subject, replyTo: inquiry.guestEmail,
-    html: `<p>${escapeHtml(message)}</p>${renderHotelEmailFooter(hotel, language).html}`,
+    channel: "email" as const, replyTo: inquiry.guestEmail,
+    ...renderHotelPaymentRequest(hotel, {
+      ...hotelNoticePayload.parse(delivery.payload), guestName: inquiry.guestName, reservationNumber: inquiry.reservationNumber,
+    }),
   };
 }
 

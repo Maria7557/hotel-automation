@@ -168,7 +168,7 @@ describe("mobile API timeout handling", () => {
     const result = operation === "upload"
       ? apiClient.uploadImage({ base64: "synthetic", mimeType: "image/png" })
       : operation === "test-send"
-        ? apiClient.testMessage("email", "guest@example.com")
+        ? apiClient.sendTestEmail("stay_proposal", "en", "guest@example.com")
         : apiClient.connectSmtp({});
     const failed = result.catch((error: unknown) => error);
     await vi.advanceTimersByTimeAsync(30_000);

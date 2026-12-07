@@ -7,6 +7,8 @@ import type {
 import { calculateStayPrice, roomFitsOccupancy, type CalculatedNight, type RateIssue } from "./rates.js";
 import { MAX_RESERVATION_OFFERS } from "@hotel/contracts";
 
+const DEFAULT_AUTOMATIC_OFFER_OPTIONS = 6;
+
 type DeepReadonly<T> = T extends (...args: never[]) => unknown
   ? T
   : T extends readonly (infer Item)[]
@@ -122,7 +124,7 @@ function planMetadataIsStable(periods: readonly RatePeriod[]): boolean {
 }
 
 export function buildOfferDraft(input: BuildOfferDraftInput): BuildOfferDraftResult {
-  const optionLimit = Math.max(1, Math.min(MAX_RESERVATION_OFFERS, input.maxOptions ?? MAX_RESERVATION_OFFERS));
+  const optionLimit = Math.max(1, Math.min(MAX_RESERVATION_OFFERS, input.maxOptions ?? DEFAULT_AUTOMATIC_OFFER_OPTIONS));
   const guestCount =
     input.inquiry.occupancy.adults + input.inquiry.occupancy.childAges.length;
   const suitableRooms = input.rooms.filter(

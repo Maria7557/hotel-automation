@@ -2,7 +2,7 @@ import { z } from "zod";
 import { isoDateSchema } from "./common.js";
 import { mealPlanSchema, occupancySchema, type OfferNight } from "./entities.js";
 
-export const MAX_RESERVATION_OFFERS = 6;
+export const MAX_RESERVATION_OFFERS = 10;
 const HOUR_MS = 60 * 60 * 1_000;
 export const DEFAULT_PROPOSAL_DEADLINE_HOURS = 7 * 24;
 export const OFFER_VALIDITY_MS = DEFAULT_PROPOSAL_DEADLINE_HOURS * HOUR_MS;
@@ -18,11 +18,12 @@ export const reactivateReservationOfferSchema = z.object({
   offerId: z.uuid(),
   revokedAt: z.iso.datetime({ offset: true }).nullable(),
   keepDeadline: z.boolean(),
+  sendNotifications: z.boolean().optional(),
 });
 export type ReactivateReservationOfferInput = z.infer<typeof reactivateReservationOfferSchema>;
 export const cancellationPolicySchema = z.string().trim().max(4_000);
 
-export const reservationOfferInputSchema = z.object({
+const offerChoiceSchema = z.object({
   roomId: z.uuid(),
   planName: z.string().trim().min(1).max(160).optional(),
   planCode: z.string().trim().min(1).max(80).optional(),
@@ -43,7 +44,8 @@ export const reservationOfferInputSchema = z.object({
   note: z.string().trim().max(2_000).default(""),
 }).strict().refine(({ checkIn, checkOut }) => !checkIn || !checkOut || checkIn < checkOut, {
   message: "Check-out must be after check-in.", path: ["checkOut"],
-}).transform(({ cancellationPolicy: _legacyPolicy, ...offer }) => offer);
+});
+export const reservationOfferInputSchema = offerChoiceSchema.transform(({ cancellationPolicy: _legacyPolicy, ...offer }) => offer);
 
 export const extraChargeModeSchema = z.enum(["per_stay", "per_night", "per_guest", "per_guest_per_night"]);
 export type ExtraChargeMode = z.infer<typeof extraChargeModeSchema>;
@@ -57,7 +59,19 @@ export const offerExtraSchema = z.object({
   defaultSelected: z.boolean().default(false),
 }).strict();
 export type OfferExtra = z.infer<typeof offerExtraSchema>;
-const proposalDeadlineHoursSchema = z.int32().positive();
+export const proposalDeadlineHoursSchema = z.int32().positive();
+export const DEFAULT_PAYMENT_DEADLINE_HOURS = 7 * 24;
+export const expirationSettingsSchema = z.object({
+  offerLinkHours: proposalDeadlineHoursSchema.default(DEFAULT_PROPOSAL_DEADLINE_HOURS),
+  paymentLinkHours: proposalDeadlineHoursSchema.default(DEFAULT_PAYMENT_DEADLINE_HOURS),
+  offerReminderHours: proposalDeadlineHoursSchema.nullable().default(null),
+  paymentReminderHours: proposalDeadlineHoursSchema.nullable().default(null),
+}).strict()
+  .refine(({ offerReminderHours, offerLinkHours }) => offerReminderHours === null || offerReminderHours < offerLinkHours,
+    { path: ["offerReminderHours"], message: "The offer reminder must come before the offer link expires." })
+  .refine(({ paymentReminderHours, paymentLinkHours }) => paymentReminderHours === null || paymentReminderHours < paymentLinkHours,
+    { path: ["paymentReminderHours"], message: "The payment reminder must come before the payment link expires." });
+export type ExpirationSettings = z.infer<typeof expirationSettingsSchema>;
 export const offerSettingsUpdateSchema = z.object({
   extras: z.array(offerExtraSchema).max(50).default([]),
   defaultDepositPercent: z.number().min(0).max(100).default(30),
@@ -95,18 +109,28 @@ export type OfferEditorData = {
 };
 
 export const sendReservationOffersSchema = z.object({
-  // Prevent an editor from replacing a newer revision saved by another staff member.
+  // Null creates new proposals. A revision ID edits only the proposal it belongs to.
   baseOfferId: z.uuid().nullable(),
   sendNotifications: z.boolean().optional(),
   language: z.string().trim().min(2).max(16).optional(),
-  offers: z.array(reservationOfferInputSchema).min(1).max(MAX_RESERVATION_OFFERS),
+  offers: z.array(offerChoiceSchema.safeExtend({ validityHours: proposalDeadlineHoursSchema.optional() })
+    .transform(({ cancellationPolicy: _legacyPolicy, ...offer }) => offer)).min(1).max(MAX_RESERVATION_OFFERS),
 }).strict().refine(({ baseOfferId, sendNotifications }) => baseOfferId !== null || sendNotifications !== false, {
   message: "Create and send an offer before saving without resending.", path: ["sendNotifications"],
 });
 export type SendReservationOffersInput = z.infer<typeof sendReservationOffersSchema>;
+export type ProposalLinks = { guestUrl: string; previewUrl: string };
+export type ReservationProposal = {
+  id: string;
+  links: ProposalLinks | null;
+  reactivation: OfferReactivationDetails | null;
+  validityHours: number;
+  messageHistory?: import("./messages.js").OfferMessageHistoryEntry[];
+};
 
 export type ReservationOffer = Partial<Omit<OfferQuote, "mealPlan">> & {
   id: string;
+  proposalVersionId?: string;
   roomId: string;
   roomName: string;
   planName: string;

@@ -49,7 +49,9 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
   const paymentLinkStates = [request.paymentLinkChannels?.email, request.paymentLinkChannels?.whatsapp].filter(Boolean);
   const paymentLinkDelivered = request.depositPaidAt || (paymentLinkStates.length > 0
     && paymentLinkStates.every((state) => state === "provider_accepted" || state === "delivered"));
-  const offerContext: OfferContext | undefined = request.currentOfferId && !request.offers?.some(({ status }) => status === "revoked") ? {
+  const primaryOfferRevoked = request.offers?.some(({ id, proposalVersionId, status }) =>
+    (proposalVersionId ?? id.split(":")[0]) === request.currentOfferId && status === "revoked");
+  const offerContext: OfferContext | undefined = request.currentOfferId && !primaryOfferRevoked ? {
     inquiryId: request.id,
     demo,
     language: request.locale?.toLowerCase().startsWith("en") ? "en" : "it",
@@ -70,7 +72,7 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
       {request.details?.additionalRooms?.map((room, index) => <AdditionalDetail key={`room-${index}`} icon={BedDouble}><Text selectable={selectable} style={styles.caption}>{t("Room {{v0}}", { v0: index + 2 })}: {room.mealPlan ?? room.requestedMealPlan ?? t("Board needed")} · {t("{{v0}} adults", { v0: room.occupancy.adults })}{room.occupancy.childAges.length ? ` · ${t("Children’s ages:")} ${room.occupancy.childAges.join(", ")}` : ""}</Text></AdditionalDetail>)}
       {request.details?.consents ? <AdditionalDetail icon={Check}><Text selectable={selectable} style={styles.caption}>{t("Data processing consent")}: {request.details.consents.privacy ? t("Yes") : t("No")} · {t("Marketing consent")}: {request.details.consents.marketing ? t("Yes") : t("No")}</Text></AdditionalDetail> : null}
       {request.locale ? <AdditionalDetail icon={Languages}><Text selectable={selectable} style={styles.caption}>{t("Guest language:")}{" "}{request.locale}</Text></AdditionalDetail> : null}
-      {request.offerExpiresAt ? <AdditionalDetail icon={Clock}><Text selectable={selectable} style={styles.caption}>{t("Offer expires:")}{" "}{formatTimestamp(request.offerExpiresAt)}</Text></AdditionalDetail> : null}
+      {request.offerExpiresAt && (request.offers?.length ?? 0) <= 1 ? <AdditionalDetail icon={Clock}><Text selectable={selectable} style={styles.caption}>{t("Offer expires:")}{" "}{formatTimestamp(request.offerExpiresAt)}</Text></AdditionalDetail> : null}
       {request.acceptedAt ? <AdditionalDetail icon={Check} tooltip={t("When the guest accepted the offer.")}><Text selectable={selectable} style={styles.caption}>{t("Accepted:")}{" "}{formatTimestamp(request.acceptedAt)}</Text></AdditionalDetail> : null}
       {request.paymentLinkSentAt ? <AdditionalDetail icon={CreditCard}><Text selectable={selectable} style={styles.caption}>{t(paymentLinkDelivered ? "Payment link sent" : "Payment link marked sent:")}{" "}{formatTimestamp(request.paymentLinkSentAt)}</Text></AdditionalDetail> : null}
       {request.depositPaidAt ? <AdditionalDetail icon={Check}><Text selectable={selectable} style={styles.caption}>{t("PayPal deposit paid")}{" · "}{formatTimestamp(request.depositPaidAt)}</Text></AdditionalDetail> : null}

@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Pressable } from "@/monitoring/Pressable";
 import { ArrowLeft, Plus } from "lucide-react-native";
-import { DEFAULT_PROPOSAL_DEADLINE_HOURS, offerSettingsSchema, type ExtraChargeMode, type OfferExtra, type OfferSettings } from "@hotel/contracts";
+import { offerSettingsUpdateSchema, type ExtraChargeMode, type OfferExtra, type OfferSettings } from "@hotel/contracts";
 import { theme } from "@hotel/design";
 import { apiClient } from "../api/client";
 import { Button, Field, InlineState, uiStyles } from "../components/ui";
@@ -19,7 +19,6 @@ export function OfferSettingsScreen({ demo, currency, onBack }: { demo: boolean;
   const [extras, setExtras] = useState<ExtraDraft[]>([]);
   const [deposit, setDeposit] = useState("30");
   const [policy, setPolicy] = useState("");
-  const [deadlineHours, setDeadlineHours] = useState(String(DEFAULT_PROPOSAL_DEADLINE_HOURS));
   const [loading, setLoading] = useState(true);
   const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -30,7 +29,6 @@ export function OfferSettingsScreen({ demo, currency, onBack }: { demo: boolean;
     setExtras(value.extras.map((extra) => ({ ...extra, price: (extra.unitPriceCents / 100).toFixed(2) })));
     setDeposit(String(value.defaultDepositPercent));
     setPolicy(value.cancellationPolicy);
-    setDeadlineHours(String(value.proposalDeadlineHours ?? DEFAULT_PROPOSAL_DEADLINE_HOURS));
   };
   useEffect(() => {
     let active = true; setLoading(true); setError(null);
@@ -42,16 +40,13 @@ export function OfferSettingsScreen({ demo, currency, onBack }: { demo: boolean;
   const update = (id: string, patch: Partial<ExtraDraft>) => { setSaved(false); setExtras((items) => items.map((item) => item.id === id ? { ...item, ...patch } : item)); };
   const save = monitoredAction("action.OfferSettingsScreen.save", "OfferSettingsScreen.save", async (signalScope) => {
     const apiClient = scopedApiClient(signalScope);
-    const result = offerSettingsSchema.safeParse({
+    const result = offerSettingsUpdateSchema.safeParse({
       extras: extras.map(({ price, ...extra }) => ({ ...extra, unitPriceCents: priceCents(price) })),
       defaultDepositPercent: deposit.trim() ? Number(deposit.replace(",", ".")) : NaN,
       cancellationPolicy: policy,
-      proposalDeadlineHours: /^\d+$/.test(deadlineHours.trim()) ? Number(deadlineHours) : NaN,
     });
     if (!result.success) {
-      setError(result.error.issues.some(({ path }) => path[0] === "proposalDeadlineHours")
-        ? "Enter a valid whole number of hours for the proposal deadline (at least 1)."
-        : "Enter a name and valid price for every extra, and a deposit from 0 to 100%.");
+      setError("Enter a name and valid price for every extra, and a deposit from 0 to 100%.");
       return;
     }
     setSaving(true); setError(null); setSaved(false);
@@ -66,13 +61,6 @@ export function OfferSettingsScreen({ demo, currency, onBack }: { demo: boolean;
       <View style={styles.card}>
         <Text style={styles.subTitle}>{t("Offer defaults")}</Text>
         <Text style={styles.hint}>{t("Website requests send automatically. A guest note holds the request for staff review.")}</Text>
-        <Field
-          label={t("Proposal deadline time (hours)")}
-          helper={t("How long guests have to accept a new proposal after it is created. For example, 24 hours is one day.")}
-          value={deadlineHours}
-          onChangeText={(value) => { setDeadlineHours(value); setSaved(false); }}
-          keyboardType="number-pad"
-        />
         <Field label={t("Default deposit (%)")} value={deposit} onChangeText={(value) => { setDeposit(value); setSaved(false); }} keyboardType="decimal-pad" />
         <Field label={t("Cancellation policy")} tooltip={t("New offers show this policy to guests. Sent offers keep their original terms.")} value={policy} onChangeText={(value) => { setPolicy(value); setSaved(false); }} multiline numberOfLines={4} maxLength={4000} />
       </View>

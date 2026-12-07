@@ -60,9 +60,12 @@ describe("message renderers", () => {
     expect(renderEmailText(snapshot, context)).toContain(`Board: ${label}`);
     expect(renderEmailText(snapshot, context)).not.toContain(`${board} ·`);
     expect(renderEmailHtml(snapshot, context)).toContain(`>${escapedLabel}</strong>`);
+    const pageSnapshot = { ...snapshot, options: [{ ...snapshot.options[0]!, planName: label }] };
     for (const state of ["active", "accepted"] as const) {
-      const page = renderPublicOfferPage(snapshot, { state, acceptActionPath: "/o/token/accept", locale: "en-GB" });
-      expect(page).toContain(`>${escapedLabel}<`);
+      const page = renderPublicOfferPage(pageSnapshot, { state, acceptActionPath: "/o/token/accept", locale: "en-GB" });
+      expect(page.split(`>${escapedLabel}<`)).toHaveLength(2);
+      expect(page.indexOf('class="room-gallery"')).toBeGreaterThan(-1);
+      expect(page.indexOf(`>${escapedLabel}<`)).toBeGreaterThan(page.indexOf('class="room-thumbnails"'));
       expect(page).not.toContain(`${board} ·`);
     }
     expect(renderWhatsAppText(snapshot, messageContext)).toContain(`${board} ·`);
@@ -222,7 +225,7 @@ describe("public offer page", () => {
       });
       expect(html).toContain(`class="status ${state}"`);
       expect(html).not.toContain("<form");
-      expect(html).not.toContain("<button");
+      expect(html).not.toContain('class="offer-actions"');
     },
   );
 
@@ -263,7 +266,8 @@ describe("public offer page", () => {
     expect(html).toContain("Attenzione!");
     expect(html).toContain("La prenotazione è ancora in attesa di conferma. Attenda l’e-mail di conferma dell’hotel.");
     expect(html).toContain('<footer class="hotel-contact-footer"');
-    expect(html).toContain('Portofino, IT<br>Telefono: <a href="tel:+375255482447"');
+    expect(html).toContain("Portofino, IT");
+    expect(html).toContain('Telefono: <a href="tel:+375255482447"');
     expect(html).toContain('<a href="https://wa.me/375255482447"');
     expect(html).toContain('Email: <a href="mailto:hello%2Bstay@hotel.example"');
     expect(html).toContain('href="https://hotel.example/"');
