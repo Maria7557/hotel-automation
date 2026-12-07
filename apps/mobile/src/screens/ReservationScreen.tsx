@@ -19,7 +19,7 @@ import { Button, EmptyState, InlineState, uiStyles } from "@/components/ui";
 import { ReservationOffers } from "../requests/ReservationOffers";
 import { ManualRequestModal } from "../requests/ManualRequestModal";
 
-export function ReservationScreen({ id, hotel, demo, onBack, onOpenClient, onOpenRequest, onChanged }: { id: string; hotel: HotelProfile; demo: boolean; onBack: () => void; onOpenClient: (id: string) => void; onOpenRequest: (id: string) => void; onChanged: () => void }) {
+export function ReservationScreen({ id, hotel, demo, onBack, onOpenClient, onOpenRequest, onOpenMessageTemplate, onChanged }: { id: string; hotel: HotelProfile; demo: boolean; onBack: () => void; onOpenClient: (id: string) => void; onOpenRequest: (id: string) => void; onOpenMessageTemplate: (id: string) => void; onChanged: () => void }) {
   const [request, setRequest] = useState<HotelRequest | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -44,6 +44,8 @@ export function ReservationScreen({ id, hotel, demo, onBack, onOpenClient, onOpe
   const paymentLinkIsQueued = paymentLinkQueued(request);
   const paymentDeadline = Date.parse(request?.paymentLinkExpiresAt ?? "");
   const paymentLinkExpired = paymentDeadline <= Date.now() && !request?.depositPaidAt && request?.status !== "booked";
+  const paymentChannels = Object.values(request?.paymentLinkChannels ?? {});
+  const canRetryPayment = request?.status === "completed" && !request.depositPaidAt && paymentChannels.includes("failed");
   useEffect(() => {
     if (!Number.isFinite(paymentDeadline) || paymentLinkExpired || request?.depositPaidAt || request?.status === "booked") return;
     let timer: ReturnType<typeof setTimeout>;
@@ -111,12 +113,15 @@ export function ReservationScreen({ id, hotel, demo, onBack, onOpenClient, onOpe
       {paymentLinkExpired ? <View>
         <InlineState tone="warning">{t("The payment link has expired.")}</InlineState>
         <Button signalAction="ui.ReservationScreen.renewPaymentLink.press" signalPlacement="ReservationScreen.updatePaymentLink"
-          icon={Send} disabled={loading || saving} onPress={() => void updatePaymentLink(true)}>{t("Renew and resend payment link")}</Button>
+          icon={Send} disabled={loading || saving || paymentChannels.includes("processing")} onPress={() => void updatePaymentLink(true)}>{t("Renew and resend payment link")}</Button>
       </View> : request.status === "payment" ? <PaymentLinkActions request={request} busy={saving || loading} onMarkSent={() => void updatePaymentLink(false)} onSend={() => void updatePaymentLink(true)} /> : null}
+      {canRetryPayment && !paymentLinkExpired ? <Button signalAction="ui.ReservationScreen.retryPaymentLink.press"
+        signalPlacement="ReservationScreen.updatePaymentLink" icon={Send} disabled={loading || saving || paymentLinkIsQueued}
+        onPress={() => void updatePaymentLink(true)}>{t("Retry payment link delivery")}</Button> : null}
       {request.status === "completed" && paymentLinkIsQueued && !paymentLinkExpired ? <InlineState tone="warning">{t("Payment link queued for delivery.")}</InlineState> : null}
       {hasAcceptedOffer(request) && request.status !== "booked" ? <Button signalAction="ui.ReservationScreen.confirmBooking.press" signalPlacement="ReservationScreen.confirmBooking" variant="secondary" icon={Check} disabled={loading || saving} onPress={confirmBooking}>{t("Finalise booking")}</Button> : null}
     </RequestCard> : null}
-    {request ? <ReservationOffers request={request} demo={demo} createSignal={createOfferSignal} onChanged={(updated) => { setRequest(updated); onChanged(); }} /> : null}
+    {request ? <ReservationOffers request={request} demo={demo} createSignal={createOfferSignal} onOpenMessageTemplate={onOpenMessageTemplate} onChanged={(updated) => { setRequest(updated); onChanged(); }} /> : null}
   </ScrollView>{duplicating && request ? <ManualRequestModal demo={demo} initialRequest={request} onClose={() => setDuplicating(false)} onCreated={(result) => { setDuplicating(false); onChanged(); onOpenRequest(result.inquiryId); }} /> : null}</>;
 }
 const styles = StyleSheet.create({

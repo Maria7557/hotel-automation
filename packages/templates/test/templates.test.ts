@@ -222,7 +222,7 @@ describe("public offer page", () => {
       });
       expect(html).toContain(`class="status ${state}"`);
       expect(html).not.toContain("<form");
-      expect(html).not.toContain("<button");
+      expect(html).not.toContain('class="offer-actions"');
     },
   );
 

@@ -3,13 +3,17 @@ import { BackHandler, Platform } from "react-native";
 import { detailFromHash, detailHref, type DetailPage } from "./detail-href";
 import { actions } from "../monitoring/actions";
 
+function overlaysDetail(page: DetailPage | undefined) {
+  return page?.kind === "room" || page?.kind === "messageTemplate";
+}
+
 function pageFromHash(): DetailPage[] {
   if (Platform.OS !== "web") return [];
   const page = detailFromHash(window.location.hash);
   if (!page) return [];
   const sourceHash = window.history.state?.hotelDetailSource;
-  const source = page.kind === "room" && typeof sourceHash === "string" ? detailFromHash(sourceHash) : null;
-  return source && source.kind !== "room" ? [source, page] : [page];
+  const source = overlaysDetail(page) && typeof sourceHash === "string" ? detailFromHash(sourceHash) : null;
+  return source && !overlaysDetail(source) ? [source, page] : [page];
 }
 
 export function useDetailPages() {
@@ -23,7 +27,7 @@ export function useDetailPages() {
   }, []);
   const open = useCallback((page: DetailPage) => {
     if (Platform.OS === "web") window.history.pushState({ ...window.history.state, hotelDetail: true,
-      hotelDetailSource: page.kind === "room" ? window.location.hash : null }, "", detailHref(page.kind, page.id));
+      hotelDetailSource: overlaysDetail(page) ? window.location.hash : null }, "", detailHref(page.kind, page.id));
     setPages((current) => [...current, page]);
   }, []);
   const back = useCallback(() => {
@@ -43,5 +47,5 @@ export function useDetailPages() {
     return () => handler.remove();
   }, [pages.length, back]);
   const page = pages.at(-1);
-  return { page, source: page?.kind === "room" ? pages.at(-2) : page, open, back, clear };
+  return { page, source: overlaysDetail(page) ? pages.at(-2) : page, open, back, clear };
 }

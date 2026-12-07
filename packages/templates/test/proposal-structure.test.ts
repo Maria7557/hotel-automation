@@ -41,8 +41,8 @@ describe("proposal structure and shared hotel footer", () => {
     const html = renderPublicOfferPage(offerSnapshot(), { ...context, state, acceptActionPath: "/proposal/token/accept" });
     expect(html.match(/<header class="guest-page-header">/g)).toHaveLength(1);
     expect(html).toMatch(/<a class="guest-page-brand" href="https:\/\/hotel\.example\/"[^>]*><img class="guest-page-logo" src="https:\/\/hotel\.example\/current-logo\.png"[^>]*><span class="guest-page-name">Current Hotel<\/span><\/a>/);
-    expect(html).toContain('<details class="guest-page-language">');
-    expect(html).toContain('<summary aria-label="Cambia lingua" title="Cambia lingua"><svg');
+    expect(html).toContain('<button type="button" popovertarget="guest-page-language-choices" aria-label="Cambia lingua" title="Cambia lingua"><svg');
+    expect(html).toContain('<nav id="guest-page-language-choices" popover="auto" aria-label="Cambia lingua">');
     expect(html).toContain('href="?lang=en" lang="en"');
     expect(html).not.toContain('src="https://cdn.example.com/logo.png"');
     expect(html).toContain(renderHotelEmailFooter(hotel, context.locale).html);

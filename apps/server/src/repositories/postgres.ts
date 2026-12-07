@@ -889,7 +889,8 @@ class PostgresAutomationRepository implements AutomationRepository {
         }
         return { channels: previousChannels };
       }
-      if (inquiry.closedAt || inquiry.bookingFinalisedAt) {
+      const retryingRenewal = !payment?.paidAt && previous.some(({ payload, state }) => payload.renewed === true && state === "failed");
+      if (inquiry.bookingFinalisedAt || (inquiry.closedAt && !retryingRenewal)) {
         if (previousChannels.length > 0) return { channels: previousChannels };
         throw new AppError(409, "PAYMENT_LINK_NOT_NEEDED", "This request is no longer waiting for a payment link.");
       }

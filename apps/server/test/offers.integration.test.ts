@@ -585,12 +585,12 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
     };
     expect(await worker.settleClaimedDelivery(settled)).toBe(true);
     expect(await worker.settleClaimedDelivery(settled)).toBe(false);
-    const reminders = await core.client`select id, next_attempt_at, channel from deliveries
+    const reminders = await core.client`select id, extract(epoch from next_attempt_at) * 1000 as due_ms, channel from deliveries
       where inquiry_id = ${context.inquiryId} and kind = 'offer_review_reminder'`;
     expect(reminders).toHaveLength(1);
     expect(reminders[0]?.channel).toBe(first?.delivery.channel);
     const due = new Date(now.getTime() + 2 * 3_600_000);
-    expect(reminders[0]?.next_attempt_at).toEqual(due);
+    expect(Number(reminders[0]?.due_ms)).toBe(due.getTime());
     expect((await app.inject({ method: "POST", url: `/v1/public/offers/${token}/accept`, payload: { option: 0 } })).statusCode).toBe(200);
     let reminder;
     while ((reminder = await worker.claimNextDelivery(due)) && reminder.delivery.id !== reminders[0]?.id) { /* Skip unrelated delivery kinds. */ }
