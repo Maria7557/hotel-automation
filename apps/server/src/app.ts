@@ -168,7 +168,7 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
     publicBaseUrl,
     notificationService,
     signalMonitor,
-  ), { intake: "inquiry.submit", createFormInquiry: "inquiry.form.submit", createManualInquiry: "reservation.create", sendReservationOffers: "offer.send", acceptProposal: "offer.accept", markPaymentLinkSent: "payment_link.record", finaliseBooking: "booking.finalise", markManualOfferSent: "offer.manual_delivery.record", saveOfferSettings: "offer_settings.update" }, "automation");
+  ), { intake: "inquiry.submit", createFormInquiry: "inquiry.form.submit", createManualInquiry: "reservation.create", sendReservationOffers: "offer.send", acceptProposal: "offer.accept", markPaymentLinkSent: "payment_link.record", finaliseBooking: "booking.finalise", markManualOfferSent: "offer.manual_delivery.record", saveOfferSettings: "offer_settings.update", savePaymentAvailability: "payment_availability.update" }, "automation");
   const channelService = new ChannelService(
     options.repositories.channels,
     options.repositories.hotels,
@@ -236,7 +236,7 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
   await registerHotelRoutes(app, authService, hotelService);
   await registerInventoryRoutes(app, authService, inventoryService);
   await registerMediaRoutes(app, authService, options.env.PUBLIC_BASE_URL);
-  await registerAutomationRoutes(app, authService, automationService, publicBaseUrl);
+  await registerAutomationRoutes(app, authService, automationService, payments, publicBaseUrl);
   await registerEmbedRoutes(app, options.repositories.automation);
   if (options.clients) await registerClientRoutes(app, authService, options.clients);
 

@@ -129,6 +129,13 @@ export function ManualRequestModal({ demo, initialRequest, onClose, onCreated }:
                   <Button signalAction="ui.ManualRequestModal.deactivateOffer.press" signalPlacement="ManualRequestModal.deactivateOffer" variant="secondary" icon={Ban} disabled={saving} onPress={() => setOfferWithActions(index)}>{t("Deactivate")}</Button>
                 </View>
                 <Field label={t("Name")} value={offer.planName ?? t("Stay offer")} onChangeText={(planName) => setOffers((current) => current.map((item, i) => i === index ? { ...item, planName } : item))} error={errors[`offers.${index}.planName`]} maxLength={160} editable={!saving} />
+                <View style={styles.deliveryHeading}>
+                  <Text style={styles.label}>{t("Attach payment")}</Text>
+                  <Switch signalPlacement="ManualRequestModal.attachPayment" accessibilityLabel={t("Attach payment")}
+                    value={offer.attachPayment ?? false} disabled={saving}
+                    onValueChange={(attachPayment) => setOffers((current) => current.map((item, i) => i === index ? { ...item, attachPayment } : item))}
+                    trackColor={{ true: theme.colors.action }} />
+                </View>
                 <Field label={t("Guest note")} value={offer.note} onChangeText={(note) => setOffers((current) => current.map((item, i) => i === index ? { ...item, note } : item))} error={errors[`offers.${index}.note`]} multiline maxLength={2_000} editable={!saving} />
                 {errors[`offers.${index}.roomId`] ? <Text accessibilityRole="alert" style={styles.error}>{errors[`offers.${index}.roomId`]}</Text> : null}
               </View>)}

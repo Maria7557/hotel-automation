@@ -11,8 +11,10 @@ import { escapeHtml, requirePublicOfferUrl } from "@hotel/templates";
 import { quoteReservationOffer } from "./reservation-offer-pricing.js";
 
 import { toDomainHotel, toDomainInquiry, toDomainRatePeriod, toDomainRoom } from "../adapters/domain.js";
-import { errors } from "../lib/errors.js";
+import { AppError, errors } from "../lib/errors.js";
 import { createPublicToken, hashPublicToken, sealPrivateValue, unsealPrivateValue } from "../lib/public-token.js";
+import { hotelDate, matchesPaymentAvailability } from "../lib/payment-availability.js";
+import type { PaymentAvailabilitySettings } from "@hotel/contracts";
 import { proposalUrlCiphertext as recoverProposalUrl } from "../lib/offer-proposal-url.js";
 import { primaryProposal, proposalHeads } from "../lib/reservation-proposals.js";
 import { offerMessageHistory } from "../lib/offer-message-history.js";
@@ -237,6 +239,26 @@ export class AutomationService {
     return this.settingsForHotel(facts.hotel);
   }
 
+  async paymentAvailability(userId: string) {
+    const facts = await this.repository.dashboardFactsForUser(userId, []);
+    if (!facts) throw errors.hotelNotFound();
+    const [rule, catalog] = await Promise.all([
+      this.repository.findPaymentAvailabilityForHotel(facts.hotel.id),
+      this.repository.listCatalogForHotel(facts.hotel.id),
+    ]);
+    return { rule, rooms: catalog.rooms.map(({ id, name }) => ({ id, name })) };
+  }
+
+  async savePaymentAvailability(userId: string, rule: PaymentAvailabilitySettings) {
+    const current = await this.paymentAvailability(userId);
+    if (rule.enabled && rule.roomIds.some((id) => !current.rooms.some((room) => room.id === id))) {
+      throw new AppError(409, "PAYMENT_ROOM_UNAVAILABLE", "Choose active rooms for automatic payment.");
+    }
+    const updated = await this.repository.saveOfferSettingsForUser(userId, { paymentAvailability: rule });
+    if (!updated) throw errors.hotelNotFound();
+    return { ...current, rule };
+  }
+
   async expirationSettings(userId: string) {
     const facts = await this.repository.dashboardFactsForUser(userId, []);
     if (!facts) throw errors.hotelNotFound();
@@ -284,15 +306,21 @@ export class AutomationService {
   }
 
   private async buildInquiryOffer(hotel: HotelProfile, inquiry: Omit<InquiryRecord, "reservationNumber">) {
-    const [catalog, settings] = await Promise.all([this.repository.listCatalogForHotel(hotel.id), this.settingsForHotel(hotel)]);
+    const [catalog, settings, paymentRule] = await Promise.all([
+      this.repository.listCatalogForHotel(hotel.id), this.settingsForHotel(hotel),
+      this.repository.findPaymentAvailabilityForHotel(hotel.id),
+    ]);
     const result = buildOfferDraft({ hotel: toDomainHotel(hotel), rooms: catalog.rooms.map(toDomainRoom),
       ratePeriods: catalog.ratePeriods.map(toDomainRatePeriod), inquiry: toDomainInquiry(inquiry) });
     if (!result.ok) return result;
+    const today = paymentRule.enabled ? hotelDate(new Date(), hotel.timezone) : "";
     return { ...result, proposalDeadlineHours: settings.proposalDeadlineHours, draft: {
       ...result.draft,
       hotelSnapshot: { ...result.draft.hotelSnapshot, ...hotelOfferTerms(hotel) },
-      options: result.draft.options.map(({ roomId, planCode }) =>
-        quoteReservationOffer(hotel, inquiry, { roomId, planCode, pricingMode: "automatic", note: "" }, catalog, settings)),
+      options: result.draft.options.map(({ roomId, planCode }) => {
+        const offer = quoteReservationOffer(hotel, inquiry, { roomId, planCode, pricingMode: "automatic", note: "" }, catalog, settings);
+        return matchesPaymentAvailability(paymentRule, offer, today) ? { ...offer, attachPayment: true } : offer;
+      }),
     } };
   }
 
@@ -332,7 +360,13 @@ export class AutomationService {
     if (sendNotifications && !inquiry.guestEmail && !inquiry.guestPhone) throw errors.offerContactRequired();
     const base = facts.offers.find(({ id }) => id === input.baseOfferId);
     const locale = input.language ?? inquiry.locale;
-    const { draft, proposalDeadlineHours } = await this.buildStaffInquiryOffer(facts.hotel, { ...inquiry, locale }, input.offers);
+    const previousOptions = Array.isArray(base?.snapshot.options) ? base.snapshot.options : [];
+    const choices = input.offers.map((choice, index) => {
+      const previous: unknown = previousOptions[index];
+      return choice.attachPayment === undefined && isRecord(previous) && previous.attachPayment === true
+        ? { ...choice, attachPayment: true } : choice;
+    });
+    const { draft, proposalDeadlineHours } = await this.buildStaffInquiryOffer(facts.hotel, { ...inquiry, locale }, choices);
     const now = new Date();
     const optionGroups = input.baseOfferId ? [draft.options] : draft.options.map((option) => [option]);
     const offers = optionGroups.map((options, index) => {
@@ -878,6 +912,7 @@ function reservationOffers(offer: OfferRecord, now: Date): ReservationOffer[] {
       discountCents: typeof option.discountCents === "number" ? option.discountCents : 0,
       ...(typeof option.depositPercent === "number" ? { depositPercent: option.depositPercent } : {}),
       ...(typeof option.depositCents === "number" ? { depositCents: option.depositCents } : {}),
+      ...(option.attachPayment === true ? { attachPayment: true } : {}),
       ...(typeof option.cancellationPolicy === "string" ? { cancellationPolicy: option.cancellationPolicy } : {}),
       mealPlan: snapshotMealPlan(option.mealPlan), totalCents: option.totalCents, currency: option.currency,
       note: typeof option.note === "string" ? option.note : "", status, expiresAt: offer.expiresAt.toISOString() }];

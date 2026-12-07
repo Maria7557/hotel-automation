@@ -8,6 +8,7 @@ export { renderInquiryConfirmation } from "./inquiry-confirmation.js";
 export { paymentLinkSubjects, renderPaymentLinkEmailDraft, renderPaymentLinkMessage } from "./payment-link-email.js";
 export { renderGuestReminder } from "./guest-reminder.js";
 export { offerAccommodationLines } from "./offer-details.js";
+export { editGuestTerms, parseGuestTerms, type GuestTermsFormat, type GuestTermsRun, type GuestTermsSelection } from "./guest-terms-format.js";
 export * from "./page.js";
 export * from "./security.js";
 export * from "./types.js";

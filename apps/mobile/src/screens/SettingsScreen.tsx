@@ -13,9 +13,9 @@ import {
   Building2,
   Check,
   ChevronRight,
-  CircleHelp,
   Clock,
   Code2,
+  CreditCard,
   FileText,
   Globe2,
   LogOut,
@@ -42,7 +42,7 @@ export function SettingsScreen({
   onOpenNotifications,
   onOpenOfferSettings,
   onOpenExpirationSettings,
-  onOpenSupport,
+  onOpenPaymentAvailability,
 }: {
   profile: HotelProfile;
   demo: boolean;
@@ -57,7 +57,7 @@ export function SettingsScreen({
   onOpenNotifications: () => void;
   onOpenOfferSettings: () => void;
   onOpenExpirationSettings: () => void;
-  onOpenSupport: () => void;
+  onOpenPaymentAvailability: () => void;
 }) {
   const notReady = (title: string) => Alert.alert(title, t("This section will be connected to the API in the next iteration."));
   const [connections, setConnections] = useState<ConnectionStatus[]>([]);
@@ -129,6 +129,7 @@ export function SettingsScreen({
         <View style={styles.menuCard}>
           <SettingRow icon={FileText} title={t("Message templates")} subtitle={t("Email and WhatsApp previews")} onPress={onOpenMessages} />
           <SettingRow icon={BedDouble} title={t("Extras & offer defaults")} subtitle={t("Services, prices and terms")} onPress={onOpenOfferSettings} />
+          <SettingRow icon={CreditCard} title={t("Payment & availability")} subtitle={t("Rules for attaching payment to offers")} onPress={onOpenPaymentAvailability} />
           <SettingRow icon={Clock} title={t("Expirations")} subtitle={t("Offer and payment links and reminders")} onPress={onOpenExpirationSettings} />
           <SettingRow icon={Bell} title={t("Notifications")} subtitle={t("Phone and email alerts")} onPress={onOpenNotifications} last />
         </View>
@@ -138,8 +139,7 @@ export function SettingsScreen({
         <SectionTitle>{t("Platform settings")}</SectionTitle>
         <View style={styles.menuCard}>
           <View style={{ padding: 20, gap: 12 }}><Text style={uiStyles.h2}>{t("App language")}</Text><LanguageSelector authenticated={!demo} /></View>
-          <SettingRow icon={Users} title={t("Team members")} subtitle={t("Invitations will be added later")} onPress={() => notReady(t("Team members"))} />
-          <SettingRow icon={CircleHelp} title={t("Support")} subtitle={t("WhatsApp · Telegram · Email · Phone")} onPress={onOpenSupport} last />
+          <SettingRow icon={Users} title={t("Team members")} subtitle={t("Invitations will be added later")} onPress={() => notReady(t("Team members"))} last />
         </View>
       </View>
 

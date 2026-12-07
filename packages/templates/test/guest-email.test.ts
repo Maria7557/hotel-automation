@@ -111,7 +111,7 @@ describe("guest email language", () => {
       details: { requestedMealPlan: "Half Board" }, note: "Quiet room, please.",
     });
     expect(subject).toBe("Merci pour votre demande ! · Hotel Sole");
-    for (const fragment of ["Date d’arrivée", "10 juin 2027", "Demi-pension", 'Téléphone: <a href="tel:+3912345678"', "Site web:", "Quiet room, please."]) {
+    for (const fragment of ["Date d’arrivée", "10 juin 2027", "Demi-pension", 'Téléphone / WhatsApp: +39', "Site web:", "Quiet room, please."]) {
       expect(html).toContain(fragment);
     }
     expect(html).not.toContain("Half Board");

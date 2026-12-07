@@ -56,10 +56,11 @@ import type {
 } from "../../src/repositories/types.js";
 import { AppError, errors } from "../../src/lib/errors.js";
 import { proposalUrlCiphertext } from "../../src/lib/offer-proposal-url.js";
-import { manualPaymentDeliveries, paymentDelivery, paymentLinkExpired, paymentLinkRecipients } from "../../src/lib/payment-delivery.js";
+import { manualPaymentDeliveries, paymentDelivery, paymentLinkDeliveries, paymentLinkExpired, paymentLinkRecipients } from "../../src/lib/payment-delivery.js";
 import { offerIsActive, primaryProposal, proposalHeads, validateOfferWrite } from "../../src/lib/reservation-proposals.js";
 import { acceptedDeposit, acceptedStay } from "../../src/lib/accepted-stay.js";
 import { expirationSettingsFromStorage, offerSettingsFromStorage } from "../../src/lib/expiration-settings.js";
+import { paymentAvailabilityFromStorage } from "../../src/lib/payment-availability.js";
 import { guestReminderDelivery, isGuestReminder, paymentAwaitingGuest, reminderSuppressed } from "../../src/lib/guest-reminder.js";
 
 class MemoryAuthRepository implements AuthRepository {
@@ -293,6 +294,10 @@ class MemoryAutomationRepository implements AutomationRepository {
     return expirationSettingsFromStorage(this.hotels.offerSettings.get(hotelId));
   }
 
+  async findPaymentAvailabilityForHotel(hotelId: string) {
+    return paymentAvailabilityFromStorage(this.hotels.offerSettings.get(hotelId));
+  }
+
   async findMessageSettingsForHotel(_hotelId: string) {
     return null;
   }
@@ -367,6 +372,8 @@ class MemoryAutomationRepository implements AutomationRepository {
       offer,
       hotel: await this.hotels.findById(offer.hotelId),
       guestLanguage: inquiry.locale,
+      payment: inquiry?.currentOfferId === offer.id && offer.state === "accepted"
+        ? [...this.payments.values()].find((payment) => payment.offerVersionId === offer.id) ?? null : null,
       bookingFinalised: inquiry.currentOfferId === offer.id && inquiry.bookingFinalisedAt !== null,
     };
   }
@@ -492,7 +499,25 @@ class MemoryAutomationRepository implements AutomationRepository {
       }
     }
     const inquiry = this.inquiries.get(offer.inquiryId);
-    if (inquiry) this.inquiries.set(inquiry.id, { ...inquiry, ...acceptedStay(offer.snapshot, selectedOptionIndex), currentOfferId: offer.id, updatedAt: now });
+    if (inquiry) {
+      const hotel = this.hotels.hotels.get(offer.hotelId);
+      const member = [...this.hotels.memberships.entries()].find(([, hotelId]) => hotelId === offer.hotelId);
+      const staffEmail = hotel?.email ?? (member ? this.auth.users.get(member[0])?.email : undefined);
+      const deposit = acceptedDeposit(offer.snapshot, selectedOptionIndex, true);
+      let paymentEnabled = false;
+      if (deposit && staffEmail) {
+        const { paymentLinkHours } = expirationSettingsFromStorage(this.hotels.offerSettings.get(offer.hotelId));
+        const id = randomUUID();
+        this.payments.set(id, { ...deposit, id, inquiryId: inquiry.id, offerVersionId: offer.id, tokenHash: offer.publicTokenHash,
+          staffEmail, expiresAt: proposalExpiresAt(now, paymentLinkHours), paypalAttempt: 1, paypalOrderId: null, paypalApprovalUrl: null,
+          paypalCaptureId: null, paidAt: null, bankRequestedAt: null, nexiRequestedAt: null });
+        paymentEnabled = true;
+        const url = this.storedOfferUrl(offer);
+        if (url) for (const source of paymentLinkDeliveries(inquiry, offer.id, url, deposit, now)) this.queueGuestReminder(source, now);
+      }
+      this.inquiries.set(inquiry.id, { ...inquiry, ...acceptedStay(offer.snapshot, selectedOptionIndex),
+        currentOfferId: offer.id, updatedAt: now, ...(paymentEnabled ? { closedAt: now } : {}) });
+    }
     return accepted;
   }
 
@@ -502,6 +527,11 @@ class MemoryAutomationRepository implements AutomationRepository {
     const offer = inquiry?.currentOfferId ? this.offers.get(inquiry.currentOfferId) : null;
     const user = this.auth.users.get(input.userId);
     if (!hotel || !inquiry || inquiry.hotelId !== hotel.id || offer?.state !== "accepted" || !user) throw errors.inquiryNotFound();
+    const requireUrl = () => {
+      const url = this.storedOfferUrl(offer);
+      if (!url) throw new AppError(409, "PAYMENT_OFFER_LINK_UNAVAILABLE", "The accepted offer link is unavailable.");
+      return url;
+    };
     const previous = [...this.deliveries.values()].filter((delivery) => delivery.inquiryId === inquiry.id && delivery.kind === PAYMENT_LINK_KIND);
     const previousChannels = previous.flatMap(({ channel }) => channel === "push" ? [] : [channel]);
     const payment = [...this.payments.values()].find((item) => item.inquiryId === inquiry.id);
@@ -509,13 +539,17 @@ class MemoryAutomationRepository implements AutomationRepository {
     const expiresAt = proposalExpiresAt(input.now, paymentLinkHours);
     if (payment && !payment.paidAt && !inquiry.bookingFinalisedAt && paymentLinkExpired(payment, input.now)
       && !previous.some(({ state }) => state === "processing")) {
+      const urlCiphertext = requireUrl();
+      const jobs = previous.length ? [] : paymentLinkDeliveries(inquiry, offer.id, urlCiphertext, payment, input.now, true);
+      if (!previous.length && !jobs.length) throw new AppError(409, "PAYMENT_LINK_NO_RECIPIENT", "Add a guest email address or an international phone number before sending a payment link.");
       this.payments.set(payment.id, { ...payment, expiresAt });
+      for (const job of jobs) this.deliveries.set(job.id, job);
       for (const delivery of previous) this.deliveries.set(delivery.id, {
         ...delivery, state: "scheduled", attemptCount: 0, nextAttemptAt: input.now, updatedAt: input.now,
         providerMessageId: null, lastErrorCode: null, lastErrorMessage: null, processedAt: null,
-        payload: { ...delivery.payload, renewed: true, sentMessages: sentMessagesForDelivery(delivery) },
+        payload: { ...delivery.payload, urlCiphertext, renewed: true, sentMessages: sentMessagesForDelivery(delivery) },
       });
-      return { channels: previousChannels };
+      return { channels: [...previousChannels, ...jobs.map(({ channel }) => channel as "email" | "whatsapp")] };
     }
     const retryingRenewal = !payment?.paidAt && previous.some(({ payload, state }) => payload.renewed === true && state === "failed");
     if (inquiry.bookingFinalisedAt || (inquiry.closedAt && !retryingRenewal)) {
@@ -535,29 +569,39 @@ class MemoryAutomationRepository implements AutomationRepository {
     }
     const deposit = acceptedDeposit(offer.snapshot, offer.selectedOptionIndex);
     if (!deposit) throw new AppError(409, "PAYMENT_DEPOSIT_MISSING", "This accepted offer has no deposit to collect.");
+    const urlCiphertext = requireUrl();
     this.payments.set(input.paymentId, {
-      ...deposit, id: input.paymentId, inquiryId: inquiry.id, offerVersionId: offer.id, tokenHash: input.tokenHash,
+      ...deposit, id: input.paymentId, inquiryId: inquiry.id, offerVersionId: offer.id, tokenHash: offer.publicTokenHash,
       staffEmail: user.email, expiresAt, paypalAttempt: 1, paypalOrderId: null, paypalApprovalUrl: null, paypalCaptureId: null,
       paidAt: null, bankRequestedAt: null, nexiRequestedAt: null,
     });
-    for (const { channel, recipient } of recipients) {
-      const job = paymentDelivery({ hotelId: hotel.id, inquiryId: inquiry.id, offerVersionId: offer.id,
-        kind: PAYMENT_LINK_KIND, channel, recipient, idempotencyKey: `payment-link:${offer.id}:${channel}`,
-        payload: { urlCiphertext: input.urlCiphertext, ...deposit },
-      }, input.now);
-      this.deliveries.set(job.id, job);
-    }
+    for (const job of paymentLinkDeliveries(inquiry, offer.id, urlCiphertext, deposit, input.now)) this.deliveries.set(job.id, job);
     return { channels: recipients.map(({ channel }) => channel) };
   }
 
   private paymentContext(payment: DepositPayment | undefined) {
     const inquiry = payment ? this.inquiries.get(payment.inquiryId) : null;
     const hotel = inquiry ? this.hotels.hotels.get(inquiry.hotelId) : null;
-    return payment && inquiry && hotel ? { payment, inquiry, hotel } : null;
+    return payment && inquiry?.currentOfferId === payment.offerVersionId && hotel &&
+      this.offers.get(payment.offerVersionId)?.state === "accepted" ? { payment, inquiry, hotel } : null;
   }
 
   async findDepositPaymentByToken(tokenHash: string) {
     return this.paymentContext([...this.payments.values()].find((payment) => payment.tokenHash === tokenHash));
+  }
+
+  async findDepositPaymentByOfferToken(tokenHash: string) {
+    const offer = await this.findOfferByTokenHash(tokenHash);
+    return this.paymentContext([...this.payments.values()].find((payment) => payment.offerVersionId === offer?.id));
+  }
+
+  private storedOfferUrl(offer: OfferRecord) {
+    return proposalUrlCiphertext(offer, [...this.deliveries.values()]);
+  }
+
+  async findPaymentOfferUrl(offerVersionId: string) {
+    const offer = this.offers.get(offerVersionId);
+    return offer ? this.storedOfferUrl(offer) : undefined;
   }
 
   async findDepositPaymentByOrder(hotelId: string, orderId: string) {

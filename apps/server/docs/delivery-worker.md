@@ -35,7 +35,9 @@ Remaining boundary: OAuth `senderEmail` still comes from the entered address rat
 
 ## Deposit payment links
 
-Staff can queue a link once the guest accepts an offer with a positive deposit. Each usable guest contact gets a delivery job with the same private URL and quoted deposit. The task closes once both available providers accept their messages or a PayPal deposit is confirmed. A definite failure can be retried from the request. An ambiguous delivery uses the worker’s existing reconciliation behavior.
+Staff can enable payment once the guest accepts an offer with a positive deposit. The email and WhatsApp message reuse the original offer URL. The accepted offer shows a control that expands the payment methods. Previously sent standalone payment URLs redirect to the offer when its original URL is available. Each usable guest contact gets a delivery job with the same private URL and quoted deposit. The task closes once both available providers accept their messages or a PayPal deposit is confirmed. A definite failure can be retried from the request. An ambiguous delivery uses the worker’s existing reconciliation behavior.
+
+Staff can also select **Attach payment** while creating an offer. The accepted offer becomes payable immediately. **Automation settings → Payment & availability** can apply the same behavior to generated offers for the hotel's selected rooms and stay dates, with optional night, guest count and board filters. The automatic route also requires a room that fits and a rate for every night. This rule uses hotel-declared availability.
 
 Bank transfer and Nexi selections record the requested method and queue a hotel email. The email goes to the hotel profile address or the staff account that queued the link. Registered organization devices also receive a push notification. The first bank transfer selection also queues a confirmation email for the guest with the accepted offer and payment methods links.
 

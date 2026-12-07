@@ -4,11 +4,13 @@ import { renderPaymentPage } from "@hotel/templates";
 import { z } from "zod";
 import { AppError } from "../../lib/errors.js";
 import type { AuthService } from "../../services/auth.js";
-import { paymentPagePath, type DepositPaymentsService, type PayPalOutcome } from "../../services/deposit-payments.js";
+import { legacyPaymentPath, offerPagePath, type DepositPaymentsService, type PaymentLinkOrigin, type PayPalOutcome } from "../../services/deposit-payments.js";
 import { requireAuthentication } from "../authenticate.js";
+import { publicOfferParamsSchema } from "../public-schemas.js";
 
 const tokenParams = z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) });
-const methodParams = tokenParams.extend({ method: z.enum(["bank", "nexi", "paypal"]) });
+const offerMethodParams = publicOfferParamsSchema.extend({ method: z.enum(["bank", "nexi", "paypal"]) });
+const legacyMethodParams = tokenParams.extend(offerMethodParams.pick({ method: true }).shape);
 const webhookHeaderNames = ["auth-algo", "cert-url", "transmission-id", "transmission-sig", "transmission-time"] as const;
 
 export async function registerPaymentRoutes(app: FastifyInstance, auth: AuthService, payments: DepositPaymentsService, mediaBaseUrl: string) {
@@ -20,44 +22,58 @@ export async function registerPaymentRoutes(app: FastifyInstance, auth: AuthServ
 
   app.get("/proposal/payment/:token", async (request, reply) => {
     const { token } = tokenParams.parse(request.params);
-    const { hotel, inquiry, payment, paypalAvailable, expired } = await payments.page(token);
-    const query = request.query as { paypal?: unknown };
-    const outcome = query.paypal === "pending" || query.paypal === "unavailable" ? query.paypal : null;
+    const { hotel, inquiry, payment, paypalAvailable, expired, offerPath } = await payments.legacyPage(token);
+    const language = paymentLanguage(request);
+    if (offerPath) return privatePage(reply).redirect(paymentLocation(offerPath, language, paymentOutcome(request), true), 303);
+    const outcome = paymentOutcome(request);
     return privatePage(reply).code(expired ? 410 : 200).type("text/html; charset=utf-8").send(renderPaymentPage({
-      hotel, locale: inquiry.locale, requestedLanguage: paymentLanguage(request), mediaBaseUrl,
+      hotel, locale: inquiry.locale, requestedLanguage: language, mediaBaseUrl,
       reservationNumber: inquiry.reservationNumber, amountCents: payment.amountCents,
-      currency: payment.currency, actionPath: paymentPagePath(token), paypalAvailable, paid: Boolean(payment.paidAt),
+      currency: payment.currency, actionPath: legacyPaymentPath(token), paypalAvailable, paid: Boolean(payment.paidAt),
       bankRequested: Boolean(payment.bankRequestedAt), nexiRequested: Boolean(payment.nexiRequestedAt), outcome, expired,
     }));
   });
 
-  app.post("/proposal/payment/:token/:method", async (request, reply) => {
-    const { token, method } = methodParams.parse(request.params);
+  const returnLocation = async (token: string, origin: PaymentLinkOrigin, language?: TemplateLanguage, outcome?: PayPalOutcome) => {
+    if (origin === "offer") return paymentLocation(offerPagePath(token), language, outcome, true);
+    const { offerPath } = await payments.legacyPage(token);
+    return paymentLocation(offerPath ?? legacyPaymentPath(token), language, outcome, Boolean(offerPath));
+  };
+
+  const selectMethod = (origin: PaymentLinkOrigin) => async (request: FastifyRequest, reply: FastifyReply) => {
+    const { token, method } = (origin === "offer" ? offerMethodParams : legacyMethodParams).parse(request.params);
     const language = paymentLanguage(request);
     try {
       if (method !== "paypal") {
-        await payments.requestMethod(token, method);
-        return privatePage(reply).redirect(paymentLocation(token, language), 303);
+        await payments.requestMethod(token, method, origin);
+        return privatePage(reply).redirect(await returnLocation(token, origin, language), 303);
       }
-      const result = await paypalGuestAction(request, () => payments.startPaypal(token, language));
-      return privatePage(reply).redirect("approvalUrl" in result ? result.approvalUrl : paymentLocation(token, language, result.outcome), 303);
+      const result = await paypalGuestAction(request, () => payments.startPaypal(token, origin, language));
+      const location = "approvalUrl" in result ? result.approvalUrl : await returnLocation(token, origin, language, result.outcome);
+      return privatePage(reply).redirect(location, 303);
     } catch (error) {
       if (!(error instanceof AppError) || error.code !== "PAYMENT_LINK_EXPIRED") throw error;
-      return privatePage(reply).redirect(paymentLocation(token, language), 303);
+      return privatePage(reply).redirect(await returnLocation(token, origin, language), 303);
     }
-  });
+  };
 
-  app.get("/proposal/payment/:token/paypal/return", async (request, reply) => {
-    const { token } = tokenParams.parse(request.params);
+  const paypalReturn = (origin: PaymentLinkOrigin) => async (request: FastifyRequest, reply: FastifyReply) => {
+    const { token } = (origin === "offer" ? publicOfferParamsSchema : tokenParams).parse(request.params);
     const query = request.query as { token?: unknown };
-    const result = await paypalGuestAction(request, async () => ({ outcome: await payments.returnFromPaypal(token, query.token) }));
-    return privatePage(reply).redirect(paymentLocation(token, paymentLanguage(request), result.outcome), 303);
-  });
+    const result = await paypalGuestAction(request, async () => ({ outcome: await payments.returnFromPaypal(token, query.token, origin) }));
+    return privatePage(reply).redirect(await returnLocation(token, origin, paymentLanguage(request), result.outcome), 303);
+  };
 
-  app.get("/proposal/payment/:token/paypal/cancel", async (request, reply) => {
-    const { token } = tokenParams.parse(request.params);
-    return privatePage(reply).redirect(paymentLocation(token, paymentLanguage(request)), 303);
-  });
+  const paypalCancel = (origin: PaymentLinkOrigin) => async (request: FastifyRequest, reply: FastifyReply) => {
+    const { token } = (origin === "offer" ? publicOfferParamsSchema : tokenParams).parse(request.params);
+    return privatePage(reply).redirect(await returnLocation(token, origin, paymentLanguage(request)), 303);
+  };
+
+  for (const [path, origin] of [["/proposal/:token/payment", "offer"], ["/proposal/payment/:token", "legacy"]] as const) {
+    app.post(`${path}/:method`, selectMethod(origin));
+    app.get(`${path}/paypal/return`, paypalReturn(origin));
+    app.get(`${path}/paypal/cancel`, paypalCancel(origin));
+  }
 
   app.post("/v1/public/paypal/:hotelId/webhook", { bodyLimit: 64 * 1024 }, async (request, reply) => {
     const { hotelId } = z.object({ hotelId: z.uuid() }).parse(request.params);
@@ -77,11 +93,17 @@ function paymentLanguage(request: FastifyRequest): TemplateLanguage | undefined 
   return typeof lang === "string" ? templateLanguageFor(lang) : undefined;
 }
 
-function paymentLocation(token: string, language?: TemplateLanguage, outcome?: PayPalOutcome) {
+function paymentOutcome(request: FastifyRequest) {
+  const { paypal } = request.query as { paypal?: unknown };
+  return paypal === "pending" || paypal === "unavailable" ? paypal : null;
+}
+
+function paymentLocation(path: string, language?: TemplateLanguage, outcome?: PayPalOutcome | null, open = false) {
   const query = new URLSearchParams();
   if (outcome) query.set("paypal", outcome);
   if (language) query.set("lang", language);
-  return `${paymentPagePath(token)}${query.size ? `?${query}` : ""}`;
+  if (open) query.set("payment", "1");
+  return `${path}${query.size ? `?${query}` : ""}${open ? "#payment-methods" : ""}`;
 }
 
 function privatePage(reply: FastifyReply) {

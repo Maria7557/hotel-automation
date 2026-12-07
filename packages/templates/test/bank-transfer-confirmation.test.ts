@@ -22,6 +22,6 @@ it("renders the Bonifico confirmation with the shared email order and both guest
   expect(positions.every((position, index) => position >= 0 && (index === 0 || position > positions[index - 1]!))).toBe(true);
   expect(subject).toBe("Payment method chosen successfully! — Hotel Payment");
   expect(html).toContain(`href="${offerUrl}"`);
-  expect(html).toContain(`href="${paymentUrl}"`);
-  expect(text).toContain(`Dear Anna & Luca,\nPayment method chosen: Bonifico\n\nAn email will be sent to you with the confirmation voucher.\n\nSee my offer: ${offerUrl}\n\nSee payment methods: ${paymentUrl}`);
+  expect(html).not.toContain(`href="${paymentUrl}"`);
+  expect(text).toContain(`Dear Anna & Luca,\nPayment method chosen: Bonifico\n\nAn email will be sent to you with the confirmation voucher.\n\nSee my offer: ${offerUrl}\n\nSee payment methods: ${offerUrl}`);
 });

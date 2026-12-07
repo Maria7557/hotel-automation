@@ -1,6 +1,6 @@
-import type { DashboardPagination, DashboardQuery, ExpirationSettings, MealPlan, MessageTemplateSettings, OfferSettings, OfferSettingsUpdate, TemplateLanguage } from "@hotel/contracts";
+import type { DashboardPagination, DashboardQuery, ExpirationSettings, MealPlan, MessageTemplateSettings, OfferSettings, OfferSettingsUpdate, PaymentAvailabilitySettings, TemplateLanguage } from "@hotel/contracts";
 
-export type StoredOfferSettings = Partial<OfferSettingsUpdate> & { expirations?: ExpirationSettings };
+export type StoredOfferSettings = Partial<OfferSettingsUpdate> & { expirations?: ExpirationSettings; paymentAvailability?: PaymentAvailabilitySettings };
 export type { MessageTemplates } from "@hotel/contracts";
 
 export type UserRecord = {
@@ -204,6 +204,7 @@ export type OfferPageRecord = {
   hotel: Pick<HotelProfile, "name" | "address" | "city" | "countryCode" | "phone" | "email" | "website" | "logoUrl" | "allowedOrigins" | "timezone"> | null;
   guestLanguage: string;
   bookingFinalised: boolean;
+  payment?: DepositPayment | null;
 };
 
 type ReservationOfferReactivation = {
@@ -250,8 +251,6 @@ export type QueuePaymentLink = {
   userId: string;
   inquiryId: string;
   paymentId: string;
-  tokenHash: string;
-  urlCiphertext: string;
   now: Date;
 };
 export type QueuePaymentLinkResult = {
@@ -345,6 +344,8 @@ export type ManualOfferSentCreate = {
 export interface PaymentRepository {
   queuePaymentLink(input: QueuePaymentLink): Promise<QueuePaymentLinkResult>;
   findDepositPaymentByToken(tokenHash: string): Promise<DepositPaymentContext | null>;
+  findDepositPaymentByOfferToken(tokenHash: string): Promise<DepositPaymentContext | null>;
+  findPaymentOfferUrl(offerVersionId: string): Promise<string | undefined>;
   findDepositPaymentByOrder(hotelId: string, orderId: string): Promise<DepositPaymentContext | null>;
   savePaypalOrder(paymentId: string, attempt: number, orderId: string, approvalUrl: string, now: Date): Promise<boolean>;
   resetPaypalOrder(paymentId: string, orderId: string, now: Date): Promise<boolean>;
@@ -355,6 +356,7 @@ export interface PaymentRepository {
 export interface AutomationRepository extends PaymentRepository {
   findOfferSettingsForHotel(hotelId: string): Promise<OfferSettings | null>;
   findExpirationSettingsForHotel(hotelId: string): Promise<ExpirationSettings>;
+  findPaymentAvailabilityForHotel(hotelId: string): Promise<PaymentAvailabilitySettings>;
   findMessageSettingsForHotel(hotelId: string): Promise<MessageSettings | null>;
   saveOfferSettingsForUser(userId: string, settings: StoredOfferSettings): Promise<OfferSettings | null>;
   findPublicHotelByKey(publicKey: string): Promise<HotelProfile | null>;

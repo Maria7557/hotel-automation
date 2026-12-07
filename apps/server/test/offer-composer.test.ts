@@ -277,7 +277,7 @@ describe("automatic offer composer and extras", () => {
     const customSettings = { templateLanguage: "en" as const, emailSubjectTemplate: "Your offer", emailBodyTemplate: "Hello {{guest_name}}",
       whatsappBodyTemplate: "Hello {{guest_name}}", translations: {}, hotelId: owner.hotelId, createdAt: new Date(), updatedAt: new Date() };
     const expectedHtml = [
-      'class="price-breakdown"', 'class="offer-section cancellation-section"', "€840.00", "€770.00", "€110.00 per night × 7 nights", "€70.00", "€5.00 × 2 children × 7 nights",
+      'class="price-breakdown"', "€840.00", "€770.00", "€110.00 per night × 7 nights", "€70.00", "€5.00 × 2 children × 7 nights",
       "Deposit (0%)", "€0.00", "Pay at check in day", "Half Board", "ages 8, 14", "€150.00 per night × 1 night", "€180.00 per night × 1 night",
       "€30.00 × 1 adult × 1 night", "€10.00 × 1 child × 1 night", "€8.00 × 3 adults × 2 nights", "€4.00 × 1 child × 1 night", "€6.00 × 1 child × 1 night",
       "Covered parking", "2 × €14.00 · per night", "€28.00", "Station transfer", "1 × €25.00 · once per stay", "Welcome pack", "4 × €3.00 · per guest",
@@ -288,13 +288,14 @@ describe("automatic offer composer and extras", () => {
       const offer = repositories.automation.offers.get(choice.proposalVersionId)!;
       const proposalUrl = unsealPrivateValue(offer.proposalUrlCiphertext!, env.AUTH_SECRET);
       const textFragments = index === 0 ? expected.slice(0, 5) : expected.slice(5);
-      const htmlFragments = index === 0 ? expectedHtml.slice(0, 9) : [...expectedHtml.slice(0, 2), ...expectedHtml.slice(9)];
+      const htmlFragments = index === 0 ? expectedHtml.slice(0, 8) : [expectedHtml[0], ...expectedHtml.slice(8)];
       for (const channel of ["email", "whatsapp"] as const) {
         for (const settings of [null, customSettings]) {
           const message = renderOfferDelivery({ snapshot: offer.snapshot, hotel: repositories.hotels.hotels.get(owner.hotelId)!, proposalUrl, channel, settings });
           for (const line of textFragments) expect(message.text).toContain(line);
           if (message.channel === "email") {
             for (const fragment of htmlFragments) expect(message.html).toContain(fragment);
+            expect(message.html).toContain('class="offer-section cancellation-section"');
             expect(message.html.indexOf(`href="${proposalUrl}"`)).toBeLessThan(message.html.indexOf('class="price-breakdown"'));
             expect(message.text.indexOf(proposalUrl)).toBeLessThan(message.text.indexOf(index === 0 ? "€840.00" : "€458.10"));
           }
@@ -312,6 +313,7 @@ describe("automatic offer composer and extras", () => {
       }
       const page = await app.inject({ method: "GET", url: new URL(proposalUrl).pathname });
       for (const fragment of htmlFragments) expect(page.body).toContain(fragment);
+      expect(page.body).toContain('<dt>Cancellation policies</dt>');
     }
   });
 

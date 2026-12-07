@@ -35,6 +35,7 @@ import { ConnectionsScreen } from "@/screens/ConnectionsScreen";
 import { SiteIntegrationScreen } from "@/screens/SiteIntegrationScreen";
 import { SupportScreen } from "@/screens/SupportScreen";
 import { NotificationSettingsScreen } from "@/screens/NotificationSettingsScreen";
+import { PaymentAvailabilityScreen } from "@/screens/PaymentAvailabilityScreen";
 import { ExpirationSettingsScreen } from "@/screens/ExpirationSettingsScreen";
 import { OfferSettingsScreen } from "@/screens/OfferSettingsScreen";
 import { DemoOfferPreviewScreen, isDemoOfferPreview } from "@/screens/DemoOfferPreviewScreen";
@@ -107,6 +108,7 @@ function HotelApp({ startWithLogin = false }: { startWithLogin?: boolean }) {
   const [siteIntegrationOpen, setSiteIntegrationOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [expirationSettingsOpen, setExpirationSettingsOpen] = useState(false);
+  const [paymentAvailabilityOpen, setPaymentAvailabilityOpen] = useState(false);
   const [offerSettingsOpen, setOfferSettingsOpen] = useState(false);
   const details = useDetailPages();
   const [requestRevision, setRequestRevision] = useState(0);
@@ -120,7 +122,7 @@ function HotelApp({ startWithLogin = false }: { startWithLogin?: boolean }) {
     : appState.status === "authenticated" && !appState.profile ? "HotelSetup"
     : details.page ? ({ client: "Client", reservation: "Reservation", room: "Room", messageTemplate: "MessageSettings" } as const)[details.page.kind]
     : profileOpen ? "HotelProfile" : inventoryOpen ? "Inventory" : offerSettingsOpen ? "OfferSettings"
-    : expirationSettingsOpen ? "ExpirationSettings" : messagesOpen ? "MessageSettings" : connectionsOpen ? "Connections" : siteIntegrationOpen ? "SiteIntegration"
+    : paymentAvailabilityOpen ? "PaymentAvailability" : expirationSettingsOpen ? "ExpirationSettings" : messagesOpen ? "MessageSettings" : connectionsOpen ? "Connections" : siteIntegrationOpen ? "SiteIntegration"
     : notificationsOpen ? "Notifications"
     : ({ requests: "Requests", clients: "Clients", settings: "Settings", support: "Support" } as const)[tab];
   useEffect(() => {
@@ -224,6 +226,7 @@ function HotelApp({ startWithLogin = false }: { startWithLogin?: boolean }) {
     setNotificationsOpen(false);
     setOfferSettingsOpen(false);
     setExpirationSettingsOpen(false);
+    setPaymentAvailabilityOpen(false);
     setTab(nextTab);
   };
 
@@ -284,6 +287,8 @@ function HotelApp({ startWithLogin = false }: { startWithLogin?: boolean }) {
                 <InventoryScreen onBack={() => setInventoryOpen(false)} />
               ) : offerSettingsOpen ? (
                 <OfferSettingsScreen demo={appState.status === "demo"} currency={profile.currency} onBack={() => setOfferSettingsOpen(false)} />
+              ) : paymentAvailabilityOpen ? (
+                <PaymentAvailabilityScreen demo={appState.status === "demo"} onBack={() => setPaymentAvailabilityOpen(false)} />
               ) : expirationSettingsOpen ? (
                 <ExpirationSettingsScreen demo={appState.status === "demo"} onBack={() => setExpirationSettingsOpen(false)} />
               ) : messagesOpen ? (
@@ -336,7 +341,7 @@ function HotelApp({ startWithLogin = false }: { startWithLogin?: boolean }) {
                   onOpenNotifications={() => setNotificationsOpen(true)}
                   onOpenOfferSettings={() => setOfferSettingsOpen(true)}
                   onOpenExpirationSettings={() => setExpirationSettingsOpen(true)}
-                  onOpenSupport={() => setTab("support")}
+                  onOpenPaymentAvailability={() => setPaymentAvailabilityOpen(true)}
                 />
               )}
             </View>

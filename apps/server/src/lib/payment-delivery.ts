@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { BANK_TRANSFER_CONFIRMATION_KIND, HOTEL_PAYMENT_NOTICE_KIND } from "../repositories/types.js";
+import { BANK_TRANSFER_CONFIRMATION_KIND, HOTEL_PAYMENT_NOTICE_KIND, PAYMENT_LINK_KIND } from "../repositories/types.js";
 import type { DeliveryRecord, DepositPayment, DepositPaymentContext, InquiryRecord, ManualPaymentRequest } from "../repositories/types.js";
 
 export function paymentLinkExpired(payment: Pick<DepositPayment, "expiresAt">, now: Date) {
@@ -22,6 +22,21 @@ export function paymentDelivery(input: Pick<DeliveryRecord, "hotelId" | "inquiry
 }
 
 
+export function paymentLinkDeliveries(
+  inquiry: Pick<InquiryRecord, "id" | "hotelId" | "guestEmail" | "guestPhone">,
+  offerId: string,
+  urlCiphertext: string,
+  deposit: Pick<DepositPayment, "amountCents" | "currency">,
+  now: Date,
+  renewed = false,
+) {
+  return paymentLinkRecipients(inquiry).map(({ channel, recipient }) => paymentDelivery({
+    hotelId: inquiry.hotelId, inquiryId: inquiry.id, offerVersionId: offerId, kind: PAYMENT_LINK_KIND, channel, recipient,
+    idempotencyKey: `payment-link:${offerId}:${channel}`,
+    payload: { urlCiphertext, amountCents: deposit.amountCents, currency: deposit.currency, ...(renewed ? { renewed: true } : {}) },
+  }, now));
+}
+
 export function manualPaymentDeliveries(
   { hotel, inquiry, payment }: DepositPaymentContext,
   { method, paymentUrlCiphertext, now }: ManualPaymentRequest,
@@ -38,6 +53,6 @@ export function manualPaymentDeliveries(
   return [notice, paymentDelivery({
     ...shared, kind: BANK_TRANSFER_CONFIRMATION_KIND, recipient: inquiry.guestEmail,
     idempotencyKey: `bank-transfer-confirmation:${payment.id}`,
-    payload: { ...deposit, paymentUrlCiphertext, ...(offerUrlCiphertext ? { offerUrlCiphertext } : {}) },
+    payload: { ...deposit, paymentUrlCiphertext: offerUrlCiphertext ?? paymentUrlCiphertext, ...(offerUrlCiphertext ? { offerUrlCiphertext } : {}) },
   }, now)];
 }

@@ -6,7 +6,7 @@ export function expirationSettingsFromStorage(settings: StoredOfferSettings = {}
 }
 
 export function offerSettingsFromStorage(settings: StoredOfferSettings) {
-  const { expirations, ...offerSettings } = settings;
+  const { expirations, paymentAvailability: _paymentAvailability, ...offerSettings } = settings;
   return offerSettingsSchema.parse({
     ...offerSettings,
     proposalDeadlineHours: expirations?.offerLinkHours ?? offerSettings.proposalDeadlineHours,

@@ -147,13 +147,17 @@ function offerEmailHtml(hotel: HotelEmailProfile & { logoUrl?: string | null | u
   const introductionHtml = customBody
     ? escapeHtml(customBody.introduction || copy.emailIntro)
     : `<strong>${escapeHtml(copy.greeting(snapshot?.guestSnapshot.name ?? ""))}</strong><br>${escapeHtml(copy.emailIntro)}`;
-  const options = (snapshot?.options ?? [undefined]).map((option) => `<div style="margin:20px 0 0;padding:16px;border:1px solid #dfe5ec;border-radius:12px;overflow-wrap:anywhere">
-    <h2 style="margin:0;font-size:20px;line-height:24px">${escapeHtml(option?.roomName ?? copy.room)}</h2>
-    <p style="margin:4px 0 8px;color:#4a4a4a;font-size:14px">${escapeHtml(option?.planName ?? "")}</p>
-    ${option ? renderBoardBadge(option.mealPlan, language) : ""}
-    ${snapshot && option && hasAlternativeStay(snapshot, option) ? `<div style="padding-top:8px">${emailStaySummary(snapshotForOption(snapshot, option), language, false)}</div>` : ""}
-    ${offerSections(option, language, { heading: "h3" })}
-  </div>`).join("");
+  const options = (snapshot?.options ?? [undefined]).map((option) => `<tr><td style="padding-top:20px">
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:separate">
+      <tr><td style="padding:20px;border:1px solid #dfe5ec;border-radius:16px;overflow-wrap:anywhere">
+        <h2 style="margin:0;font-size:20px;line-height:26px">${escapeHtml(option?.roomName ?? copy.room)}</h2>
+        ${option?.planName ? `<p style="margin:4px 0 0;color:#4a4a4a;font-size:14px;line-height:20px">${escapeHtml(option.planName)}</p>` : ""}
+        ${option ? `<div style="margin-top:12px">${renderBoardBadge(option.mealPlan, language)}</div>` : ""}
+        ${snapshot && option && hasAlternativeStay(snapshot, option) ? `<div style="padding-top:12px">${emailStaySummary(snapshotForOption(snapshot, option), language, false)}</div>` : ""}
+        ${offerSections(option, language, { email: true })}
+      </td></tr>
+    </table>
+  </td></tr>`).join("\n");
   return renderGuestEmailLayout({
     language,
     title: custom?.subject ?? copy.title(snapshot?.hotelSnapshot.name ?? hotel.name),
@@ -164,8 +168,10 @@ function offerEmailHtml(hotel: HotelEmailProfile & { logoUrl?: string | null | u
     detailsHtml: `${customBody?.details ? `        <p style="margin:0 0 24px;font-size:16px;line-height:24px">${escapeHtml(customBody.details).replaceAll("\n", "<br>")}</p>\n` : ""}        <div style="${guestEmailStyles.summary}">
           ${emailStaySummary(snapshot, language)}
         </div>
-        ${options}
-        ${custom ? "" : `<p style="margin:0;color:#4a4a4a;font-size:14px;line-height:20px">${escapeHtml(copy.emailOutro)}</p>`}`,
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
+          ${options}
+          ${custom ? "" : `<tr><td style="padding-top:24px"><p style="margin:0;color:#4a4a4a;font-size:14px;line-height:22px">${escapeHtml(copy.emailOutro)}</p></td></tr>`}
+        </table>`,
   });
 }
 

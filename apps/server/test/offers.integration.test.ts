@@ -233,27 +233,28 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
     const settings = { defaultDepositPercent: 20, proposalDeadlineHours: 48, cancellationPolicy: "Cancel up to 48 hours before arrival." };
     const editProfile = (payload: object) => app.inject({ method: "PATCH", url: "/v1/hotel", headers: context.headers, payload });
     const loadProfile = () => app.inject({ method: "GET", url: "/v1/hotel", headers: context.headers });
-    expect((await editProfile({ termsText: "Quiet hours start at 22:00." })).statusCode).toBe(200);
+    const termsText = "**Quiet hours** start at 22:00.\n- Keep noise down\n- Use the side entrance";
+    expect((await editProfile({ termsText })).statusCode).toBe(200);
     expect((await app.inject({ method: "PUT", url: "/v1/offer-settings", headers: context.headers, payload: settings })).statusCode).toBe(200);
-    expect((await loadProfile()).json().data.hotel).toMatchObject({ termsText: "Quiet hours start at 22:00.", bookingMethod: null, cancellationPolicy: settings.cancellationPolicy });
+    expect((await loadProfile()).json().data.hotel).toMatchObject({ termsText, bookingMethod: null, cancellationPolicy: settings.cancellationPolicy });
 
     const bookingMethod = "Reply to the hotel.\nMention the <proposal> number.";
     const cancellationPolicy = "Cancel up to 24 hours before arrival.";
     expect((await editProfile({ bookingMethod, cancellationPolicy })).statusCode).toBe(200);
-    expect((await loadProfile()).json().data.hotel).toMatchObject({ termsText: "Quiet hours start at 22:00.", bookingMethod, cancellationPolicy });
+    expect((await loadProfile()).json().data.hotel).toMatchObject({ termsText, bookingMethod, cancellationPolicy });
     const loadSettings = () => app.inject({ method: "GET", url: "/v1/offer-settings", headers: context.headers });
     expect((await loadSettings()).json().data.settings).toMatchObject({ ...settings, cancellationPolicy });
 
     const sent = await context.send(null);
     expect(sent.statusCode, sent.body).toBe(201);
     const token = await context.tokenFor(sent.json().data.inquiry.currentOfferId);
-    expect((await editProfile({ bookingMethod: null, cancellationPolicy: "" })).statusCode).toBe(200);
+    expect((await editProfile({ termsText: "Quiet hours start at 23:00.", bookingMethod: null, cancellationPolicy: "" })).statusCode).toBe(200);
     expect((await loadSettings()).json().data.settings).toMatchObject({ ...settings, cancellationPolicy: "" });
     const proposal = await app.inject({ method: "GET", url: `/proposal/${token}?lang=en` });
     expect(proposal.statusCode, proposal.body).toBe(200);
-    expect(proposal.body).toContain("<dt>Guest terms</dt><dd>Quiet hours start at 22:00.</dd>");
+    expect(proposal.body).toContain('<details class="guest-terms"><summary>Guest terms</summary><div class="guest-terms-content"><strong>Quiet hours</strong> start at 22:00.<ul class="guest-terms-list"><li>Keep noise down</li><li>Use the side entrance</li></ul></div></details>');
     expect(proposal.body).toContain("<dt>Booking method</dt><dd>Reply to the hotel.\nMention the &lt;proposal&gt; number.</dd>");
-    expect(proposal.body).toContain("Cancellation policy");
+    expect(proposal.body).toContain("<dt>Cancellation policies</dt>");
     expect(proposal.body).toContain(cancellationPolicy);
   });
 
@@ -600,6 +601,32 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
     expect(await worker.claimNextDelivery(due)).toMatchObject({ delivery: { id: pending!.delivery.id }, suppressReminder: true });
   });
 
+  it("enables attached payment atomically for only the accepted proposal", async () => {
+    const context = await setup();
+    const paymentSettings = "/v1/payment-availability-settings";
+    const rule = { enabled: true, roomIds: [context.roomId], checkInFrom: "2027-01-01", checkOutBy: "2027-01-31",
+      minNights: 2, maxNights: null, maxGuests: null, mealPlans: ["BB"] };
+    expect((await app.inject({ method: "PUT", url: paymentSettings, headers: context.headers, payload: rule })).statusCode).toBe(200);
+    expect((await app.inject({ url: paymentSettings, headers: context.headers })).json().data.rule).toEqual(rule);
+    expect((await app.inject({ url: "/v1/offer-settings", headers: context.headers })).statusCode).toBe(200);
+    const sent = await app.inject({ method: "POST", url: `/v1/inquiries/${context.inquiryId}/offers`, headers: { ...context.headers, "idempotency-key": randomUUID() }, payload: {
+      baseOfferId: null, offers: [
+        { roomId: context.roomId, planName: "One", totalCents: 20_000, depositPercent: 30, attachPayment: true },
+        { roomId: context.roomId, planName: "Two", totalCents: 24_000, depositPercent: 25, attachPayment: true },
+      ],
+    } });
+    expect(sent.statusCode, sent.body).toBe(201);
+    const ids = sent.json().data.inquiry.offers.map(({ proposalVersionId }: { proposalVersionId: string }) => proposalVersionId);
+    const tokens = await Promise.all(ids.map(context.tokenFor));
+    const results = await Promise.all(tokens.map((token) => app.inject({ method: "POST", url: `/v1/public/offers/${token}/accept`, payload: { option: 0 } })));
+    expect(results.map(({ statusCode }) => statusCode).sort()).toEqual([200, 410]);
+    const winner = results.findIndex(({ statusCode }) => statusCode === 200);
+    const [payment] = await core.client`select offer_version_id, amount_cents from deposit_payments where inquiry_id = ${context.inquiryId}`;
+    expect(payment).toMatchObject({ offer_version_id: ids[winner], amount_cents: 6_000 });
+    expect((await app.inject(`/proposal/${tokens[winner]}?lang=en`)).body).toContain("Pay deposit");
+    expect((await app.inject({ method: "POST", url: `/proposal/${tokens[1 - winner]}/payment/bank` })).statusCode).toBe(404);
+  });
+
   it("queues a single deposit link per channel and settles both under concurrent workers", async () => {
     const context = await setup();
     const settings = await app.inject({ method: "PUT", url: "/v1/offer-settings", headers: context.headers,
@@ -634,7 +661,7 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
     expect(closed?.sent).toBe(true);
     const [guestLink] = await core.client`select payload from deliveries where inquiry_id = ${context.inquiryId} and kind = 'payment_link' limit 1`;
     const paymentUrl = unsealPrivateValue(guestLink!.payload.urlCiphertext, env.AUTH_SECRET);
-    const bankPath = new URL(paymentUrl).pathname + "/bank";
+    const bankPath = new URL(paymentUrl).pathname + "/payment/bank";
     // A legacy offer stores its guest URL only in the original proposal delivery.
     await core.client`update offer_versions set proposal_url_ciphertext = null where id = ${offerId}`;
     const choices = await Promise.all([bankPath, bankPath].map((url) => app.inject({ method: "POST", url })));
