@@ -2,7 +2,7 @@ export type RequestStatus = "payment" | "completed" | "booked" | "attention" | "
 export type { DashboardQuery, DashboardPagination } from "@hotel/contracts";
 export type { ClientFilters, ClientFilterOptions } from "@hotel/contracts";
 export type { ManualInquiryInput, ManualInquiryResult, ManualRequestSource } from "@hotel/contracts";
-import type { ReceivedEnquiryDetails, ManualRequestSource, MessageTemplateSettings, ReservationOffer, TemplateLanguage } from "@hotel/contracts";
+import type { ReceivedEnquiryDetails, ManualRequestSource, MessageTemplateSettings, OfferReactivationDetails, ReservationOffer, TemplateLanguage } from "@hotel/contracts";
 export type { MessageTemplates } from "@hotel/contracts";
 
 export type DeliverySummary = {
@@ -55,6 +55,7 @@ export type HotelRequest = {
   nexiRequestedAt?: string | null;
   bookingFinalisedAt?: string | null;
   currentOfferId?: string | null;
+  offerReactivation?: OfferReactivationDetails | null;
   proposalLinks?: { guestUrl: string; previewUrl: string } | null;
   offers?: ReservationOffer[];
   email: DeliverySummary;

@@ -81,6 +81,7 @@ export function prefillDemoOffers(request: HotelRequest): HotelRequest {
   const offerId = `00000000-0000-4000-9000-${request.reservationNumber.padStart(12, "0")}`;
   const expiresAt = request.offerExpiresAt ?? new Date(Date.now() + OFFER_VALIDITY_MS).toISOString();
   request.currentOfferId = offerId;
+  request.offerExpiresAt = expiresAt;
   request.offers = [{ id: `${offerId}:0`, roomId: room.id, roomName: room.name, planCode: "standard", planName: "Flexible rate",
     checkIn: request.checkIn, checkOut: request.checkOut, occupancy: request.occupancy, mealPlan: request.mealPlan, currency: "EUR",
     accommodationCents: request.totalCents, totalCents: request.totalCents, extras: [], discountPercent: 0, discountCents: 0,

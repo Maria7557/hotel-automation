@@ -344,7 +344,10 @@ export interface AutomationRepository extends PaymentRepository {
   findInquiryByIdempotency(hotelId: string, idempotencyKey: string): Promise<InquiryRecord | null>;
   createInquiryBundle(input: InquiryBundleCreate): Promise<InquiryBundle>;
   replaceReservationOffers(input: ReservationOffersCreate): Promise<{ replayed: boolean } | null>;
-  revokeReservationOfferForUser(userId: string, inquiryId: string, offerId: string, now: Date): Promise<boolean>;
+  setReservationOfferAvailability(
+    userId: string, inquiryId: string, offerId: string, now: Date,
+    reactivation?: { revokedAt: string | null; keepDeadline: boolean; validityHours: number },
+  ): Promise<boolean>;
   findOfferByTokenHash(tokenHash: string): Promise<OfferRecord | null>;
   findOfferPageByTokenHash(tokenHash: string): Promise<OfferPageRecord | null>;
   acceptOfferByTokenHash(tokenHash: string, now: Date, selectedOptionIndex: number, expectedOfferId: string): Promise<OfferRecord | null>;

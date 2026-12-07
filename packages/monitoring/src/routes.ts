@@ -9,6 +9,7 @@ const routes = [
   "/v1/connections/google/oauth/start",
   "/v1/inquiries/:inquiryId/offers/preview",
   "/v1/inquiries/:inquiryId/offers/deactivate",
+  "/v1/inquiries/:inquiryId/offers/reactivate",
   "/v1/public/hotels/:publicKey/inquiries",
   "/v1/public/hotels/:publicKey/widget-preview",
   "/v1/public/hotels/:publicKey/widget.css",

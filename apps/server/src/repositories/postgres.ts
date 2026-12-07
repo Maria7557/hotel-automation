@@ -3,7 +3,7 @@ import { MailConnectionLostError, MailConnectionBusyError, mailKinds, selectMail
 import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { DashboardQuery, MealPlan, OfferSettings, OfferSettingsUpdate } from "@hotel/contracts";
-import { AUTOMATIC_SENDING_TIMEOUT_MS, offerSettingsSchema, receivedEnquiryDetailsSchema } from "@hotel/contracts";
+import { AUTOMATIC_SENDING_TIMEOUT_MS, offerSettingsSchema, proposalExpiresAt, receivedEnquiryDetailsSchema } from "@hotel/contracts";
 
 import { createMailDatabase, type Database } from "../db/client.js";
 import {
@@ -703,7 +703,10 @@ class PostgresAutomationRepository implements AutomationRepository {
     });
   }
 
-  async revokeReservationOfferForUser(userId: string, inquiryId: string, offerId: string, now: Date): Promise<boolean> {
+  async setReservationOfferAvailability(
+    userId: string, inquiryId: string, offerId: string, now: Date,
+    reactivation?: { revokedAt: string | null; keepDeadline: boolean; validityHours: number },
+  ): Promise<boolean> {
     return this.db.transaction(async (transaction) => {
       const [inquiry] = await transaction.select({
         hotelId: inquiries.hotelId, currentOfferId: inquiries.currentOfferId,
@@ -719,13 +722,30 @@ class PostgresAutomationRepository implements AutomationRepository {
         .where(and(eq(offerVersions.id, offerId), eq(offerVersions.inquiryId, inquiryId), eq(offerVersions.hotelId, inquiry.hotelId)));
       if (!offer) return false;
       if (inquiry.closedAt || inquiry.bookingFinalisedAt || offer.state === "accepted" || offer.acceptedAt) throw errors.reservationAccepted();
-      if (offer.state === "revoked" || offer.revokedAt) return true;
+      const isRevoked = offer.state === "revoked" || offer.revokedAt !== null;
+      const proposal = and(eq(offerVersions.inquiryId, inquiryId),
+        sql`coalesce(${offerVersions.proposalId}, ${offerVersions.id}) = ${offer.proposalId ?? offer.id}`);
+      if (reactivation) {
+        if (!isRevoked && offer.state === "active") return true;
+        if (!isRevoked || (offer.revokedAt?.toISOString() ?? null) !== reactivation.revokedAt) throw errors.offersChanged();
+        const keepDeadline = offer.expiresAt > now;
+        if (keepDeadline !== reactivation.keepDeadline) throw errors.offerReactivationDeadlineChanged();
+        const expiresAt = keepDeadline ? offer.expiresAt : proposalExpiresAt(now, reactivation.validityHours);
+        await transaction.update(offerVersions).set({ state: "expired", revokedAt: null })
+          .where(and(proposal, ne(offerVersions.id, offerId)));
+        await transaction.update(offerVersions).set({
+          state: "active", revokedAt: null, expiresAt,
+          snapshot: { ...offer.snapshot, proposalValidityHours: reactivation.validityHours },
+        }).where(eq(offerVersions.id, offerId));
+        await transaction.update(inquiries).set({ updatedAt: now }).where(eq(inquiries.id, inquiryId));
+        return true;
+      }
+      if (isRevoked) return true;
       if (offer.state !== "active" || offer.expiresAt <= now) throw errors.offerExpired();
 
-      // Revoke every revision behind the shared link so it stays closed after a new offer is sent.
+      // Revoke every revision behind the shared link, including links issued before an edit.
       const revoked = await transaction.update(offerVersions).set({ state: "revoked", revokedAt: now })
-        .where(and(eq(offerVersions.inquiryId, inquiryId),
-          sql`coalesce(${offerVersions.proposalId}, ${offerVersions.id}) = ${offer.proposalId ?? offer.id}`))
+        .where(proposal)
         .returning({ id: offerVersions.id });
       await transaction.update(deliveries).set({ state: "cancelled", updatedAt: now })
         .where(and(eq(deliveries.inquiryId, inquiryId), eq(deliveries.kind, "offer"),
@@ -1906,9 +1926,10 @@ class PostgresDeliveryWorkerRepository implements DeliveryWorkerRepository {
         : [];
       // Check after taking the reservation lock so revocation and retries can't leave a queued send behind.
       const [retryOffer] = retryOfferId
-        ? await transaction.select({ state: offerVersions.state }).from(offerVersions).where(eq(offerVersions.id, retryOfferId))
+        ? await transaction.select({ state: offerVersions.state, revokedAt: offerVersions.revokedAt }).from(offerVersions).where(eq(offerVersions.id, retryOfferId))
         : [];
-      const state = input.state === "scheduled" && (inquiry?.closedAt || retryOffer?.state === "revoked") ? "cancelled" : input.state;
+      const state = input.state === "scheduled" && ((linkInquiryId && inquiry?.closedAt) || retryOffer?.state === "revoked" || retryOffer?.revokedAt)
+        ? "cancelled" : input.state;
       const rows = await transaction.update(deliveries)
         .set({
           state,

@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { AUTOMATIC_SENDING_TIMEOUT_MS, AUTOMATIC_SENDING_TIMEOUT_REASON, receivedEnquiryDetailsSchema, enquiryNeedsReview, guestEmailLanguageFor, type ReceivedEnquiryDetails, type TemplateLanguage } from "@hotel/contracts";
-import { DEFAULT_GUEST_LANGUAGE, manualRequestSourceSchema, mealPlanSchema, occupancySchema, offerSettingsSchema, offerExtraLineSchema, offerNightSchema, proposalExpiresAt, type DashboardQuery, type InquiryFormInput, type ManualInquiryInput, type MealPlan, type OfferEditorData, type OfferSettings, type OfferSettingsUpdate, type ReservationOffer, type SendReservationOffersInput } from "@hotel/contracts";
+import { DEFAULT_GUEST_LANGUAGE, DEFAULT_PROPOSAL_DEADLINE_HOURS, manualRequestSourceSchema, mealPlanSchema, occupancySchema, offerSettingsSchema, offerExtraLineSchema, offerNightSchema, proposalExpiresAt, type DashboardQuery, type InquiryFormInput, type ManualInquiryInput, type MealPlan, type OfferEditorData, type OfferSettings, type OfferSettingsUpdate, type ReactivateReservationOfferInput, type ReservationOffer, type SendReservationOffersInput } from "@hotel/contracts";
 import { z } from "zod";
 
 import { buildOfferDraft } from "@hotel/domain";
@@ -176,7 +176,7 @@ export class AutomationService {
       state: "active" as const,
       publicTokenHash: tokenHash,
       proposalUrlCiphertext,
-      snapshot: JSON.parse(JSON.stringify({ schemaVersion: 2, ...result.draft })) as Record<string, unknown>,
+      snapshot: JSON.parse(JSON.stringify({ schemaVersion: 2, ...result.draft, proposalValidityHours: result.proposalDeadlineHours })) as Record<string, unknown>,
       expiresAt,
       acceptedAt: null,
       selectedOptionIndex: null,
@@ -325,7 +325,7 @@ export class AutomationService {
       id: offerId, hotelId: facts.hotel.id, inquiryId, state: "active" as const,
       publicTokenHash: hashPublicToken(rawToken),
       proposalUrlCiphertext,
-      snapshot: { schemaVersion: 2, ...draft },
+      snapshot: { schemaVersion: 2, ...draft, proposalValidityHours: !sendNotifications && base ? offerValidityHours(base, facts.offers) : proposalDeadlineHours },
       expiresAt: !sendNotifications && base ? base.expiresAt : proposalExpiresAt(now, proposalDeadlineHours),
       acceptedAt: null, selectedOptionIndex: null, revokedAt: null,
     };
@@ -347,7 +347,20 @@ export class AutomationService {
   }
 
   async deactivateReservationOffer(userId: string, inquiryId: string, offerId: string) {
-    if (!await this.repository.revokeReservationOfferForUser(userId, inquiryId, offerId, new Date())) throw errors.inquiryNotFound();
+    const updated = await this.repository.setReservationOfferAvailability(userId, inquiryId, offerId, new Date());
+    if (!updated) throw errors.inquiryNotFound();
+    return { inquiry: await this.request(userId, inquiryId) };
+  }
+
+  async reactivateReservationOffer(userId: string, inquiryId: string, { offerId, revokedAt, keepDeadline }: ReactivateReservationOfferInput) {
+    const facts = await this.repository.dashboardFactsForUser(userId, [inquiryId]);
+    if (!facts?.inquiries.some(({ id }) => id === inquiryId)) throw errors.inquiryNotFound();
+    const offer = facts.offers.find(({ id }) => id === offerId);
+    if (!offer) throw errors.offersChanged();
+    const updated = await this.repository.setReservationOfferAvailability(userId, inquiryId, offerId, new Date(), {
+      revokedAt, keepDeadline, validityHours: offerValidityHours(offer, facts.offers),
+    });
+    if (!updated) throw errors.inquiryNotFound();
     return { inquiry: await this.request(userId, inquiryId) };
   }
 
@@ -488,7 +501,10 @@ export class AutomationService {
     const [inquiry] = this.requestSummaries(facts);
     if (!inquiry) throw errors.inquiryNotFound();
     const offer = facts.offers.find(({ id }) => id === inquiry.currentOfferId);
-    const sealedUrl = offer && offer.state !== "revoked" && !offer.revokedAt && recoverProposalUrl(offer, facts.deliveries);
+    const reactivation = offer && (offer.state === "revoked" || offer.revokedAt)
+      ? { revokedAt: offer.revokedAt?.toISOString() ?? null, validityHours: offerValidityHours(offer, facts.offers) }
+      : null;
+    const sealedUrl = offer && !reactivation && recoverProposalUrl(offer, facts.deliveries);
     let proposalLinks = null;
     if (sealedUrl) {
       try {
@@ -500,7 +516,7 @@ export class AutomationService {
         // The reservation is still available if its stored link cannot be recovered.
       }
     }
-    return { ...inquiry, proposalLinks };
+    return { ...inquiry, proposalLinks, offerReactivation: reactivation };
   }
 
   async offerShareMessage(userId: string, inquiryId: string, channel: "email" | "whatsapp", requestedLanguage?: "en" | "it") {
@@ -747,6 +763,15 @@ export class AutomationService {
 }
 
 const offerNightsSchema = z.array(offerNightSchema);
+
+function offerValidityHours(offer: OfferRecord, revisions: OfferRecord[]): number {
+  const savedHours = offer.snapshot.proposalValidityHours;
+  if (typeof savedHours === "number" && Number.isSafeInteger(savedHours) && savedHours > 0) return savedHours;
+  // Older saves retained the expiration and linked to the revision that set it.
+  const deadlineSource = revisions.find(({ id }) => id === offer.deliveryVersionId) ?? offer;
+  const hours = Math.round((offer.expiresAt.getTime() - deadlineSource.createdAt.getTime()) / 3_600_000);
+  return hours > 0 ? hours : DEFAULT_PROPOSAL_DEADLINE_HOURS;
+}
 
 function hotelOfferTerms({ termsText, bookingMethod }: HotelProfile) {
   return {
