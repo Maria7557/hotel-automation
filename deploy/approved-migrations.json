@@ -35,6 +35,11 @@
       "created_at": 1796675117663,
       "sha256": "7999873804098e5a98d220b9dac7d27e01625f6380ca0c88ba59ba1eb405013d",
       "kind": "additive"
+    },
+    "0023_deposit_payment_table_access": {
+      "created_at": 1796678317584,
+      "sha256": "453dae3231e892739938429aa456fa8a7955567e7be93249ae5000ff7e827c3b",
+      "kind": "additive"
     }
   }
 }
