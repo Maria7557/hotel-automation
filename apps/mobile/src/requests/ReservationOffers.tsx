@@ -344,7 +344,7 @@ function DraftOffer({ draft, index, request, demo, data, expanded, removable, bu
           signalPlacement="DraftOffer.toggleExtras"
           accessibilityRole="button"
           accessibilityLabel={extrasLabel}
-          accessibilityState={{ expanded: extrasExpanded, disabled: busy }}
+          aria-expanded={extrasExpanded}
           disabled={busy}
           onPress={() => setExtrasExpanded((current) => !current)}
           style={styles.extrasToggle}
@@ -365,7 +365,7 @@ function DraftOffer({ draft, index, request, demo, data, expanded, removable, bu
               value={draft.extraIds.includes(extra.id)}
               disabled={busy}
               onValueChange={(selected) => onChange({ extraIds: selected ? [...draft.extraIds, extra.id] : draft.extraIds.filter((id) => id !== extra.id) })}
-              trackColor={{ true: theme.colors.action }}
+              trackColor={{ false: theme.colors.borderStrong, true: theme.colors.action }}
             />
           </View>)}
         </View> : null}
