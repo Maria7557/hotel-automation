@@ -7,6 +7,7 @@ import { offerSnapshot } from "./fixtures.js";
 
 const hotel = {
   name: "Current Hotel", address: "Via Roma 30", phone: "0039 (06) 1234567",
+  description: "A quiet stay near <the coast>.",
   email: "hello+stay@hotel.example", website: "https://hotel.example", logoUrl: "https://hotel.example/current-logo.png",
 };
 const context = { hotel, locale: "it", publicOfferUrl: "https://offers.example/proposal/token" };
@@ -110,11 +111,12 @@ describe("proposal structure and shared hotel footer", () => {
     expect(html).toContain(footer);
     expect(html.match(/<footer\b/g)).toHaveLength(1);
     expect(footer).toContain('<h2 class="hotel-contact-name"><a class="hotel-website-link" href="https://hotel.example/" rel="noreferrer">Current Hotel</a></h2>');
-    expect(footer).toMatch(/<a class="hotel-contact-action" href="tel:\+39061234567">.*?Chiama<\/span><\/a>/);
-    expect(footer).toMatch(/<a class="hotel-contact-action" href="https:\/\/wa\.me\/39061234567"[^>]*>.*?WhatsApp<\/span><\/a>/);
+    expect(footer).toMatch(/<a class="hotel-contact-action" href="tel:\+39061234567"><svg class="hotel-call-icon".*?<span>Chiama 0039 \(06\) 1234567<\/span><\/a>/);
+    expect(footer).toMatch(/<a class="hotel-contact-action" href="https:\/\/wa\.me\/39061234567"[^>]*><svg class="hotel-whatsapp-icon".*?WhatsApp<\/span><\/a>/);
     expect(footer).toContain('href="mailto:hello%2Bstay@hotel.example"');
-    expect(footer).toContain(`<a href="tel:+39061234567">${hotel.phone}</a>`);
-    expect(footer).toContain(`>${hotel.website}</a>`);
+    expect(footer).toContain('</h2><p class="hotel-contact-description">A quiet stay near &lt;the coast&gt;.</p><div class="hotel-contact-rows"><div class="hotel-contact-row">Via Roma 30</div><div class="hotel-contact-row">Email:');
+    expect(footer.match(/href="tel:/g)).toHaveLength(1);
+    expect(footer).not.toContain(`>${hotel.website}</a>`);
   });
 
   it("keeps the hotel name visible when the current profile has no safe website or logo", () => {

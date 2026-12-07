@@ -180,23 +180,19 @@ a.guest-page-brand:hover .guest-page-name{text-decoration:underline;text-underli
   margin:24px 0 0;padding:16px 0 0;border-top:1px solid var(--line,#dfe5ec);color:var(--muted,#445471);
   font-size:14px;line-height:1.5;overflow-wrap:anywhere;
 }
-.hotel-contact-content{display:flex;flex-wrap:wrap;align-items:center;gap:14px 20px}
-.hotel-contact-details{flex:1 1 17rem;min-width:0}
 .hotel-contact-name{margin:0;color:var(--text,#17233b);font-size:14px;line-height:1.5;font-weight:700}
-.hotel-contact-rows{display:grid;gap:3px;margin-top:4px}
-.hotel-contact-row{display:flex;align-items:baseline;gap:8px}
-.hotel-contact-row>[aria-hidden]{flex:0 0 18px;text-align:center}
+.hotel-contact-description{max-width:60ch;margin:4px 0 0;white-space:pre-line}
+.hotel-contact-rows{display:grid;gap:3px;margin-top:8px}
 .hotel-contact-row a{color:#1758ad;text-underline-offset:2px}
-.hotel-website-link{color:inherit;text-decoration:underline;text-decoration-color:#aebdd4;text-underline-offset:3px}
-.hotel-website-link:hover{color:#1758ad;text-decoration-color:currentColor}
-.hotel-contact-actions{display:flex;flex-wrap:wrap;gap:8px;min-width:0}
+.hotel-website-link{color:inherit;text-decoration:none;text-underline-offset:3px}
+.hotel-website-link:hover{color:#1758ad;text-decoration:underline}
+.hotel-contact-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
 .hotel-contact-action{
-  display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;
-  padding:8px 12px;border:1px solid var(--line,#dfe5ec);border-radius:10px;
-  color:var(--text,#17233b);text-decoration:none;font-weight:600;
+  display:inline-flex;align-items:center;gap:6px;min-height:36px;
+  padding:5px 9px;border:1px solid #d5d9de;border-radius:8px;
+  color:var(--text,#17233b);text-decoration:none;font-size:13px;font-weight:600;
 }
-.hotel-contact-action>[aria-hidden]{flex:none}
-@media(max-width:539px){.hotel-contact-actions{flex:1 1 100%}.hotel-contact-action{flex:1 1 100px}}
+.hotel-contact-action>svg{display:block;flex:none}
 .hotel-contact-action:hover{border-color:#aebdd4;background:var(--primary-tint,#edf3fc)}
 .hotel-contact-footer a:focus-visible,.hotel-website-link:focus-visible{outline:2px solid #1758ad;outline-offset:3px}
 
@@ -406,7 +402,7 @@ a.guest-page-brand:hover .guest-page-name{text-decoration:underline;text-underli
         </div>
       </article><div class="offer-actions"><button type="submit">Accetta la proposta</button></div></form>
   <p class="proposal-expiry">Scadenza della proposta <time datetime="2027-01-08T23:30:00.000Z">9 gennaio 2027 alle ore 00:30 CET</time></p>
-  <footer class="hotel-contact-footer"><div class="hotel-contact-content"><div class="hotel-contact-details"><h2 class="hotel-contact-name">Hotel Sole</h2></div></div></footer>
+  <footer class="hotel-contact-footer"><h2 class="hotel-contact-name">Hotel Sole</h2><p class="hotel-contact-description">Ospitalità nel cuore di Roma.</p></footer>
 </main></body>
 </html>"
 `;

@@ -191,6 +191,7 @@ export function renderPublicOfferPage(snapshot: OfferSnapshot, context: PageRend
   const hotel = {
     name: snapshot.hotelSnapshot.name,
     website: snapshot.hotelSnapshot.websiteUrl ?? null,
+    ...(snapshot.hotelSnapshot.description === undefined ? {} : { description: snapshot.hotelSnapshot.description }),
     ...context.hotel,
     logoUrl: context.hotel?.logoUrl === undefined ? snapshot.hotelSnapshot.logoUrl : context.hotel.logoUrl,
   };
