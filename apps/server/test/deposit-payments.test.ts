@@ -157,6 +157,11 @@ describe("deposit payment links", () => {
     expect(guestPage.body).toContain('<html lang="fr">');
     expect(guestPage.body).toContain("Virement bancaire");
     expect(guestPage.body).toContain("Nexi");
+    const paymentForms = guestPage.body.match(/<form\b[^>]*>[\s\S]*?<\/form>/g);
+    for (const method of ["paypal", "bank", "nexi"]) {
+      const form = paymentForms?.find((html) => html.includes(`action="${path}/payment/${method}?lang=fr"`));
+      expect(form).toContain(`<svg class="payment-logo-${method}"`);
+    }
     expect(guestPage.body).toContain("72,00");
     expect(guestPage.body).toContain('<a class="guest-page-brand" href="https://hotel.example/stay"');
     expect(guestPage.body).toContain('<img class="guest-page-logo" src="https://hotel.example/logo.png"');

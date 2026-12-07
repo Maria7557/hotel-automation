@@ -5,6 +5,7 @@ import { guestPaymentCopy } from "./guest-payment-copy.js";
 import { expiredPaymentNotice } from "./guest-reminder.js";
 import { guestPageFooterStyles, renderHotelEmailFooter } from "./hotel-email-footer.js";
 import { paymentLinkSubjects } from "./payment-link-email.js";
+import { paymentMethodLogos } from "./payment-method-logos.js";
 import { escapeHtml, requireAcceptActionPath } from "./security.js";
 
 export type OfferPaymentControls = {
@@ -28,7 +29,8 @@ export const offerPaymentStyles = `
 .payment-toggle:focus-visible{outline:2px solid #1758ad;outline-offset:3px}
 .payment-methods form{margin:0 0 12px}
 .payment-methods form p{font-size:14px;color:#445471;margin:6px 0 14px}
-.payment-methods button{width:100%;border:1px solid #aebdd4;min-height:44px;border-radius:10px;background:#fff;color:#17233b;font:inherit;font-weight:650;cursor:pointer}
+.payment-methods button{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:8px 14px;min-height:44px;border:1px solid #aebdd4;border-radius:10px;background:#fff;color:#17233b;font:inherit;font-weight:650;text-align:start;cursor:pointer}
+.payment-methods button svg{display:block;flex:none}
 .payment-methods button:disabled{background:#f0f3f8;color:#48576f;border-color:#dfe3eb;cursor:default}
 .payment-notice{margin:0;padding:12px 16px;border-radius:10px;font-weight:600;background:#edf3fc}
 .payment-notice + form{margin-top:12px}
@@ -40,8 +42,11 @@ function renderPaymentMethods(input: OfferPaymentControls, language: TemplateLan
   const path = requireAcceptActionPath(input.actionPath);
   const copy = guestPaymentCopy(language);
   const languageQuery = requestedLanguage ? `?${new URLSearchParams({ lang: requestedLanguage })}` : "";
-  const method = (key: string, label: string, disabled: boolean, detail?: string) =>
-    `<form method="post" action="${escapeHtml(`${path}/${key}${languageQuery}`)}"><button type="submit"${disabled ? " disabled" : ""}>${escapeHtml(label)}</button>${detail ? `<p>${escapeHtml(detail)}</p>` : ""}</form>`;
+  const method = (key: keyof typeof paymentMethodLogos, label: string, disabled: boolean, detail?: string) =>
+    `<form method="post" action="${escapeHtml(`${path}/${key}${languageQuery}`)}">
+      <button type="submit"${disabled ? " disabled" : ""}><span>${escapeHtml(label)}</span>${paymentMethodLogos[key]}</button>
+      ${detail ? `<p>${escapeHtml(detail)}</p>` : ""}
+    </form>`;
   if (paid) return `<p class="payment-notice paid" role="status">${escapeHtml(copy.paid)}</p>`;
   if (expired) return `<p class="payment-notice" role="status">${escapeHtml(expiredPaymentNotice(language))}</p>`;
   return `<div class="payment-methods">
