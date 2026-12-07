@@ -752,8 +752,9 @@ describe("public intake and proposal automation", () => {
       offerSummary: { roomName: "Camera Deluxe", totalCents: 20_000 }, workflowState: "new",
     });
     const summaries = await app.inject({ method: "POST", url: "/v1/inquiries/summaries", headers: auth(owner.token), payload: { inquiryIds: [id, id] } });
-    const { proposalLinks, ...summary } = detail.json().data.inquiry;
+    const { proposalLinks, offerReactivation, ...summary } = detail.json().data.inquiry;
     expect(proposalLinks?.previewUrl).toBe(`${proposalLinks?.guestUrl}/preview`);
+    expect(offerReactivation).toBeNull();
     expect(summaries.json().data.inquiries).toEqual([summary]);
     expect((await app.inject({ method: "GET", url: `/v1/inquiries/${id}`, headers: auth(other.token) })).statusCode).toBe(404);
     expect((await app.inject({ method: "POST", url: "/v1/inquiries/summaries", headers: auth(other.token), payload: { inquiryIds: [id] } })).json().data.inquiries).toEqual([]);
