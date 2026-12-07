@@ -13,6 +13,13 @@ export function proposalExpiresAt(createdAt: Date, deadlineHours: number): Date 
 
 export const reservationOfferStatusSchema = z.enum(["available", "expired", "accepted", "revoked"]);
 export type ReservationOfferStatus = z.infer<typeof reservationOfferStatusSchema>;
+export type OfferReactivationDetails = { validityHours: number; revokedAt: string | null };
+export const reactivateReservationOfferSchema = z.object({
+  offerId: z.uuid(),
+  revokedAt: z.iso.datetime({ offset: true }).nullable(),
+  keepDeadline: z.boolean(),
+});
+export type ReactivateReservationOfferInput = z.infer<typeof reactivateReservationOfferSchema>;
 export const cancellationPolicySchema = z.string().trim().max(4_000);
 
 export const reservationOfferInputSchema = z.object({

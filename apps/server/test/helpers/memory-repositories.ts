@@ -2,7 +2,7 @@ import { isMailConnection, selectMailConnection } from "../../src/repositories/m
 import { randomUUID } from "node:crypto";
 import { dashboardIncludesRequest } from "@hotel/contracts";
 import { offerSettingsSchema, type DashboardQuery, type OfferSettings, type OfferSettingsUpdate } from "@hotel/contracts";
-import { AUTOMATIC_SENDING_TIMEOUT_MS } from "@hotel/contracts";
+import { AUTOMATIC_SENDING_TIMEOUT_MS, proposalExpiresAt } from "@hotel/contracts";
 import { BANK_TRANSFER_CONFIRMATION_KIND, CONFIRMATION_SUPPRESSED_BY_PROPOSAL_STATES, HOTEL_PAYMENT_NOTICE_KIND, INQUIRY_CONFIRMATION_KIND, PAYMENT_LINK_KIND, PENDING_PROPOSAL_DELIVERY_STATES } from "../../src/repositories/types.js";
 
 import type {
@@ -391,7 +391,10 @@ class MemoryAutomationRepository implements AutomationRepository {
     return { replayed: false };
   }
 
-  async revokeReservationOfferForUser(userId: string, inquiryId: string, offerId: string, now: Date): Promise<boolean> {
+  async setReservationOfferAvailability(
+    userId: string, inquiryId: string, offerId: string, now: Date,
+    reactivation?: { revokedAt: string | null; keepDeadline: boolean; validityHours: number },
+  ): Promise<boolean> {
     const hotel = await this.hotels.findForUser(userId);
     const inquiry = this.inquiries.get(inquiryId);
     if (!hotel || !inquiry || inquiry.hotelId !== hotel.id) return false;
@@ -399,15 +402,26 @@ class MemoryAutomationRepository implements AutomationRepository {
     const offer = this.offers.get(offerId);
     if (!offer) return false;
     if (inquiry.closedAt || inquiry.bookingFinalisedAt || offer.state === "accepted" || offer.acceptedAt) throw errors.reservationAccepted();
-    if (offer.state === "revoked" || offer.revokedAt) return true;
-    if (offer.state !== "active" || offer.expiresAt <= now) throw errors.offerExpired();
-    const revoked = new Set<string>();
-    for (const revision of this.offers.values()) {
-      if (revision.inquiryId === inquiryId && (revision.proposalId ?? revision.id) === (offer.proposalId ?? offer.id)) {
-        this.offers.set(revision.id, { ...revision, state: "revoked", revokedAt: now });
-        revoked.add(revision.id);
-      }
+    const revisions = [...this.offers.values()].filter((revision) =>
+      revision.inquiryId === inquiryId && (revision.proposalId ?? revision.id) === (offer.proposalId ?? offer.id));
+    const isRevoked = offer.state === "revoked" || offer.revokedAt !== null;
+    if (reactivation) {
+      if (!isRevoked && offer.state === "active") return true;
+      if (!isRevoked || (offer.revokedAt?.toISOString() ?? null) !== reactivation.revokedAt) throw errors.offersChanged();
+      const keepDeadline = offer.expiresAt > now;
+      if (keepDeadline !== reactivation.keepDeadline) throw errors.offerReactivationDeadlineChanged();
+      for (const revision of revisions) this.offers.set(revision.id, { ...revision, state: "expired", revokedAt: null });
+      this.offers.set(offer.id, { ...offer, state: "active", revokedAt: null,
+        expiresAt: keepDeadline ? offer.expiresAt : proposalExpiresAt(now, reactivation.validityHours),
+        snapshot: { ...offer.snapshot, proposalValidityHours: reactivation.validityHours },
+      });
+      this.inquiries.set(inquiryId, { ...inquiry, updatedAt: now });
+      return true;
     }
+    if (isRevoked) return true;
+    if (offer.state !== "active" || offer.expiresAt <= now) throw errors.offerExpired();
+    const revoked = new Set(revisions.map(({ id }) => id));
+    for (const revision of revisions) this.offers.set(revision.id, { ...revision, state: "revoked", revokedAt: now });
     for (const delivery of this.deliveries.values()) {
       if (delivery.inquiryId === inquiryId && delivery.kind === "offer" && delivery.state === "scheduled"
         && delivery.offerVersionId && revoked.has(delivery.offerVersionId)) {

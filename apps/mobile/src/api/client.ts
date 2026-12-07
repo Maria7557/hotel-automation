@@ -7,7 +7,7 @@ import { monitor } from "../monitoring";
 import { identifyMonitoringUser, identifyMonitoringHotel, clearMonitoringUser, monitoringIdentity as captureMonitoringIdentity } from "../monitoring/identity";
 import { locale as uiLocale, getLanguage, t } from "../i18n";
 import { hasAcceptedOffer, requestLabel } from "../requests/status";
-import { AUTOMATIC_SENDING_TIMEOUT_MS, AUTOMATIC_SENDING_TIMEOUT_REASON, guestEmailLanguageFor, type TemplateLanguage } from "@hotel/contracts";
+import { AUTOMATIC_SENDING_TIMEOUT_MS, AUTOMATIC_SENDING_TIMEOUT_REASON, DEFAULT_PROPOSAL_DEADLINE_HOURS, guestEmailLanguageFor, proposalExpiresAt, type ReactivateReservationOfferInput, type TemplateLanguage } from "@hotel/contracts";
 import { DASHBOARD_PAGE_SIZE, dashboardQuerySchema, dashboardIncludesRequest, type DashboardQuery, type InquiryFormInput, type OfferEditorData, type OfferQuote, type OfferSettings, type ReservationOffer, type SendReservationOffersInput } from "@hotel/contracts";
 import { demoOfferEditor, findDemoRoom, getDemoOfferSettings, newDemoProposalExpiry, prefillDemoOffers, quoteDemoOffer, saveDemoOfferSettings } from "./demo-offers";
 import { demoOfferSnapshot } from "@hotel/templates";
@@ -114,6 +114,7 @@ type ApiDashboard = {
     offerSummary: { roomName: string; totalCents: number; currency: string } | null;
     currentOfferId?: string | null;
     proposalLinks?: HotelRequest["proposalLinks"];
+    offerReactivation?: HotelRequest["offerReactivation"];
     offers?: ReservationOffer[];
     channelStates: { email: ApiDeliveryState | null; whatsapp: ApiDeliveryState | null };
     channelDetails: {
@@ -138,6 +139,8 @@ export class ApiError extends Error {
     this.name = "ApiError";
   }
 }
+
+const demoOfferValidityHours = new Map<string, number>();
 
 function requireApiUrl(): string {
   if (!apiUrl) {
@@ -884,7 +887,8 @@ return {
           offerSentAt: null, processingDeadlineAt: new Date(Date.now() + AUTOMATIC_SENDING_TIMEOUT_MS).toISOString() });
       }
       Object.assign(request, { currentOfferId, offers, locale: input.language ?? request.locale, offerExpiresAt: expiresAt, roomLabel: first.roomName,
-        totalCents: first.totalCents, totalLabel: new Intl.NumberFormat(uiLocale(), { style: "currency", currency: first.currency }).format(first.totalCents / 100) });
+        offerReactivation: null, totalCents: first.totalCents, totalLabel: new Intl.NumberFormat(uiLocale(), { style: "currency", currency: first.currency }).format(first.totalCents / 100) });
+      if (sendNotifications) demoOfferValidityHours.set(id, getDemoOfferSettings().proposalDeadlineHours);
       return { ...request };
     }
     const token = await requireToken();
@@ -904,6 +908,7 @@ return {
         throw new ApiError("OFFER_EXPIRED", "This offer has expired.");
       }
       request.offers = offers.map((offer) => ({ ...offer, status: "revoked" }));
+      request.offerReactivation = { revokedAt: new Date().toISOString(), validityHours: demoOfferValidityHours.get(id) ?? DEFAULT_PROPOSAL_DEADLINE_HOURS };
       request.proposalLinks = null;
       request.processingDeadlineAt = null;
       request.status = "attention";
@@ -918,6 +923,40 @@ return {
     const response = await apiRequest<{ data: { inquiry: ApiDashboard["inquiries"][number] } }>(
       `/v1/inquiries/${encodeURIComponent(id)}/offers/deactivate`,
       { method: "POST", body: JSON.stringify({ offerId }) },
+      token,
+    );
+    return mapRequest(response.data.inquiry);
+  },
+  async reactivateReservationOffer(id: string, input: ReactivateReservationOfferInput, options: { demo?: boolean } = {}): Promise<HotelRequest> {
+    if (options.demo) {
+      const request = await this.getRequest(id, options);
+      if (request.currentOfferId !== input.offerId || !request.offerExpiresAt) {
+        throw new ApiError("OFFERS_CHANGED", "These offers have changed. Refresh the reservation before editing.");
+      }
+      if (hasAcceptedOffer(request)) throw new ApiError("RESERVATION_ACCEPTED", "An offer has already been accepted for this reservation.");
+      const reactivation = request.offerReactivation;
+      if (!reactivation) return request;
+      if (reactivation.revokedAt !== input.revokedAt) throw new ApiError("OFFERS_CHANGED", "These offers have changed. Refresh the reservation before editing.");
+      const now = new Date();
+      const keepDeadline = Date.parse(request.offerExpiresAt) > now.getTime();
+      if (keepDeadline !== input.keepDeadline) {
+        throw new ApiError("OFFER_DEADLINE_CHANGED", "The offer deadline changed. Reopen this dialog to review the new deadline.");
+      }
+      const expiresAt = keepDeadline ? request.offerExpiresAt : proposalExpiresAt(now, reactivation.validityHours).toISOString();
+      request.offers = (request.offers ?? []).map((offer) => ({ ...offer, status: "available", expiresAt }));
+      request.offerExpiresAt = expiresAt;
+      request.offerReactivation = null;
+      if (request.email.status === "sent" || request.whatsapp.status === "sent") {
+        request.status = "waiting";
+        request.statusLabel = requestLabel("waiting");
+        delete request.nextAction;
+      }
+      return { ...request };
+    }
+    const token = await requireToken();
+    const response = await apiRequest<{ data: { inquiry: ApiDashboard["inquiries"][number] } }>(
+      `/v1/inquiries/${encodeURIComponent(id)}/offers/reactivate`,
+      { method: "POST", body: JSON.stringify(input) },
       token,
     );
     return mapRequest(response.data.inquiry);
@@ -1078,6 +1117,7 @@ function mapRequest(inquiry: ApiDashboard["inquiries"][number]): HotelRequest {
     bookingFinalisedAt: inquiry.bookingFinalisedAt ?? null,
     currentOfferId: inquiry.currentOfferId ?? null,
     proposalLinks: inquiry.proposalLinks ?? null,
+    offerReactivation: inquiry.offerReactivation ?? null,
     offers: inquiry.offers ?? [],
     stayLabel: `${inquiry.checkIn} — ${inquiry.checkOut} · ${countLabel(nights, "night", "nights")}`,
     guestLabel: `${adults}${children ? ` · ${countLabel(children, "child", "children")}` : ""}`,

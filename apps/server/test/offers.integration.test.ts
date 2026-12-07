@@ -60,6 +60,79 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
       headers: { ...context.headers, "idempotency-key": key }, payload: { offerId, channel: "email", language: "en", ...overrides } });
   }
 
+  it("deactivates the shared guest link and reactivates it with the original deadline or validity period", async () => {
+    const context = await setup();
+    const settings = (proposalDeadlineHours: number) => app.inject({
+      method: "PUT", url: "/v1/offer-settings", headers: context.headers, payload: { proposalDeadlineHours },
+    });
+    expect((await settings(48)).statusCode).toBe(200);
+    const sent = await context.send(null);
+    expect(sent.statusCode, sent.body).toBe(201);
+    const first = sent.json().data.inquiry;
+    const saved = await context.send(first.currentOfferId, randomUUID(), { sendNotifications: false });
+    expect(saved.statusCode, saved.body).toBe(201);
+    const current = saved.json().data.inquiry;
+    const guestPath = new URL(first.proposalLinks.guestUrl).pathname;
+    const publicPath = `/v1/public/offers/${guestPath.split("/").at(-1)}`;
+    const change = (action: "deactivate" | "reactivate", payload: object, headers = context.headers) =>
+      app.inject({ method: "POST", url: `/v1/inquiries/${context.inquiryId}/offers/${action}`, headers, payload });
+    const offerId = current.currentOfferId;
+    const otherHotel = await setup();
+    expect((await change("deactivate", { offerId }, otherHotel.headers)).statusCode).toBe(404);
+    expect((await change("deactivate", { offerId: first.currentOfferId })).statusCode).toBe(409);
+
+    const worker = createPostgresRepositories(core.db).deliveryWorker;
+    const inFlight = await worker.claimNextDelivery(new Date());
+    expect(inFlight?.delivery.offerVersionId).toBe(first.currentOfferId);
+    const deactivated = await change("deactivate", { offerId });
+    expect(deactivated.statusCode, deactivated.body).toBe(200);
+    const inactive = deactivated.json().data.inquiry;
+    expect(inactive).toMatchObject({
+      currentOfferId: offerId, offerExpiresAt: first.offerExpiresAt, proposalLinks: null,
+      offerReactivation: { validityHours: 48 }, workflowState: "needs_attention",
+    });
+    expect(inactive.offers.map(({ status }: { status: string }) => status)).toEqual(Array(6).fill("revoked"));
+    expect((await change("deactivate", { offerId })).json().data.inquiry.offerReactivation).toEqual(inactive.offerReactivation);
+    const now = new Date();
+    expect(await worker.settleClaimedDelivery({ deliveryId: inFlight!.delivery.id, state: "scheduled", attemptCount: 1,
+      nextAttemptAt: now, providerMessageId: null, lastErrorCode: null, lastErrorMessage: null, processedAt: null, now })).toBe(true);
+    const deliveries = await core.client`select state from deliveries where inquiry_id = ${context.inquiryId} and kind = 'offer'`;
+    expect(deliveries.map(({ state }) => state)).toEqual(["cancelled", "cancelled"]);
+    expect((await app.inject({ url: `${guestPath}?lang=en` })).body).toContain("This proposal is no longer available.");
+    expect((await app.inject({ url: publicPath })).json().error.code).toBe("OFFER_REVOKED");
+    const blocked = await app.inject({ method: "POST", url: `${publicPath}/accept`, payload: { option: 0, offerId } });
+    expect(blocked.statusCode).toBe(410);
+
+    const reopen = (revokedAt: string, keepDeadline: boolean) => change("reactivate", { offerId, revokedAt, keepDeadline });
+    const kept = await reopen(inactive.offerReactivation.revokedAt, true);
+    expect(kept.statusCode, kept.body).toBe(200);
+    expect(kept.json().data.inquiry).toMatchObject({
+      offerExpiresAt: first.offerExpiresAt, proposalLinks: first.proposalLinks, offerReactivation: null,
+    });
+    expect((await app.inject({ url: publicPath })).json().data.offer.id).toBe(offerId);
+
+    const second = await change("deactivate", { offerId });
+    expect(second.statusCode, second.body).toBe(200);
+    const { revokedAt } = second.json().data.inquiry.offerReactivation;
+    expect((await settings(72)).statusCode).toBe(200);
+    await core.client`update offer_versions set expires_at = now() - interval '1 second' where id = ${offerId}`;
+    const changed = await reopen(revokedAt, true);
+    expect(changed.statusCode).toBe(409);
+    expect(changed.json().error.code).toBe("OFFER_DEADLINE_CHANGED");
+    const before = Date.now();
+    const renewed = await reopen(revokedAt, false);
+    expect(renewed.statusCode, renewed.body).toBe(200);
+    const updated = renewed.json().data.inquiry;
+    const renewalStart = Date.parse(updated.offerExpiresAt) - 48 * 3_600_000;
+    expect(renewalStart).toBeGreaterThanOrEqual(before);
+    expect(renewalStart).toBeLessThanOrEqual(Date.now());
+    expect(updated.proposalLinks).toEqual(first.proposalLinks);
+    expect((await reopen(revokedAt, false)).json().data.inquiry.offerExpiresAt).toBe(updated.offerExpiresAt);
+
+    expect((await app.inject({ method: "POST", url: `${publicPath}/accept`, payload: { option: 0, offerId } })).statusCode).toBe(200);
+    expect((await change("deactivate", { offerId })).json().error.code).toBe("RESERVATION_ACCEPTED");
+  });
+
   it("saves separate profile terms, shares the cancellation default and freezes the terms on sent proposals", async () => {
     const context = await setup();
     const settings = { defaultDepositPercent: 20, proposalDeadlineHours: 48, cancellationPolicy: "Cancel up to 48 hours before arrival." };
