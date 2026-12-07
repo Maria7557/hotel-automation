@@ -7,6 +7,7 @@ import { offerSnapshot } from "./fixtures.js";
 
 const hotel = {
   name: "Current Hotel", address: "Via Roma 30", phone: "0039 (06) 1234567",
+  description: "A quiet stay near <the coast>.",
   email: "hello+stay@hotel.example", website: "https://hotel.example", logoUrl: "https://hotel.example/current-logo.png",
 };
 const context = { hotel, locale: "it", publicOfferUrl: "https://offers.example/proposal/token" };
@@ -31,20 +32,24 @@ describe("proposal structure and shared hotel footer", () => {
     expect(custom).toContain("Grazie per averci contattato.");
     for (const html of [page, email, custom]) {
       const sections = [...html.matchAll(/<section class="offer-section ([^"]+)"[^>]*>([\s\S]*?)<\/section>/g)];
-      expect(sections.map((match) => match[1])).toEqual(["room-details", "pricing-section", "cancellation-section"]);
+      expect(sections.map((match) => match[1])).toEqual(html === page
+        ? ["room-details", "pricing-section"]
+        : ["room-details", "pricing-section", "cancellation-section"]);
       expect(sections[0]![2]).toContain(option.roomSnapshot!.description);
       for (const label of ["Dettaglio del prezzo", "Totale soggiorno", "Caparra (20%)", "Da pagare il giorno del check-in"]) {
         expect(sections[1]![2]).toContain(label);
       }
-      expect(sections[2]![2]).toContain("Nessun rimborso dopo tale termine.");
-      expect(sections[2]![2]).not.toContain("<ul");
+      if (html !== page) {
+        expect(sections[2]![2]).toContain("Nessun rimborso dopo tale termine.");
+        expect(sections[2]![2]).not.toContain("<ul");
+      }
       expect(html).toContain("Camera e colazione");
     }
     const terms = page.match(/<section class="offer-terms"[^>]*>(.*?)<\/section>/s)?.[1];
     expect(terms).toContain("Condizioni dell’offerta");
     expect(terms).toContain("<dt>Modalità di prenotazione</dt>");
     expect(page).toMatch(/<div class="summary-board"><dt>Trattamento<\/dt><dd><span class="board-badge"/);
-    expect(page).toMatch(/<\/section>\s+<details class="guest-terms"><summary>Condizioni per l’ospite<\/summary><div class="guest-terms-content">Arrivo dopo le 15:00\.<\/div><\/details>/);
+    expect(page).toMatch(/<\/section>\s+<details class="offer-section guest-rules cancellation-section".*?Nessun rimborso dopo tale termine\..*?<\/details>\s+<details class="offer-section guest-rules guest-terms".*?Condizioni per l’ospite<\/summary>\s*<div class="guest-rule-content"><ul class="guest-terms-list"><li>Arrivo dopo le 15:00\.<\/li><\/ul><\/div>/s);
     expect(page).toContain(renderHotelEmailFooter(hotel, context.locale, { guestPage: true }).html);
     for (const html of [email, custom]) expect(html).toContain(renderHotelEmailFooter(hotel, context.locale).html);
   });
@@ -57,10 +62,10 @@ describe("proposal structure and shared hotel footer", () => {
     const page = renderPublicOfferPage({ ...snapshot, options: [option] }, {
       ...context, locale: "en", state, acceptActionPath: "/proposal/token/accept",
     });
-    const policy = page.match(/<section class="offer-section cancellation-section"[^>]*>(.*?)<\/section>/s)?.[1];
+    const policy = page.match(/<details class="offer-section guest-rules cancellation-section"[^>]*>(.*?)<\/details>/s)?.[1];
     expect(policy).toBeDefined();
-    expect([...policy!.matchAll(/<p[^>]*>(.*?)<\/p>/gs)].map((match) => match[1])).toEqual([
-      refund, voucher, departure, "&lt;Hotel policy&gt;",
+    expect([...policy!.matchAll(/<li[^>]*>(.*?)<\/li>/gs)].map((match) => match[1])).toEqual([
+      refund, voucher, `${departure}\n&lt;Hotel policy&gt;`,
     ]);
   });
 
@@ -106,11 +111,12 @@ describe("proposal structure and shared hotel footer", () => {
     expect(html).toContain(footer);
     expect(html.match(/<footer\b/g)).toHaveLength(1);
     expect(footer).toContain('<h2 class="hotel-contact-name"><a class="hotel-website-link" href="https://hotel.example/" rel="noreferrer">Current Hotel</a></h2>');
-    expect(footer).toMatch(/<a class="hotel-contact-action" href="tel:\+39061234567">.*?Chiama<\/span><\/a>/);
-    expect(footer).toMatch(/<a class="hotel-contact-action" href="https:\/\/wa\.me\/39061234567"[^>]*>.*?WhatsApp<\/span><\/a>/);
+    expect(footer).toMatch(/<a class="hotel-contact-action" href="tel:\+39061234567"><svg class="hotel-call-icon".*?<span>Chiama 0039 \(06\) 1234567<\/span><\/a>/);
+    expect(footer).toMatch(/<a class="hotel-contact-action" href="https:\/\/wa\.me\/39061234567"[^>]*><svg class="hotel-whatsapp-icon".*?WhatsApp<\/span><\/a>/);
     expect(footer).toContain('href="mailto:hello%2Bstay@hotel.example"');
-    expect(footer).toContain(`<a href="tel:+39061234567">${hotel.phone}</a>`);
-    expect(footer).toContain(`>${hotel.website}</a>`);
+    expect(footer).toContain('</h2><p class="hotel-contact-description">A quiet stay near &lt;the coast&gt;.</p><div class="hotel-contact-rows"><div class="hotel-contact-row">Via Roma 30</div><div class="hotel-contact-row">Email:');
+    expect(footer.match(/href="tel:/g)).toHaveLength(1);
+    expect(footer).not.toContain(`>${hotel.website}</a>`);
   });
 
   it("keeps the hotel name visible when the current profile has no safe website or logo", () => {

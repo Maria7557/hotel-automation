@@ -11,8 +11,9 @@ it.each([{ state: "active" }, { state: "accepted" }, { state: "active", testMode
     const html = renderPublicOfferPage({ ...snapshot, hotelSnapshot: { ...snapshot.hotelSnapshot, termsText, bookingMethod } }, {
       ...context, locale: "en", acceptActionPath: "/proposal/token/accept",
     });
-    expect(html).toContain('<details class="guest-terms"><summary>Guest terms</summary><div class="guest-terms-content"><strong>Check-in</strong> is <em>after 3 pm</em>.');
-    expect(html).toMatch(/<\/div><\/details>\s+<footer class="hotel-contact-footer"/);
+    expect(html).toMatch(/<details class="offer-section guest-rules guest-terms"[^>]*>\s*<summary[^>]*>.*?Guest terms<\/summary>\s*<div class="guest-rule-content"><ul class="guest-terms-list"><li><strong>Check-in<\/strong> is <em>after 3 pm<\/em>\.<\/li><\/ul>/s);
+    const bookingCard = context.state === "active" ? /<article class="option-card".*?<\/article>/s : /<section class="accepted-stay".*?<\/div>\s*<\/section>\s*<\/section>/s;
+    expect(html.match(bookingCard)?.[0]).toContain('class="offer-section guest-rules guest-terms"');
     expect(html).toContain('<ul class="guest-terms-list"><li>Bring <strong>photo ID</strong></li><li>Ask about parking</li></ul>');
     expect(html).toContain('<ol class="guest-terms-list"><li value="2"><strong><em>Sign</em></strong> the form</li><li value="4">Bring it to &lt;reception&gt;</li></ol>');
     expect(html).toContain(`<dt>Booking method</dt><dd>${bookingMethod}</dd>`);
@@ -28,13 +29,13 @@ it("lists separate paragraphs and escapes HTML even inside formatting", () => {
   expect(html).toContain('<ul class="guest-terms-list"><li>Please respect quiet hours.</li><li><strong>&lt;Front desk&gt; &amp; security</strong>\nAsterisks without a pair stay visible *</li></ul>');
 });
 
-it("keeps a single free-form guest term as prose", () => {
+it("shows a single free-form guest term as one list item", () => {
   const snapshot = offerSnapshot();
   const termsText = "Check-in: after 3 pm. Late arrivals should contact reception.";
   const html = renderPublicOfferPage({ ...snapshot, hotelSnapshot: { ...snapshot.hotelSnapshot, termsText } }, {
     state: "active", locale: "en", acceptActionPath: "/proposal/token/accept",
   });
-  expect(html).toContain(`<div class="guest-terms-content">${termsText}</div></details>`);
+  expect(html).toContain(`<div class="guest-rule-content"><ul class="guest-terms-list"><li>${termsText}</li></ul></div>`);
 });
 
 it("applies and removes emphasis while keeping list prefixes and the selection", () => {

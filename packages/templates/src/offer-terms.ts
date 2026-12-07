@@ -56,21 +56,14 @@ export function renderGuestTermsContent(value: string): string {
   return blocks.map(({ kind, lines }) => {
     if (kind === "number") return `<ol class="guest-terms-list">${lines.map(({ number, runs }) => `<li value="${number}">${renderRuns(runs)}</li>`).join("")}</ol>`;
     const items = lines.map(({ runs }) => renderRuns(runs));
-    if (kind === "bullet") return renderGuestTermsList(items);
-
-    const prose = items.join("\n");
-    if (blocks.length > 1) return prose;
-    const paragraphs = prose.split(/\n(?:[^\S\n]*\n)+/);
-    const entries = paragraphs.length > 1 ? paragraphs : items;
-    return entries.length > 1 ? renderGuestTermsList(entries) : prose;
+    const paragraphs = kind === "text" ? items.join("\n").split(/\n(?:[^\S\n]*\n)+/) : [];
+    const entries = (paragraphs.length > 1 ? paragraphs : items).filter((entry) => entry.trim());
+    return entries.length ? renderGuestTermsList(entries) : "";
   }).join("");
 }
 
-export function renderGuestTerms(value: string | undefined, locale?: string): string {
-  const terms = value?.trim();
-  if (!terms) return "";
-  const [, label] = labels[guestEmailLanguageFor(locale)];
-  return `<details class="guest-terms"><summary>${escapeHtml(label)}</summary><div class="guest-terms-content">${renderGuestTermsContent(terms)}</div></details>`;
+export function guestTermsLabel(locale?: string): string {
+  return labels[guestEmailLanguageFor(locale)][1];
 }
 
 export function renderOfferTerms(snapshot: OfferSnapshot, locale?: string): string {

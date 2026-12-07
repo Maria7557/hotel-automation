@@ -168,7 +168,7 @@ export async function registerAutomationRoutes(
         cancellationPolicy: acceptedCancellationPolicy(offer.snapshot, offer.selectedOptionIndex),
         expiresAt: payment.expiresAt, ...(hotel?.timezone ? { timeZone: hotel.timezone } : {}),
         paid: Boolean(payment.paidAt), bankRequested: Boolean(payment.bankRequestedAt), nexiRequested: Boolean(payment.nexiRequestedAt),
-        focus: focusPayment === "1" || outcome !== null,
+        focus: focusPayment === "1" || outcome === "unavailable",
         outcome,
       } } : {}),
       acceptActionPath: `/proposal/${token}/accept`,

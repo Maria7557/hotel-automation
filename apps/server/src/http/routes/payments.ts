@@ -27,6 +27,15 @@ if (payment && !window.location.hash) {
   payment.focus({ preventScroll: true });
   payment.scrollIntoView();
 }
+for (const link of document.querySelectorAll(".guest-page-language a")) {
+  link.addEventListener("click", () => {
+    if (window.location.hash !== "#payment-methods") return;
+    const url = new URL(link.href);
+    url.searchParams.set("payment", "1");
+    url.hash = "payment-methods";
+    link.href = url.href;
+  });
+}
 `;
 
 export async function registerPaymentRoutes(app: FastifyInstance, auth: AuthService, payments: DepositPaymentsService, mediaBaseUrl: string) {
@@ -57,10 +66,10 @@ export async function registerPaymentRoutes(app: FastifyInstance, auth: AuthServ
     }));
   });
 
-  const returnLocation = async (token: string, origin: PaymentLinkOrigin, language?: TemplateLanguage, outcome?: PayPalOutcome) => {
-    if (origin === "offer") return paymentLocation(offerPagePath(token), language, outcome, true);
+  const returnLocation = async (token: string, origin: PaymentLinkOrigin, language?: TemplateLanguage, outcome?: PayPalOutcome, focus = outcome !== "pending") => {
+    if (origin === "offer") return paymentLocation(offerPagePath(token), language, outcome, focus);
     const { offerPath } = await payments.legacyPage(token);
-    return paymentLocation(offerPath ?? legacyPaymentPath(token), language, outcome, Boolean(offerPath));
+    return paymentLocation(offerPath ?? legacyPaymentPath(token), language, outcome, focus && Boolean(offerPath));
   };
 
   const selectMethod = (origin: PaymentLinkOrigin) => async (request: FastifyRequest, reply: FastifyReply) => {
@@ -70,7 +79,7 @@ export async function registerPaymentRoutes(app: FastifyInstance, auth: AuthServ
     try {
       if (method !== "paypal") {
         await payments.requestMethod(token, method, origin, cancellationPolicyAccepted);
-        return privatePage(reply).redirect(await returnLocation(token, origin, language), 303);
+        return privatePage(reply).redirect(await returnLocation(token, origin, language, undefined, false), 303);
       }
       const result = await paypalGuestAction(request, () => payments.startPaypal(token, origin, cancellationPolicyAccepted, language));
       const location = "approvalUrl" in result ? result.approvalUrl : await returnLocation(token, origin, language, result.outcome);

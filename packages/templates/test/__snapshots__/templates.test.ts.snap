@@ -40,6 +40,7 @@ exports[`message renderers > renders stable Italian email and WhatsApp output 1`
       </table>
     </section>
 
+
   </div>
       </td></tr>
     </table>
@@ -66,6 +67,7 @@ exports[`message renderers > renders stable Italian email and WhatsApp output 1`
 
       </table>
     </section>
+
 
   </div>
       </td></tr>
@@ -160,9 +162,9 @@ exports[`public offer page > renders a stable mobile-first active page 1`] = `
 a.guest-page-brand:hover .guest-page-name{text-decoration:underline;text-underline-offset:3px}
 .guest-page-logo{display:block;flex:none;width:auto;height:56px;max-width:min(112px,30vw);object-fit:contain;object-position:left center}
 .guest-page-language{position:relative;flex:none;color:#4a4a4a}
-.guest-page-language summary{display:grid;place-items:center;width:44px;height:44px;border-radius:8px;list-style:none;cursor:pointer}
+.guest-page-language summary{display:grid;place-items:center;width:44px;height:44px;border:0;background:transparent;list-style:none;cursor:pointer}
 .guest-page-language summary::-webkit-details-marker{display:none}
-.guest-page-language summary:hover,.guest-page-language[open] summary{background:#edf3fc;color:#202020}
+.guest-page-language summary:hover,.guest-page-language[open] summary{color:#202020}
 .guest-page-language nav{
   position:absolute;z-index:10;inset-inline-end:0;top:calc(100% + 4px);
   min-width:134px;max-height:calc(100dvh - 100px);overflow:auto;
@@ -178,23 +180,19 @@ a.guest-page-brand:hover .guest-page-name{text-decoration:underline;text-underli
   margin:24px 0 0;padding:16px 0 0;border-top:1px solid var(--line,#dfe5ec);color:var(--muted,#445471);
   font-size:14px;line-height:1.5;overflow-wrap:anywhere;
 }
-.hotel-contact-content{display:flex;flex-wrap:wrap;align-items:center;gap:14px 20px}
-.hotel-contact-details{flex:1 1 17rem;min-width:0}
 .hotel-contact-name{margin:0;color:var(--text,#17233b);font-size:14px;line-height:1.5;font-weight:700}
-.hotel-contact-rows{display:grid;gap:3px;margin-top:4px}
-.hotel-contact-row{display:flex;align-items:baseline;gap:8px}
-.hotel-contact-row>[aria-hidden]{flex:0 0 18px;text-align:center}
+.hotel-contact-description{max-width:60ch;margin:4px 0 0;white-space:pre-line}
+.hotel-contact-rows{display:grid;gap:3px;margin-top:8px}
 .hotel-contact-row a{color:#1758ad;text-underline-offset:2px}
-.hotel-website-link{color:inherit;text-decoration:underline;text-decoration-color:#aebdd4;text-underline-offset:3px}
-.hotel-website-link:hover{color:#1758ad;text-decoration-color:currentColor}
-.hotel-contact-actions{display:flex;flex-wrap:wrap;gap:8px;min-width:0}
+.hotel-website-link{color:inherit;text-decoration:none;text-underline-offset:3px}
+.hotel-website-link:hover{color:#1758ad;text-decoration:underline}
+.hotel-contact-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
 .hotel-contact-action{
-  display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;
-  padding:8px 12px;border:1px solid var(--line,#dfe5ec);border-radius:10px;
-  color:var(--text,#17233b);text-decoration:none;font-weight:600;
+  display:inline-flex;align-items:center;gap:6px;min-height:36px;
+  padding:5px 9px;border:1px solid #d5d9de;border-radius:8px;
+  color:var(--text,#17233b);text-decoration:none;font-size:13px;font-weight:600;
 }
-.hotel-contact-action>[aria-hidden]{flex:none}
-@media(max-width:539px){.hotel-contact-actions{flex:1 1 100%}.hotel-contact-action{flex:1 1 100px}}
+.hotel-contact-action>svg{display:block;flex:none}
 .hotel-contact-action:hover{border-color:#aebdd4;background:var(--primary-tint,#edf3fc)}
 .hotel-contact-footer a:focus-visible,.hotel-website-link:focus-visible{outline:2px solid #1758ad;outline-offset:3px}
 
@@ -213,7 +211,15 @@ a.guest-page-brand:hover .guest-page-name{text-decoration:underline;text-underli
     .option-stay dt{color:var(--muted);font-size:12px}
     .option-stay dd{margin:0;font-weight:600}
     .detail-icon{font-variant-emoji:text}
-    :root{--proposal-card-gap:16px;--proposal-card-padding:clamp(16px,4vw,20px)}
+    .guest-rules>summary{display:flex;align-items:center;min-height:44px;list-style:none;font-weight:650;cursor:pointer}
+    .guest-rules>summary .detail-icon{flex:none}
+    .guest-rules>summary::-webkit-details-marker{display:none}
+    .guest-rules>summary::after{content:"";flex:none;width:7px;height:7px;margin-inline-start:auto;border:solid var(--muted);border-width:0 2px 2px 0;transform:translate(-5px,-2px) rotate(45deg)}
+    .guest-rules[open]>summary::after{transform:translate(-5px,2px) rotate(225deg)}
+    .guest-rules>summary:focus-visible{outline:2px solid var(--text);outline-offset:2px;border-radius:6px}
+    .guest-rule-content{margin-top:8px;padding:12px 14px;border-radius:10px;background:#f3f5f7;color:var(--muted);font-size:14px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+    .guest-rule-content .guest-terms-list{margin:0;padding-inline-start:18px}
+    .guest-rule-content .guest-terms-list+.guest-terms-list,.guest-rule-content li+li{margin-top:8px}
     .booking-link{display:block;margin-top:24px;padding:16px 20px;background:#1769ff;color:#fff;border-radius:12px;text-align:center;text-decoration:none;font-weight:600}
     .proposal-expiry{margin:20px 0 0;text-align:center;color:var(--muted);font-size:14px}
     .proposal-expiry time{display:block;margin-top:2px;color:var(--text);font-weight:650}
@@ -236,12 +242,13 @@ a.guest-page-brand:hover .guest-page-name{text-decoration:underline;text-underli
         border-top: 1px solid var(--line);
         background: var(--surface);
       }
-      .offer-actions button {
+      .offer-actions :is(button,.payment-action) {
         display: block;
         max-width: 680px;
         min-height: var(--accept-button-height);
         margin: 0 auto;
       }
+
     }
 
   </style>
@@ -326,6 +333,7 @@ a.guest-page-brand:hover .guest-page-name{text-decoration:underline;text-underli
       </table>
     </section>
 
+
   </div>
         </div>
       </article>
@@ -389,11 +397,12 @@ a.guest-page-brand:hover .guest-page-name{text-decoration:underline;text-underli
       </table>
     </section>
 
+
   </div>
         </div>
       </article><div class="offer-actions"><button type="submit">Accetta la proposta</button></div></form>
   <p class="proposal-expiry">Scadenza della proposta <time datetime="2027-01-08T23:30:00.000Z">9 gennaio 2027 alle ore 00:30 CET</time></p>
-  <footer class="hotel-contact-footer"><div class="hotel-contact-content"><div class="hotel-contact-details"><h2 class="hotel-contact-name">Hotel Sole</h2></div></div></footer>
+  <footer class="hotel-contact-footer"><h2 class="hotel-contact-name">Hotel Sole</h2><p class="hotel-contact-description">Ospitalità nel cuore di Roma.</p></footer>
 </main></body>
 </html>"
 `;

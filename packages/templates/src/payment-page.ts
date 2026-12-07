@@ -29,10 +29,12 @@ export type OfferPaymentControls = {
 export const offerPaymentStyles = `
 .payment-controls{margin:24px 0 0;padding:clamp(12px,3vw,20px);border:1px solid #dfe5ec;border-radius:14px;background:#fff;scroll-margin-block-start:20px}
 .payment-controls:focus{outline:none}
+.payment-controls:not(:target):not([data-focus-payment]) .payment-options{display:none}
+.payment-controls:has(.payment-options):not(:target):not([data-focus-payment]) .payment-heading{margin-bottom:0}
 .payment-heading{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px 12px;margin:0 0 14px}
 .payment-heading h2{margin:0;font-size:18px;line-height:1.35}
 .payment-amount{color:#17233b;font-size:clamp(18px,4vw,24px);font-weight:700;font-variant-numeric:tabular-nums}
-.payment-heading:has(+.payment-deadline){margin-bottom:4px}
+.payment-heading:has(+.payment-options>.payment-deadline){margin-bottom:4px}
 .payment-deadline,.payment-method-note{color:#445471;font-size:13px;line-height:1.5;margin:0 0 14px}
 .payment-method-note{margin:10px 0 0}
 .payment-methods{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(6px,1.8vw,10px);min-inline-size:0;margin:0;padding:0;border:0}
@@ -97,10 +99,10 @@ export function renderOfferPayment(input: OfferPaymentControls, locale?: string)
   const copy = guestPaymentCopy(locale);
   const methods = renderPaymentMethods(input, copy.language, copy.language);
   const amount = formatMoney(input.amountCents, copy.language, input.currency);
-  const title = input.paid || input.expired ? guestPaymentMessageCopy(copy.language).title : copy.payDeposit;
+  const { title } = guestPaymentMessageCopy(copy.language);
   return `<section class="payment-controls" id="payment-methods" aria-labelledby="payment-title" tabindex="-1"${input.focus ? " data-focus-payment" : ""}>
     <div class="payment-heading"><h2 id="payment-title">${escapeHtml(title)}</h2><strong class="payment-amount">${escapeHtml(amount)}</strong></div>
-    ${methods}
+    ${input.paid || input.expired ? methods : `<div class="payment-options" id="payment-options">${methods}</div>`}
   </section>`;
 }
 

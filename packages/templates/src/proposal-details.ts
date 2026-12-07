@@ -3,6 +3,7 @@ import { translate } from "@hotel/i18n";
 import { copyFor, formatGuests, formatStay } from "./content.js";
 import { offerPricing, roomDescriptions } from "./offer-details.js";
 import { guestRoomFactLabels, roomDetailsLabels } from "./guest-offer-copy.js";
+import { guestTermsLabel, renderGuestTermsContent } from "./offer-terms.js";
 import { escapeHtml } from "./security.js";
 import type { OfferSnapshot } from "./types.js";
 
@@ -48,8 +49,8 @@ function roomDetails(option: Option, locale?: string): string {
   return `${detailMarkup}${amenityMarkup}`;
 }
 
-function detailHeading(tag: "h3" | "h4", icon: string, label: string): string {
-  return `<${tag} class="detail-heading" style="margin:0 0 10px;color:#202020;font-size:16px;line-height:24px"><span class="detail-icon" aria-hidden="true" style="display:inline-block;margin-right:8px;width:26px;border-radius:6px;background:#edf3fc;color:#24518b;text-align:center">${icon}</span>${escapeHtml(label)}</${tag}>`;
+function detailHeading(tag: "h3" | "h4" | "summary", icon: string, label: string): string {
+  return `<${tag} class="detail-heading" style="margin:${tag === "summary" ? "0" : "0 0 10px"};color:#202020;font-size:16px;line-height:24px"><span class="detail-icon" aria-hidden="true" style="display:inline-block;margin-right:8px;width:26px;border-radius:6px;background:#edf3fc;color:#24518b;text-align:center">${icon}</span>${escapeHtml(label)}</${tag}>`;
 }
 
 export function proposalStayFacts(snapshot: OfferSnapshot, locale?: string) {
@@ -71,7 +72,7 @@ function renderCancellationPolicy(policy: string): string {
     `<p class="detail-copy" style="${detailStyle}">${escapeHtml(line)}</p>`).join("");
 }
 
-export function offerSections(option: Option | undefined, locale?: string, { email = false }: { email?: boolean } = {}): string {
+export function offerSections(option: Option | undefined, locale?: string, { email = false, guestTerms }: { email?: boolean; guestTerms?: string | undefined } = {}): string {
   const copy = copyFor(locale);
   const pricing = option ? offerPricing(option, locale) : { accommodation: [], extras: [], adjustments: [], total: "", payments: [] };
   const descriptions = option ? roomDescriptions(option) : [];
@@ -80,6 +81,10 @@ export function offerSections(option: Option | undefined, locale?: string, { ema
   const heading = email ? "h3" : "h4";
   const sectionSpacing = email ? 20 : 16;
   const sectionStyle = `margin-top:${sectionSpacing}px;padding-top:${sectionSpacing}px;border-top:1px solid #dfe5ec;overflow-wrap:anywhere`;
+  const rules = (value: string, label: string, className: string) => `<details class="offer-section guest-rules ${className}" style="${sectionStyle}">
+      ${detailHeading("summary", "ⓘ", label)}
+      <div class="guest-rule-content">${renderGuestTermsContent(value)}</div>
+    </details>`;
   const priceTableStyle = `width:100%;${email ? "border-collapse:separate;border-spacing:0" : "border-collapse:collapse"};font-size:14px;line-height:20px`;
   const row = ({ label, amount, calculation, description }: { label: string; amount: string; calculation?: string | undefined; description?: string }, total = false) => {
     const subline = (value: string) => `<small style="display:block;color:#4a4a4a;font-size:13px;font-weight:400">${escapeHtml(value)}</small>`;
@@ -113,11 +118,12 @@ export function offerSections(option: Option | undefined, locale?: string, { ema
         ${pricing.payments.length ? `<tbody class="payment-rows">${pricing.payments.map((payment) => row(payment)).join("")}</tbody>` : ""}
       </table>
     </section>
-    ${cancellationPolicy ? `<section class="offer-section cancellation-section" style="${sectionStyle}">
+    ${cancellationPolicy ? email ? `<section class="offer-section cancellation-section" style="${sectionStyle}">
       ${detailHeading(heading, "ⓘ", copy.cancellationPolicy)}
       <div style="padding:12px 14px 4px;background:#f3f5f7;border-radius:10px">
         ${renderCancellationPolicy(cancellationPolicy)}
       </div>
-    </section>` : ""}
+    </section>` : rules(cancellationPolicy, copy.cancellationPolicy, "cancellation-section") : ""}
+    ${guestTerms?.trim() && guestTerms.trim() !== cancellationPolicy ? rules(guestTerms.trim(), guestTermsLabel(locale), "guest-terms") : ""}
   </div>`;
 }

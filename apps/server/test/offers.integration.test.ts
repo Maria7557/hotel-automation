@@ -252,9 +252,9 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
     expect((await loadSettings()).json().data.settings).toMatchObject({ ...settings, cancellationPolicy: "" });
     const proposal = await app.inject({ method: "GET", url: `/proposal/${token}?lang=en` });
     expect(proposal.statusCode, proposal.body).toBe(200);
-    expect(proposal.body).toContain('<details class="guest-terms"><summary>Guest terms</summary><div class="guest-terms-content"><strong>Quiet hours</strong> start at 22:00.<ul class="guest-terms-list"><li>Keep noise down</li><li>Use the side entrance</li></ul></div></details>');
+    expect(proposal.body).toMatch(/<article class="option-card"[^>]*>.*?<details class="offer-section guest-rules guest-terms".*?Guest terms<\/summary>\s*<div class="guest-rule-content"><ul class="guest-terms-list"><li><strong>Quiet hours<\/strong> start at 22:00\.<\/li><\/ul><ul class="guest-terms-list"><li>Keep noise down<\/li><li>Use the side entrance<\/li><\/ul><\/div>.*?<\/article>/s);
     expect(proposal.body).toContain("<dt>Booking method</dt><dd>Reply to the hotel.\nMention the &lt;proposal&gt; number.</dd>");
-    expect(proposal.body).toMatch(/<article class="option-card"[^>]*>.*?<section class="offer-section cancellation-section".*?Cancellation policy<\/h4>.*?<\/article>/s);
+    expect(proposal.body).toMatch(/<article class="option-card"[^>]*>.*?<details class="offer-section guest-rules cancellation-section".*?Cancellation policy<\/summary>.*?<\/article>/s);
     expect(proposal.body).toContain(cancellationPolicy);
   });
 
@@ -389,7 +389,7 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
     expect(stay).toMatchObject({ reservation_number: context.reservationNumber, locale: "en-GB", check_in: "2027-02-01", check_out: "2027-02-04", meal_plan: "HB", occupancies: [{ adults: 2, childrenAges: [] }] });
 
     const updatedHotel = await app.inject({ method: "PATCH", url: "/v1/hotel", headers: context.headers,
-      payload: { name: "Casa Blu", address: "Via Roma 30", phone: "+39 06 1234567", email: "hello@hotel.example", website: "https://hotel.example/contact", logoUrl: "https://hotel.example/new-logo.png" } });
+      payload: { name: "Casa Blu", description: "Overlooking the harbour.", address: "Via Roma 30", phone: "+39 06 1234567", email: "hello@hotel.example", website: "https://hotel.example/contact", logoUrl: "https://hotel.example/new-logo.png" } });
     expect(updatedHotel.statusCode, updatedHotel.body).toBe(200);
     const pending = await app.inject({ method: "GET", url: `/proposal/${token}` });
     expect(pending.statusCode, pending.body).toBe(200);
@@ -399,7 +399,8 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
     expect(pending.body).toContain("Via Roma 30");
     expect(pending.body).toContain('<a class="guest-page-brand" href="https://hotel.example/contact"');
     expect(pending.body).toContain('<img class="guest-page-logo" src="https://hotel.example/new-logo.png"');
-    expect(pending.body).toMatch(/<a class="hotel-contact-action" href="tel:\+39061234567">.*?<span>Call<\/span><\/a>/);
+    expect(pending.body).toContain('<p class="hotel-contact-description">Overlooking the harbour.</p>');
+    expect(pending.body).toMatch(/<a class="hotel-contact-action" href="tel:\+39061234567">.*?<span>Call \+39 06 1234567<\/span><\/a>/);
     expect(pending.body).toContain('href="https://wa.me/39061234567"');
     expect(pending.body).toContain('href="mailto:hello@hotel.example"');
     expect(pending.body).toContain('href="https://hotel.example/contact"');

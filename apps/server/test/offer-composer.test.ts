@@ -313,7 +313,7 @@ describe("automatic offer composer and extras", () => {
       }
       const page = await app.inject({ method: "GET", url: new URL(proposalUrl).pathname });
       for (const fragment of htmlFragments) expect(page.body).toContain(fragment);
-      expect(page.body).toMatch(/<article class="option-card"[^>]*>.*?<section class="offer-section cancellation-section".*?Cancellation policy<\/h4>.*?<\/article>/s);
+      expect(page.body).toMatch(/<article class="option-card"[^>]*>.*?<details class="offer-section guest-rules cancellation-section".*?Cancellation policy<\/summary>.*?<\/article>/s);
     }
   });
 
