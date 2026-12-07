@@ -82,7 +82,7 @@ describe("message settings and channel connections", () => {
     expect(defaults.statusCode).toBe(200);
     expect(defaults.json().data.settings).toMatchObject({
       hotelId: owner.hotelId,
-      emailSubjectTemplate: "La sua offerta da {{hotel_name}}",
+      emailSubjectTemplate: "Proposta di soggiorno — {{hotel_name}}",
       emailBodyTemplate: expect.stringContaining("Gentile {{guest_name}}"),
       whatsappBodyTemplate: expect.stringContaining("Gentile {{guest_name}}"),
       allowedVariables: expect.arrayContaining(["guest_name", "offer_url"]),
@@ -161,7 +161,7 @@ describe("message settings and channel connections", () => {
       url: "/v1/hotel/message-settings",
       headers: auth(owner.token),
       payload: {
-        emailSubjectTemplate: "Proposta {{hotel_name}} per {{guest_name}}",
+        emailSubjectTemplate: "{{meal_plan}} · Proposta {{hotel_name}} per {{guest_name}}",
         emailBodyTemplate: "<script>alert(1)</script> Ciao {{guest_name}} {{offer_url}}",
         whatsappBodyTemplate: "Ciao {{guest_name}} {{offer_url}}",
       },
@@ -183,14 +183,15 @@ describe("message settings and channel connections", () => {
     });
     expect(preview.statusCode).toBe(200);
     const rendered = preview.json().data.preview;
+    expect(rendered.subject).toBe("Proposta Casa <Blu> per Anna <img src=x onerror=alert(1)>");
     expect(rendered.text).toContain("https://offers.example/proposal/test/");
     expect(rendered.offer).toMatchObject({ hotelName: "Casa <Blu>", checkIn: "2027-01-01", checkOut: "2027-01-02" });
     expect(rendered.html).not.toContain("<script>alert");
     expect(rendered.html).not.toContain("<img src=x");
     expect(rendered.html).toContain("&lt;script&gt;");
     expect(rendered.html).not.toContain("Anna%20");
-    expect(rendered.text).toMatch(/Casa <Blu>\nVia Roma 30\nTel: \+39 06 1234567\nWeb: https:\/\/hotel\.example\nEmail: hello\+stay@hotel\.example$/);
-    expect(rendered.html).toContain('<strong>Casa &lt;Blu&gt;</strong><br>Via Roma 30<br>Tel: +39 06 1234567');
+    expect(rendered.text).toMatch(/Casa <Blu>\nVia Roma 30\nTelefono: \+39 06 1234567\nSito web: https:\/\/hotel\.example\nEmail: hello\+stay@hotel\.example\nWhatsApp: https:\/\/wa\.me\/39061234567$/);
+    expect(rendered.html).toContain('<strong>Casa &lt;Blu&gt;</strong><br>Via Roma 30<br>Telefono: <a href="tel:+39061234567"');
     expect(rendered.html).toContain('href="https://hotel.example/"');
     expect(rendered.html).toContain('href="mailto:hello%2Bstay@hotel.example"');
   });
@@ -226,6 +227,7 @@ describe("message settings and channel connections", () => {
     const rendered = preview.json().data.preview;
     expect(rendered.offer).toMatchObject({
       hotelName: "Casa Blu", checkIn: "2026-11-01", checkOut: "2026-11-02", roomNames: ["Camera Deluxe"],
+      rooms: [{ roomId, roomName: "Camera Deluxe" }],
     });
     expect(rendered.text).toContain(rendered.offer.url);
     const offerUrl = new URL(rendered.offer.url);

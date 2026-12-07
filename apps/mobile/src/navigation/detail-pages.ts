@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
 import { BackHandler, Platform } from "react-native";
-import { detailHref } from "./detail-href";
+import { detailFromHash, detailHref, type DetailPage } from "./detail-href";
 import { actions } from "../monitoring/actions";
 
-export type DetailPage = { kind: "reservation" | "client"; id: string };
 function pageFromHash(): DetailPage[] {
   if (Platform.OS !== "web") return [];
-  const match = window.location.hash.match(/^#\/(reservations|clients)\/([^/]+)$/);
-  if (!match) return [];
-  try { return [{ kind: match[1] === "reservations" ? "reservation" : "client", id: decodeURIComponent(match[2]!) }]; }
-  catch { return []; }
+  const page = detailFromHash(window.location.hash);
+  if (!page) return [];
+  const sourceHash = window.history.state?.hotelDetailSource;
+  const source = page.kind === "room" && typeof sourceHash === "string" ? detailFromHash(sourceHash) : null;
+  return source && source.kind !== "room" ? [source, page] : [page];
 }
 
 export function useDetailPages() {
@@ -22,7 +22,8 @@ export function useDetailPages() {
     return () => { window.removeEventListener("popstate", update); window.removeEventListener("hashchange", update); };
   }, []);
   const open = useCallback((page: DetailPage) => {
-    if (Platform.OS === "web") window.history.pushState({ ...window.history.state, hotelDetail: true }, "", detailHref(page.kind, page.id));
+    if (Platform.OS === "web") window.history.pushState({ ...window.history.state, hotelDetail: true,
+      hotelDetailSource: page.kind === "room" ? window.location.hash : null }, "", detailHref(page.kind, page.id));
     setPages((current) => [...current, page]);
   }, []);
   const back = useCallback(() => {
@@ -41,5 +42,6 @@ export function useDetailPages() {
     const handler = BackHandler.addEventListener("hardwareBackPress", () => actions.run("ui.navigation.back", "navigation.hardwareBack", () => { back(); return true; }, "manual"));
     return () => handler.remove();
   }, [pages.length, back]);
-  return { page: pages.at(-1), open, back, clear };
+  const page = pages.at(-1);
+  return { page, source: page?.kind === "room" ? pages.at(-2) : page, open, back, clear };
 }

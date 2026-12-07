@@ -1,10 +1,15 @@
 import { guestEmailLanguageFor, type TemplateLanguage } from "@hotel/contracts";
 import { copyFor, formatGuests, formatMoney, formatStay, languageFor } from "./content.js";
-import { escapeHtml, requirePublicOfferUrl, safeHeaderText, safeImageUrl } from "./security.js";
+import { escapeHtml, requirePublicOfferUrl, safeHeaderText } from "./security.js";
 import type { MessageRenderContext, OfferSnapshot } from "./types.js";
-import { offerBoardLabel, renderOfferBoardBadge } from "./board.js";
-import { offerDetailsText } from "./offer-details.js";
-import { renderHotelEmailFooter } from "./hotel-email-footer.js";
+import { boardLabel, guestBoardLabel, guestOfferBoardLabel, offerBoardLabel, renderBoardBadge } from "./board.js";
+import { hasAlternativeStay, offerDetailsText, snapshotForOption } from "./offer-details.js";
+import { guestEmailStyles, renderGuestEmailLayout, renderGuestEmailText, splitTemplatedEmailBody } from "./guest-email-layout.js";
+import { offerSections, proposalStayFacts, stayLength } from "./proposal-details.js";
+
+function offerContact(snapshot: OfferSnapshot, context: MessageRenderContext) {
+  return context.hotel ?? { name: snapshot.hotelSnapshot.name, website: snapshot.hotelSnapshot.websiteUrl ?? null };
+}
 
 function lowestPrice(snapshot: OfferSnapshot): number | null {
   return snapshot.options.reduce<number | null>(
@@ -13,17 +18,16 @@ function lowestPrice(snapshot: OfferSnapshot): number | null {
   );
 }
 
-export function renderOfferChoicesText(snapshot: OfferSnapshot, locale = snapshot.guestSnapshot.language): string {
+export function renderOfferChoicesText(snapshot: OfferSnapshot, locale = snapshot.guestSnapshot.language, formatBoard = boardLabel): string {
   return snapshot.options.map((option, index) => [
-    `${index + 1}. ${option.roomName} · ${option.planName} · ${formatMoney(option.totalCents, locale, option.currency)}`,
-    offerDetailsText(snapshot, option, locale),
-    option.note,
+    `${index + 1}. ${option.roomName} · ${option.planName}`,
+    offerDetailsText(snapshot, option, formatBoard(option.mealPlan, locale), locale),
   ].filter(Boolean).join("\n")).join("\n\n");
 }
 
 export function renderEmailSubject(snapshot: OfferSnapshot, context: MessageRenderContext): string {
   const language = guestEmailLanguageFor(context.locale ?? snapshot.guestSnapshot.language);
-  return safeHeaderText(`${offerBoardLabel(snapshot, language)} · ${copyFor(language).title(snapshot.hotelSnapshot.name)}`);
+  return safeHeaderText(copyFor(language).title(snapshot.hotelSnapshot.name));
 }
 
 export function guestEmailTemplateDefaults(language: TemplateLanguage) {
@@ -34,29 +38,51 @@ export function guestEmailTemplateDefaults(language: TemplateLanguage) {
   };
 }
 
-export function renderEmailText(snapshot: OfferSnapshot, context: MessageRenderContext): string {
+export function renderMessageTemplate(template: string, values: Readonly<Record<string, string>>): string {
+  return template.replace(/{{\s*([a-z_][a-z0-9_]*)\s*}}/g, (_match, variable: string) => values[variable] ?? "");
+}
+
+export function renderProposalSubjectTemplate(template: string, values: Readonly<Record<string, string>>, language: TemplateLanguage): string {
+  const subjectTemplate = template.trim().replace(
+    /\s*[·|–—-]\s*{{\s*meal_plan\s*}}|{{\s*meal_plan\s*}}\s*[·|:–—-]\s*|{{\s*meal_plan\s*}}/g,
+    "",
+  ).trim();
+  // Older subjects may have copied the board prefix as literal text.
+  const separator = " · ";
+  const boardPrefix = (["BB", "HB", "FB"] as const).map((plan) => boardLabel(plan, language))
+    .find((label) => subjectTemplate === label || subjectTemplate.startsWith(label + separator));
+  const subject = renderMessageTemplate(
+    boardPrefix ? subjectTemplate.slice(boardPrefix.length + separator.length)
+      : subjectTemplate.replace(/^(?:BB|HB|FB)(?:\s*[·|:–—-]\s*|$)/i, ""),
+    values,
+  );
+  return safeHeaderText(subject) || safeHeaderText(copyFor(language).title(values.hotel_name ?? ""));
+}
+
+export function renderEmailText(snapshot: OfferSnapshot, context: MessageRenderContext, custom?: { body: string }): string {
   const language = guestEmailLanguageFor(context.locale ?? snapshot.guestSnapshot.language);
   const copy = copyFor(language);
-  const offerUrl = requirePublicOfferUrl(context.publicOfferUrl);
-  const price = lowestPrice(snapshot);
-  return [
-    copy.greeting(snapshot.guestSnapshot.name),
-    "",
-    copy.emailIntro,
-    offerBoardLabel(snapshot, language),
-    `${copy.stay}: ${formatStay(snapshot, language)}`,
-    `${copy.guests}: ${formatGuests(snapshot, language)}`,
-    price === null ? null : `${copy.perStay}: ${formatMoney(price, language)}`,
-    renderOfferChoicesText(snapshot, language),
-    "",
-    `${copy.emailCta}: ${offerUrl}`,
-    "",
-    copy.emailOutro,
-    "",
-    renderHotelEmailFooter(context.hotel ?? snapshot.hotelSnapshot, language).text,
-  ]
-    .filter((line): line is string => line !== null)
-    .join("\n");
+  const action = { label: copy.emailCta, url: requirePublicOfferUrl(context.publicOfferUrl) };
+  const hotel = offerContact(snapshot, context);
+  const choices = renderOfferChoicesText(snapshot, language, guestBoardLabel);
+  const board = guestOfferBoardLabel(snapshot, language);
+  const body = custom && splitTemplatedEmailBody(custom.body, action);
+  const introduction = body ? body.introduction || copy.emailIntro
+    : `${copy.greeting(snapshot.guestSnapshot.name)}\n${copy.emailIntro}`;
+  return renderGuestEmailText({
+    language, hotel, introduction, actions: [action],
+    details: [
+      ...(body?.details ? [body.details, ""] : []),
+      `${copy.stay}: ${formatStay(snapshot, language)}`,
+      `${copy.guests}: ${formatGuests(snapshot, language)}`,
+      `${copy.lengthOfStay}: ${copy.nights(stayLength(snapshot))}`,
+      `${copy.board}: ${board}`,
+      "",
+      choices,
+      "",
+      custom ? "" : copy.emailOutro,
+    ].join("\n").trimEnd(),
+  });
 }
 
 export function renderWhatsAppText(snapshot: OfferSnapshot, context: MessageRenderContext): string {
@@ -78,34 +104,39 @@ export function renderWhatsAppText(snapshot: OfferSnapshot, context: MessageRend
     .join("\n");
 }
 
-export function renderEmailHtml(snapshot: OfferSnapshot, context: MessageRenderContext): string {
+function emailStaySummary(stay: OfferSnapshot, language: TemplateLanguage, includeBoard = true): string {
+  const { stay: dates, guests, nights, board } = proposalStayFacts(stay, language);
+  const row = ({ label, value }: typeof dates) => `<tr><th scope="row" style="padding:4px 12px 4px 0;text-align:left;vertical-align:middle;font-weight:400;color:#4a4a4a">${escapeHtml(label)}</th><td style="padding:4px 0;vertical-align:middle;font-weight:600">${value}</td></tr>`;
+  const facts = [dates, guests, nights, ...(includeBoard ? [board] : [])];
+  return `<table width="100%" style="width:100%;border-collapse:collapse;font-size:14px;line-height:20px">${facts.map(row).join("")}</table>`;
+}
+
+export function renderEmailHtml(snapshot: OfferSnapshot, context: MessageRenderContext, custom?: { subject: string; body: string }): string {
   const language = guestEmailLanguageFor(context.locale ?? snapshot.guestSnapshot.language);
   const copy = copyFor(language);
-  const offerUrl = requirePublicOfferUrl(context.publicOfferUrl);
-  const price = lowestPrice(snapshot);
-  const logoUrl = safeImageUrl(snapshot.hotelSnapshot.logoUrl);
-  return `<!doctype html>
-<html lang="${language}">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>${escapeHtml(copy.title(snapshot.hotelSnapshot.name))}</title></head>
-<body style="margin:0;background:#f1f1f1;color:#202020;font-family:Poppins,Inter,Arial,sans-serif">
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f1f1f1"><tr><td align="center" style="padding:24px 12px">
-    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background:#ffffff;border-radius:20px;overflow:hidden">
-      <tr><td style="padding:32px 24px">
-        ${logoUrl ? `<img src="${escapeHtml(logoUrl)}" alt="${escapeHtml(snapshot.hotelSnapshot.name)}" width="64" style="display:block;max-width:64px;height:auto;margin-bottom:24px">` : ""}
-        <h1 style="margin:0 0 16px;font-size:24px;line-height:32px">${escapeHtml(copy.greeting(snapshot.guestSnapshot.name))}</h1>
-        <p style="margin:0 0 24px;font-size:16px;line-height:24px">${escapeHtml(copy.emailIntro)}</p>
-        <div style="padding:20px;background:#edf3fc;border-radius:16px">
-          <div style="margin:0 0 12px">${renderOfferBoardBadge(snapshot, language)}</div>
-          <p style="margin:0 0 8px"><strong>${escapeHtml(copy.stay)}:</strong> ${escapeHtml(formatStay(snapshot, language))}</p>
-          <p style="margin:0${price === null ? "" : " 0 8px"}"><strong>${escapeHtml(copy.guests)}:</strong> ${escapeHtml(formatGuests(snapshot, language))}</p>
-          ${price === null ? "" : `<p style="margin:0"><strong>${escapeHtml(copy.perStay)}:</strong> ${escapeHtml(formatMoney(price, language))}</p>`}
+  const action = { label: copy.emailCta, url: requirePublicOfferUrl(context.publicOfferUrl) };
+  const customBody = custom && splitTemplatedEmailBody(custom.body, action);
+  const introductionHtml = customBody
+    ? escapeHtml(customBody.introduction || copy.emailIntro)
+    : `<strong>${escapeHtml(copy.greeting(snapshot.guestSnapshot.name))}</strong><br>${escapeHtml(copy.emailIntro)}`;
+  const options = snapshot.options.map((option) => `<div style="margin:20px 0 0;padding:16px;border:1px solid #dfe5ec;border-radius:12px;overflow-wrap:anywhere">
+    <h2 style="margin:0;font-size:20px;line-height:24px">${escapeHtml(option.roomName)}</h2>
+    <p style="margin:4px 0 8px;color:#4a4a4a;font-size:14px">${escapeHtml(option.planName)}</p>
+    ${renderBoardBadge(option.mealPlan, language)}
+    ${hasAlternativeStay(snapshot, option) ? `<div style="padding-top:8px">${emailStaySummary(snapshotForOption(snapshot, option), language, false)}</div>` : ""}
+    ${offerSections(option, language, "h3")}
+  </div>`).join("");
+  return renderGuestEmailLayout({
+    language,
+    title: custom?.subject ?? copy.title(snapshot.hotelSnapshot.name),
+    heading: custom?.subject ?? copy.pageEyebrow,
+    hotel: { ...offerContact(snapshot, context), logoUrl: snapshot.hotelSnapshot.logoUrl },
+    introductionHtml,
+    actions: [action],
+    detailsHtml: `${customBody?.details ? `        <p style="margin:0 0 24px;font-size:16px;line-height:24px">${escapeHtml(customBody.details).replaceAll("\n", "<br>")}</p>\n` : ""}        <div style="${guestEmailStyles.summary}">
+          ${emailStaySummary(snapshot, language)}
         </div>
-        <p style="font-size:14px;line-height:24px">${escapeHtml(renderOfferChoicesText(snapshot, language)).replace(/\n/g, "<br>")}</p>
-        <p style="margin:24px 0"><a href="${escapeHtml(offerUrl)}" style="display:inline-block;padding:16px 24px;border-radius:12px;background:#1769ff;color:#ffffff;text-decoration:none;font-size:14px;font-weight:600">${escapeHtml(copy.emailCta)}</a></p>
-        <p style="margin:0;color:#4a4a4a;font-size:14px;line-height:20px">${escapeHtml(copy.emailOutro)}</p>
-        ${renderHotelEmailFooter(context.hotel ?? snapshot.hotelSnapshot, language).html}
-      </td></tr>
-    </table>
-  </td></tr></table>
-</body></html>`;
+        ${options}
+        ${custom ? "" : `<p style="margin:0;color:#4a4a4a;font-size:14px;line-height:20px">${escapeHtml(copy.emailOutro)}</p>`}`,
+  });
 }

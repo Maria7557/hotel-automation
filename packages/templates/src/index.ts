@@ -4,7 +4,13 @@ export * from "./board.js";
 export * from "./messages.js";
 export { renderHotelEmailFooter, type HotelEmailProfile } from "./hotel-email-footer.js";
 export { renderInquiryConfirmation } from "./inquiry-confirmation.js";
+export { paymentLinkSubjects, renderPaymentLinkEmailDraft, renderPaymentLinkMessage } from "./payment-link-email.js";
 export { offerAccommodationLines } from "./offer-details.js";
 export * from "./page.js";
 export * from "./security.js";
 export * from "./types.js";
+
+export { guestPaymentCopy } from "./guest-payment-copy.js";
+
+export { renderBankTransferConfirmation } from "./bank-transfer-confirmation.js";
+export { renderPaymentPage } from "./payment-page.js";

@@ -107,6 +107,7 @@ export const hotels = pgTable("hotels", {
   logoUrl: text("logo_url"),
   photoUrls: jsonb("photo_urls").$type<string[]>().notNull().default([]),
   termsText: text("terms_text"),
+  bookingMethod: text("booking_method"),
   deletedAt: timestamp("deleted_at", { withTimezone: true }),
   ...timestamps,
 });
@@ -125,7 +126,7 @@ export const hotelMessageSettings = pgTable("hotel_message_settings", {
 
 export const hotelOfferSettings = pgTable("hotel_offer_settings", {
   hotelId: uuid("hotel_id").primaryKey().references(() => hotels.id, { onDelete: "cascade" }),
-  settings: jsonb("settings").$type<OfferSettingsUpdate>().notNull(),
+  settings: jsonb("settings").$type<Partial<OfferSettingsUpdate>>().notNull(),
   ...timestamps,
 });
 
@@ -282,6 +283,10 @@ export const offerVersions = pgTable(
     version: integer("version").notNull(),
     state: offerState("state").notNull().default("active"),
     publicTokenHash: varchar("public_token_hash", { length: 64 }).notNull(),
+    // Revisions share the original link. A save without resending also keeps the last delivery batch.
+    proposalId: uuid("proposal_id"),
+    proposalUrlCiphertext: text("proposal_url_ciphertext"),
+    deliveryVersionId: uuid("delivery_version_id"),
     snapshot: jsonb("snapshot").$type<Record<string, unknown>>().notNull(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     acceptedAt: timestamp("accepted_at", { withTimezone: true }),
@@ -294,6 +299,28 @@ export const offerVersions = pgTable(
     uniqueIndex("offer_versions_public_token_unique").on(table.publicTokenHash),
     index("offer_versions_inquiry_idx").on(table.inquiryId),
   ],
+);
+
+export const depositPayments = pgTable(
+  "deposit_payments",
+  {
+    id: uuid("id").primaryKey(),
+    inquiryId: uuid("inquiry_id").notNull().unique().references(() => inquiries.id, { onDelete: "cascade" }),
+    offerVersionId: uuid("offer_version_id").notNull().references(() => offerVersions.id, { onDelete: "cascade" }),
+    tokenHash: varchar("token_hash", { length: 64 }).notNull().unique(),
+    amountCents: integer("amount_cents").notNull(),
+    currency: varchar("currency", { length: 3 }).notNull(),
+    staffEmail: varchar("staff_email", { length: 320 }).notNull(),
+    paypalAttempt: integer("paypal_attempt").notNull().default(1),
+    paypalOrderId: varchar("paypal_order_id", { length: 64 }).unique(),
+    paypalApprovalUrl: text("paypal_approval_url"),
+    paypalCaptureId: varchar("paypal_capture_id", { length: 64 }).unique(),
+    paidAt: timestamp("paid_at", { withTimezone: true }),
+    bankRequestedAt: timestamp("bank_requested_at", { withTimezone: true }),
+    nexiRequestedAt: timestamp("nexi_requested_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [check("deposit_payments_amount_positive", sql`${table.amountCents} > 0`)],
 );
 
 export const deliveries = pgTable(

@@ -7,14 +7,15 @@ import { buildOfferDraft } from "@hotel/domain";
 import { observe } from "@hotel/monitoring";
 import { monitoringCarrier, monitoringScope } from "../monitoring/scope.js";
 import type { Monitor } from "../monitoring/workflows.js";
-import { escapeHtml } from "@hotel/templates";
+import { escapeHtml, requirePublicOfferUrl } from "@hotel/templates";
 import { quoteReservationOffer } from "./reservation-offer-pricing.js";
 
 import { toDomainHotel, toDomainInquiry, toDomainRatePeriod, toDomainRoom } from "../adapters/domain.js";
 import { errors } from "../lib/errors.js";
 import { createPublicToken, hashPublicToken, sealPrivateValue, unsealPrivateValue } from "../lib/public-token.js";
+import { proposalUrlCiphertext as recoverProposalUrl } from "../lib/offer-proposal-url.js";
 import { createTestOfferToken, verifyTestOfferToken } from "../lib/test-offer-token.js";
-import { INQUIRY_CONFIRMATION_KIND } from "../repositories/types.js";
+import { INQUIRY_CONFIRMATION_KIND, PAYMENT_LINK_KIND } from "../repositories/types.js";
 import type {
   AutomationRepository,
   DashboardFacts,
@@ -165,6 +166,7 @@ export class AutomationService {
     const tokenHash = hashPublicToken(rawToken);
     const offerId = randomUUID();
     const proposalUrl = `${this.publicBaseUrl}/proposal/${rawToken}`;
+    const proposalUrlCiphertext = sealPrivateValue(proposalUrl, this.authSecret);
     const expiresAt = proposalExpiresAt(now, result.proposalDeadlineHours);
     const offer = {
       id: offerId,
@@ -173,6 +175,7 @@ export class AutomationService {
       version: 1,
       state: "active" as const,
       publicTokenHash: tokenHash,
+      proposalUrlCiphertext,
       snapshot: JSON.parse(JSON.stringify({ schemaVersion: 2, ...result.draft })) as Record<string, unknown>,
       expiresAt,
       acceptedAt: null,
@@ -195,7 +198,7 @@ export class AutomationService {
       recipient,
       payload: {
         schemaVersion: 1,
-        proposalUrlCiphertext: sealPrivateValue(proposalUrl, this.authSecret),
+        proposalUrlCiphertext,
         monitoring: monitoringCarrier(),
       },
       attemptCount: 0,
@@ -239,7 +242,7 @@ export class AutomationService {
 
   private async settingsForHotel(hotel: HotelProfile): Promise<OfferSettings> {
     return await this.repository.findOfferSettingsForHotel(hotel.id)
-      ?? offerSettingsSchema.parse({ cancellationPolicy: hotel.termsText ?? "" });
+      ?? offerSettingsSchema.parse({});
   }
 
   async offerEditor(userId: string, inquiryId: string): Promise<OfferEditorData> {
@@ -271,8 +274,12 @@ export class AutomationService {
     const result = buildOfferDraft({ hotel: toDomainHotel(hotel), rooms: catalog.rooms.map(toDomainRoom),
       ratePeriods: catalog.ratePeriods.map(toDomainRatePeriod), inquiry: toDomainInquiry(inquiry) });
     if (!result.ok) return result;
-    return { ...result, proposalDeadlineHours: settings.proposalDeadlineHours, draft: { ...result.draft, options: result.draft.options.map(({ roomId, planCode }) =>
-      quoteReservationOffer(hotel, inquiry, { roomId, planCode, pricingMode: "automatic", note: "" }, catalog, settings)) } };
+    return { ...result, proposalDeadlineHours: settings.proposalDeadlineHours, draft: {
+      ...result.draft,
+      hotelSnapshot: { ...result.draft.hotelSnapshot, ...hotelOfferTerms(hotel) },
+      options: result.draft.options.map(({ roomId, planCode }) =>
+        quoteReservationOffer(hotel, inquiry, { roomId, planCode, pricingMode: "automatic", note: "" }, catalog, settings)),
+    } };
   }
 
   private async buildStaffInquiryOffer(hotel: HotelProfile, inquiry: Omit<InquiryRecord, "reservationNumber">, choices: SendReservationOffersInput["offers"]) {
@@ -286,6 +293,7 @@ export class AutomationService {
         hotelSnapshot: { id: hotel.id, name: hotel.name, description: hotel.description,
           currency: hotel.currency, locale: hotel.locale, timezone: hotel.timezone,
           logoUrl: hotel.logoUrl, websiteUrl: hotel.website,
+          ...hotelOfferTerms(hotel),
           photos: hotel.photoUrls.map((url, sortOrder) => ({ url, alt: hotel.name, sortOrder })) },
         guestSnapshot: { name: inquiry.guestName, language: inquiry.locale, checkIn: inquiry.checkIn, checkOut: inquiry.checkOut,
           occupancy: inquiry.occupancy, mealPlan },
@@ -299,36 +307,48 @@ export class AutomationService {
     if (!facts) throw errors.hotelNotFound();
     const inquiry = facts.inquiries.find(({ id }) => id === inquiryId);
     if (!inquiry) throw errors.inquiryNotFound();
-    // Stable ID makes retries safe without storing or returning the raw token again.
+    // A stable revision ID makes both save and resend retries safe.
     const digest = createHash("sha256").update(JSON.stringify([facts.hotel.id, inquiryId, idempotencyKey])).digest("hex");
     const offerId = `${digest.slice(0, 8)}-${digest.slice(8, 12)}-8${digest.slice(13, 16)}-a${digest.slice(17, 20)}-${digest.slice(20, 32)}`;
     if (facts.offers.some(({ id }) => id === offerId)) return { inquiry: await this.request(userId, inquiryId), replayed: true };
-    if (!inquiry.guestEmail && !inquiry.guestPhone) throw errors.offerContactRequired();
+    const sendNotifications = input.sendNotifications !== false;
+    if (sendNotifications && !inquiry.guestEmail && !inquiry.guestPhone) throw errors.offerContactRequired();
+    const base = facts.offers.find(({ id }) => id === input.baseOfferId);
+    const linkedOffer = base?.state === "revoked" || base?.revokedAt ? undefined : base;
     const locale = input.language ?? inquiry.locale;
     const { draft, proposalDeadlineHours } = await this.buildStaffInquiryOffer(facts.hotel, { ...inquiry, locale }, input.offers);
     const now = new Date();
     const rawToken = createPublicToken();
+    const proposalUrlCiphertext = (linkedOffer && recoverProposalUrl(linkedOffer, facts.deliveries))
+      ?? sealPrivateValue(`${this.publicBaseUrl}/proposal/${rawToken}`, this.authSecret);
     const offer = {
       id: offerId, hotelId: facts.hotel.id, inquiryId, state: "active" as const,
       publicTokenHash: hashPublicToken(rawToken),
+      proposalUrlCiphertext,
       snapshot: { schemaVersion: 2, ...draft },
-      expiresAt: proposalExpiresAt(now, proposalDeadlineHours), acceptedAt: null, selectedOptionIndex: null, revokedAt: null,
+      expiresAt: !sendNotifications && base ? base.expiresAt : proposalExpiresAt(now, proposalDeadlineHours),
+      acceptedAt: null, selectedOptionIndex: null, revokedAt: null,
     };
-    const recipients = [
+    const recipients = sendNotifications ? [
       ...(inquiry.guestEmail ? [{ channel: "email" as const, recipient: inquiry.guestEmail }] : []),
       ...(inquiry.guestPhone ? [{ channel: "whatsapp" as const, recipient: inquiry.guestPhone }] : []),
-    ];
+    ] : [];
     const result = await this.repository.replaceReservationOffers({
-      userId, inquiryId, baseOfferId: input.baseOfferId, locale, offer, now,
+      userId, inquiryId, baseOfferId: input.baseOfferId, sendNotifications, locale, offer, now,
       deliveries: recipients.map(({ channel, recipient }) => ({
         id: randomUUID(), hotelId: facts.hotel.id, inquiryId, offerVersionId: offerId, kind: "offer", channel,
         state: "scheduled", idempotencyKey: `${offerId}:${channel}`, recipient,
-        payload: { schemaVersion: 1, proposalUrlCiphertext: sealPrivateValue(`${this.publicBaseUrl}/proposal/${rawToken}`, this.authSecret), monitoring: monitoringCarrier() },
+        payload: { schemaVersion: 1, proposalUrlCiphertext, monitoring: monitoringCarrier() },
         attemptCount: 0, nextAttemptAt: now, providerMessageId: null, lastErrorCode: null, lastErrorMessage: null, processedAt: null,
       })),
     });
     if (!result) throw errors.inquiryNotFound();
     return { inquiry: await this.request(userId, inquiryId), replayed: result.replayed };
+  }
+
+  async deactivateReservationOffer(userId: string, inquiryId: string, offerId: string) {
+    if (!await this.repository.revokeReservationOfferForUser(userId, inquiryId, offerId, new Date())) throw errors.inquiryNotFound();
+    return { inquiry: await this.request(userId, inquiryId) };
   }
 
   async getProposal(rawToken: string) {
@@ -341,8 +361,8 @@ export class AutomationService {
   async createTestProposal(userId: string, sample: TestOfferSample = {}) {
     const facts = await this.repository.dashboardFactsForUser(userId);
     if (!facts) throw errors.hotelNotFound();
-    const catalog = await this.repository.listCatalogForHotel(facts.hotel.id);
-    const snapshot = this.testOfferSnapshot(facts.hotel, catalog, sample);
+    const [catalog, settings] = await Promise.all([this.repository.listCatalogForHotel(facts.hotel.id), this.settingsForHotel(facts.hotel)]);
+    const snapshot = this.testOfferSnapshot(facts.hotel, catalog, sample, settings.cancellationPolicy);
     const token = createTestOfferToken({
       publicKey: facts.hotel.publicKey,
       checkIn: snapshot.guestSnapshot.checkIn,
@@ -361,32 +381,37 @@ export class AutomationService {
     if (!verified) throw errors.offerNotFound();
     const hotel = await this.repository.findPublicHotelByKey(verified.publicKey);
     if (!hotel) throw errors.offerNotFound();
-    const catalog = await this.repository.listCatalogForHotel(hotel.id);
+    const [catalog, settings] = await Promise.all([this.repository.listCatalogForHotel(hotel.id), this.settingsForHotel(hotel)]);
     const snapshot = this.testOfferSnapshot(hotel, catalog, {
       guestName: "Test Guest",
       checkIn: verified.checkIn,
       checkOut: verified.checkOut,
       guestCount: verified.adults,
       mealPlan: verified.mealPlan,
-    });
-    return { snapshot, hotel };
+    }, settings.cancellationPolicy);
+    return { snapshot, hotel, expiresAt: new Date(verified.expiresAt) };
   }
 
   async proposalPage(rawToken: string) {
     const page = await this.repository.findOfferPageByTokenHash(hashPublicToken(rawToken));
     if (!page) throw errors.offerNotFound();
     const { offer, hotel } = page;
-    const state = offer.acceptedAt ? "accepted" : offer.state === "active" && offer.expiresAt <= new Date() ? "expired" : offer.state;
+    const state = offer.acceptedAt ? "accepted"
+      : offer.revokedAt ? "revoked"
+      : offer.state === "active" && offer.expiresAt <= new Date() ? "expired" : offer.state;
     const websiteUrl = hotel?.website || hotel?.allowedOrigins[0] || null;
     return { ...page, state, websiteUrl };
   }
 
-  async acceptProposal(rawToken: string, selectedOptionIndex = 0) {
+  async acceptProposal(rawToken: string, selectedOptionIndex = 0, expectedOfferId?: string | null) {
     const hash = hashPublicToken(rawToken);
     const now = new Date();
     const current = await this.repository.findOfferByTokenHash(hash);
     if (!current) throw errors.offerNotFound();
     this.ensurePublicOfferAvailable(current, now);
+    // Older browser forms without a revision ID can only accept an original offer.
+    const stale = expectedOfferId === null ? current.proposalId != null : expectedOfferId !== undefined && expectedOfferId !== current.id;
+    if (stale) throw errors.publicOfferChanged();
     if (current.state === "accepted" && current.selectedOptionIndex !== selectedOptionIndex) throw errors.offerExpired();
     const options = Array.isArray(current.snapshot.options) ? current.snapshot.options : [];
     if (!Number.isInteger(selectedOptionIndex) || selectedOptionIndex < 0 || selectedOptionIndex >= options.length) {
@@ -395,7 +420,7 @@ export class AutomationService {
     const selected = options[selectedOptionIndex];
     const selectedPlan = isRecord(selected) ? snapshotMealPlan(selected.mealPlan) : null;
     if (!selectedPlan) throw errors.invalidOfferOption();
-    const offer = await this.repository.acceptOfferByTokenHash(hash, now, selectedOptionIndex);
+    const offer = await this.repository.acceptOfferByTokenHash(hash, now, selectedOptionIndex, current.id);
     if (!offer) throw errors.offerNotFound();
     this.ensurePublicOfferAvailable(offer, now);
     if (offer.selectedOptionIndex !== selectedOptionIndex) throw errors.offerExpired();
@@ -458,9 +483,24 @@ export class AutomationService {
   }
 
   async request(userId: string, inquiryId: string) {
-    const [inquiry] = await this.requests(userId, [inquiryId]);
+    const facts = await this.repository.dashboardFactsForUser(userId, [inquiryId]);
+    if (!facts) throw errors.hotelNotFound();
+    const [inquiry] = this.requestSummaries(facts);
     if (!inquiry) throw errors.inquiryNotFound();
-    return inquiry;
+    const offer = facts.offers.find(({ id }) => id === inquiry.currentOfferId);
+    const sealedUrl = offer && offer.state !== "revoked" && !offer.revokedAt && recoverProposalUrl(offer, facts.deliveries);
+    let proposalLinks = null;
+    if (sealedUrl) {
+      try {
+        const guestUrl = requirePublicOfferUrl(unsealPrivateValue(sealedUrl, this.authSecret));
+        const previewUrl = new URL(guestUrl);
+        previewUrl.pathname += "/preview";
+        proposalLinks = { guestUrl, previewUrl: previewUrl.href };
+      } catch {
+        // The reservation is still available if its stored link cannot be recovered.
+      }
+    }
+    return { ...inquiry, proposalLinks };
   }
 
   async offerShareMessage(userId: string, inquiryId: string, channel: "email" | "whatsapp", requestedLanguage?: "en" | "it") {
@@ -471,10 +511,7 @@ export class AutomationService {
     const offer = facts.offers.filter((item) => item.inquiryId === inquiryId).sort((a, b) => b.version - a.version)[0];
     if (!offer) throw errors.offerNotFound();
     this.ensurePublicOfferAvailable(offer, new Date());
-    const sealedUrl = facts.deliveries
-      .filter((delivery) => delivery.offerVersionId === offer.id)
-      .map((delivery) => delivery.payload.proposalUrlCiphertext)
-      .find((value): value is string => typeof value === "string");
+    const sealedUrl = recoverProposalUrl(offer, facts.deliveries);
     if (!sealedUrl) throw errors.offerNotFound();
     const canonicalUrl = unsealPrivateValue(sealedUrl, this.authSecret);
     const language = channel === "email" ? guestEmailLanguageFor(inquiry.locale) : requestedLanguage;
@@ -509,12 +546,13 @@ export class AutomationService {
         : typeof inquiry.source.origin === "string" || inquiry.source.type === "embed" || inquiry.source.type === "existing_form" ? "website" : null);
       const offers = facts.offers.filter(({ inquiryId }) => inquiryId === inquiry.id);
       const latest = offers.sort((a, b) => b.version - a.version)[0];
+      const deliveryVersion = latest?.deliveryVersionId ? offers.find(({ id }) => id === latest.deliveryVersionId) : latest;
       const deliveries = facts.deliveries
         .filter(
           (delivery) =>
             delivery.inquiryId === inquiry.id &&
             delivery.kind === "offer" &&
-            (latest === undefined || delivery.offerVersionId === latest.id),
+            (deliveryVersion === undefined || delivery.offerVersionId === deliveryVersion.id),
         )
         .sort((left, right) => right.createdAt.getTime() - left.createdAt.getTime() || right.id.localeCompare(left.id));
       // Confirmation is authoritative for this channel/version even when an
@@ -522,10 +560,13 @@ export class AutomationService {
       const channelDelivery = (channel: "email" | "whatsapp") => deliveries.find((delivery) => delivery.channel === channel
         && delivery.payload.source === "manual" && ["provider_accepted", "delivered"].includes(delivery.state))
         ?? deliveries.find((delivery) => delivery.channel === channel);
+      const depositPayment = facts.depositPayments?.find(({ inquiryId }) => inquiryId === inquiry.id);
+      const paymentLink = facts.deliveries.filter((delivery) => delivery.inquiryId === inquiry.id && delivery.kind === PAYMENT_LINK_KIND);
+      const paymentLinkChannel = (channel: "email" | "whatsapp") => paymentLink.find((delivery) => delivery.channel === channel)?.state ?? null;
       const emailDelivery = channelDelivery("email");
       const whatsappDelivery = channelDelivery("whatsapp");
-      const processingDeadlineAt = new Date((latest?.createdAt ?? inquiry.createdAt).getTime() + AUTOMATIC_SENDING_TIMEOUT_MS);
-      const offerUnavailable = latest && (latest.state === "expired" || latest.state === "revoked" || latest.expiresAt <= now);
+      const processingDeadlineAt = new Date((deliveryVersion?.createdAt ?? inquiry.createdAt).getTime() + AUTOMATIC_SENDING_TIMEOUT_MS);
+      const offerUnavailable = latest && (latest.state === "expired" || latest.state === "revoked" || latest.revokedAt || latest.expiresAt <= now);
       const offerWasSent = latest && deliveries.some(({ state }) => ["provider_accepted", "delivered"].includes(state));
       const waitingForSending = !inquiry.bookingFinalisedAt && !inquiry.closedAt && !latest?.acceptedAt && !inquiry.attentionReason && !offerUnavailable && !offerWasSent;
       const sendingTimedOut = waitingForSending && processingDeadlineAt <= now;
@@ -570,6 +611,10 @@ export class AutomationService {
         offerSentAt: sentAt?.toISOString() ?? null,
         acceptedAt: latest?.acceptedAt?.toISOString() ?? null,
         paymentLinkSentAt: inquiry.closedAt?.toISOString() ?? null,
+        paymentLinkChannels: { email: paymentLinkChannel("email"), whatsapp: paymentLinkChannel("whatsapp") },
+        depositPaidAt: depositPayment?.paidAt?.toISOString() ?? null,
+        bankTransferRequestedAt: depositPayment?.bankRequestedAt?.toISOString() ?? null,
+        nexiRequestedAt: depositPayment?.nexiRequestedAt?.toISOString() ?? null,
         bookingFinalisedAt: inquiry.bookingFinalisedAt?.toISOString() ?? null,
         createdAt: inquiry.createdAt.toISOString(),
       };
@@ -585,6 +630,7 @@ export class AutomationService {
     hotel: Awaited<ReturnType<AutomationRepository["findPublicHotelByKey"]>> & {},
     catalog: Awaited<ReturnType<AutomationRepository["listCatalogForHotel"]>>,
     sample: TestOfferSample,
+    cancellationPolicy: string,
   ) {
     const requested = {
       guestName: sample.guestName ?? "Test Guest",
@@ -593,7 +639,7 @@ export class AutomationService {
       adults: Math.max(1, Math.min(20, sample.guestCount ?? 2)),
       mealPlan: sample.mealPlan ?? "BB",
     };
-    const requestedDraft = this.buildTestDraft(hotel, catalog, requested);
+    const requestedDraft = this.buildTestDraft(hotel, catalog, requested, cancellationPolicy);
     if (requestedDraft) return requestedDraft;
 
     const periods = [...catalog.ratePeriods].sort((left, right) => left.start.localeCompare(right.start));
@@ -609,7 +655,7 @@ export class AutomationService {
         checkOut,
         adults: Math.min(room.maxAdults, room.maxGuests, Math.max(1, period.includedAdults)),
         mealPlan: sample.mealPlan ?? period.mealPlan,
-      });
+      }, cancellationPolicy);
       if (draft) return draft;
     }
 
@@ -623,6 +669,7 @@ export class AutomationService {
         locale: hotel.locale,
         timezone: hotel.timezone,
         logoUrl: hotel.logoUrl,
+        ...hotelOfferTerms(hotel),
         photos: hotel.photoUrls.map((url, sortOrder) => ({ url, alt: hotel.name, sortOrder })),
       },
       guestSnapshot: {
@@ -641,6 +688,7 @@ export class AutomationService {
     hotel: NonNullable<Awaited<ReturnType<AutomationRepository["findPublicHotelByKey"]>>>,
     catalog: Awaited<ReturnType<AutomationRepository["listCatalogForHotel"]>>,
     sample: { guestName: string; checkIn: string; checkOut: string; adults: number; mealPlan: MealPlan },
+    cancellationPolicy: string,
   ) {
     const now = new Date();
     const inquiry: Omit<InquiryRecord, "reservationNumber"> = {
@@ -657,7 +705,14 @@ export class AutomationService {
       ratePeriods: catalog.ratePeriods.map(toDomainRatePeriod),
       inquiry: toDomainInquiry(inquiry),
     });
-    return result.ok ? result.draft : null;
+    if (!result.ok) return null;
+    return {
+      ...result.draft,
+      hotelSnapshot: { ...result.draft.hotelSnapshot, ...hotelOfferTerms(hotel) },
+      options: cancellationPolicy
+        ? result.draft.options.map((option) => ({ ...option, cancellationPolicy }))
+        : result.draft.options,
+    };
   }
 
   private intakeResponse(bundle: InquiryBundle) {
@@ -693,6 +748,13 @@ export class AutomationService {
 
 const offerNightsSchema = z.array(offerNightSchema);
 
+function hotelOfferTerms({ termsText, bookingMethod }: HotelProfile) {
+  return {
+    ...(termsText ? { termsText } : {}),
+    ...(bookingMethod ? { bookingMethod } : {}),
+  };
+}
+
 function reservationOffers(offer: OfferRecord, now: Date): ReservationOffer[] {
   if (!Array.isArray(offer.snapshot.options)) return [];
   const guest = isRecord(offer.snapshot.guestSnapshot) ? offer.snapshot.guestSnapshot : {};
@@ -700,7 +762,8 @@ function reservationOffers(offer: OfferRecord, now: Date): ReservationOffer[] {
     if (!isRecord(option) || typeof option.roomId !== "string" || typeof option.roomName !== "string" ||
       typeof option.totalCents !== "number" || typeof option.currency !== "string") return [];
     const status = offer.state === "accepted" && offer.selectedOptionIndex === index ? "accepted" as const
-      : offer.state === "active" && !offer.revokedAt && offer.expiresAt > now ? "available" as const : "expired" as const;
+      : offer.state === "revoked" || offer.revokedAt ? "revoked" as const
+      : offer.state === "active" && offer.expiresAt > now ? "available" as const : "expired" as const;
     const occupancy = occupancySchema.safeParse(option.occupancy ?? guest.occupancy);
     const nights = offerNightsSchema.safeParse(option.nights);
     const extras = Array.isArray(option.extras) ? option.extras.flatMap((extra) => {

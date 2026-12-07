@@ -1,24 +1,23 @@
 import {
-  escapeHtml,
   formatDate,
   formatMoney,
+  guestOfferBoardLabel,
   languageFor,
   offerBoardLabel,
-  renderOfferBoardBadge,
   renderEmailHtml,
   renderEmailSubject,
   renderEmailText,
-  renderHotelEmailFooter,
+  renderMessageTemplate,
+  renderProposalSubjectTemplate,
   renderWhatsAppText,
   renderOfferChoicesText,
   requirePublicOfferUrl,
-  safeHeaderText,
   type HotelEmailProfile,
   type OfferSnapshot,
 } from "@hotel/templates";
 
 import type { MessageSettings } from "../repositories/types.js";
-import { DEFAULT_GUEST_LANGUAGE, guestEmailLanguageFor, resolveGuestEmailTemplates, resolveMessageTemplates, type TemplateLanguage } from "@hotel/contracts";
+import { DEFAULT_GUEST_LANGUAGE, guestEmailLanguageFor, resolveGuestEmailTemplates, resolveMessageTemplates } from "@hotel/contracts";
 
 export type RenderedOfferDelivery =
   | { channel: "email"; subject: string; text: string; html: string }
@@ -41,14 +40,14 @@ export function renderOfferDelivery(input: {
     const values = offerVariables(snapshot, publicOfferUrl, copyLocale);
     return {
       channel: "whatsapp",
-      text: ensureBoard(renderText(templates.whatsappBodyTemplate, values), snapshot, copyLocale, publicOfferUrl),
+      text: ensureBoard(renderMessageTemplate(templates.whatsappBodyTemplate, values), snapshot, copyLocale, publicOfferUrl),
     };
   }
 
   const language = guestEmailLanguageFor(locale);
   const selected = resolveGuestEmailTemplates(input.settings, language);
+  const context = { publicOfferUrl, locale: language, hotel: input.hotel };
   if (!selected) {
-    const context = { publicOfferUrl, locale: language, hotel: input.hotel };
     return {
       channel: "email",
       subject: renderEmailSubject(snapshot, context),
@@ -56,15 +55,14 @@ export function renderOfferDelivery(input: {
       html: renderEmailHtml(snapshot, context),
     };
   }
-  const values = offerVariables(snapshot, publicOfferUrl, language);
-  const subject = safeHeaderText(`${offerBoardLabel(snapshot, language)} · ${renderText(selected.emailSubjectTemplate, values)}`);
-  const text = ensureBoard(renderText(selected.emailBodyTemplate, values), snapshot, language, publicOfferUrl);
-  const footer = renderHotelEmailFooter(input.hotel, language);
+  const values = { ...offerVariables(snapshot, publicOfferUrl, language), meal_plan: guestOfferBoardLabel(snapshot, language) };
+  const subject = renderProposalSubjectTemplate(selected.emailSubjectTemplate, values, language);
+  const body = renderMessageTemplate(selected.emailBodyTemplate, values);
   return {
     channel: "email",
     subject,
-    text: `${text}\n\n${footer.text}`,
-    html: safeEmailHtml(subject, text, renderOfferBoardBadge(snapshot, language), language, footer.html),
+    text: renderEmailText(snapshot, context, { body }),
+    html: renderEmailHtml(snapshot, context, { subject, body }),
   };
 }
 
@@ -110,13 +108,6 @@ function offerVariables(
   };
 }
 
-function renderText(template: string, values: Readonly<Record<string, string>>): string {
-  return template.replace(
-    /{{\s*([a-z_][a-z0-9_]*)\s*}}/g,
-    (_match, variable: string) => values[variable] ?? "",
-  );
-}
-
 function ensureOfferUrl(text: string, publicOfferUrl: string): string {
   return text.includes(publicOfferUrl) ? text : `${text.trim()}\n\n${publicOfferUrl}`;
 }
@@ -126,9 +117,4 @@ function ensureBoard(text: string, snapshot: OfferSnapshot, locale: string, url:
   const choices = renderOfferChoicesText(snapshot, locale);
   const withChoices = choices && !text.includes(choices) ? `${text.trim()}\n\n${choices}` : text;
   return ensureOfferUrl(withChoices.includes(label) ? withChoices : `${label}\n\n${withChoices}`, url);
-}
-
-function safeEmailHtml(subject: string, text: string, board: string, language: TemplateLanguage, footer: string): string {
-  const safeBody = escapeHtml(text).replace(/\n/g, "<br>");
-  return `<!doctype html><html lang="${language}"><head><meta charset="utf-8"><meta name="robots" content="noindex,nofollow"></head><body style="margin:0;background:#f1f1f1;color:#202020;font-family:Poppins,Inter,Arial,sans-serif"><main style="max-width:600px;margin:0 auto;padding:32px 20px"><section style="background:#fff;border-radius:20px;padding:24px">${board}<h1 style="font-size:22px;line-height:28px">${escapeHtml(subject)}</h1><p style="font-size:16px;line-height:24px">${safeBody}</p>${footer}</section></main></body></html>`;
 }

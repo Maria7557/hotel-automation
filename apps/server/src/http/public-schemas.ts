@@ -3,7 +3,7 @@ export { publicInquirySchema } from "@hotel/contracts";
 
 export const publicHotelParamsSchema = z.object({ publicKey: z.uuid() });
 export const publicOfferParamsSchema = z.object({ token: z.string().min(32).max(200) });
-export const acceptOfferSchema = z.object({ option: z.coerce.number().int().min(0).default(0) });
+export const acceptOfferSchema = z.object({ option: z.coerce.number().int().min(0).default(0), offerId: z.uuid().optional() });
 
 const exactOrigin = z.string().url().refine((value) => {
   const url = new URL(value);

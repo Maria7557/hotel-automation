@@ -1,10 +1,11 @@
 import { monitoredAction } from "../monitoring/actions";
 import { scopedApiClient } from "../api/client";
-import { t, translateLabel, getLanguage, locale } from "../i18n";
-import { useEffect, useState } from "react";
+import { t, translateLabel, getLanguage } from "../i18n";
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
   ActivityIndicator,
+  FlatList,
   Image,
   KeyboardAvoidingView,
   Modal,
@@ -15,11 +16,16 @@ import {
   View,
 } from "react-native";
 import { Pressable } from "@/monitoring/Pressable";
-import { ArrowLeft, Building2, Check, ChevronDown, Globe2, ImageIcon, MapPin, X } from "lucide-react-native";
+import { ArrowLeft, Building2, Check, ChevronDown, ChevronLeft, ChevronRight, Globe2, ImageIcon, ImagePlus, Languages, MapPin, Trash2, X } from "lucide-react-native";
 import { theme } from "@hotel/design";
-import { apiClient, authErrorMessage } from "@/api/client";
+import { ApiError, authErrorMessage } from "@/api/client";
+import { getDemoOfferSettings, saveDemoOfferSettings } from "@/api/demo-offers";
 import type { HotelProfile, HotelProfileInput } from "@/api/types";
 import { Button, Field, InlineState, SectionTitle, uiStyles } from "@/components/ui";
+import { italianMunicipalities } from "@/data/italian-municipalities";
+import { pickProfileImages, type ProfileImage } from "./hotel-profile-images";
+
+const MAX_HOTEL_PHOTOS = 20;
 
 export function HotelProfileScreen({
   onBack,
@@ -36,8 +42,12 @@ export function HotelProfileScreen({
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [mediaError, setMediaError] = useState<string | null>(null);
+  const [picking, setPicking] = useState(false);
+  const [uploadingImage, setUploadingImage] = useState<string | null>(null);
+  const mediaBusy = useRef(false);
   const [submitted, setSubmitted] = useState(false);
-  const [activeSelector, setActiveSelector] = useState<"country" | "city" | null>(null);
+  const [activeSelector, setActiveSelector] = useState<"country" | "city" | "locale" | null>(null);
 
   const [name, setName] = useState("");
   const [city, setCity] = useState("");
@@ -48,9 +58,11 @@ export function HotelProfileScreen({
   const [phone, setPhone] = useState("");
   const [website, setWebsite] = useState("");
   const [description, setDescription] = useState("");
-  const [logoUrl, setLogoUrl] = useState("");
-  const [photoUrlsText, setPhotoUrlsText] = useState("");
+  const [logo, setLogo] = useState<ProfileImage | null>(null);
+  const [photos, setPhotos] = useState<ProfileImage[]>([]);
   const [termsText, setTermsText] = useState("");
+  const [bookingMethod, setBookingMethod] = useState("");
+  const [cancellationPolicy, setCancellationPolicy] = useState("");
 
   const applyProfile = (next: HotelProfile) => {
     setProfile(next);
@@ -63,9 +75,11 @@ export function HotelProfileScreen({
     setPhone(next.phone);
     setWebsite(next.website);
     setDescription(next.description);
-    setLogoUrl(next.logoUrl);
-    setPhotoUrlsText(next.photoUrls.join("\n"));
+    setLogo(next.logoUrl ? { id: "saved-logo", uri: next.logoUrl } : null);
+    setPhotos(next.photoUrls.map((uri, index) => ({ id: `saved-${index}`, uri })));
     setTermsText(next.termsText);
+    setBookingMethod(next.bookingMethod);
+    setCancellationPolicy(next.cancellationPolicy);
   };
 
   const load = monitoredAction("action.HotelProfileScreen.load", "HotelProfileScreen.load", async (signalScope) => {
@@ -79,52 +93,132 @@ export function HotelProfileScreen({
 
   useEffect(() => {
     if (demo) {
-      applyProfile(initialProfile);
+      applyProfile({ ...initialProfile, cancellationPolicy: getDemoOfferSettings().cancellationPolicy });
       setLoading(false);
       return;
     }
     void load();
   }, [demo, initialProfile]);
 
-  const photoUrls = parseUrlList(photoUrlsText);
   const countryOptions = getCountryOptions(countryCode, locale, city);
   const selectedCountry = countryOptions.find((country) => country.code === countryCode.toUpperCase()) ?? countryOptions[0]!;
-  const cityOptions = selectedCountry.cities.includes(city) || !city ? selectedCountry.cities : [city, ...selectedCountry.cities];
-  const invalidLogo = Boolean(logoUrl.trim()) && !isHttpUrl(logoUrl.trim());
+  const cityOptions = getCityOptions(selectedCountry, city);
   const invalidWebsite = Boolean(website.trim()) && !isHttpUrl(website.trim());
-  const invalidPhoto = photoUrls.find((url) => !isHttpUrl(url));
   const valid =
     name.trim().length >= 2 && city.trim().length >= 2 && /^[A-Za-z]{2}$/.test(countryCode.trim()) &&
-    locale.trim().length >= 2 && (!email.trim() || email.includes("@")) && !invalidLogo && !invalidWebsite &&
-    !invalidPhoto && photoUrls.length <= 20;
+    locale.trim().length >= 2 && (!email.trim() || email.includes("@")) && !invalidWebsite && photos.length <= MAX_HOTEL_PHOTOS;
+  const mediaDisabled = saving || picking;
+
+  const pickImages = monitoredAction("action.HotelProfileScreen.pickImages", "HotelProfileScreen.pickImages", async (signalScope, target: "logo" | "photos") => {
+    const multiple = target === "photos";
+    const limit = multiple ? MAX_HOTEL_PHOTOS - photos.length : 1;
+    if (mediaBusy.current || limit <= 0) return;
+    mediaBusy.current = true;
+    setPicking(true);
+    setMediaError(null);
+    try {
+      const selected = await pickProfileImages(multiple, limit);
+      if (!selected) return;
+      if (multiple) {
+        setPhotos((current) => [...current, ...selected.images]);
+      } else if (selected.images[0]) {
+        setLogo(selected.images[0]);
+      }
+      const messages = [];
+      if (selected.skipped) messages.push(t("Some images could not be added. Choose JPEG, PNG or WebP files up to 5 MB each."));
+      if (selected.overLimit) messages.push(t("You can add up to 20 photos"));
+      if (messages.length) setMediaError(messages.join(" "));
+    } catch (nextError) {
+      signalScope.fail(nextError);
+      setMediaError(t("Could not choose a photo. Try again."));
+    } finally {
+      mediaBusy.current = false;
+      setPicking(false);
+    }
+  });
+
+  const movePhoto = (from: number, to: number) => {
+    setPhotos((current) => {
+      const photo = current[from];
+      if (!photo || to < 0 || to >= current.length) return current;
+      const next = [...current];
+      next.splice(from, 1);
+      next.splice(to, 0, photo);
+      return next;
+    });
+  };
 
   const save = monitoredAction("action.HotelProfileScreen.save", "HotelProfileScreen.save", async (signalScope) => {
+    if (mediaBusy.current) return;
     const apiClient = scopedApiClient(signalScope);
     setSubmitted(true);
     setError(null);
     if (!valid) return;
-    const input: HotelProfileInput = {
-      name: name.trim(),
-      city: city.trim(),
-      address: address.trim(),
-      countryCode: countryCode.trim().toUpperCase(),
-      locale: locale.trim(),
-      email: email.trim(),
-      phone: phone.trim(),
-      website: website.trim(),
-      description: description.trim(),
-      logoUrl: logoUrl.trim(),
-      photoUrls,
-      termsText: termsText.trim(),
-    };
+    mediaBusy.current = true;
     setSaving(true);
+    setMediaError(null);
+
+    let activeUpload: string | null = null;
+    async function upload(image: ProfileImage, label: string) {
+      if (demo || !image.readUpload) return image;
+      activeUpload = label;
+      setUploadingImage(label);
+      const uri = await apiClient.uploadImage(await image.readUpload());
+      return { id: image.id, uri };
+    }
+
     try {
-      const next = demo ? { ...initialProfile, ...input } : await apiClient.updateHotel(input);
+      const uploadedLogo = logo ? await upload(logo, t("Hotel logo")) : null;
+      if (uploadedLogo !== logo) setLogo(uploadedLogo);
+
+      const photoUrls: string[] = [];
+      for (const [index, photo] of photos.entries()) {
+        const uploadedPhoto = await upload(photo, t("Photo {{v0}} of {{v1}}", { v0: index + 1, v1: photos.length }));
+        if (uploadedPhoto !== photo) {
+          setPhotos((current) => current.map((item) => item.id === photo.id ? uploadedPhoto : item));
+        }
+        photoUrls.push(uploadedPhoto.uri);
+      }
+      activeUpload = null;
+      setUploadingImage(null);
+
+      const input: HotelProfileInput = {
+        name: name.trim(),
+        city: city.trim(),
+        address: address.trim(),
+        countryCode: countryCode.trim().toUpperCase(),
+        locale: locale.trim(),
+        email: email.trim(),
+        phone: phone.trim(),
+        website: website.trim(),
+        description: description.trim(),
+        logoUrl: uploadedLogo?.uri ?? "",
+        photoUrls,
+        termsText: termsText.trim(),
+        bookingMethod: bookingMethod.trim(),
+        ...(cancellationPolicy.trim() !== profile?.cancellationPolicy ? { cancellationPolicy: cancellationPolicy.trim() } : {}),
+      };
+      if (demo && input.cancellationPolicy !== undefined) {
+        saveDemoOfferSettings({ ...getDemoOfferSettings(), cancellationPolicy: input.cancellationPolicy });
+      }
+      const next = demo
+        ? { ...initialProfile, ...input, cancellationPolicy: getDemoOfferSettings().cancellationPolicy }
+        : await apiClient.updateHotel(input);
       applyProfile(next);
       onSaved(next);
-    } catch (nextError) { signalScope.fail(nextError);
-      setError(authErrorMessage(nextError));
+    } catch (nextError) {
+      signalScope.fail(nextError);
+      if (activeUpload) {
+        const reason = nextError instanceof ApiError && nextError.code === "INVALID_IMAGE"
+          ? t("Choose a valid JPEG, PNG or WebP image up to 5 MB.")
+          : authErrorMessage(nextError);
+        setError(t("Could not upload {{v0}}. {{v1}}", { v0: activeUpload, v1: reason }));
+      } else {
+        setError(authErrorMessage(nextError));
+      }
     } finally {
+      mediaBusy.current = false;
+      setUploadingImage(null);
       setSaving(false);
     }
   });
@@ -133,14 +227,14 @@ export function HotelProfileScreen({
     <KeyboardAvoidingView style={uiStyles.screen} behavior={Platform.OS === "ios" ? "padding" : undefined}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
-          <Pressable signalAction="ui.HotelProfileScreen.onBack.press" signalPlacement="HotelProfileScreen.onBack" accessibilityRole="button" accessibilityLabel={t("Back")} onPress={onBack} style={({ pressed }) => [styles.back, pressed && styles.pressed]}>
+          <Pressable signalAction="ui.HotelProfileScreen.onBack.press" signalPlacement="HotelProfileScreen.onBack" accessibilityRole="button" accessibilityLabel={t("Back")} disabled={saving} onPress={onBack} style={({ pressed }) => [styles.back, saving && styles.disabled, pressed && styles.pressed]}>
             <ArrowLeft size={22} color={theme.colors.text} />
           </Pressable>
           <Text style={styles.headerTitle}>{t("Hotel profile")}</Text>
           <View style={{ width: 44 }} />
         </View>
 
-        {error ? <InlineState tone="danger">{translateLabel(error)}</InlineState> : null}
+        {error && !profile ? <InlineState tone="danger">{error}</InlineState> : null}
         {demo ? <InlineState tone="warning">{t("Demo mode: changes are kept only until you exit")}</InlineState> : null}
         {loading || !profile ? (
           <View style={styles.loading} accessibilityLabel={t("Loading hotel profile")}>
@@ -151,7 +245,7 @@ export function HotelProfileScreen({
         ) : (
           <>
             <View style={styles.identityPreview}>
-              <RemoteImage uri={logoUrl.trim()} variant="logo" fallback={<Building2 size={30} color={theme.colors.action} />} />
+              <ImagePreview image={logo} demo={demo} variant="logo" fallback={<Building2 size={30} color={theme.colors.action} />} />
               <View style={{ flex: 1 }}>
                 <Text style={styles.previewName}>{name || t("Hotel name")}</Text>
                 <Text style={styles.previewMeta}>{[city, countryCode.toUpperCase()].filter(Boolean).join(", ")}</Text>
@@ -168,11 +262,21 @@ export function HotelProfileScreen({
                     value={`${selectedCountry.name} · ${selectedCountry.code}`}
                     icon={Globe2}
                     disabled={saving}
+                    expanded={activeSelector === "country"}
                     error={submitted && !/^[A-Za-z]{2}$/.test(countryCode.trim()) ? t("Select a country") : undefined}
                     onPress={() => setActiveSelector("country")}
                   />
                 </View>
-                <View style={styles.fieldHalf}><Field label={t("Locale")} value={locale} onChangeText={setLocale} autoCapitalize="none" editable={!saving} helper={t("For example, en-GB")} /></View>
+                <View style={styles.fieldHalf}>
+                  <SelectField
+                    label={t("Locale")}
+                    value={locale}
+                    icon={Languages}
+                    disabled={saving}
+                    expanded={activeSelector === "locale"}
+                    onPress={() => setActiveSelector("locale")}
+                  />
+                </View>
               </View>
               <SelectField
                 label={t("City")}
@@ -180,6 +284,7 @@ export function HotelProfileScreen({
                 placeholder={!city}
                 icon={MapPin}
                 disabled={saving || !selectedCountry}
+                expanded={activeSelector === "city"}
                 error={submitted && city.trim().length < 2 ? t("Select a city") : undefined}
                 onPress={() => setActiveSelector("city")}
               />
@@ -196,34 +301,65 @@ export function HotelProfileScreen({
 
             <View style={styles.section}>
               <SectionTitle>{t("Logo and photos")}</SectionTitle>
-              <Field label={t("Logo URL")} value={logoUrl} onChangeText={setLogoUrl} keyboardType="url" autoCapitalize="none" editable={!saving} placeholder="https://…/logo.png" error={submitted && invalidLogo ? t("Enter a complete image URL") : undefined} />
-              <Field
-                label={t("Photo URLs")}
-                value={photoUrlsText}
-                onChangeText={setPhotoUrlsText}
-                autoCapitalize="none"
-                editable={!saving}
-                multiline
-                numberOfLines={6}
-                style={styles.urlsArea}
-                helper={t("Up to 20 URLs, one per line or separated by commas")}
-                error={submitted && invalidPhoto ? t("Check this URL: {{v0}}", { v0: invalidPhoto }) : submitted && photoUrls.length > 20 ? t("You can add up to 20 photos") : undefined}
-              />
-              {photoUrls.length ? (
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.gallery}>
-                  {photoUrls.filter(isHttpUrl).map((url, index) => <RemoteImage key={`${url}-${index}`} uri={url} variant="photo" fallback={<ImageIcon size={23} color={theme.colors.textMuted} />} />)}
-                </ScrollView>
-              ) : (
-                <View style={styles.noPhotos}><ImageIcon size={23} color={theme.colors.textMuted} /><Text style={styles.noPhotosText}>{t("No photos added yet")}</Text></View>
-              )}
+              <Text style={styles.mediaHelper}>{t("JPEG, PNG or WebP · up to 5 MB per image")}</Text>
+              <View style={styles.mediaGroup}>
+                <Text style={styles.selectLabel}>{t("Hotel logo")}</Text>
+                <View style={styles.logoEditor}>
+                  <ImagePreview image={logo} demo={demo} variant="logo" fallback={<ImageIcon size={23} color={theme.colors.textMuted} />} />
+                  <View style={styles.mediaActions}>
+                    <Button signalAction="ui.HotelProfileScreen.pickLogo.press" signalPlacement="HotelProfileScreen.pickLogo" variant="secondary" icon={ImagePlus} disabled={mediaDisabled} onPress={() => void pickImages("logo")}>
+                      {logo ? t("Change logo") : t("Add logo")}
+                    </Button>
+                    {logo ? <Button signalAction="ui.HotelProfileScreen.removeLogo.press" signalPlacement="HotelProfileScreen.removeLogo" variant="tertiary" icon={Trash2} disabled={mediaDisabled} onPress={() => setLogo(null)}>{t("Remove logo")}</Button> : null}
+                  </View>
+                </View>
+              </View>
+              <View style={styles.mediaGroup}>
+                <View style={styles.galleryHeader}>
+                  <View>
+                    <Text style={styles.selectLabel}>{t("Hotel photos")}</Text>
+                    <Text style={styles.mediaHelper}>{t("{{v0}} of {{v1}} photos", { v0: photos.length, v1: MAX_HOTEL_PHOTOS })}</Text>
+                  </View>
+                  <Button signalAction="ui.HotelProfileScreen.pickPhotos.press" signalPlacement="HotelProfileScreen.pickPhotos" variant="secondary" icon={ImagePlus} disabled={mediaDisabled || photos.length >= MAX_HOTEL_PHOTOS} onPress={() => void pickImages("photos")}>
+                    {t("Add photos")}
+                  </Button>
+                </View>
+                {mediaError ? <InlineState tone="danger">{mediaError}</InlineState> : null}
+                {photos.length ? (
+                  <View style={styles.gallery}>
+                    {photos.map((photo, index) => (
+                      <View key={photo.id} style={styles.photoCard}>
+                        <ImagePreview image={photo} demo={demo} variant="photo" fallback={<ImageIcon size={23} color={theme.colors.textMuted} />} />
+                        <View style={styles.photoActions}>
+                          <Pressable signalAction="ui.HotelProfileScreen.movePhotoLeft.press" signalPlacement="HotelProfileScreen.movePhotoLeft" accessibilityRole="button" accessibilityLabel={t("Move photo {{v0}} left", { v0: index + 1 })} disabled={mediaDisabled || index === 0} onPress={() => movePhoto(index, index - 1)} style={({ pressed }) => [styles.photoAction, (mediaDisabled || index === 0) && styles.disabled, pressed && styles.pressed]}>
+                            <ChevronLeft size={18} color={theme.colors.textSecondary} />
+                          </Pressable>
+                          <Pressable signalAction="ui.HotelProfileScreen.movePhotoRight.press" signalPlacement="HotelProfileScreen.movePhotoRight" accessibilityRole="button" accessibilityLabel={t("Move photo {{v0}} right", { v0: index + 1 })} disabled={mediaDisabled || index === photos.length - 1} onPress={() => movePhoto(index, index + 1)} style={({ pressed }) => [styles.photoAction, (mediaDisabled || index === photos.length - 1) && styles.disabled, pressed && styles.pressed]}>
+                            <ChevronRight size={18} color={theme.colors.textSecondary} />
+                          </Pressable>
+                          <Pressable signalAction="ui.HotelProfileScreen.removePhoto.press" signalPlacement="HotelProfileScreen.removePhoto" accessibilityRole="button" accessibilityLabel={t("Remove photo {{v0}}", { v0: index + 1 })} disabled={mediaDisabled} onPress={() => setPhotos((current) => current.filter((item) => item.id !== photo.id))} style={({ pressed }) => [styles.photoAction, mediaDisabled && styles.disabled, pressed && styles.pressed]}>
+                            <Trash2 size={16} color={theme.colors.danger} />
+                          </Pressable>
+                        </View>
+                      </View>
+                    ))}
+                  </View>
+                ) : (
+                  <View style={styles.noPhotos}><ImageIcon size={23} color={theme.colors.textMuted} /><Text style={styles.mediaHelper}>{t("No photos added yet")}</Text></View>
+                )}
+              </View>
             </View>
 
             <View style={styles.section}>
               <SectionTitle>{t("Offer terms")}</SectionTitle>
-              <Field label={t("Guest terms")} value={termsText} onChangeText={setTermsText} multiline numberOfLines={6} editable={!saving} style={styles.textArea} placeholder={t("Availability is confirmed by the hotel…")} />
+              <Field label={t("Guest terms")} value={termsText} onChangeText={setTermsText} multiline numberOfLines={6} maxLength={5000} editable={!saving} style={styles.textArea} placeholder={t("Availability is confirmed by the hotel…")} />
+              <Field label={t("Booking method")} value={bookingMethod} onChangeText={setBookingMethod} multiline numberOfLines={6} maxLength={5000} editable={!saving} style={styles.textArea} />
+              <Field label={t("Cancellation policies")} value={cancellationPolicy} onChangeText={setCancellationPolicy} multiline numberOfLines={6} maxLength={4000} editable={!saving} style={styles.textArea} />
             </View>
 
-            <Button signalAction="ui.HotelProfileScreen.save.press" signalPlacement="HotelProfileScreen.save" onPress={() => void save()} loading={saving} icon={Check}>{t("Save profile")}</Button>
+            {error ? <InlineState tone="danger">{error}</InlineState> : null}
+            {uploadingImage ? <Text style={styles.mediaHelper} accessibilityLiveRegion="polite">{t("Uploading {{v0}}…", { v0: uploadingImage })}</Text> : null}
+            <Button signalAction="ui.HotelProfileScreen.save.press" signalPlacement="HotelProfileScreen.save" onPress={() => void save()} disabled={picking} loading={saving} icon={Check}>{t("Save profile")}</Button>
           </>
         )}
       </ScrollView>
@@ -240,7 +376,6 @@ export function HotelProfileScreen({
           setCountryCode(next.code);
           setLocale(next.locale);
           setCity(next.cities[0] ?? "");
-          setActiveSelector(null);
         }}
       />
       <OptionModal
@@ -248,18 +383,24 @@ export function HotelProfileScreen({
         title={t("Select city")}
         subtitle={t("{{v0}} · offline list", { v0: selectedCountry.name })}
         selected={city}
-        options={cityOptions.map((option) => ({ value: option, label: option }))}
+        options={cityOptions}
+        searchable
         onClose={() => setActiveSelector(null)}
-        onSelect={(nextCity) => {
-          setCity(nextCity);
-          setActiveSelector(null);
-        }}
+        onSelect={setCity}
+      />
+      <OptionModal
+        visible={activeSelector === "locale"}
+        title={t("Select locale")}
+        selected={locale}
+        options={getLocaleOptions(locale)}
+        onClose={() => setActiveSelector(null)}
+        onSelect={setLocale}
       />
     </KeyboardAvoidingView>
   );
 }
 
-type SelectOption = { value: string; label: string; meta?: string };
+type SelectOption = { value: string; label: string; meta?: string; searchText?: string };
 
 function SelectField({
   label,
@@ -267,6 +408,7 @@ function SelectField({
   placeholder = false,
   icon: Icon,
   disabled,
+  expanded,
   error,
   onPress,
 }: {
@@ -275,6 +417,7 @@ function SelectField({
   placeholder?: boolean;
   icon: typeof MapPin;
   disabled: boolean;
+  expanded: boolean;
   error?: string | undefined;
   onPress: () => void;
 }) {
@@ -284,7 +427,8 @@ function SelectField({
       <Pressable signalAction="ui.SelectField.onPress.press" signalPlacement="SelectField.onPress"
         accessibilityRole="button"
         accessibilityLabel={`${label}: ${value}`}
-        accessibilityState={{ disabled, expanded: false }}
+        accessibilityState={{ disabled }}
+        aria-expanded={expanded}
         disabled={disabled}
         onPress={onPress}
         style={({ pressed }) => [styles.select, error && styles.selectError, pressed && styles.pressed, disabled && styles.selectDisabled]}
@@ -304,40 +448,64 @@ function OptionModal({
   subtitle,
   selected,
   options,
+  searchable = false,
   onClose,
   onSelect,
 }: {
   visible: boolean;
   title: string;
-  subtitle: string;
+  subtitle?: string;
   selected: string;
-  options: SelectOption[];
+  options: readonly SelectOption[];
+  searchable?: boolean;
   onClose: () => void;
   onSelect: (value: string) => void;
 }) {
+  const [query, setQuery] = useState("");
+  const listRef = useRef<FlatList<SelectOption>>(null);
+  const search = citySearchText(query);
+  const results = search ? options.filter((option) => (option.searchText ?? citySearchText(option.label)).includes(search)) : options;
+  const close = () => {
+    setQuery("");
+    onClose();
+  };
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
-      <View style={styles.modalRoot}>
-        <Pressable signalAction="ui.OptionModal.onClose.press" signalPlacement="OptionModal.onClose" accessibilityRole="button" accessibilityLabel={t("Close selector")} onPress={onClose} style={StyleSheet.absoluteFill} />
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={close} statusBarTranslucent>
+      <KeyboardAvoidingView style={styles.modalRoot} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+        <Pressable signalAction="ui.OptionModal.onClose.press" signalPlacement="OptionModal.onClose" accessibilityRole="button" accessibilityLabel={t("Close selector")} onPress={close} style={StyleSheet.absoluteFill} />
         <View style={styles.sheet}>
           <View style={styles.sheetHeader}>
             <View style={{ flex: 1 }}>
               <Text style={styles.sheetTitle}>{translateLabel(title)}</Text>
-              <Text style={styles.sheetSubtitle}>{translateLabel(subtitle)}</Text>
+              {subtitle ? <Text style={styles.sheetSubtitle}>{translateLabel(subtitle)}</Text> : null}
             </View>
-            <Pressable signalAction="ui.OptionModal.onClose.press" signalPlacement="OptionModal.onClose" accessibilityRole="button" accessibilityLabel={t("Close")} onPress={onClose} style={({ pressed }) => [styles.closeButton, pressed && styles.pressed]}>
+            <Pressable signalAction="ui.OptionModal.onClose.press" signalPlacement="OptionModal.onClose" accessibilityRole="button" accessibilityLabel={t("Close")} onPress={close} style={({ pressed }) => [styles.closeButton, pressed && styles.pressed]}>
               <X size={22} color={theme.colors.text} />
             </Pressable>
           </View>
-          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.optionList}>
-            {options.map((option) => {
+          {searchable ? <View style={styles.optionSearch}>
+            <Field label={t("Search cities")} value={query} onChangeText={(text) => {
+              setQuery(text);
+              listRef.current?.scrollToOffset({ offset: 0, animated: false });
+            }} autoCorrect={false} autoCapitalize="none" />
+          </View> : null}
+          <FlatList
+            ref={listRef}
+            data={results}
+            keyExtractor={(option) => option.value}
+            accessibilityRole="radiogroup"
+            accessibilityLabel={title}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={styles.optionList}
+            {...(searchable ? { ListEmptyComponent: <Text style={styles.noCityResults}>{t("No matching cities")}</Text> } : {})}
+            renderItem={({ item: option }) => {
               const isSelected = option.value === selected;
               return (
                 <Pressable signalAction="ui.OptionModal.onSelect.press" signalPlacement="OptionModal.onSelect"
-                  key={option.value}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: isSelected }}
-                  onPress={() => onSelect(option.value)}
+                  accessibilityRole="radio"
+                  aria-checked={isSelected}
+                  onPress={() => { onSelect(option.value); close(); }}
                   style={({ pressed }) => [styles.option, isSelected && styles.optionSelected, pressed && styles.optionPressed]}
                 >
                   <View style={{ flex: 1 }}>
@@ -347,10 +515,10 @@ function OptionModal({
                   {isSelected ? <Check size={20} color={theme.colors.action} /> : null}
                 </Pressable>
               );
-            })}
-          </ScrollView>
+            }}
+          />
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
@@ -367,14 +535,7 @@ const countries: CountryOption[] = [
     code: "IT",
     name: "Italy",
     locale: "it-IT",
-    cities: [
-      "Rome", "Milan", "Naples", "Turin", "Palermo", "Genoa", "Bologna", "Florence", "Bari", "Catania",
-      "Venice", "Verona", "Messina", "Padua", "Trieste", "Taranto", "Brescia", "Parma", "Modena", "Prato",
-      "Perugia", "Ravenna", "Livorno", "Cagliari", "Foggia", "Rimini", "Salerno", "Ferrara", "Sassari", "Latina",
-      "Monza", "Syracuse", "Pescara", "Bergamo", "Forlì", "Trento", "Vicenza", "Terni", "Bolzano", "Novara",
-      "Piacenza", "Ancona", "Lecce", "Pisa", "Lucca", "Siena", "Como", "Arezzo", "Matera", "Sorrento",
-      "Amalfi", "Positano", "Taormina", "Sanremo", "Ravello", "Alberobello", "Cortina d’Ampezzo", "Bellagio",
-    ],
+    cities: ["Roma"],
   },
   { code: "FR", name: "France", locale: "fr-FR", cities: ["Paris", "Nice", "Lyon", "Marseille", "Bordeaux", "Toulouse", "Strasbourg", "Cannes"] },
   { code: "ES", name: "Spain", locale: "es-ES", cities: ["Madrid", "Barcelona", "Valencia", "Seville", "Málaga", "Palma", "Bilbao", "Granada"] },
@@ -390,6 +551,43 @@ const countries: CountryOption[] = [
   { code: "BE", name: "Belgium", locale: "nl-BE", cities: ["Brussels", "Bruges", "Antwerp", "Ghent", "Liège"] },
   { code: "US", name: "United States", locale: "en-US", cities: ["New York", "Los Angeles", "Miami", "San Francisco", "Chicago", "Las Vegas", "Boston"] },
 ];
+
+function citySearchText(value: string): string {
+  return value.normalize("NFD").replace(/\p{M}/gu, "").replace(/['’]/g, "").toLowerCase().trim().replace(/\s+/g, " ");
+}
+
+const municipalityNameCounts = new Map<string, number>();
+for (const [name] of italianMunicipalities) {
+  municipalityNameCounts.set(name, (municipalityNameCounts.get(name) ?? 0) + 1);
+}
+const italianCityOptions = italianMunicipalities.map(([name, province, alternateName]) => ({
+  value: municipalityNameCounts.get(name) === 1 ? name : `${name} (${province})`,
+  label: name,
+  meta: province,
+  searchText: citySearchText([name, province, alternateName].filter(Boolean).join(" ")),
+}));
+
+function getCityOptions(country: CountryOption, city: string): readonly SelectOption[] {
+  const options = country.code === "IT" ? italianCityOptions : country.cities.map((value) => ({ value, label: value }));
+  return !city || options.some(({ value }) => value === city) ? options : [{ value: city, label: city }, ...options];
+}
+
+const hotelLocales = [
+  ...countries.map(({ locale }) => locale),
+  "be-BY", "bg-BG", "cs-CZ", "da-DK", "en-AU", "en-CA", "et-EE", "fi-FI", "fr-BE", "fr-CA", "fr-CH",
+  "hu-HU", "it-CH", "lt-LT", "lv-LV", "nb-NO", "pl-PL", "pt-BR", "ro-RO", "ru-BY", "ru-RU", "sk-SK",
+  "sl-SI", "sr-RS", "sv-SE", "tr-TR", "uk-UA",
+];
+
+function getLocaleOptions(currentLocale: string): SelectOption[] {
+  const language = getLanguage();
+  const names = new Intl.DisplayNames([language], { type: "language", languageDisplay: "standard" });
+  return Array.from(new Set([currentLocale, ...hotelLocales]), (value) => {
+    let label = value;
+    try { label = names.of(value.replaceAll("_", "-")) ?? value; } catch { /* Keep saved locale values selectable. */ }
+    return label === value ? { value, label } : { value, label, meta: value };
+  }).sort((left, right) => left.label.localeCompare(right.label, language));
+}
 
 function getCountryOptions(currentCode: string, currentLocale: string, currentCity: string): CountryOption[] {
   const normalized = currentCode.trim().toUpperCase();
@@ -407,16 +605,12 @@ function getCountryOptions(currentCode: string, currentLocale: string, currentCi
   ];
 }
 
-function RemoteImage({ uri, variant, fallback }: { uri: string; variant: "logo" | "photo"; fallback: ReactNode }) {
-  const [failed, setFailed] = useState(false);
-  useEffect(() => { setFailed(false); }, [uri]);
+function ImagePreview({ image, demo, variant, fallback }: { image: ProfileImage | null; demo: boolean; variant: "logo" | "photo"; fallback: ReactNode }) {
+  const [failedUri, setFailedUri] = useState<string>();
   const frameStyle = variant === "logo" ? styles.logoFrame : styles.photoFrame;
-  if (!uri || failed || !isHttpUrl(uri)) return <View style={[frameStyle, styles.imageFallback]}>{fallback}</View>;
-  return <Image source={{ uri }} accessibilityLabel={variant === "logo" ? t("Hotel logo") : t("Hotel photo")} resizeMode="cover" onError={() => setFailed(true)} style={frameStyle} />;
-}
-
-function parseUrlList(value: string): string[] {
-  return [...new Set(value.split(/[\n,]+/).map((item) => item.trim()).filter(Boolean))];
+  const uri = image && (image.readUpload || demo || isHttpUrl(image.uri)) ? image.uri : undefined;
+  if (!uri || uri === failedUri) return <View style={[frameStyle, styles.imageFallback]}>{fallback}</View>;
+  return <Image source={{ uri }} accessibilityLabel={variant === "logo" ? t("Hotel logo") : t("Hotel photo")} resizeMode={variant === "logo" ? "contain" : "cover"} onError={() => setFailedUri(uri)} style={frameStyle} />;
 }
 
 function isHttpUrl(value: string): boolean {
@@ -429,6 +623,7 @@ const styles = StyleSheet.create({
   header: { minHeight: 60, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   back: { width: 44, height: 44, borderRadius: theme.radii.md, alignItems: "center", justifyContent: "center", backgroundColor: theme.colors.surface, borderWidth: 1, borderColor: theme.colors.border },
   pressed: { opacity: 0.65 },
+  disabled: { opacity: 0.45 },
   headerTitle: { ...theme.typography.h3, color: theme.colors.text },
   loading: { minHeight: 420, alignItems: "center", justifyContent: "center", gap: theme.spacing[4] },
   loadingText: { ...theme.typography.bodySmall, color: theme.colors.textSecondary },
@@ -450,10 +645,16 @@ const styles = StyleSheet.create({
   selectPlaceholder: { color: theme.colors.textMuted },
   selectErrorText: { ...theme.typography.captionMedium, color: theme.colors.danger },
   textArea: { minHeight: 116, paddingTop: theme.spacing[3], textAlignVertical: "top" },
-  urlsArea: { minHeight: 132, paddingTop: theme.spacing[3], textAlignVertical: "top" },
-  gallery: { gap: theme.spacing[3], paddingVertical: theme.spacing[1] },
+  mediaGroup: { gap: theme.spacing[2] },
+  mediaHelper: { ...theme.typography.bodySmall, color: theme.colors.textMuted },
+  logoEditor: { flexDirection: "row", alignItems: "center", gap: theme.spacing[3] },
+  mediaActions: { flex: 1, flexDirection: "row", flexWrap: "wrap", gap: theme.spacing[2] },
+  galleryHeader: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: theme.spacing[2] },
+  gallery: { flexDirection: "row", flexWrap: "wrap", gap: theme.spacing[3] },
+  photoCard: { borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.radii.md, backgroundColor: theme.colors.surface },
+  photoActions: { flexDirection: "row", justifyContent: "space-between" },
+  photoAction: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   noPhotos: { minHeight: 74, borderRadius: theme.radii.md, borderWidth: 1, borderStyle: "dashed", borderColor: theme.colors.borderStrong, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: theme.spacing[2] },
-  noPhotosText: { ...theme.typography.bodySmall, color: theme.colors.textMuted },
   modalRoot: { flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(32,32,32,0.45)" },
   sheet: { maxHeight: "78%", backgroundColor: theme.colors.background, borderTopLeftRadius: theme.radii.xl, borderTopRightRadius: theme.radii.xl, paddingTop: theme.spacing[4], paddingHorizontal: theme.controls.contentInset, paddingBottom: theme.spacing[8] },
   sheetHeader: { minHeight: 64, flexDirection: "row", alignItems: "flex-start", gap: theme.spacing[3], paddingBottom: theme.spacing[3], borderBottomWidth: 1, borderBottomColor: theme.colors.border },
@@ -461,6 +662,8 @@ const styles = StyleSheet.create({
   sheetSubtitle: { ...theme.typography.caption, color: theme.colors.textMuted, marginTop: theme.spacing[1] },
   closeButton: { width: 44, height: 44, borderRadius: theme.radii.md, alignItems: "center", justifyContent: "center", backgroundColor: theme.colors.surface, borderWidth: 1, borderColor: theme.colors.border },
   optionList: { gap: theme.spacing[2], paddingTop: theme.spacing[3] },
+  optionSearch: { paddingTop: theme.spacing[3] },
+  noCityResults: { ...theme.typography.bodySmall, color: theme.colors.textSecondary, paddingVertical: theme.spacing[3] },
   option: { minHeight: 56, flexDirection: "row", alignItems: "center", gap: theme.spacing[3], paddingHorizontal: theme.spacing[4], paddingVertical: theme.spacing[2], borderRadius: theme.radii.md, backgroundColor: theme.colors.surface, borderWidth: 1, borderColor: theme.colors.border },
   optionSelected: { backgroundColor: theme.colors.actionTint, borderColor: theme.colors.action },
   optionPressed: { opacity: 0.7 },

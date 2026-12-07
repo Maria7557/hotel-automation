@@ -34,6 +34,7 @@ const notificationService = new NotificationService(
     fromEmail: env.NOTIFICATION_FROM_EMAIL,
     fromName: env.NOTIFICATION_FROM_NAME,
   }), { send: "provider.notification_email.send" }, "notificationMailer"),
+  repositories.hotels,
 );
 const worker = new DeliveryWorker(
   repositories.deliveryWorker,

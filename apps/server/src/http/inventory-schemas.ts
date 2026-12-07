@@ -2,6 +2,8 @@ import { bedTypeSchema, isoDateSchema, mealPlanSchema, occupancySchema } from "@
 import { dateToEpochDay, epochDayToDate } from "@hotel/domain";
 import { z } from "zod";
 
+export const roomLookupQuerySchema = z.object({ includeArchived: z.enum(["true", "false"]).optional() });
+
 const bedSchema = z.object({
   type: bedTypeSchema,
   count: z.number().int().positive().max(10),

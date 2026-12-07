@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { cancellationPolicySchema } from "./offers.js";
 
 export const registerInputSchema = z.object({
   email: z.email().max(320),
@@ -50,6 +51,8 @@ export const hotelProfileFields = {
   logoUrl: nullableUrl,
   photoUrls: z.array(z.url().max(2_048)).max(20),
   termsText: z.string().trim().max(5_000).nullable(),
+  bookingMethod: z.string().trim().max(5_000).nullable(),
+  cancellationPolicy: cancellationPolicySchema,
 };
 
 export const createHotelInputSchema = z.object({
@@ -67,6 +70,8 @@ export const createHotelInputSchema = z.object({
   logoUrl: hotelProfileFields.logoUrl.default(null),
   photoUrls: hotelProfileFields.photoUrls.default([]),
   termsText: hotelProfileFields.termsText.default(null),
+  bookingMethod: hotelProfileFields.bookingMethod.default(null),
+  cancellationPolicy: hotelProfileFields.cancellationPolicy.default(""),
 });
 
 export const updateHotelInputSchema = z
@@ -82,6 +87,8 @@ export const hotelProfileApiSchema = z.object({
   id: z.uuid(),
   ...hotelProfileFields,
   address: hotelProfileFields.address.default(null),
+  bookingMethod: hotelProfileFields.bookingMethod.default(null),
+  cancellationPolicy: hotelProfileFields.cancellationPolicy.default(""),
   createdAt: z.iso.datetime({ offset: true }),
   updatedAt: z.iso.datetime({ offset: true }),
 });

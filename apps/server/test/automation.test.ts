@@ -5,7 +5,11 @@ import type { FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createApp } from "../src/app.js";
-import { unsealPrivateValue } from "../src/lib/public-token.js";
+import { sealPrivateValue, unsealPrivateValue } from "../src/lib/public-token.js";
+import { GoogleProvider } from "../src/providers/google.js";
+import { WahaProvider } from "../src/providers/waha.js";
+import { DeliveryWorker } from "../src/services/delivery-worker.js";
+import { decodeGmailMessage } from "./helpers/gmail-message.js";
 import { createMemoryRepositories, type MemoryRepositories } from "./helpers/memory-repositories.js";
 
 const origin = "https://hotel.example";
@@ -31,6 +35,62 @@ describe("public intake and proposal automation", () => {
     const delivery = [...repositories.automation.deliveries.values()].find(({ offerVersionId }) => offerVersionId === offerId)!;
     return unsealPrivateValue(String(delivery.payload.proposalUrlCiphertext), testEnv.AUTH_SECRET).split("/").at(-1)!;
   }
+
+  it.each(["accepted", "failed", "unknown", "settlement-error"] as const)("uses the acknowledgment only if the automatic email fails (%s)", async (outcome) => {
+    const owner = await setupHotel(app, "fallback@example.com", true);
+    const created = await app.inject({
+      method: "POST", url: `/v1/public/hotels/${owner.publicKey}/inquiries`, headers: { origin, "idempotency-key": "fallback" },
+      payload: formPayload({ guest: { name: "Anna", email: "anna@example.com", phone: null, language: "it-IT" } }),
+    });
+    expect(created.statusCode, created.body).toBe(202);
+    expect(created.json().data).toMatchObject({ automated: true, deliveriesScheduled: 1 });
+    const deliveries = [...repositories.automation.deliveries.values()];
+    const proposal = deliveries.find(({ kind }) => kind === "offer")!;
+    const acknowledgment = deliveries.find(({ kind }) => kind === "inquiry_confirmation")!;
+    let now = new Date();
+    await repositories.channels.activateMailConnectionForHotel({
+      hotelId: proposal.hotelId, kind: "google", metadata: {}, lastCheckedAt: now, lastErrorCode: null,
+      encryptedCredentials: sealPrivateValue(JSON.stringify({ accessToken: "access", refreshToken: "refresh",
+        accessTokenExpiresAt: new Date(now.getTime() + 3_600_000).toISOString() }), testEnv.AUTH_SECRET),
+    });
+    const providerFetch = vi.fn(async (_url: string | URL, _init?: RequestInit) => Response.json({ id: "accepted" }));
+    if (outcome === "failed") {
+      providerFetch.mockResolvedValueOnce(Response.json({}, { status: 503 }));
+      providerFetch.mockResolvedValueOnce(Response.json({}, { status: 400 }));
+    } else if (outcome === "unknown") {
+      providerFetch.mockRejectedValueOnce(new Error("Connection closed before the provider returned a result"));
+    }
+    const worker = new DeliveryWorker(repositories.deliveryWorker, repositories.channels, testEnv.AUTH_SECRET, {
+      GOOGLE_CLIENT_ID: "client", GOOGLE_CLIENT_SECRET: "secret", GOOGLE_REDIRECT_URI: "https://api.example/callback",
+    }, new GoogleProvider(providerFetch), new WahaProvider(providerFetch));
+
+    if (outcome === "settlement-error") {
+      const error = new Error("Temporary database failure");
+      vi.spyOn(repositories.deliveryWorker, "settleClaimedDelivery").mockRejectedValueOnce(error);
+      await expect(worker.processNext(now)).rejects.toThrow(error);
+      expect(await worker.processNext(now)).toBe(false);
+      expect(repositories.automation.deliveries.get(proposal.id)?.state).toBe("processing");
+      expect(repositories.automation.deliveries.get(acknowledgment.id)?.state).toBe("scheduled");
+      expect(providerFetch).toHaveBeenCalledTimes(1);
+      return;
+    }
+    expect(await worker.processNext(now)).toBe(true);
+    if (outcome === "failed") {
+      expect(await worker.processNext(now)).toBe(false);
+      expect(providerFetch).toHaveBeenCalledTimes(1);
+      now = new Date(now.getTime() + 60_000);
+      expect(await worker.processNext(now)).toBe(true);
+      expect(repositories.automation.deliveries.get(proposal.id)?.state).toBe("failed");
+    }
+    expect(await worker.processNext(now)).toBe(true);
+    expect(await worker.processNext(now)).toBe(false);
+    expect(repositories.automation.deliveries.get(acknowledgment.id)?.state).toBe(outcome === "failed" ? "provider_accepted" : "cancelled");
+    const messages = providerFetch.mock.calls.map(([, request]) =>
+      decodeGmailMessage(JSON.parse(String(request?.body)).raw).html);
+    expect(messages[0]).toContain("/proposal/");
+    expect(messages.filter((message) => message.includes("Grazie per la tua richiesta!"))).toHaveLength(outcome === "failed" ? 1 : 0);
+    expect(messages).toHaveLength(outcome === "failed" ? 3 : 1);
+  });
 
   it.each([
     { language: undefined, expected: "it", htmlLanguage: "it" },
@@ -80,7 +140,8 @@ describe("public intake and proposal automation", () => {
         expect(new URL(message.proposalUrl).searchParams.get("lang")).toBe(expectedLanguage);
         expect(message.text).toContain(message.proposalUrl);
         if (channel === "email") {
-          expect(message.text).toMatch(/Casa Blu\nVia Roma 30\nTel: \+39 06 1234567\nWeb: https:\/\/hotel\.example\nEmail: hello@hotel\.example$/);
+          expect(message.subject).toBe("Proposta di soggiorno — Hotel share-owner@example.com");
+          expect(message.text).toMatch(/Casa Blu\nVia Roma 30\nTelefono: \+39 06 1234567\nSito web: https:\/\/hotel\.example\nEmail: hello@hotel\.example\nWhatsApp: https:\/\/wa\.me\/39061234567$/);
         } else {
           expect(message.text).not.toContain("hello@hotel.example");
         }
@@ -367,7 +428,7 @@ describe("public intake and proposal automation", () => {
     expect(repositories.automation.inquiries.size).toBe(1);
     expect(repositories.automation.offers.get(originalOffer.id)?.state).toBe("expired");
     expect([...repositories.automation.deliveries.values()].filter(({ offerVersionId }) => offerVersionId === originalOffer.id).every(({ state }) => state === "cancelled")).toBe(true);
-    expect((await app.inject({ method: "GET", url: `/proposal/${proposalUrl.split("/").at(-1)}` })).body).toContain('id="expired-title"');
+    expect((await app.inject({ method: "GET", url: new URL(proposalUrl).pathname })).body).toContain("Agreed option 1");
     const replay = await send("six-choices", originalOffer.id);
     expect(replay.statusCode).toBe(200);
     expect(replay.json().data.replayed).toBe(true);
@@ -384,6 +445,7 @@ describe("public intake and proposal automation", () => {
     expect(edited.json().data.inquiry).toMatchObject({ id: inquiryId, reservationNumber });
     expect(edited.json().data.inquiry.offers[0]).toMatchObject({ totalCents: 12_345, note: "Updated price" });
     const token = sentToken(edited.json().data.inquiry.currentOfferId);
+    expect(token).toBe(proposalUrl.split("/").at(-1));
     const page = await app.inject({ method: "GET", url: `/proposal/${token}` });
     expect(page.body.match(/class="option-card"/g)).toHaveLength(6);
     expect(page.body).toContain("Updated price");
@@ -456,6 +518,10 @@ describe("public intake and proposal automation", () => {
     });
     expect(replacement.statusCode, replacement.body).toBe(201);
     expect(replacement.json().data.inquiry.offers[0].expiresAt).toBe("2026-06-03T10:00:00.000Z");
+
+    const proposal = await app.inject({ method: "GET", url: `/proposal/${token}?lang=en` });
+    expect(proposal.statusCode, proposal.body).toBe(200);
+    expect(proposal.body).toMatch(/<\/form>\s*<p class="proposal-expiry">Proposal expires <time datetime="2026-06-02T10:00:00\.000Z">2 June 2026.*12:00 GMT\+2<\/time><\/p>\s*<footer class="hotel-contact-footer"/);
 
     vi.setSystemTime(expiresAt.getTime() - 1);
     expect((await app.inject({ method: "GET", url: publicUrl })).statusCode).toBe(200);
@@ -686,7 +752,9 @@ describe("public intake and proposal automation", () => {
       offerSummary: { roomName: "Camera Deluxe", totalCents: 20_000 }, workflowState: "new",
     });
     const summaries = await app.inject({ method: "POST", url: "/v1/inquiries/summaries", headers: auth(owner.token), payload: { inquiryIds: [id, id] } });
-    expect(summaries.json().data.inquiries).toEqual([detail.json().data.inquiry]);
+    const { proposalLinks, ...summary } = detail.json().data.inquiry;
+    expect(proposalLinks?.previewUrl).toBe(`${proposalLinks?.guestUrl}/preview`);
+    expect(summaries.json().data.inquiries).toEqual([summary]);
     expect((await app.inject({ method: "GET", url: `/v1/inquiries/${id}`, headers: auth(other.token) })).statusCode).toBe(404);
     expect((await app.inject({ method: "POST", url: "/v1/inquiries/summaries", headers: auth(other.token), payload: { inquiryIds: [id] } })).json().data.inquiries).toEqual([]);
     expect((await app.inject({ method: "POST", url: "/v1/inquiries/summaries", headers: auth(owner.token), payload: { inquiryIds: Array(101).fill(id) } })).statusCode).toBe(400);
@@ -885,8 +953,9 @@ describe("public intake and proposal automation", () => {
     expect(offer.snapshot).toMatchObject({ schemaVersion: 2, guestSnapshot: { mealPlan }, options: [{ mealPlan, totalCents: expected }] });
     expect(offer.snapshot.options).toHaveLength(1);
     const page = await app.inject({ method: "GET", url: `/proposal/${token}` });
-    expect(page.body).toContain(`${mealPlan} ·`);
-    expect(page.body.indexOf(`${mealPlan} ·`)).toBeLessThan(page.body.indexOf('class="room-name"'));
+    const boardName = ({ BB: "Camera e colazione", HB: "Mezza pensione", FB: "All Inclusive" })[mealPlan];
+    expect(page.body).toContain(`>${boardName}</strong>`);
+    expect(page.body.indexOf(`>${boardName}</strong>`)).toBeLessThan(page.body.indexOf('class="room-name"'));
 
     // Repricing the catalog cannot change the board or price already quoted.
     for (const period of repositories.inventory.rates.values()) period.nightlyBaseCents = 99_999;
@@ -896,7 +965,7 @@ describe("public intake and proposal automation", () => {
     const dashboard = await app.inject({ method: "GET", url: "/v1/dashboard", headers: auth(owner.token) });
     expect(dashboard.json().data.inquiries[0]).toMatchObject({ mealPlan, workflowState: "requires_confirmation", offerSummary: { mealPlan, totalCents: expected } });
     const acceptedPage = await app.inject({ method: "GET", url: `/proposal/${token}` });
-    expect(acceptedPage.body).toContain(`${mealPlan} ·`);
+    expect(acceptedPage.body).toContain(`<dt>Trattamento</dt><dd>${boardName}</dd>`);
   });
 
   it("keeps an unavailable requested board visible without substituting another board", async () => {
@@ -1142,7 +1211,7 @@ describe("public intake and proposal automation", () => {
     expect(acceptedPage.statusCode).toBe(200);
     expect(acceptedPage.body).not.toContain("<form");
     expect(acceptedPage.body).toContain('class="confirmation"');
-    expect(acceptedPage.body).toContain("Gentile Hotel owner@example.com,");
+    expect(acceptedPage.body).toContain('<h1 id="confirmation-title">Gentile Mario Rossi,</h1>');
     expect(acceptedPage.body).toContain("Firenze, IT");
     expect(acceptedPage.body).toContain("Attenzione!");
     expect(acceptedPage.body).toContain("La prenotazione è ancora in attesa di conferma. Attenda l’e-mail di conferma dell’hotel.");

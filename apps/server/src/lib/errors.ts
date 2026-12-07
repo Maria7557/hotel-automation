@@ -49,6 +49,7 @@ export const errors = {
   offerNotFound: () => new AppError(404, "OFFER_NOT_FOUND", "Offer was not found."),
   offerExpired: () => new AppError(410, "OFFER_EXPIRED", "This offer has expired."),
   offersChanged: () => new AppError(409, "OFFERS_CHANGED", "These offers have changed. Refresh the reservation before editing."),
+  publicOfferChanged: () => new AppError(409, "OFFER_UPDATED", "This offer has changed. Reopen the link to review the latest offer."),
   reservationAccepted: () => new AppError(409, "RESERVATION_ACCEPTED", "An offer has already been accepted for this reservation."),
   offerContactRequired: () => new AppError(422, "OFFER_CONTACT_REQUIRED", "Add an email or WhatsApp number to the request before sending offers."),
   offerBoardRequired: () => new AppError(422, "OFFER_BOARD_REQUIRED", "The request needs a board basis before offers can be sent."),

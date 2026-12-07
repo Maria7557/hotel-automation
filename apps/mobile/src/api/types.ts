@@ -19,6 +19,8 @@ export type OfferShareMessage = { offerId: string; offers: ReservationOffer[]; p
   | { channel: "whatsapp"; text: string }
 );
 
+export type RoomReference = Pick<ReservationOffer, "roomId" | "roomName">;
+
 export type HotelRequest = {
   id: string;
   reservationNumber: string;
@@ -47,8 +49,13 @@ export type HotelRequest = {
   offerSentAt?: string | null;
   acceptedAt?: string | null;
   paymentLinkSentAt?: string | null;
+  paymentLinkChannels?: { email: NonNullable<DeliverySummary["state"]> | null; whatsapp: NonNullable<DeliverySummary["state"]> | null };
+  depositPaidAt?: string | null;
+  bankTransferRequestedAt?: string | null;
+  nexiRequestedAt?: string | null;
   bookingFinalisedAt?: string | null;
   currentOfferId?: string | null;
+  proposalLinks?: { guestUrl: string; previewUrl: string } | null;
   offers?: ReservationOffer[];
   email: DeliverySummary;
   whatsapp: DeliverySummary;
@@ -83,6 +90,8 @@ export type HotelProfile = {
   logoUrl: string;
   photoUrls: string[];
   termsText: string;
+  bookingMethod: string;
+  cancellationPolicy: string;
   publicKey: string;
   allowedOrigins: string[];
   widgetCss: string;
@@ -90,8 +99,8 @@ export type HotelProfile = {
 
 export type HotelProfileInput = Omit<
   HotelProfile,
-  "id" | "currency" | "timezone" | "publicKey" | "allowedOrigins" | "widgetCss"
->;
+  "id" | "currency" | "timezone" | "publicKey" | "allowedOrigins" | "widgetCss" | "bookingMethod" | "cancellationPolicy"
+> & Partial<Pick<HotelProfile, "bookingMethod" | "cancellationPolicy">>;
 
 export type HotelIntakeSettings = Pick<HotelProfile, "publicKey" | "allowedOrigins" | "widgetCss">;
 
@@ -126,6 +135,7 @@ export type Room = {
 };
 
 export type RoomInput = Omit<Room, "id">;
+export type LinkedRoom = Room & { archived?: boolean; sample?: true };
 
 export type MealPlan = "BB" | "HB" | "FB";
 
@@ -178,6 +188,7 @@ export type MessageOfferContext = {
   checkIn: string;
   checkOut: string;
   roomNames: string[];
+  rooms?: RoomReference[];
 };
 
 export type MessagePreview =

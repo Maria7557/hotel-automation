@@ -1,11 +1,21 @@
 import { renderPublicOfferPage } from "./page.js";
+import type { HotelEmailProfile } from "./hotel-email-footer.js";
 import type { OfferSnapshot } from "./types.js";
 
 export const DEMO_OFFER_PATH = "/proposal/preview";
 
+export const demoHotelContact = {
+  name: "Casa Aurelia",
+  city: "Florence",
+  countryCode: "IT",
+  email: "booking@casaaurelia.it",
+  phone: "+39 055 000 0000",
+  website: "https://example.com",
+} satisfies HotelEmailProfile;
+
 export const demoOfferSnapshot: OfferSnapshot = {
   inquiryId: "demo-preview",
-  hotelSnapshot: { name: "Casa Aurelia", currency: "EUR", locale: "it", logoUrl: null },
+  hotelSnapshot: { name: demoHotelContact.name, currency: "EUR", locale: "it", timezone: "Europe/Rome", logoUrl: null },
   guestSnapshot: {
     name: "Mario Rossi", language: "it", checkIn: "2027-06-10", checkOut: "2027-06-12",
     occupancy: { adults: 2, childAges: [] }, mealPlan: "BB",
@@ -43,8 +53,10 @@ export const demoOfferSnapshot: OfferSnapshot = {
 export function renderDemoOfferPage(accepted = false, selectedOptionIndex = 0, language: "en" | "it" = "it", monitoring?: { collectorOrigin: string }): string {
   const snapshot: OfferSnapshot = language === "it" ? demoOfferSnapshot : { ...demoOfferSnapshot, guestSnapshot: { ...demoOfferSnapshot.guestSnapshot, language }, options: demoOfferSnapshot.options.map((option, index) => ({ ...option, planName: "Flexible rate", roomSnapshot: { ...option.roomSnapshot, description: index === 0 ? "Bright room with a double bed and seating area." : "Spacious suite with a living area and balcony.", amenities: index === 0 ? ["Wi-Fi", "Air conditioning"] : ["Wi-Fi", "Minibar", "Balcony"] } })) };
   return renderPublicOfferPage(snapshot, {
+    hotel: demoHotelContact,
     locale: language,
     state: accepted ? "accepted" : "active", selectedOptionIndex,
+    expiresAt: new Date("2027-06-09T16:00:00Z"),
     acceptActionPath: `${DEMO_OFFER_PATH}/accept`, testMode: true,
     ...(monitoring ? { monitoring } : {}),
   });

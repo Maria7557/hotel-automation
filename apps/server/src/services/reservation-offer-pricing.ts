@@ -45,7 +45,7 @@ export function quoteReservationOffer(
     mealPlan: stay.mealPlan, checkIn: stay.checkIn, checkOut: stay.checkOut, occupancy: stay.occupancy,
     currency: hotel.currency, description: choice.description ?? "", note: choice.note,
     pricingSource: calculated ? "rates" as const : "staff" as const, nights: calculated?.nights ?? [],
-    cancellationPolicy: choice.cancellationPolicy ?? (settings.cancellationPolicy || hotel.termsText || ""),
+    cancellationPolicy: settings.cancellationPolicy,
     ...pricing,
   };
 }

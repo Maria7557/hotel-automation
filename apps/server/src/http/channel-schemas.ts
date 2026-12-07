@@ -13,9 +13,10 @@ export const allowedMessageVariables = [
 ] as const;
 
 const allowedVariableSet = new Set<string>(allowedMessageVariables);
+const paymentVariables = new Set(["guest_name", "hotel_name", "reservation_number", "deposit", "payment_url"]);
 const variablePattern = /{{\s*([a-z_][a-z0-9_]*)\s*}}/g;
 
-function messageTemplate(maxLength: number, singleLine = false) {
+function messageTemplate(maxLength: number, singleLine = false, allowed = allowedVariableSet) {
   return z
     .string()
     .trim()
@@ -27,7 +28,7 @@ function messageTemplate(maxLength: number, singleLine = false) {
       }
       const variables = [...value.matchAll(variablePattern)].map((match) => match[1]);
       for (const variable of variables) {
-        if (variable && !allowedVariableSet.has(variable)) {
+        if (variable && !allowed.has(variable)) {
           context.addIssue({ code: "custom", message: `Unknown template variable: ${variable}.` });
         }
       }
@@ -45,7 +46,13 @@ const templatesSchema = z.object({
 
 export const messageSettingsInputSchema = templatesSchema.extend({
   templateLanguage: z.enum(templateLanguages).optional(),
-  translations: z.partialRecord(z.enum(templateLanguages), templatesSchema).optional(),
+  translations: z.partialRecord(z.enum(templateLanguages), templatesSchema.extend({
+    paymentLink: z.object({
+      emailSubjectTemplate: messageTemplate(160, true, paymentVariables).optional(),
+      emailBodyTemplate: messageTemplate(5_000, false, paymentVariables).optional(),
+      whatsappBodyTemplate: messageTemplate(2_000, false, paymentVariables).optional(),
+    }).optional(),
+  })).optional(),
 });
 
 export const previewSampleSchema = z.object({

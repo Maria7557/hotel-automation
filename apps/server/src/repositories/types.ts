@@ -34,14 +34,16 @@ export type HotelProfile = {
   logoUrl: string | null;
   photoUrls: string[];
   termsText: string | null;
+  bookingMethod: string | null;
   createdAt: Date;
   updatedAt: Date;
 };
 
+export type HotelProfileWithOfferSettings = HotelProfile & Pick<OfferSettings, "cancellationPolicy">;
 export type HotelCreate = Omit<
   HotelProfile,
-  "id" | "publicKey" | "allowedOrigins" | "widgetCss" | "createdAt" | "updatedAt" | "address"
-> & { address?: HotelProfile["address"] };
+  "id" | "publicKey" | "allowedOrigins" | "widgetCss" | "createdAt" | "updatedAt" | "address" | "bookingMethod"
+> & Partial<Pick<HotelProfileWithOfferSettings, "address" | "bookingMethod" | "cancellationPolicy">>;
 export type HotelUpdate = Partial<HotelCreate>;
 export type HotelIntakeUpdate = Partial<Pick<HotelProfile, "allowedOrigins" | "widgetCss">>;
 
@@ -62,11 +64,12 @@ export type RoomProfile = {
   amenities: string[];
   photoUrls: string[];
   active: boolean;
+  archived?: true;
   createdAt: Date;
   updatedAt: Date;
 };
 
-export type RoomCreate = Omit<RoomProfile, "id" | "hotelId" | "createdAt" | "updatedAt">;
+export type RoomCreate = Omit<RoomProfile, "id" | "hotelId" | "archived" | "createdAt" | "updatedAt">;
 export type RoomUpdate = Partial<RoomCreate>;
 
 export type RatePeriodProfile = {
@@ -136,10 +139,10 @@ export interface AuthRepository {
 }
 
 export interface HotelRepository {
-  createForUser(userId: string, input: HotelCreate): Promise<HotelProfile>;
+  createForUser(userId: string, input: HotelCreate): Promise<HotelProfileWithOfferSettings>;
   findById(hotelId: string): Promise<HotelProfile | null>;
-  findForUser(userId: string): Promise<HotelProfile | null>;
-  updateForUser(userId: string, input: HotelUpdate): Promise<HotelProfile | null>;
+  findForUser(userId: string): Promise<HotelProfileWithOfferSettings | null>;
+  updateForUser(userId: string, input: HotelUpdate): Promise<HotelProfileWithOfferSettings | null>;
   updateIntakeSettingsForUser(userId: string, settings: HotelIntakeUpdate): Promise<HotelProfile | null>;
   softDeleteForUser(userId: string): Promise<boolean>;
 }
@@ -183,6 +186,9 @@ export type OfferRecord = {
   version: number;
   state: "active" | "accepted" | "expired" | "revoked";
   publicTokenHash: string;
+  proposalId?: string | null;
+  proposalUrlCiphertext?: string | null;
+  deliveryVersionId?: string | null;
   snapshot: Record<string, unknown>;
   expiresAt: Date;
   acceptedAt: Date | null;
@@ -193,12 +199,48 @@ export type OfferRecord = {
 
 export type OfferPageRecord = {
   offer: OfferRecord;
-  hotel: Pick<HotelProfile, "name" | "address" | "city" | "countryCode" | "phone" | "website" | "allowedOrigins"> | null;
+  hotel: Pick<HotelProfile, "name" | "address" | "city" | "countryCode" | "phone" | "email" | "website" | "logoUrl" | "allowedOrigins" | "timezone"> | null;
   guestLanguage: string;
   bookingFinalised: boolean;
 };
 
 export const INQUIRY_CONFIRMATION_KIND = "inquiry_confirmation";
+export const PAYMENT_LINK_KIND = "payment_link";
+export const HOTEL_PAYMENT_NOTICE_KIND = "hotel_payment_notice";
+export const BANK_TRANSFER_CONFIRMATION_KIND = "bank_transfer_confirmation";
+
+export type ManualPaymentMethod = "bank" | "nexi";
+export type ManualPaymentRequest = { paymentId: string; method: ManualPaymentMethod; paymentUrlCiphertext: string; now: Date };
+export type DepositPayment = {
+  id: string;
+  inquiryId: string;
+  offerVersionId: string;
+  tokenHash: string;
+  amountCents: number;
+  currency: string;
+  staffEmail: string;
+  paypalAttempt: number;
+  paypalOrderId: string | null;
+  paypalApprovalUrl: string | null;
+  paypalCaptureId: string | null;
+  paidAt: Date | null;
+  bankRequestedAt: Date | null;
+  nexiRequestedAt: Date | null;
+};
+
+export type DepositPaymentContext = { payment: DepositPayment; inquiry: InquiryRecord; hotel: HotelProfile };
+export type QueuePaymentLink = {
+  userId: string;
+  inquiryId: string;
+  paymentId: string;
+  tokenHash: string;
+  urlCiphertext: string;
+  now: Date;
+};
+export type QueuePaymentLinkResult = {
+  channels: Array<"email" | "whatsapp">;
+};
+
 
 export type DeliveryRecord = {
   id: string;
@@ -221,6 +263,9 @@ export type DeliveryRecord = {
   updatedAt: Date;
 };
 
+export const PENDING_PROPOSAL_DELIVERY_STATES: readonly DeliveryRecord["state"][] = ["scheduled", "processing"];
+export const CONFIRMATION_SUPPRESSED_BY_PROPOSAL_STATES: readonly DeliveryRecord["state"][] = ["provider_accepted", "delivered", "unknown"];
+
 export type InquiryBundleCreate = {
   inquiry: Omit<InquiryRecord, "reservationNumber" | "currentOfferId" | "createdAt" | "updatedAt">;
   offer?: Omit<OfferRecord, "createdAt">;
@@ -239,6 +284,7 @@ export type DashboardFacts = {
   inquiries: InquiryRecord[];
   offers: OfferRecord[];
   deliveries: DeliveryRecord[];
+  depositPayments?: DepositPayment[];
 };
 
 export type DashboardCounts = {
@@ -262,6 +308,7 @@ export type ReservationOffersCreate = {
   userId: string;
   inquiryId: string;
   baseOfferId: string | null;
+  sendNotifications: boolean;
   locale: string;
   offer: Omit<OfferRecord, "createdAt" | "version">;
   deliveries: Array<Omit<DeliveryRecord, "createdAt" | "updatedAt">>;
@@ -278,7 +325,17 @@ export type ManualOfferSentCreate = {
   now: Date;
 };
 
-export interface AutomationRepository {
+export interface PaymentRepository {
+  queuePaymentLink(input: QueuePaymentLink): Promise<QueuePaymentLinkResult>;
+  findDepositPaymentByToken(tokenHash: string): Promise<DepositPaymentContext | null>;
+  findDepositPaymentByOrder(hotelId: string, orderId: string): Promise<DepositPaymentContext | null>;
+  savePaypalOrder(paymentId: string, attempt: number, orderId: string, approvalUrl: string, now: Date): Promise<boolean>;
+  resetPaypalOrder(paymentId: string, orderId: string, now: Date): Promise<boolean>;
+  recordPaypalDeposit(paymentId: string, orderId: string, captureId: string, now: Date): Promise<boolean>;
+  requestManualPaymentMethod(input: ManualPaymentRequest): Promise<boolean>;
+}
+
+export interface AutomationRepository extends PaymentRepository {
   findOfferSettingsForHotel(hotelId: string): Promise<OfferSettings | null>;
   findMessageSettingsForHotel(hotelId: string): Promise<MessageSettings | null>;
   saveOfferSettingsForUser(userId: string, settings: OfferSettingsUpdate): Promise<OfferSettings | null>;
@@ -287,9 +344,10 @@ export interface AutomationRepository {
   findInquiryByIdempotency(hotelId: string, idempotencyKey: string): Promise<InquiryRecord | null>;
   createInquiryBundle(input: InquiryBundleCreate): Promise<InquiryBundle>;
   replaceReservationOffers(input: ReservationOffersCreate): Promise<{ replayed: boolean } | null>;
+  revokeReservationOfferForUser(userId: string, inquiryId: string, offerId: string, now: Date): Promise<boolean>;
   findOfferByTokenHash(tokenHash: string): Promise<OfferRecord | null>;
   findOfferPageByTokenHash(tokenHash: string): Promise<OfferPageRecord | null>;
-  acceptOfferByTokenHash(tokenHash: string, now: Date, selectedOptionIndex: number): Promise<OfferRecord | null>;
+  acceptOfferByTokenHash(tokenHash: string, now: Date, selectedOptionIndex: number, expectedOfferId: string): Promise<OfferRecord | null>;
   recordManualOfferSentForUser(input: ManualOfferSentCreate): Promise<DeliveryRecord | null>;
   markPaymentLinkSentForUser(userId: string, inquiryId: string, now: Date): Promise<InquiryRecord | null>;
   finaliseBookingForUser(userId: string, inquiryId: string, now: Date): Promise<InquiryRecord | null>;
@@ -300,7 +358,7 @@ export interface AutomationRepository {
 export interface InventoryRepository {
   createRoomForUser(userId: string, input: RoomCreate): Promise<RoomProfile | null>;
   listRoomsForUser(userId: string): Promise<RoomProfile[]>;
-  findRoomForUser(userId: string, roomId: string): Promise<RoomProfile | null>;
+  findRoomForUser(userId: string, roomId: string, includeArchived?: boolean): Promise<RoomProfile | null>;
   updateRoomForUser(userId: string, roomId: string, input: RoomUpdate): Promise<RoomProfile | null>;
   softDeleteRoomForUser(userId: string, roomId: string): Promise<boolean>;
   createRatePeriodForUser(
@@ -472,6 +530,7 @@ export interface PlatformAdminRepository {
 
 export type ClaimedDelivery = {
   delivery: DeliveryRecord;
+  suppressConfirmation: boolean;
   inquiry: InquiryRecord | null;
   offer: OfferRecord | null;
   hotel: HotelProfile | null;
@@ -483,7 +542,7 @@ export interface DeliveryWorkerRepository {
   claimNextDelivery(now: Date): Promise<ClaimedDelivery | null>;
   settleClaimedDelivery(input: {
     deliveryId: string;
-    state: "scheduled" | "provider_accepted" | "failed" | "unknown";
+    state: "scheduled" | "provider_accepted" | "failed" | "unknown" | "cancelled";
     attemptCount: number;
     nextAttemptAt: Date;
     providerMessageId: string | null;

@@ -43,10 +43,13 @@ describe("automatic offer composer and extras", () => {
 
   it("automatically sends ordinary website requests with calculated rates and default extras, but holds guest notes", async () => {
     const owner = await setup();
+    const profileTerms = { termsText: "Check-in starts at 15:00.", bookingMethod: "Reply to the hotel to make a booking." };
+    expect((await app.inject({ method: "PATCH", url: "/v1/hotel", headers: owner.headers, payload: profileTerms })).statusCode).toBe(200);
     const created = await owner.intake();
     expect(created.json().data).toMatchObject({ automated: true, deliveriesScheduled: 2, attentionReason: null });
     const offer = [...repositories.automation.offers.values()][0]!;
-    expect((offer.snapshot.options as object[])[0]).toMatchObject({ accommodationCents: 20000, totalCents: 22800, pricingSource: "rates", extras: [{ name: "Covered parking", quantity: 2, totalCents: 2800 }], depositCents: 6840 });
+    expect(offer.snapshot.hotelSnapshot).toMatchObject(profileTerms);
+    expect((offer.snapshot.options as object[])[0]).toMatchObject({ accommodationCents: 20000, totalCents: 22800, pricingSource: "rates", extras: [{ name: "Covered parking", quantity: 2, totalCents: 2800 }], depositCents: 6840, cancellationPolicy: settings.cancellationPolicy });
     const before = repositories.automation.offers.size;
     const noted = await owner.intake("Please check if our dog can stay.");
     expect(noted.json().data).toMatchObject({ automated: false, deliveriesScheduled: 0, attentionReason: "manual_review" });
@@ -64,6 +67,51 @@ describe("automatic offer composer and extras", () => {
     const held = await app.inject({ method: "POST", url: "/v1/inquiries/form", headers: { ...owner.headers, "idempotency-key": randomUUID() }, payload });
     expect(held.json().data).toMatchObject({ automated: false, deliveriesScheduled: 0, attentionReason: "manual_review" });
     expect((await owner.intake("   ")).json().data).toMatchObject({ automated: true, deliveriesScheduled: 2 });
+  });
+
+  it("returns the guest link and a read-only preview of the current proposal", async () => {
+    const owner = await setup();
+    const { inquiryId, proposalUrl } = (await owner.intake()).json().data;
+    const detailPath = `/v1/inquiries/${inquiryId}`;
+    const initialOffer = [...repositories.automation.offers.values()].find((offer) => offer.inquiryId === inquiryId)!;
+    initialOffer.proposalUrlCiphertext = null; // Legacy links are stored in the offer deliveries.
+
+    const detail = await app.inject({ method: "GET", url: detailPath, headers: owner.headers });
+    expect(detail.statusCode, detail.body).toBe(200);
+    const links = { guestUrl: proposalUrl, previewUrl: `${proposalUrl}/preview` };
+    expect(detail.json().data.inquiry.proposalLinks).toEqual(links);
+    const previewPath = new URL(links.previewUrl).pathname;
+    const guestPath = new URL(links.guestUrl).pathname;
+    const preview = await app.inject({ method: "GET", url: previewPath });
+    expect(preview.statusCode).toBe(200);
+    expect(preview.headers["cache-control"]).toBe("private, no-store");
+    expect(preview.body).toContain("Hello Anna,");
+    expect(preview.body).toContain("Offer preview · Read-only");
+    expect(preview.body).toContain('name="option" value="0" checked disabled');
+    expect(preview.body).toContain('<button type="button" disabled>Accept proposal</button>');
+    expect(preview.body).toContain("form-action 'none'");
+    expect(preview.body).not.toContain("<form");
+    const italianHref = preview.body.match(/href="([^"]+)" lang="it"/)?.[1];
+    expect(italianHref).toBe("?lang=it");
+    const italian = await app.inject({ method: "GET", url: `${previewPath}${italianHref}` });
+    expect(italian.body).toContain('<button type="button" disabled>Accetta la proposta</button>');
+    const previewSubmission = await app.inject({ method: "POST", url: `${previewPath}/accept`, payload: { option: 0, offerId: initialOffer.id } });
+    expect(previewSubmission.statusCode).toBe(404);
+    expect(repositories.automation.offers.get(initialOffer.id)?.acceptedAt).toBeNull();
+
+    const saved = await app.inject({ method: "POST", url: `${detailPath}/offers`, headers: { ...owner.headers, "idempotency-key": randomUUID() }, payload: {
+      baseOfferId: initialOffer.id, sendNotifications: false,
+      offers: [{ roomId: owner.roomId, planCode: "flexible", planName: "Updated stay", pricingMode: "automatic" }],
+    } });
+    expect(saved.statusCode, saved.body).toBe(201);
+    const updated = saved.json().data.inquiry;
+    expect(updated.proposalLinks).toEqual(links);
+    expect((await app.inject({ method: "GET", url: previewPath })).body).toContain("Updated stay");
+    const guest = await app.inject({ method: "GET", url: guestPath });
+    expect(guest.body).toContain(`<form method="post" action="${guestPath}/accept"`);
+    const accepted = await app.inject({ method: "POST", url: `${guestPath}/accept`, payload: { option: 0, offerId: updated.currentOfferId } });
+    expect(accepted.statusCode).toBe(303);
+    expect((await app.inject({ method: "GET", url: previewPath })).body).toContain('id="confirmation-title"');
   });
 
   it.each([
@@ -135,16 +183,21 @@ describe("automatic offer composer and extras", () => {
     const owner = await setup();
     const created = (await owner.intake("Please send two alternatives")).json().data;
     const choice = { roomId: owner.roomId, planCode: "flexible", pricingMode: "automatic", note: "As discussed", extraIds: [parking.id, shuttle.id], discountPercent: 10, depositPercent: 30 };
-    const preview = await app.inject({ method: "POST", url: `/v1/inquiries/${created.inquiryId}/offers/preview`, headers: owner.headers, payload: choice });
+    const previewOffer = (payload: object) => app.inject({ method: "POST", url: `/v1/inquiries/${created.inquiryId}/offers/preview`, headers: owner.headers, payload });
+    const preview = await previewOffer({ ...choice, cancellationPolicy: "" });
     expect(preview.statusCode, preview.body).toBe(200);
     expect(preview.json().data.offer).toMatchObject({ accommodationCents: 20000, extras: [{ quantity: 2, totalCents: 2800 }, { quantity: 1, totalCents: 2500 }], discountCents: 2530, totalCents: 22770, depositCents: 6831, cancellationPolicy: settings.cancellationPolicy });
     const sent = await app.inject({ method: "POST", url: `/v1/inquiries/${created.inquiryId}/offers`, headers: { ...owner.headers, "idempotency-key": "send-quoted" }, payload: { baseOfferId: null, offers: [{ ...choice, quotedTotalCents: 22770, totalCents: 1 }] } });
     expect(sent.statusCode, sent.body).toBe(201);
     const detail = sent.json().data.inquiry;
-    expect(detail).toMatchObject({ id: created.inquiryId, reservationNumber: created.reservationNumber, offers: [{ totalCents: 22770, status: "available", checkIn: "2027-01-10", mealPlan: "BB" }] });
+    expect(detail).toMatchObject({ id: created.inquiryId, reservationNumber: created.reservationNumber, offers: [{ totalCents: 22770, status: "available", checkIn: "2027-01-10", mealPlan: "BB", cancellationPolicy: settings.cancellationPolicy }] });
     const frozen = structuredClone(repositories.automation.offers.get(detail.currentOfferId)!.snapshot);
-    await owner.save({ ...settings, extras: [{ ...parking, unitPriceCents: 9900 }, shuttle], cancellationPolicy: "Changed policy" });
+    const updatedPolicy = "Changed policy";
+    expect((await owner.save({ ...settings, extras: [{ ...parking, unitPriceCents: 9900 }, shuttle], cancellationPolicy: updatedPolicy })).statusCode).toBe(200);
     for (const rate of repositories.inventory.rates.values()) rate.nightlyBaseCents = 90000;
+    const updatedPreview = await previewOffer(choice);
+    expect(updatedPreview.statusCode, updatedPreview.body).toBe(200);
+    expect(updatedPreview.json().data.offer.cancellationPolicy).toBe(updatedPolicy);
     expect(repositories.automation.offers.get(detail.currentOfferId)!.snapshot).toEqual(frozen);
     const delivery = [...repositories.automation.deliveries.values()].find(({ offerVersionId }) => offerVersionId === detail.currentOfferId)!;
     const token = unsealPrivateValue(String(delivery.payload.proposalUrlCiphertext), env.AUTH_SECRET).split("/").at(-1)!;
@@ -178,8 +231,8 @@ describe("automatic offer composer and extras", () => {
     expect(sent.statusCode, sent.body).toBe(201);
     const detail = sent.json().data.inquiry;
     expect(detail.offers).toMatchObject([
-      { totalCents: 84000, nights: Array.from({ length: 7 }, () => ({ baseCents: 11000, guestCharges: { extraChild: { guestCount: 2, unitPriceCents: 500 } } })) },
-      { totalCents: 45810, depositCents: 11453 },
+      { totalCents: 84000, cancellationPolicy: settings.cancellationPolicy, nights: Array.from({ length: 7 }, () => ({ baseCents: 11000, guestCharges: { extraChild: { guestCount: 2, unitPriceCents: 500 } } })) },
+      { totalCents: 45810, depositCents: 11453, cancellationPolicy: settings.cancellationPolicy },
     ]);
     const offer = repositories.automation.offers.get(detail.currentOfferId)!;
     breakfast!.nightlyBaseCents = 99000;
@@ -188,30 +241,49 @@ describe("automatic offer composer and extras", () => {
     const proposalUrl = unsealPrivateValue(String(delivery.payload.proposalUrlCiphertext), env.AUTH_SECRET);
     const expected = [
       "€840.00", "Room: €770.00 (€110.00 per night × 7 nights)", "Extra children: €70.00 (€5.00 × 2 children × 7 nights)", "Deposit (0%): €0.00",
-      "Half board", "ages 8, 14", "Room: €150.00 (€150.00 per night × 1 night)", "Room: €180.00 (€180.00 per night × 1 night)",
+      "Pay at check in day: €840.00",
+      "ages 8, 14", "Room: €150.00 (€150.00 per night × 1 night)", "Room: €180.00 (€180.00 per night × 1 night)",
       "Extra adults: €30.00 (€30.00 × 1 adult × 1 night)", "Extra children: €10.00 (€10.00 × 1 child × 1 night)",
       "Adult board supplement: €48.00 (€8.00 × 3 adults × 2 nights)", "Child board supplement: €4.00 (€4.00 × 1 child × 1 night)",
       "Child board supplement: €6.00 (€6.00 × 1 child × 1 night)", "Covered parking: 2 × €14.00 = €28.00 (per night)",
       "Station transfer: 1 × €25.00 = €25.00 (once per stay)", "Welcome pack: 4 × €3.00 = €12.00 (per guest)",
       "Spa access: 8 × €2.00 = €16.00 (per guest, per night)", "Subtotal: €509.00", "Discount (10%): −€50.90", "€458.10", "Deposit (25%): €114.53",
-      "Free cancellation until 48 hours before arrival.", "Dinner included.", "Late arrival arranged.",
+      "Pay at check in day: €343.57", settings.cancellationPolicy, "Dinner included.", "Late arrival arranged.",
     ];
     const customSettings = { templateLanguage: "en" as const, emailSubjectTemplate: "Your offer", emailBodyTemplate: "Hello {{guest_name}}",
       whatsappBodyTemplate: "Hello {{guest_name}}", translations: {}, hotelId: owner.hotelId, createdAt: new Date(), updatedAt: new Date() };
+    const expectedHtml = [
+      'class="price-breakdown"', 'class="offer-section cancellation-section"', "€840.00", "€770.00", "€110.00 per night × 7 nights", "€70.00", "€5.00 × 2 children × 7 nights",
+      "Deposit (0%)", "€0.00", "Pay at check in day", "Half Board", "ages 8, 14", "€150.00 per night × 1 night", "€180.00 per night × 1 night",
+      "€30.00 × 1 adult × 1 night", "€10.00 × 1 child × 1 night", "€8.00 × 3 adults × 2 nights", "€4.00 × 1 child × 1 night", "€6.00 × 1 child × 1 night",
+      "Covered parking", "2 × €14.00 · per night", "€28.00", "Station transfer", "1 × €25.00 · once per stay", "Welcome pack", "4 × €3.00 · per guest",
+      "Spa access", "8 × €2.00 · per guest, per night", "Subtotal", "€509.00", "Discount (10%)", "−€50.90", "€458.10", "Deposit (25%)", "€114.53",
+      "€343.57", settings.cancellationPolicy, "Dinner included.", "Late arrival arranged.",
+    ];
     for (const channel of ["email", "whatsapp"] as const) {
       for (const settings of [null, customSettings]) {
         const message = renderOfferDelivery({ snapshot: offer.snapshot, hotel: repositories.hotels.hotels.get(owner.hotelId)!, proposalUrl, channel, settings });
-        for (const line of expected) {
-          expect(message.text).toContain(line);
-          if (message.channel === "email") expect(message.html).toContain(line);
+        for (const line of expected) expect(message.text).toContain(line);
+        expect(message.text).toMatch(/half board/i);
+        if (message.channel === "email") {
+          for (const fragment of expectedHtml) expect(message.html).toContain(fragment);
+          const button = `href="${proposalUrl}"`;
+          expect(message.html).toContain(button);
+          expect(message.html.indexOf(button)).toBeLessThan(message.html.indexOf('class="price-breakdown"'));
+          expect(message.text.indexOf(proposalUrl)).toBeLessThan(message.text.indexOf("€840.00"));
         }
       }
       const share = await app.inject({ method: "GET", url: `/v1/inquiries/${inquiryId}/share-message?channel=${channel}`, headers: owner.headers });
       expect(share.statusCode, share.body).toBe(200);
-      for (const line of expected) expect(share.json().data.message.text).toContain(line);
+      const { message } = share.json().data;
+      for (const line of expected) expect(message.text).toContain(line);
+      if (message.channel === "email") {
+        expect(message.text).toContain(`View your proposal: ${message.proposalUrl}`);
+        expect(message.text.indexOf(message.proposalUrl)).toBeLessThan(message.text.indexOf("€840.00"));
+      }
     }
     const page = await app.inject({ method: "GET", url: new URL(proposalUrl).pathname });
-    for (const line of expected) expect(page.body).toContain(line);
+    for (const fragment of expectedHtml) expect(page.body).toContain(fragment);
   });
 
   it("recalculates alternative dates, guests and board and applies the accepted stay to the same reservation", async () => {
@@ -230,6 +302,7 @@ describe("automatic offer composer and extras", () => {
     const page = await app.inject({ method: "GET", url: `/proposal/${token}` });
     expect(page.body).toContain("14 January 2027");
     expect(page.body).toContain("612.00");
+    expect(page.body).toMatch(/Pay at check in day<\/th><td[^>]*>€306\.00<\/td>/);
     expect(repositories.automation.inquiries.size).toBe(1);
   });
 

@@ -11,8 +11,9 @@ export function proposalExpiresAt(createdAt: Date, deadlineHours: number): Date 
   return new Date(createdAt.getTime() + deadlineHours * HOUR_MS);
 }
 
-export const reservationOfferStatusSchema = z.enum(["available", "expired", "accepted"]);
+export const reservationOfferStatusSchema = z.enum(["available", "expired", "accepted", "revoked"]);
 export type ReservationOfferStatus = z.infer<typeof reservationOfferStatusSchema>;
+export const cancellationPolicySchema = z.string().trim().max(4_000);
 
 export const reservationOfferInputSchema = z.object({
   roomId: z.uuid(),
@@ -30,11 +31,12 @@ export const reservationOfferInputSchema = z.object({
   extraIds: z.array(z.uuid()).max(50).refine((ids) => new Set(ids).size === ids.length, "Select each extra only once.").optional(),
   discountPercent: z.number().min(0).max(100).optional(),
   depositPercent: z.number().min(0).max(100).optional(),
-  cancellationPolicy: z.string().trim().max(4_000).optional(),
+  // Accept the field from older clients and discard it before pricing the offer.
+  cancellationPolicy: cancellationPolicySchema.optional(),
   note: z.string().trim().max(2_000).default(""),
 }).strict().refine(({ checkIn, checkOut }) => !checkIn || !checkOut || checkIn < checkOut, {
   message: "Check-out must be after check-in.", path: ["checkOut"],
-});
+}).transform(({ cancellationPolicy: _legacyPolicy, ...offer }) => offer);
 
 export const extraChargeModeSchema = z.enum(["per_stay", "per_night", "per_guest", "per_guest_per_night"]);
 export type ExtraChargeMode = z.infer<typeof extraChargeModeSchema>;
@@ -52,7 +54,7 @@ const proposalDeadlineHoursSchema = z.int32().positive();
 export const offerSettingsUpdateSchema = z.object({
   extras: z.array(offerExtraSchema).max(50).default([]),
   defaultDepositPercent: z.number().min(0).max(100).default(30),
-  cancellationPolicy: z.string().trim().max(4_000).default(""),
+  cancellationPolicy: cancellationPolicySchema.default(""),
   proposalDeadlineHours: proposalDeadlineHoursSchema.optional(),
 }).strict().refine(({ extras }) => new Set(extras.map(({ id }) => id)).size === extras.length, {
   message: "Each extra must have a unique ID.", path: ["extras"],
@@ -86,11 +88,14 @@ export type OfferEditorData = {
 };
 
 export const sendReservationOffersSchema = z.object({
-  // Prevent an editor from replacing a newer offer sent by another staff member.
+  // Prevent an editor from replacing a newer revision saved by another staff member.
   baseOfferId: z.uuid().nullable(),
+  sendNotifications: z.boolean().optional(),
   language: z.string().trim().min(2).max(16).optional(),
   offers: z.array(reservationOfferInputSchema).min(1).max(MAX_RESERVATION_OFFERS),
-}).strict();
+}).strict().refine(({ baseOfferId, sendNotifications }) => baseOfferId !== null || sendNotifications !== false, {
+  message: "Create and send an offer before saving without resending.", path: ["sendNotifications"],
+});
 export type SendReservationOffersInput = z.infer<typeof sendReservationOffersSchema>;
 
 export type ReservationOffer = Partial<Omit<OfferQuote, "mealPlan">> & {

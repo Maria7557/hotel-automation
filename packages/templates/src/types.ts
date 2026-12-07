@@ -1,5 +1,6 @@
 import type { OfferExtraLine, OfferNight } from "@hotel/contracts";
 import type { HotelEmailProfile } from "./hotel-email-footer.js";
+import type { GuestPageHotel } from "./guest-page-header.js";
 export type OfferPageState = "active" | "expired" | "accepted" | "revoked";
 type SnapshotNight = Omit<OfferNight, "boardCents"> & { boardCents?: number };
 
@@ -14,6 +15,8 @@ export type OfferSnapshot = Readonly<{
     timezone?: string;
     logoUrl: string | null;
     websiteUrl?: string | null;
+    termsText?: string;
+    bookingMethod?: string;
     photos?: readonly Readonly<{
       url: string;
       alt: string;
@@ -77,11 +80,15 @@ export type MessageRenderContext = Readonly<{
 export type PageRenderContext = Readonly<{
   state: OfferPageState;
   acceptActionPath: string;
+  offerId?: string;
   locale?: string;
+  expiresAt?: Date;
+  mediaBaseUrl?: string;
   selectedOptionIndex?: number;
   testMode?: boolean;
+  previewMode?: boolean;
   websiteUrl?: string | null;
-  hotel?: Omit<HotelEmailProfile, "email"> | null;
+  hotel?: (GuestPageHotel & { timezone?: string }) | null;
   bookingFinalised?: boolean;
   monitoring?: { collectorOrigin: string };
 }>;

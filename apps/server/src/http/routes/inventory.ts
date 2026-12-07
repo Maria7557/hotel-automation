@@ -12,6 +12,7 @@ import {
   inclusiveToExclusive,
   previewRateSchema,
   ratePeriodParamsSchema,
+  roomLookupQuerySchema,
   roomParamsSchema,
   updateRatePeriodSchema,
   updateRoomSchema,
@@ -37,7 +38,8 @@ export async function registerInventoryRoutes(
 
   app.get("/v1/rooms/:roomId", { preHandler: authenticate }, async (request) => {
     const { roomId } = roomParamsSchema.parse(request.params);
-    const room = await inventoryService.getRoom(authenticatedUserId(request.currentUser?.id), roomId);
+    const { includeArchived } = roomLookupQuerySchema.parse(request.query);
+    const room = await inventoryService.getRoom(authenticatedUserId(request.currentUser?.id), roomId, includeArchived === "true");
     return { data: { room: serializeRoom(room) } };
   });
 

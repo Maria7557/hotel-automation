@@ -31,9 +31,11 @@ import type {
   TestSendResult,
 } from "@/api/types";
 import { Button, Field, InlineState, SectionTitle, uiStyles } from "@/components/ui";
+import { RoomLink } from "@/components/RoomLink";
+import { distinctRooms } from "../requests/presentation";
 
 const demoSettings: MessageSettings = {
-  emailSubjectTemplate: "La sua offerta da {{hotel_name}}",
+  emailSubjectTemplate: guestEmailTemplateDefaults("it").emailSubjectTemplate,
   emailBodyTemplate: "Gentile {{guest_name}},\n\nLa sua offerta dal {{check_in}} al {{check_out}} è pronta.\nTotale: {{total}}\n\n{{offer_url}}",
   whatsappBodyTemplate: "Gentile {{guest_name}}, la sua offerta da {{hotel_name}} è pronta: {{offer_url}}",
   allowedVariables: ["guest_name", "hotel_name", "check_in", "check_out", "guest_count", "meal_plan", "total", "offer_url"],
@@ -232,7 +234,7 @@ export function MessageSettingsScreen({ onBack, demo }: { onBack: () => void; de
               <SectionTitle>{t("Available variables")}</SectionTitle>
               <Text style={styles.helper}>{t("Tap a variable to add it to the last selected field.")}</Text>
               <View style={styles.variables}>
-                {settings.allowedVariables.map((variable) => (
+                {settings.allowedVariables.filter((variable) => activeTemplate !== "subject" || variable !== "meal_plan").map((variable) => (
                   <Pressable signalAction="ui.MessageSettingsScreen.insertVariable.press" signalPlacement="MessageSettingsScreen.insertVariable" key={variable} accessibilityRole="button" onPress={() => insertVariable(variable)} style={({ pressed }) => [styles.variable, pressed && styles.pressed]}>
                     <Variable size={14} color={theme.colors.action} /><Text style={styles.variableText}>{`{{${variable}}}`}</Text>
                   </Pressable>
@@ -320,6 +322,7 @@ function TestResultCard({ result }: { result: TestSendResult }) {
 
 function OfferLinkCard({ offer }: { offer: MessagePreview["offer"] }) {
   const [linkError, setLinkError] = useState<string | null>(null);
+  const rooms = distinctRooms(offer.rooms ?? []);
   const openOffer = monitoredAction("action.OfferLinkCard.openOffer", "OfferLinkCard.openOffer", async (signalScope) => {
     const apiClient = scopedApiClient(signalScope);
     setLinkError(null);
@@ -330,7 +333,9 @@ function OfferLinkCard({ offer }: { offer: MessagePreview["offer"] }) {
     <Text style={styles.offerContextEyebrow}>{t("Guest offer page preview")}</Text>
     <View style={styles.offerContextHeading}><Building2 size={17} color={theme.colors.action} /><Text style={styles.offerContextTitle}>{offer.hotelName}</Text></View>
     <Text style={styles.offerContextMeta}>{offer.checkIn} → {offer.checkOut}</Text>
-    <Text style={styles.offerContextMeta}>{offer.roomNames.length > 0 ? offer.roomNames.join(" · ") : t("No priced rooms are available for this test period")}</Text>
+    {rooms.length ? <View style={styles.offerRoomLinks}>
+      {rooms.map(({ roomId, roomName }) => <RoomLink key={roomId} roomId={roomId} name={roomName} style={styles.offerContextMeta} />)}
+    </View> : <Text style={styles.offerContextMeta}>{offer.roomNames.length ? offer.roomNames.join(" · ") : t("No priced rooms are available for this test period")}</Text>}
     <Button signalAction="ui.OfferLinkCard.openOffer.press" signalPlacement="OfferLinkCard.openOffer" variant="secondary" icon={ExternalLink} onPress={() => void openOffer()}>{t("Preview the page guests open")}</Button>
     {linkError ? <InlineState tone="danger">{linkError}</InlineState> : null}
   </View>;
@@ -392,6 +397,7 @@ const styles = StyleSheet.create({
   offerContextHeading: { flexDirection: "row", alignItems: "center", gap: theme.spacing[2] },
   offerContextTitle: { ...theme.typography.bodySmallMedium, color: theme.colors.text },
   offerContextMeta: { ...theme.typography.caption, color: theme.colors.textSecondary },
+  offerRoomLinks: { flexDirection: "row", flexWrap: "wrap", columnGap: theme.controls.actionGap },
   channelChoice: { flexDirection: "row", backgroundColor: theme.colors.surfaceMuted, borderRadius: theme.radii.md, padding: theme.spacing[1], minHeight: 48 },
   channelButton: { flex: 1, minHeight: 40, alignItems: "center", justifyContent: "center", borderRadius: theme.radii.sm },
   channelButtonSelected: { backgroundColor: theme.colors.surface },
@@ -413,5 +419,6 @@ function editableMessageTemplates(settings: MessageSettingsInput, language: Temp
     emailSubjectTemplate: email.emailSubjectTemplate,
     emailBodyTemplate: email.emailBodyTemplate,
     whatsappBodyTemplate: resolveMessageTemplates(settings, language).templates.whatsappBodyTemplate,
+    ...(settings.translations?.[language]?.paymentLink ? { paymentLink: settings.translations[language].paymentLink } : {}),
   };
 }

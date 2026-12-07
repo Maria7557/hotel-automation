@@ -26,8 +26,8 @@ export class InventoryService {
     return this.repository.listRoomsForUser(userId);
   }
 
-  async getRoom(userId: string, roomId: string): Promise<RoomProfile> {
-    const room = await this.repository.findRoomForUser(userId, roomId);
+  async getRoom(userId: string, roomId: string, includeArchived = false): Promise<RoomProfile> {
+    const room = await this.repository.findRoomForUser(userId, roomId, includeArchived);
     if (!room) throw errors.roomNotFound();
     return room;
   }

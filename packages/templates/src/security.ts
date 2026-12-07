@@ -10,9 +10,9 @@ export function escapeHtml(value: unknown): string {
   return String(value).replace(/[&<>"']/g, (character) => HTML_ENTITIES[character] ?? character);
 }
 
-export function emailLink(email: string, label = email): string {
+export function emailLink(email: string, label = email, style?: string): string {
   const address = encodeURIComponent(email).replace("%40", "@");
-  return `<a href="mailto:${escapeHtml(address)}">${escapeHtml(label)}</a>`;
+  return `<a href="mailto:${escapeHtml(address)}"${style ? ` style="${escapeHtml(style)}"` : ""}>${escapeHtml(label)}</a>`;
 }
 
 export function safeHeaderText(value: string): string {
@@ -54,13 +54,17 @@ export function requireAcceptActionPath(value: string): string {
   return value;
 }
 
-export function safeImageUrl(value: string | null | undefined): string | null {
+export function safeImageUrl(value: string | null | undefined, mediaBaseUrl?: string): string | null {
   if (!value) return null;
   try {
     const url = new URL(value);
-    return url.protocol === "https:" && url.username === "" && url.password === ""
-      ? url.toString()
-      : null;
+    if (url.username || url.password) return null;
+    if (url.protocol === "https:") return url.toString();
+    if (url.protocol === "http:" && mediaBaseUrl && url.origin === new URL(mediaBaseUrl).origin &&
+        /^\/media\/[0-9a-f-]+\.(?:jpg|png|webp)$/.test(url.pathname)) {
+      return url.pathname;
+    }
+    return null;
   } catch {
     return null;
   }

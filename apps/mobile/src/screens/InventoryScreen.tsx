@@ -30,6 +30,7 @@ import { theme } from "@hotel/design";
 import { ApiError, apiClient, authErrorMessage } from "@/api/client";
 import type {
   BedType,
+  LinkedRoom,
   MealPlan,
   RatePeriod,
   RatePeriodInput,
@@ -57,11 +58,35 @@ type RoomPhotoDraft = {
 
 type BedCounts = Record<BedType, number>;
 
-export function InventoryScreen({ onBack }: { onBack: () => void }) {
-  const [view, setView] = useState<InventoryView>("list");
+export function LinkedRoomScreen({ id, demo, onBack }: { id: string; demo: boolean; onBack: () => void }) {
+  const [room, setRoom] = useState<LinkedRoom | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const loadRoom = useCallback(monitoredAction("action.LinkedRoomScreen.loadRoom", "LinkedRoomScreen.loadRoom", async (signalScope) => {
+    setError(null);
+    try { setRoom(await scopedApiClient(signalScope).getRoom(id, { demo })); }
+    catch (nextError) { signalScope.fail(nextError); setError(authErrorMessage(nextError)); }
+  }), [id, demo]);
+
+  useEffect(() => { void loadRoom(); }, [loadRoom]);
+
+  if (room && !room.sample && !room.archived) return <InventoryScreen initialRoom={room} onBack={onBack} />;
+  return <ScrollView style={uiStyles.screen} contentContainerStyle={styles.screenContent}>
+    <ScreenHeader title={room?.name ?? t("Room")} onBack={onBack} />
+    {room ? <>
+      {room.archived ? <InlineState tone="warning">{t("This room is archived.")}</InlineState> : null}
+      <RoomOverview room={room} />
+    </> : error ? <View style={styles.stateGap}>
+      <InlineState tone="danger">{error}</InlineState>
+      <Button signalAction="ui.LinkedRoomScreen.loadRoom.press" signalPlacement="LinkedRoomScreen.loadRoom" variant="secondary" onPress={() => void loadRoom()}>{t("Try again")}</Button>
+    </View> : <LoadingState label={t("Loading room…")} />}
+  </ScrollView>;
+}
+
+export function InventoryScreen({ initialRoom, onBack }: { initialRoom?: Room; onBack: () => void }) {
+  const [view, setView] = useState<InventoryView>(initialRoom ? "detail" : "list");
   useEffect(() => { screenViewed(({ list: "Inventory", roomForm: "RoomEditor", detail: "Room", rates: "Rates", rateForm: "RateEditor" } as const)[view]); }, [view]);
   const [rooms, setRooms] = useState<Room[]>([]);
-  const [selectedRoom, setSelectedRoom] = useState<Room | null>(null);
+  const [selectedRoom, setSelectedRoom] = useState<Room | null>(initialRoom ?? null);
   const [selectedRate, setSelectedRate] = useState<RatePeriod | null>(null);
   const [rateReturnView, setRateReturnView] = useState<"detail" | "rates">("detail");
   const [loading, setLoading] = useState(true);
@@ -81,7 +106,7 @@ export function InventoryScreen({ onBack }: { onBack: () => void }) {
     }
   }), []);
 
-  useEffect(() => { void loadRooms(); }, [loadRooms]);
+  useEffect(() => { if (!initialRoom) void loadRooms(); }, [initialRoom, loadRooms]);
 
   const handleRoomSaved = (room: Room) => {
     setRooms((current) => {
@@ -121,7 +146,7 @@ export function InventoryScreen({ onBack }: { onBack: () => void }) {
     return (
       <RoomDetail
         room={selectedRoom}
-        onBack={() => { setSelectedRoom(null); setView("list"); }}
+        onBack={initialRoom ? onBack : () => { setSelectedRoom(null); setView("list"); }}
         onEdit={() => setView("roomForm")}
         onAddRate={() => { setSelectedRate(null); setRateReturnView("detail"); setView("rateForm"); }}
         onEditRate={(rate) => { setSelectedRate(rate); setRateReturnView("detail"); setView("rateForm"); }}
@@ -634,15 +659,7 @@ function RoomDetail({ room, onBack, onEdit, onAddRate, onEditRate }: { room: Roo
   return (
     <ScrollView style={uiStyles.screen} contentContainerStyle={styles.screenContent} showsVerticalScrollIndicator={false}>
       <ScreenHeader title={room.name} onBack={onBack} action={<HeaderAction icon={Edit3} label={t("Edit")} onPress={onEdit} />} />
-      <View style={styles.detailHero}>
-        <RoomPhoto uri={room.photoUrls[0]} variant="hero" />
-        <Text style={styles.detailDescription}>{room.description || t("No description added yet")}</Text>
-        <View style={styles.detailMetaRow}>
-          <View style={styles.detailMeta}><Users size={18} color={theme.colors.action} /><Text style={styles.detailMetaText}>{t("up to")}{" "}{room.maxGuests} {" "}{t("guests")}</Text></View>
-          <View style={styles.detailMeta}><BedDouble size={18} color={theme.colors.action} /><Text style={styles.detailMetaText}>{bedSummary(room)}</Text></View>
-        </View>
-        {room.amenities.length ? <Text style={styles.amenities}>{room.amenities.join(" · ")}</Text> : null}
-      </View>
+      <RoomOverview room={room} />
 
       <View style={styles.section}>
         <SectionTitle action={<HeaderAction icon={Plus} label={t("Add rate")} onPress={onAddRate} />}>{t("Rates calendar")}</SectionTitle>
@@ -663,6 +680,18 @@ function RoomDetail({ room, onBack, onEdit, onAddRate, onEditRate }: { room: Roo
       {rates.length > 0 ? <PreviewCalculator room={room} rates={rates} /> : null}
     </ScrollView>
   );
+}
+
+function RoomOverview({ room }: { room: Room }) {
+  return <View style={styles.detailHero}>
+    <RoomPhoto uri={room.photoUrls[0]} variant="hero" />
+    <Text style={styles.detailDescription}>{room.description || t("No description added yet")}</Text>
+    <View style={styles.detailMetaRow}>
+      <View style={styles.detailMeta}><Users size={18} color={theme.colors.action} /><Text style={styles.detailMetaText}>{t("up to")}{" "}{room.maxGuests} {" "}{t("guests")}</Text></View>
+      <View style={styles.detailMeta}><BedDouble size={18} color={theme.colors.action} /><Text style={styles.detailMetaText}>{bedSummary(room)}</Text></View>
+    </View>
+    {room.amenities.length ? <Text style={styles.amenities}>{room.amenities.join(" · ")}</Text> : null}
+  </View>;
 }
 
 function BoardRateCalendar({ rates }: { rates: RatePeriod[] }) {

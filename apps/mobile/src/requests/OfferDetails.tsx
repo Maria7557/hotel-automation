@@ -35,7 +35,6 @@ export function OfferDetails({ offer }: { offer: ReservationOffer | OfferQuote }
     </> : null}
     <View style={styles.total}><Text style={styles.strong}>{t("Total stay")}</Text><Text selectable style={styles.price}>{offerMoney(offer.totalCents, offer.currency)}</Text></View>
     {offer.depositPercent !== undefined ? <PriceRow label={t("Deposit ({{v0}}%)", { v0: offer.depositPercent })} cents={offer.depositCents ?? 0} currency={offer.currency} /> : null}
-    {offer.cancellationPolicy ? <View style={styles.extra}><Text style={styles.strong}>{t("Cancellation policy")}</Text><Text selectable style={styles.hint}>{offer.cancellationPolicy}</Text></View> : null}
     {offer.note ? <View style={styles.extra}><Text style={styles.strong}>{t("Guest note")}</Text><Text selectable style={styles.body}>{offer.note}</Text></View> : null}
   </View>;
 }

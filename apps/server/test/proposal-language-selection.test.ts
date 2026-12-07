@@ -7,6 +7,7 @@ import { createTestOfferToken } from "../src/lib/test-offer-token.js";
 import { createMemoryRepositories, type MemoryRepositories } from "./helpers/memory-repositories.js";
 
 const env = { AUTH_SECRET: "proposal-language-test-secret-at-least-32-characters", SESSION_TTL_DAYS: 30, corsOrigins: [] };
+const photoPath = "/media/1812011e-ffdc-4974-b8bc-edd19c753848.jpg";
 
 function languageUrl(html: string, path: string, language: "en" | "it" | "fr"): string {
   const href = html.match(new RegExp(`<a href="([^"]+)" lang="${language}"`))?.[1];
@@ -21,6 +22,7 @@ describe("proposal language selection routes", () => {
   let app: FastifyInstance;
   let repositories: MemoryRepositories;
   let signedPath: string;
+  let signedExpiry: Date;
   let hotelId: string;
   const providerFetch = vi.fn<typeof fetch>(async () => { throw new Error("External requests are forbidden in this test"); });
 
@@ -36,7 +38,7 @@ describe("proposal language selection routes", () => {
     for (const [index, option] of demoOfferSnapshot.options.entries()) {
       const room = await repositories.inventory.createRoomForUser("synthetic-owner", {
         name: option.roomName, description: null, maxAdults: 2, maxChildren: 0, maxGuests: 2,
-        beds: [], amenities: [], photoUrls: [], active: true,
+        beds: [], amenities: [], photoUrls: [`http://localhost:4000${photoPath}`, `http://untrusted.example${photoPath}`], active: true,
       });
       await repositories.inventory.createRatePeriodForUser("synthetic-owner", room!.id, {
         planCode: "flexible", planName: "Flexible rate", mealPlan: "BB", currency: "EUR",
@@ -45,9 +47,10 @@ describe("proposal language selection routes", () => {
         boardAdultCents: 0, boardChildCents: 0, maxChildAge: 12, minNights: 1, active: true,
       });
     }
+    signedExpiry = new Date(Math.floor(Date.now() / 1_000) * 1_000 + 60_000);
     const token = createTestOfferToken({
       publicKey: hotel.publicKey, checkIn: "2027-06-10", checkOut: "2027-06-12", adults: 2, mealPlan: "BB",
-    }, new Date(Date.now() + 60_000), env.AUTH_SECRET);
+    }, signedExpiry, env.AUTH_SECRET);
     signedPath = `/proposal/test/${token}`;
   });
 
@@ -142,6 +145,15 @@ describe("proposal language selection routes", () => {
     expectNoBookings();
   });
 
+  it("shows the signed expiry and loads stored uploads from the proposal's origin", async () => {
+    const page = await app.inject({ method: "GET", url: signedPath });
+    expect(page.statusCode).toBe(200);
+    expect(page.body).toContain(`datetime="${signedExpiry.toISOString()}"`);
+    expect(page.body).toContain("img-src 'self' https:");
+    expect(page.body).toContain(`src="${photoPath}"`);
+    expect(page.body).not.toContain("http://untrusted.example");
+  });
+
   it("renders an empty signed preview but cannot accept a nonexistent option", async () => {
     repositories.inventory.rates.clear();
     const page = await app.inject({ method: "GET", url: signedPath });
@@ -183,6 +195,8 @@ describe("proposal language selection routes", () => {
     expect(accepted.headers.location).toBe(`${path}?lang=fr`);
     const french = await app.inject({ method: "GET", url: accepted.headers.location! });
     expect(french.body).toContain('<html lang="fr">');
+    expect(french.body).toContain('<h1 id="confirmation-title">Bonjour Mario Rossi,</h1>');
+    expect(french.body).toContain("Merci d’avoir accepté notre proposition de séjour.");
     expect(french.body).toContain("Veuillez attendre l’e-mail de confirmation de l’hôtel.");
     expect(french.body).toContain("Date d’arrivée");
     expect(french.body).toContain("10 juin 2027");

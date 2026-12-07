@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { paypalConnectionSchema } from "../providers/paypal.js";
 
 const optionalString = z.preprocess(
   (value) => (value === "" ? undefined : value),
@@ -42,6 +43,10 @@ const envSchema = z.object({
   APPLE_AUTH_CLIENT_IDS: optionalString,
   WAHA_BASE_URL: optionalUrl,
   WAHA_API_KEY: optionalString,
+  PAYPAL_CONNECTIONS: z.preprocess((value) => {
+    if (typeof value !== "string" || value.trim() === "") return {};
+    try { return JSON.parse(value) as unknown; } catch { return null; }
+  }, z.record(z.uuid(), paypalConnectionSchema)),
   PLATFORM_ADMIN_EMAILS: z.string().default(""),
   EXPO_ACCESS_TOKEN: optionalString,
   NOTIFICATION_SMTP_HOST: optionalString,

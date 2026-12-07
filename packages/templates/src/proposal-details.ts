@@ -1,0 +1,110 @@
+import { guestEmailLanguageFor, type TemplateLanguage } from "@hotel/contracts";
+import { translate } from "@hotel/i18n";
+import { renderOfferBoardBadge } from "./board.js";
+import { copyFor, formatGuests, formatStay } from "./content.js";
+import { offerPricing, roomDescriptions } from "./offer-details.js";
+import { guestRoomFactLabels, roomDetailsLabels } from "./guest-offer-copy.js";
+import { escapeHtml } from "./security.js";
+import type { OfferSnapshot } from "./types.js";
+
+type Option = OfferSnapshot["options"][number];
+
+function titleCase(value: string): string {
+  return value
+    .trim()
+    .replace(/[_-]+/g, " ")
+    .replace(/\b\w/g, (character) => character.toUpperCase());
+}
+
+export function stayLength(snapshot: OfferSnapshot): number {
+  const checkIn = new Date(`${snapshot.guestSnapshot.checkIn}T00:00:00.000Z`).getTime();
+  const checkOut = new Date(`${snapshot.guestSnapshot.checkOut}T00:00:00.000Z`).getTime();
+  const nights = (checkOut - checkIn) / 86_400_000;
+  if (!Number.isSafeInteger(nights) || nights < 1) throw new Error("Stay must contain at least one night");
+  return nights;
+}
+
+function roomDetails(option: Option, locale?: string): string {
+  const copy = copyFor(locale);
+  const language = guestEmailLanguageFor(locale);
+  const [capacity, single, double, queen, king, sofaBed, bunk, crib] = guestRoomFactLabels[language];
+  const beds: Record<string, string> = { single, double, queen, king, sofa_bed: sofaBed, "sofa bed": sofaBed, bunk, crib };
+  const snapshot = option.roomSnapshot;
+  const details: string[] = [];
+
+  if (snapshot?.maxGuests) {
+    details.push(language === "en" || language === "it" ? copy.upToGuests(snapshot.maxGuests) : `${capacity}: ${snapshot.maxGuests}`);
+  }
+  for (const bed of snapshot?.beds ?? []) {
+    details.push(`${Object.hasOwn(beds, bed.type) ? beds[bed.type] : titleCase(bed.type)} × ${bed.count}`);
+  }
+
+  const detailMarkup = details.length
+    ? `<div class="room-facts">${details.map((detail) => `<span style="${chipStyle}">${escapeHtml(detail)}</span>`).join("")}</div>`
+    : "";
+  const amenities = (snapshot?.amenities ?? []).map((amenity) => language === "en" || language === "it" ? translate(language, amenity) : amenity);
+  const amenityMarkup = amenities.length
+    ? `<div class="amenities">${amenities.map((amenity) => `<span style="${chipStyle}">${escapeHtml(amenity)}</span>`).join("")}</div>` : "";
+
+  return `${detailMarkup}${amenityMarkup}`;
+}
+
+function detailHeading(tag: "h3" | "h4", icon: string, label: string): string {
+  return `<${tag} class="detail-heading" style="margin:0 0 10px;color:#202020;font-size:16px;line-height:24px"><span class="detail-icon" aria-hidden="true" style="display:inline-block;margin-right:8px;width:26px;border-radius:6px;background:#edf3fc;color:#24518b;text-align:center">${icon}</span>${escapeHtml(label)}</${tag}>`;
+}
+
+export function proposalStayFacts(snapshot: OfferSnapshot, locale?: string) {
+  const copy = copyFor(locale);
+  const { childAges } = snapshot.guestSnapshot.occupancy;
+  const guests = `${formatGuests(snapshot, locale)}${childAges.length ? ` (${copy.ages(childAges.join(", "))})` : ""}`;
+  return {
+    stay: { label: copy.stay, value: escapeHtml(formatStay(snapshot, locale)) },
+    guests: { label: copy.guests, value: escapeHtml(guests) },
+    nights: { label: copy.lengthOfStay, value: escapeHtml(copy.nights(stayLength(snapshot))) },
+    board: { label: copy.board, value: renderOfferBoardBadge(snapshot, locale) },
+  };
+}
+
+const sectionStyle = "margin-top:16px;padding-top:16px;border-top:1px solid #dfe5ec;overflow-wrap:anywhere";
+const chipStyle = "display:inline-block;margin:4px 6px 0 0;padding:4px 8px;border-radius:999px;background:#edf3fc;color:#24518b;font-size:12px";
+const priceTableStyle = "width:100%;border-collapse:collapse;font-size:14px;line-height:20px";
+const detailStyle = "margin:0 0 8px;color:#4a4a4a;font-size:14px;line-height:21px";
+
+export function offerSections(option: Option, locale?: string, heading: "h3" | "h4" = "h4"): string {
+  const copy = copyFor(locale);
+  const pricing = offerPricing(option, locale);
+  const descriptions = roomDescriptions(option);
+  const facts = roomDetails(option, locale);
+  const row = ({ label, amount, calculation, description }: { label: string; amount: string; calculation?: string | undefined; description?: string }, total = false) => {
+    const border = total ? "border-top:1px solid #ccd9ec;background:#edf3fc;" : "border-bottom:1px solid #edf0f4;";
+    const subline = (value: string) => `<small style="display:block;color:#4a4a4a;font-size:13px;font-weight:400">${escapeHtml(value)}</small>`;
+    return `<tr><th scope="row" style="${border}padding:8px 8px 8px ${total ? 8 : 0}px;text-align:left;vertical-align:${total ? "middle" : "top"};font-weight:600">${escapeHtml(label)}${calculation ? subline(calculation) : ""}${description ? subline(description) : ""}</th><td style="${border}padding:8px ${total ? 8 : 0}px;text-align:right;vertical-align:top;white-space:nowrap;font-weight:700${total ? ";font-size:22px;font-size:clamp(18px,5vw,24px);line-height:28px" : ""}">${escapeHtml(amount)}</td></tr>`;
+  };
+  const charges = [
+    ...pricing.accommodation,
+    ...pricing.extras.map(({ chargeMode, ...extra }) => ({ ...extra, label: `${copy.extras} · ${extra.label}`, calculation: `${extra.calculation} · ${chargeMode}` })),
+    ...pricing.adjustments,
+  ];
+  return `<div class="offer-sections">
+    ${option.note?.trim() ? `<p class="offer-note detail-copy" style="${detailStyle};white-space:pre-line">${escapeHtml(option.note).replace(/\r\n?|\n/g, "<br>")}</p>` : ""}
+    ${descriptions.length || facts ? `<section class="offer-section room-details" style="${sectionStyle}">
+      ${detailHeading(heading, "🛏︎", roomDetailsLabels[guestEmailLanguageFor(locale)])}
+      ${descriptions.map((description) => `<p class="detail-copy" style="${detailStyle}">${escapeHtml(description).replace(/\r\n?|\n/g, "<br>")}</p>`).join("")}
+      ${facts}
+    </section>` : ""}
+    <section class="offer-section pricing-section" style="${sectionStyle}">
+      ${detailHeading(heading, "▤", copy.priceBreakdown)}
+      <table class="price-breakdown" width="100%" style="${priceTableStyle}">
+        ${charges.length ? `<tbody>${charges.map((charge) => row(charge)).join("")}</tbody>` : ""}
+        <tbody class="price-total">${row({ label: copy.perStay, amount: pricing.total }, true)}</tbody>
+        ${pricing.payments.length ? `<tbody class="payment-rows">${pricing.payments.map((payment) => row(payment)).join("")}</tbody>` : ""}
+      </table>
+    </section>
+    ${option.cancellationPolicy?.trim() ? `<section class="offer-section cancellation-section" style="${sectionStyle}">
+      ${detailHeading(heading, "ⓘ", copy.cancellationPolicy)}
+      <div style="padding:12px 14px 4px;background:#f3f5f7;border-radius:10px">
+        ${option.cancellationPolicy.trim().split(/\r\n?|\n/).filter((line) => line.trim()).map((line) => `<p class="detail-copy" style="${detailStyle}">${escapeHtml(line)}</p>`).join("")}
+      </div>
+    </section>` : ""}
+  </div>`;
+}

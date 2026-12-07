@@ -20,6 +20,21 @@
       "created_at": 1796511413587,
       "sha256": "66eb6a1ecf97bc0625855910770a97158221218dbc3a7a3609153bf2e583b246",
       "kind": "additive"
+    },
+    "0020_hotel_booking_method": {
+      "created_at": 1796672766681,
+      "sha256": "5ef4d25407910517bc26ac7512b2acf481c93119e5242167030c7c6d17d4ae50",
+      "kind": "additive"
+    },
+    "0021_deposit_payments": {
+      "created_at": 1796674385771,
+      "sha256": "9eff96682ba5b3615e12de61804245c17d9b0ba351aedc887b43c5a341f734b0",
+      "kind": "additive"
+    },
+    "0022_offer_revisions": {
+      "created_at": 1796675117663,
+      "sha256": "7999873804098e5a98d220b9dac7d27e01625f6380ca0c88ba59ba1eb405013d",
+      "kind": "additive"
     }
   }
 }

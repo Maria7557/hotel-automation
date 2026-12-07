@@ -1,5 +1,5 @@
 import { DEFAULT_GUEST_LANGUAGE } from "@hotel/contracts";
-import { languageFor } from "@hotel/templates";
+import { guestEmailTemplateDefaults, languageFor } from "@hotel/templates";
 import { randomUUID } from "node:crypto";
 
 import type { AppEnv } from "../config/env.js";
@@ -36,7 +36,7 @@ import type { AutomationService } from "./automation.js";
 import { renderOfferDelivery } from "./offer-delivery-renderer.js";
 
 export const defaultMessageSettings: MessageSettingsUpdate = {
-  emailSubjectTemplate: "La sua offerta da {{hotel_name}}",
+  emailSubjectTemplate: guestEmailTemplateDefaults(DEFAULT_GUEST_LANGUAGE).emailSubjectTemplate,
   emailBodyTemplate:
     "Gentile {{guest_name}},\n\nLa sua offerta dal {{check_in}} al {{check_out}} è pronta.\nTotale: {{total}}\n\n{{offer_url}}",
   whatsappBodyTemplate:
@@ -406,6 +406,10 @@ export class ChannelService {
     });
     const guest = record(testOffer.snapshot.guestSnapshot);
     const options = Array.isArray(testOffer.snapshot.options) ? testOffer.snapshot.options : [];
+    const rooms = options.flatMap((option) => {
+      const { roomId, roomName } = record(option) ?? {};
+      return typeof roomId === "string" && typeof roomName === "string" ? [{ roomId, roomName }] : [];
+    });
     return {
       ...rendered,
       offer: {
@@ -417,6 +421,7 @@ export class ChannelService {
           const value = record(option)?.roomName;
           return typeof value === "string" ? [value] : [];
         }),
+        rooms,
       },
     };
   }
