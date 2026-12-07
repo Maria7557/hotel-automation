@@ -138,14 +138,18 @@ export class DeliveryWorker {
           await this.fail(delivery, nextAttempt, now, "REMINDER_URL_MISSING");
           return;
         }
+        const payment = delivery.kind === PAYMENT_REMINDER_KIND;
         const message = renderGuestReminder({
-          hotel, guestName: inquiry.guestName, reservationNumber: inquiry.reservationNumber,
+          hotel, guestName: inquiry.guestName,
           checkIn: inquiry.checkIn, checkOut: inquiry.checkOut, locale: typeof language === "string" ? language : inquiry.locale,
-          url: unsealPrivateValue(urlCiphertext, this.authSecret), payment: delivery.kind === PAYMENT_REMINDER_KIND,
+          url: unsealPrivateValue(urlCiphertext, this.authSecret), payment,
+          ...(payment && job.payment ? {
+            amountCents: job.payment.amountCents, currency: job.payment.currency, expiresAt: job.payment.expiresAt, timeZone: hotel.timezone,
+          } : {}),
         });
         rendered = delivery.channel === "email" ? { channel: "email", ...message } : { channel: "whatsapp", text: message.whatsapp };
       } else if (delivery.kind === PAYMENT_LINK_KIND && inquiry) {
-        rendered = renderPaymentLinkDelivery(hotel, inquiry, delivery, job.settings, this.authSecret);
+        rendered = renderPaymentLinkDelivery(hotel, inquiry, delivery, job.settings, this.authSecret, job.payment);
       } else if (delivery.kind === HOTEL_PAYMENT_NOTICE_KIND && inquiry) {
         rendered = renderHotelPaymentNotice(hotel, inquiry, delivery);
       } else if (delivery.kind === BANK_TRANSFER_CONFIRMATION_KIND && inquiry) {

@@ -1,10 +1,10 @@
 import { guestEmailLanguageFor, hotelProfileFields, type HotelProfileApi, type Inquiry, type ReceivedEnquiryDetails } from "@hotel/contracts";
 import { guestBoardLabel, guestMealPlanName } from "./board.js";
 import { formatDate } from "./content.js";
-import { guestEmailStyles, renderGuestEmailLayout } from "./guest-email-layout.js";
+import { guestEmailStyles, guestMessageSubject, renderGuestEmailLayout } from "./guest-email-layout.js";
 import { renderHotelEmailFooter, type HotelEmailProfile } from "./hotel-email-footer.js";
 import { confirmationCopyFor } from "./inquiry-confirmation-copy.js";
-import { escapeHtml, safeHeaderText } from "./security.js";
+import { escapeHtml } from "./security.js";
 
 type ConfirmationHotel = HotelEmailProfile & Pick<HotelProfileApi, "logoUrl">;
 type ConfirmationInquiry = Pick<Inquiry, "guest" | "checkIn" | "checkOut" | "occupancy" | "note"> & {
@@ -59,8 +59,9 @@ export function renderInquiryConfirmation(hotel: ConfirmationHotel, inquiry: Con
   </table>`;
   const note = inquiry?.note ?? "";
 
+  const subject = guestMessageSubject(copy.title, hotel.name);
   return {
-    subject: safeHeaderText(`${copy.title} · ${hotel.name}`),
+    subject,
     replyTo,
     text: [
       copy.title,
@@ -73,7 +74,8 @@ export function renderInquiryConfirmation(hotel: ConfirmationHotel, inquiry: Con
     ].filter(Boolean).join("\n\n"),
     html: renderGuestEmailLayout({
       language,
-      title: copy.title,
+      title: subject,
+      heading: copy.title,
       hotel,
       introductionHtml: escapeHtml(copy.offer),
       actions: replyTo ? [{ email: replyTo, label: copy.reply }] : [],

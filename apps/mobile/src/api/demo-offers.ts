@@ -111,6 +111,7 @@ export function prefillDemoOffers(request: HotelRequest): HotelRequest {
     if (delivery.status !== "sent" || !delivery.recipient) return [];
     return [{
       id: `${offerId}:${channel}`,
+      groupId: offerId,
       template: { channel, kind: "stay_proposal", language: guestEmailLanguageFor(request.locale) },
       sentAt: delivery.processedAt ?? request.offerSentAt ?? request.receivedAt,
       recipient: delivery.recipient,

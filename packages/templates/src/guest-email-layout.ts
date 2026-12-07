@@ -1,6 +1,6 @@
 import type { TemplateLanguage } from "@hotel/contracts";
 import { renderHotelEmailFooter, type HotelEmailProfile } from "./hotel-email-footer.js";
-import { emailLink, escapeHtml, safeImageUrl, safeWebsiteUrl } from "./security.js";
+import { emailLink, escapeHtml, safeHeaderText, safeImageUrl, safeWebsiteUrl } from "./security.js";
 
 export const guestEmailStyles = {
   summary: "padding:20px;background:#edf3fc;border-radius:16px",
@@ -8,6 +8,14 @@ export const guestEmailStyles = {
 
 export type WebAction = { label: string; url?: string | undefined };
 type EmailAction = WebAction | { label: string; email: string };
+
+export function guestMessageSubject(title: string, hotelName: string) {
+  return safeHeaderText([title, hotelName].filter(Boolean).join(" — "));
+}
+
+export function emailParagraphHtml(text: string) {
+  return escapeHtml(text).replace(/\r\n?|\n/g, "<br>");
+}
 
 const actionStyle = "display:inline-block;padding:16px 24px;border-radius:12px;background:#1769ff;color:#ffffff;text-decoration:none;font-size:14px;font-weight:600";
 

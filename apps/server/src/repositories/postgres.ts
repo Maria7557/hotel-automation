@@ -75,7 +75,7 @@ import type {
 import { AppError, errors } from "../lib/errors.js";
 import { proposalUrlCiphertext } from "../lib/offer-proposal-url.js";
 import { manualPaymentDeliveries, paymentDelivery, paymentLinkDeliveries, paymentLinkExpired, paymentLinkRecipients } from "../lib/payment-delivery.js";
-import { acceptedDeposit, acceptedStay } from "../lib/accepted-stay.js";
+import { acceptedCancellationPolicy, acceptedDeposit, acceptedStay } from "../lib/accepted-stay.js";
 import { offerIsActive, primaryProposal, proposalHeads, validateOfferWrite } from "../lib/reservation-proposals.js";
 import { expirationSettingsFromStorage, offerSettingsFromStorage } from "../lib/expiration-settings.js";
 import { paymentAvailabilityFromStorage } from "../lib/payment-availability.js";
@@ -154,6 +154,19 @@ function mapInquiry(row: typeof inquiries.$inferSelect): InquiryRecord {
 
 function mapOffer(row: typeof offerVersions.$inferSelect): OfferRecord {
   return { ...row };
+}
+
+function mapDepositPaymentContext(row: {
+  payment: typeof depositPayments.$inferSelect;
+  inquiry: typeof inquiries.$inferSelect;
+  hotel: typeof hotels.$inferSelect;
+  snapshot: OfferRecord["snapshot"];
+  selectedOptionIndex: number | null;
+}) {
+  return {
+    payment: row.payment, inquiry: mapInquiry(row.inquiry), hotel: mapHotel(row.hotel),
+    cancellationPolicy: acceptedCancellationPolicy(row.snapshot, row.selectedOptionIndex),
+  };
 }
 
 const currentProposalOffer = alias(offerVersions, "current_proposal_offer");
@@ -976,7 +989,10 @@ class PostgresAutomationRepository implements AutomationRepository {
   }
 
   private depositQuery() {
-    return this.db.select({ payment: depositPayments, inquiry: inquiries, hotel: hotels })
+    return this.db.select({
+      payment: depositPayments, inquiry: inquiries, hotel: hotels,
+      snapshot: offerVersions.snapshot, selectedOptionIndex: offerVersions.selectedOptionIndex,
+    })
       .from(depositPayments)
       .innerJoin(inquiries, and(eq(inquiries.id, depositPayments.inquiryId), eq(inquiries.currentOfferId, depositPayments.offerVersionId)))
       .innerJoin(offerVersions, and(eq(offerVersions.id, depositPayments.offerVersionId), eq(offerVersions.state, "accepted")))
@@ -985,14 +1001,14 @@ class PostgresAutomationRepository implements AutomationRepository {
 
   async findDepositPaymentByToken(tokenHash: string) {
     const [row] = await this.depositQuery().where(eq(depositPayments.tokenHash, tokenHash)).limit(1);
-    return row ? { payment: row.payment, inquiry: mapInquiry(row.inquiry), hotel: mapHotel(row.hotel) } : null;
+    return row ? mapDepositPaymentContext(row) : null;
   }
 
   async findDepositPaymentByOfferToken(tokenHash: string) {
     const offer = await this.findOfferByTokenHash(tokenHash);
     if (!offer || offer.state !== "accepted") return null;
     const [row] = await this.depositQuery().where(eq(depositPayments.offerVersionId, offer.id)).limit(1);
-    return row ? { payment: row.payment, inquiry: mapInquiry(row.inquiry), hotel: mapHotel(row.hotel) } : null;
+    return row ? mapDepositPaymentContext(row) : null;
   }
 
   async findPaymentOfferUrl(offerVersionId: string, db: Pick<Database, "select"> = this.db) {
@@ -1005,7 +1021,7 @@ class PostgresAutomationRepository implements AutomationRepository {
   async findDepositPaymentByOrder(hotelId: string, orderId: string) {
     const [row] = await this.depositQuery()
       .where(and(eq(hotels.id, hotelId), eq(depositPayments.paypalOrderId, orderId))).limit(1);
-    return row ? { payment: row.payment, inquiry: mapInquiry(row.inquiry), hotel: mapHotel(row.hotel) } : null;
+    return row ? mapDepositPaymentContext(row) : null;
   }
 
   async savePaypalOrder(paymentId: string, attempt: number, orderId: string, approvalUrl: string, now: Date) {

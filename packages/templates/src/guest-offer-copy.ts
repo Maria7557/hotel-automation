@@ -238,7 +238,7 @@ export function additionalGuestOfferCopy(language: AdditionalLanguage) {
   return {
     title: (hotel: string) => `${title} — ${hotel}`,
     greeting: (name: string) => greeting.replace("{name}", () => name),
-    emailIntro, emailCta, emailOutro, pageEyebrow: title,
+    emailIntro, emailCta, emailOutro, pageEyebrow: title, emailTitle: title,
     stay: stayLabel, lengthOfStay: nights, guests, perStay,
     nights: (value: number) => count(nights, value),
     adults: (value: number) => count(labels.adults, value),

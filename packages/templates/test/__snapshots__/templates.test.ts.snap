@@ -10,7 +10,7 @@ exports[`message renderers > renders stable Italian email and WhatsApp output 1`
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background:#ffffff;border-radius:20px;overflow:hidden">
       <tr><td style="padding:32px 24px">
         <img src="https://cdn.example.com/logo.png" alt="Hotel Sole" width="64" style="display:block;max-width:64px;height:auto;margin-bottom:24px">
-        <h1 style="margin:0 0 16px;font-size:24px;line-height:32px">La sua proposta di soggiorno</h1>
+        <h1 style="margin:0 0 16px;font-size:24px;line-height:32px">Proposta di soggiorno</h1>
         <p style="margin:0 0 24px;font-size:16px;line-height:24px"><strong>Gentile Anna,</strong><br>abbiamo preparato la sua proposta di soggiorno personalizzata.</p>
         <p style="margin:0 0 24px"><a href="https://offers.example.com/o/opaque-token" style="display:inline-block;padding:16px 24px;border-radius:12px;background:#1769ff;color:#ffffff;text-decoration:none;font-size:14px;font-weight:600">Vedi la proposta</a></p>
         <div style="padding:20px;background:#edf3fc;border-radius:16px">
@@ -155,41 +155,33 @@ exports[`public offer page > renders a stable mobile-first active page 1`] = `
   <title>Proposta di soggiorno — Hotel Sole</title>
   <style>
 
-.guest-page-header{
-  --guest-language-size:44px;
-  --guest-language-top:max(12px,env(safe-area-inset-top,0px));
-  --guest-language-right:max(12px,env(safe-area-inset-right,0px));
-  margin:0 0 24px;padding:0 calc(var(--guest-language-size) + var(--guest-language-right)) 12px 0;border-bottom:1px solid #dfe5ec;
-}
+.guest-page-header{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin:0 0 24px;padding-bottom:12px;border-bottom:1px solid #dfe5ec}
 .guest-page-brand{display:flex;align-items:center;gap:10px;min-width:0;min-height:44px;color:inherit;text-decoration:none;font-size:17px;font-weight:650;line-height:1.25;overflow-wrap:anywhere}
 a.guest-page-brand:hover .guest-page-name{text-decoration:underline;text-underline-offset:3px}
-.guest-page-logo{display:block;flex:none;width:42px;height:42px;object-fit:contain;border-radius:8px}
-.guest-page-language button{
-  position:fixed;z-index:2;top:var(--guest-language-top);right:var(--guest-language-right);
-  display:grid;place-items:center;width:var(--guest-language-size);min-height:var(--guest-language-size);padding:0;
-  border:1px solid #dfe5ec;border-radius:8px;background:#fff;color:#4a4a4a;cursor:pointer;
-}
-.guest-page-language button:hover,.guest-page-language:has(nav:popover-open) button{background:#edf3fc;color:#202020}
+.guest-page-logo{display:block;flex:none;width:auto;height:56px;max-width:min(112px,30vw);object-fit:contain;object-position:left center}
+.guest-page-language{position:relative;flex:none;color:#4a4a4a}
+.guest-page-language summary{display:grid;place-items:center;width:44px;height:44px;border-radius:8px;list-style:none;cursor:pointer}
+.guest-page-language summary::-webkit-details-marker{display:none}
+.guest-page-language summary:hover,.guest-page-language[open] summary{background:#edf3fc;color:#202020}
 .guest-page-language nav{
-  position:fixed;inset:calc(var(--guest-language-top) + var(--guest-language-size) + 4px) var(--guest-language-right) auto auto;
-  margin:0;min-width:134px;max-height:calc(100dvh - var(--guest-language-top) - var(--guest-language-size) - 16px);overflow:auto;
+  position:absolute;z-index:10;inset-inline-end:0;top:calc(100% + 4px);
+  min-width:134px;max-height:calc(100dvh - 100px);overflow:auto;
   padding:4px;border:1px solid #dfe5ec;border-radius:10px;background:#fff;box-shadow:0 8px 20px #19263a20;
 }
 .guest-page-language a{display:block;padding:9px 12px;border-radius:6px;color:#334155;text-decoration:none;font-size:14px;line-height:20px;white-space:nowrap}
 .guest-page-language a:hover,.guest-page-language a[aria-current]{background:#edf3fc;color:#1758ad}
 .guest-page-language a[aria-current]{font-weight:700}
-.guest-page-brand:focus-visible,.guest-page-language :is(button,a):focus-visible{outline:2px solid #1758ad;outline-offset:2px}
+.guest-page-brand:focus-visible,.guest-page-language :is(summary,a):focus-visible{outline:2px solid #1758ad;outline-offset:2px}
 
 
 .hotel-contact-footer{
-  margin:24px 0 0;padding:clamp(16px,4vw,20px);border:1px solid var(--line,#dfe5ec);
-  border-radius:var(--radius,16px);background:var(--surface,#fff);color:var(--muted,#445471);
+  margin:24px 0 0;padding:16px 0 0;border-top:1px solid var(--line,#dfe5ec);color:var(--muted,#445471);
   font-size:14px;line-height:1.5;overflow-wrap:anywhere;
 }
-.hotel-contact-content{display:flex;flex-wrap:wrap;align-items:center;gap:14px 24px}
-.hotel-contact-details{flex:1 1 16rem;min-width:0}
-.hotel-contact-name{margin:0;color:var(--text,#17233b);font-size:16px;line-height:1.35;font-weight:650}
-.hotel-contact-rows{display:grid;gap:6px;margin-top:8px}
+.hotel-contact-content{display:flex;flex-wrap:wrap;align-items:center;gap:14px 20px}
+.hotel-contact-details{flex:1 1 17rem;min-width:0}
+.hotel-contact-name{margin:0;color:var(--text,#17233b);font-size:14px;line-height:1.5;font-weight:700}
+.hotel-contact-rows{display:grid;gap:3px;margin-top:4px}
 .hotel-contact-row{display:flex;align-items:baseline;gap:8px}
 .hotel-contact-row>[aria-hidden]{flex:0 0 18px;text-align:center}
 .hotel-contact-row a{color:#1758ad;text-underline-offset:2px}
@@ -201,17 +193,15 @@ a.guest-page-brand:hover .guest-page-name{text-decoration:underline;text-underli
   padding:8px 12px;border:1px solid var(--line,#dfe5ec);border-radius:10px;
   color:var(--text,#17233b);text-decoration:none;font-weight:600;
 }
+.hotel-contact-action>[aria-hidden]{flex:none}
+@media(max-width:539px){.hotel-contact-actions{flex:1 1 100%}.hotel-contact-action{flex:1 1 100px}}
 .hotel-contact-action:hover{border-color:#aebdd4;background:var(--primary-tint,#edf3fc)}
 .hotel-contact-footer a:focus-visible,.hotel-website-link:focus-visible{outline:2px solid #1758ad;outline-offset:3px}
-.proposal-expiry{
-  display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:2px 12px;
-  margin:14px 0 0;padding-top:12px;border-top:1px solid var(--line,#dfe5ec);font-size:13px;
-}
-.proposal-expiry time{color:var(--text,#17233b);font-weight:600}
 
     .proposal-intro{margin:12px 0 0;color:var(--muted);overflow-wrap:anywhere}
     .proposal-intro strong{color:var(--text)}
-    .summary .summary-stay{grid-column:1/-1}
+    .summary .summary-stay,.summary .summary-board{grid-column:1/-1}
+    .summary-board{padding-top:12px;border-top:1px solid var(--line)}
     .option-content{display:grid;gap:12px;min-width:0;padding:clamp(16px,4vw,24px);overflow-wrap:anywhere}
     .option-board>.board-badge{max-width:100%}
     .option-header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:4px 12px}
@@ -223,7 +213,10 @@ a.guest-page-brand:hover .guest-page-name{text-decoration:underline;text-underli
     .option-stay dt{color:var(--muted);font-size:12px}
     .option-stay dd{margin:0;font-weight:600}
     .detail-icon{font-variant-emoji:text}
+    :root{--proposal-card-gap:16px;--proposal-card-padding:clamp(16px,4vw,20px)}
     .booking-link{display:block;margin-top:24px;padding:16px 20px;background:#1769ff;color:#fff;border-radius:12px;text-align:center;text-decoration:none;font-weight:600}
+    .proposal-expiry{margin:20px 0 0;text-align:center;color:var(--muted);font-size:14px}
+    .proposal-expiry time{display:block;margin-top:2px;color:var(--text);font-weight:650}
     :root{--primary:#1769ff;--primary-tint:#edf3fc;--text:#202020;--muted:#4a4a4a;--line:#e5e5e5;--surface:#fff;--background:#f1f1f1;--warning:#fff1d9;--success:#e4f5ed;--success-strong:#178457;--danger:#fce7e8;--radius:16px}
     *{box-sizing:border-box}body{margin:0;background:var(--background);color:var(--text);font-family:Poppins,Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:16px;line-height:1.5}main{width:min(100%,720px);margin:0 auto;padding:24px 20px 48px}.test-banner{margin:0 0 20px;padding:12px 16px;border-radius:12px;background:var(--warning);font-size:13px;font-weight:700;text-align:center}h1{margin:0;font-size:28px;line-height:34px}h2{margin:32px 0 16px;font-size:20px;line-height:24px}.summary{display:grid;grid-template-columns:1fr 1fr;gap:16px 12px;margin-top:24px;padding:20px;background:var(--surface);border-radius:var(--radius)}.summary div{display:grid;gap:2px}.summary dt{color:var(--muted);font-size:12px}.summary dd{margin:0;font-weight:600}.status{margin:20px 0 0;padding:16px;border-radius:12px;background:var(--primary-tint);font-weight:500}.status.expired{background:var(--warning)}.status.accepted{background:var(--success)}.status.revoked{background:var(--danger)}.offer-form,.offer-list{display:grid;gap:16px}.option-card{display:block;overflow:hidden;background:var(--surface);border:2px solid transparent;border-radius:var(--radius)}.option-card:has(input:checked){border-color:var(--primary)}.room-gallery{display:grid;gap:0;background:var(--surface)}.room-hero{position:relative;display:block;overflow:hidden;background:var(--line)}.room-hero img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;transition:transform .2s ease}.room-hero:hover img{transform:scale(1.02)}.gallery-count{position:absolute;right:12px;bottom:12px;padding:6px 10px;border-radius:999px;background:rgba(20,20,20,.78);color:#fff;font-size:12px;font-weight:700}.room-thumbnails{display:flex;gap:8px;overflow-x:auto;padding:8px;scroll-snap-type:x mandatory;scrollbar-width:thin}.room-thumb{flex:0 0 84px;overflow:hidden;border:2px solid transparent;border-radius:8px;scroll-snap-align:start}.room-thumb.is-active{border-color:var(--primary)}.room-thumb img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover}.photo-lightbox{display:none;position:fixed;z-index:1000;inset:0;place-items:center;padding:16px}.photo-lightbox:target{display:grid}.photo-backdrop{position:absolute;inset:0;background:rgba(10,14,20,.94)}.photo-stage{position:relative;z-index:1;display:grid;width:min(100%,1100px);max-height:calc(100vh - 32px);overflow:hidden;border-radius:14px;background:#101318;box-shadow:0 24px 80px rgba(0,0,0,.5)}.photo-stage>img{display:block;width:100%;max-height:calc(100vh - 96px);object-fit:contain}.photo-toolbar{display:flex;justify-content:space-between;gap:16px;padding:14px 18px;color:#fff;font-size:14px}.photo-close,.photo-nav{position:absolute;display:grid;place-items:center;color:#fff;text-decoration:none;background:rgba(0,0,0,.62);backdrop-filter:blur(6px)}.photo-close{top:12px;right:12px;width:42px;height:42px;border-radius:50%;font-size:28px}.photo-nav{top:50%;width:46px;height:64px;border-radius:10px;font-size:42px;line-height:1;transform:translateY(-50%)}.photo-prev{left:12px}.photo-next{right:12px}button{width:100%;min-height:54px;border:0;border-radius:12px;background:var(--primary);color:#fff;font:600 14px Poppins,Inter,sans-serif;cursor:pointer}button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid #202020;outline-offset:3px}.empty{padding:20px;background:var(--surface);border-radius:var(--radius)}.confirmation{padding:32px 20px;border-radius:24px;background:var(--surface);box-shadow:0 18px 48px rgba(26,39,58,.08);text-align:center}@media(min-width:640px){main{padding-top:40px}.summary{grid-template-columns:1.6fr .8fr .6fr;align-items:end}.summary .summary-stay{grid-column:auto}.room-hero img{aspect-ratio:16/9}.room-thumb{flex-basis:104px}.confirmation{padding:40px}}
     @media screen {
@@ -255,15 +248,15 @@ a.guest-page-brand:hover .guest-page-name{text-decoration:underline;text-underli
 </head>
 <body><main>
   <header class="guest-page-header">
-  <span class="guest-page-brand"><img class="guest-page-logo" src="https://cdn.example.com/logo.png" alt="" width="42" height="42"><span class="guest-page-name">Hotel Sole</span></span>
-  <div class="guest-page-language">
-    <button type="button" popovertarget="guest-page-language-choices" aria-label="Cambia lingua" title="Cambia lingua"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg></button>
-    <nav id="guest-page-language-choices" popover="auto" aria-label="Cambia lingua"><a href="?lang=en" lang="en" hreflang="en">English</a><a href="?lang=it" lang="it" hreflang="it" aria-current="true">Italiano</a></nav>
-  </div>
+  <span class="guest-page-brand"><img class="guest-page-logo" src="https://cdn.example.com/logo.png" alt="" width="56" height="56"><span class="guest-page-name">Hotel Sole</span></span>
+  <details class="guest-page-language">
+    <summary aria-label="Cambia lingua" title="Cambia lingua"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg></summary>
+    <nav aria-label="Cambia lingua"><a href="?lang=en" lang="en" hreflang="en">English</a><a href="?lang=it" lang="it" hreflang="it" aria-current="true">Italiano</a></nav>
+  </details>
 </header>
   <h1>La sua proposta di soggiorno</h1>
   <p class="proposal-intro"><strong>Gentile Anna,</strong><br>abbiamo preparato la sua proposta di soggiorno personalizzata.</p>
-  <dl class="summary"><div class="summary-stay"><dt>Soggiorno</dt><dd>10 gennaio 2027 – 12 gennaio 2027</dd></div><div class="summary-guests"><dt>Ospiti</dt><dd>2 adulti, 1 bambino (età 8)</dd></div><div class="summary-nights"><dt>Durata del soggiorno</dt><dd>2 notti</dd></div></dl>
+  <dl class="summary"><div class="summary-stay"><dt>Soggiorno</dt><dd>10 gennaio 2027 – 12 gennaio 2027</dd></div><div class="summary-guests"><dt>Ospiti</dt><dd>2 adulti, 1 bambino (età 8)</dd></div><div class="summary-nights"><dt>Durata del soggiorno</dt><dd>2 notti</dd></div><div class="summary-board"><dt>Trattamento</dt><dd><span class="board-badge" data-board="BB" style="display:inline-block;vertical-align:middle;background:#F0F1F2;color:#343A37"><strong style="display:block;padding:0 8px;font-size:14px;line-height:23px">Camera e colazione</strong><span aria-hidden="true" data-coverage="1/3" style="display:block;height:3px;line-height:0;font-size:0;background:#96989A"><span style="display:block;width:33.33333333333333%;height:3px;background:#BDD2C3"></span></span></span></dd></div></dl>
   <h2>Opzioni di soggiorno</h2>
   <form method="post" action="/o/opaque-token/accept" class="offer-form"><input type="hidden" name="lang" value="it"><article class="option-card" id="option-0">
         <span class="room-gallery">
@@ -311,11 +304,11 @@ a.guest-page-brand:hover .guest-page-name{text-decoration:underline;text-underli
           </span>
         </span>
         <div class="option-content">
-          <div class="option-board" id="option-board-0"><span class="board-badge" data-board="BB" style="display:inline-block;vertical-align:middle;background:#F0F1F2;color:#343A37"><strong style="display:block;padding:0 8px;font-size:14px;line-height:23px">Camera e colazione</strong><span aria-hidden="true" data-coverage="1/3" style="display:block;height:3px;line-height:0;font-size:0;background:#96989A"><span style="display:block;width:33.33333333333333%;height:3px;background:#BDD2C3"></span></span></span></div>
           <div class="option-header">
             <div><h3 class="room-name" id="option-name-0">Camera Doppia</h3><p class="rate-name" id="option-rate-0">Tariffa flessibile</p></div>
             <label class="option-select"><input type="radio" name="option" value="0" checked aria-labelledby="option-select-0 option-name-0 option-rate-0 option-board-0"><span id="option-select-0">Seleziona questa opzione</span></label>
           </div>
+          <div class="option-board" id="option-board-0"><span class="board-badge" data-board="BB" style="display:inline-block;vertical-align:middle;background:#F0F1F2;color:#343A37"><strong style="display:block;padding:0 8px;font-size:14px;line-height:23px">Camera e colazione</strong><span aria-hidden="true" data-coverage="1/3" style="display:block;height:3px;line-height:0;font-size:0;background:#96989A"><span style="display:block;width:33.33333333333333%;height:3px;background:#BDD2C3"></span></span></span></div>
 
           <div class="offer-sections">
 
@@ -374,11 +367,11 @@ a.guest-page-brand:hover .guest-page-name{text-decoration:underline;text-underli
           </span>
         </span>
         <div class="option-content">
-          <div class="option-board" id="option-board-1"><span class="board-badge" data-board="BB" style="display:inline-block;vertical-align:middle;background:#F0F1F2;color:#343A37"><strong style="display:block;padding:0 8px;font-size:14px;line-height:23px">Camera e colazione</strong><span aria-hidden="true" data-coverage="1/3" style="display:block;height:3px;line-height:0;font-size:0;background:#96989A"><span style="display:block;width:33.33333333333333%;height:3px;background:#BDD2C3"></span></span></span></div>
           <div class="option-header">
             <div><h3 class="room-name" id="option-name-1">Junior Suite</h3></div>
             <label class="option-select"><input type="radio" name="option" value="1" aria-labelledby="option-select-1 option-name-1 option-board-1"><span id="option-select-1">Seleziona questa opzione</span></label>
           </div>
+          <div class="option-board" id="option-board-1"><span class="board-badge" data-board="BB" style="display:inline-block;vertical-align:middle;background:#F0F1F2;color:#343A37"><strong style="display:block;padding:0 8px;font-size:14px;line-height:23px">Camera e colazione</strong><span aria-hidden="true" data-coverage="1/3" style="display:block;height:3px;line-height:0;font-size:0;background:#96989A"><span style="display:block;width:33.33333333333333%;height:3px;background:#BDD2C3"></span></span></span></div>
 
           <div class="offer-sections">
 
@@ -399,7 +392,8 @@ a.guest-page-brand:hover .guest-page-name{text-decoration:underline;text-underli
   </div>
         </div>
       </article><div class="offer-actions"><button type="submit">Accetta la proposta</button></div></form>
-  <footer class="hotel-contact-footer"><div class="hotel-contact-content"><div class="hotel-contact-details"><h2 class="hotel-contact-name">Hotel Sole</h2></div></div><p class="proposal-expiry">Scadenza della proposta <time datetime="2027-01-08T23:30:00.000Z">9 gennaio 2027 alle ore 00:30</time></p></footer>
+  <p class="proposal-expiry">Scadenza della proposta <time datetime="2027-01-08T23:30:00.000Z">9 gennaio 2027 alle ore 00:30 CET</time></p>
+  <footer class="hotel-contact-footer"><div class="hotel-contact-content"><div class="hotel-contact-details"><h2 class="hotel-contact-name">Hotel Sole</h2></div></div></footer>
 </main></body>
 </html>"
 `;

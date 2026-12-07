@@ -1,8 +1,5 @@
 import { guestEmailLanguageFor, type TemplateLanguage } from "@hotel/contracts";
-import { copyFor, formatStay } from "./content.js";
 import { parseGuestTerms, type GuestTermsRun } from "./guest-terms-format.js";
-import { hasAlternativeStay, snapshotForOption } from "./offer-details.js";
-import { renderCancellationPolicy } from "./proposal-details.js";
 import { escapeHtml } from "./security.js";
 import type { OfferSnapshot } from "./types.js";
 
@@ -37,28 +34,6 @@ const labels = {
   tr: ["Teklif koşulları", "Konaklama koşulları", "Rezervasyon yöntemi"],
 } satisfies Record<TemplateLanguage, [string, string, string]>;
 
-function renderCancellationPolicies(snapshot: OfferSnapshot, locale?: string, selectedOptionIndex?: number): string {
-  if (selectedOptionIndex !== undefined) {
-    const policy = snapshot.options[selectedOptionIndex]?.cancellationPolicy?.trim();
-    return policy ? renderCancellationPolicy(policy, true) : "";
-  }
-
-  const policies = snapshot.options.map(({ cancellationPolicy }) => cancellationPolicy?.trim() ?? "");
-  const commonPolicy = policies[0];
-  if (policies.every((policy) => policy === commonPolicy)) {
-    return commonPolicy ? renderCancellationPolicy(commonPolicy, true) : "";
-  }
-
-  const items = snapshot.options.map((option, index) => {
-    const policy = policies[index];
-    if (!policy) return "";
-    const stay = hasAlternativeStay(snapshot, option) ? formatStay(snapshotForOption(snapshot, option), locale) : "";
-    const label = [option.roomName, option.planName, stay].filter(Boolean).join(" · ");
-    return `<li value="${index + 1}"><a href="#option-${index}">${escapeHtml(label)}</a>${renderCancellationPolicy(policy, true)}</li>`;
-  }).join("");
-  return `<ol class="offer-option-policies">${items}</ol>`;
-}
-
 function renderRuns(runs: GuestTermsRun[]): string {
   return runs.map(({ text, bold, italic }) => {
     const content = escapeHtml(text);
@@ -71,7 +46,7 @@ function renderGuestTermsList(itemsHtml: string[]): string {
   return `<ul class="guest-terms-list">${itemsHtml.map((html) => `<li>${html}</li>`).join("")}</ul>`;
 }
 
-function renderGuestTermsContent(value: string): string {
+export function renderGuestTermsContent(value: string): string {
   // Recover clause boundaries in cancellation notices saved on one line.
   const clauseHeading = String.raw`(?:Cancellation (?:within|from)|Early departure)\b[^:\r\n]{0,80}:`;
   const text = !/[\r\n]/.test(value) && new RegExp(`^${clauseHeading}`).test(value)
@@ -98,15 +73,9 @@ export function renderGuestTerms(value: string | undefined, locale?: string): st
   return `<details class="guest-terms"><summary>${escapeHtml(label)}</summary><div class="guest-terms-content">${renderGuestTermsContent(terms)}</div></details>`;
 }
 
-export function renderOfferTerms(snapshot: OfferSnapshot, locale?: string, selectedOptionIndex?: number): string {
+export function renderOfferTerms(snapshot: OfferSnapshot, locale?: string): string {
   const { bookingMethod } = snapshot.hotelSnapshot;
-  const language = guestEmailLanguageFor(locale);
-  const [title, , bookingMethodLabel] = labels[language];
-  const cancellationLabel = language === "en" ? "Cancellation policies" : copyFor(language).cancellationPolicy;
-  const entries = [
-    [bookingMethodLabel, bookingMethod?.trim() ? escapeHtml(bookingMethod) : ""],
-    [cancellationLabel, renderCancellationPolicies(snapshot, locale, selectedOptionIndex)],
-  ] as const;
-  const rows = entries.map(([label, html]) => html ? `<div><dt>${escapeHtml(label)}</dt><dd>${html}</dd></div>` : "").join("");
-  return rows ? `<section class="offer-terms" aria-labelledby="offer-terms-title"><h2 id="offer-terms-title">${escapeHtml(title)}</h2><dl>${rows}</dl></section>` : "";
+  if (!bookingMethod?.trim()) return "";
+  const [title, , bookingMethodLabel] = labels[guestEmailLanguageFor(locale)];
+  return `<section class="offer-terms" aria-labelledby="offer-terms-title"><h2 id="offer-terms-title">${escapeHtml(title)}</h2><dl><div><dt>${escapeHtml(bookingMethodLabel)}</dt><dd>${escapeHtml(bookingMethod)}</dd></div></dl></section>`;
 }

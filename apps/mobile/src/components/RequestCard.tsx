@@ -141,7 +141,8 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
         </View>
       </View>
       {isPage || expanded ? <View pointerEvents="box-none" style={[styles.contacts, isPage && styles.pageContacts, isPage && styles.detailsInset]}>
-        <ContactDetail channel="email" hotel={hotel} guestLanguage={request.locale} detail={request.email} selectable={selectable} paymentPending={paymentPending} offerContext={paymentPending ? undefined : offerContext} />
+        <ContactDetail channel="email" hotel={hotel} guestLanguage={request.locale} detail={request.email} selectable={selectable}
+          paymentStay={paymentPending ? request : undefined} offerContext={paymentPending ? undefined : offerContext} />
         <ContactDetail channel="whatsapp" detail={request.whatsapp} selectable={selectable} offerContext={offerContext} />
       </View> : null}
       {additional}
@@ -228,19 +229,27 @@ export function CopyValue({ value, label, display = value, iconOnly = false, sel
 }
 
 type OfferContext = { inquiryId: string; demo: boolean; language: "en" | "it"; offerId: string; onManualSent?: ((request: HotelRequest) => void) | undefined };
+type PaymentStay = Pick<HotelRequest, "guestName" | "checkIn" | "checkOut" | "offers" | "paymentLinkExpiresAt" | "proposalLinks">;
 
 type ContactDetailProps = (
-  | { channel: "email"; hotel: HotelEmailProfile; guestLanguage?: string | undefined; paymentPending?: boolean }
-  | { channel: "whatsapp"; hotel?: never; guestLanguage?: never; paymentPending?: never }
+  | { channel: "email"; hotel: HotelEmailProfile; guestLanguage?: string | undefined; paymentStay?: PaymentStay | undefined }
+  | { channel: "whatsapp"; hotel?: never; guestLanguage?: never; paymentStay?: never }
 ) & { detail: DeliverySummary; showDeliveryStatus?: boolean; selectable?: boolean; offerContext?: OfferContext | undefined };
 
-export function ContactDetail({ channel, hotel, guestLanguage, paymentPending, detail, showDeliveryStatus = true, selectable = false, offerContext }: ContactDetailProps) {
+export function ContactDetail({ channel, hotel, guestLanguage, paymentStay, detail, showDeliveryStatus = true, selectable = false, offerContext }: ContactDetailProps) {
   const [error, setError] = useState<string | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const label = channel === "email" ? t("Email") : "WhatsApp";
   const Icon = channel === "email" ? Mail : MessageCircle;
+  const accepted = paymentStay?.offers?.find((offer) => offer.status === "accepted");
+  const paymentDeadline = paymentStay?.paymentLinkExpiresAt ? Date.parse(paymentStay.paymentLinkExpiresAt) : 0;
+  const paymentUrl = paymentDeadline > Date.now() ? paymentStay?.proposalLinks?.guestUrl : undefined;
   const draft = channel === "email" && !offerContext
-    ? paymentPending ? renderPaymentLinkEmailDraft(hotel, guestLanguage)
+    ? paymentStay ? renderPaymentLinkEmailDraft(hotel, guestLanguage, {
+      guestName: paymentStay.guestName, checkIn: paymentStay.checkIn, checkOut: paymentStay.checkOut,
+      ...(accepted?.depositCents ? { amountCents: accepted.depositCents, currency: accepted.currency } : {}),
+      ...(paymentUrl ? { url: paymentUrl } : {}),
+    })
       : { text: `\n\n${renderHotelEmailFooter(hotel, guestEmailLanguageFor(guestLanguage)).text}` }
     : undefined;
   const url = contactUrl(channel, detail.recipient, draft);

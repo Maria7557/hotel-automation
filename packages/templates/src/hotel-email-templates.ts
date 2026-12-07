@@ -6,7 +6,7 @@ import { guestPaymentCopy } from "./guest-payment-copy.js";
 import { renderGuestReminderTemplate } from "./guest-reminder.js";
 import { renderInquiryConfirmation } from "./inquiry-confirmation.js";
 import { renderOfferEmailTemplate, renderOfferWhatsAppTemplate } from "./messages.js";
-import { paymentLinkSubjects, renderPaymentLinkMessage } from "./payment-link-email.js";
+import { renderPaymentLinkMessage } from "./payment-link-email.js";
 import { escapeHtml, safeHeaderText } from "./security.js";
 
 type TemplateHotel = HotelEmailProfile & { logoUrl: string | null; locale: string };
@@ -93,8 +93,7 @@ export function renderHotelMessageTemplates(context: TemplateContext) {
     const message = kind === "payment_link"
       ? renderPaymentLinkMessage({ hotel, locale: language, templates: settings?.translations?.[language]?.paymentLink })
       : renderGuestReminderTemplate({ hotel, locale: language, payment: kind === "payment_reminder" });
-    const name = kind === "payment_link" ? paymentLinkSubjects[language] : message.subject;
-    return { kind, name, text: message.whatsapp };
+    return { kind, name: message.whatsappTitle, text: message.whatsapp };
   });
   return { templates: renderHotelEmailTemplates(context), whatsappTemplates };
 }

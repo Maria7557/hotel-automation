@@ -5,8 +5,8 @@ type Copy = readonly [
 ];
 
 const copy: Record<TemplateLanguage, Copy> = {
-  en: ["Bank transfer", "The hotel will contact you with payment instructions.", "Request sent to the hotel.", "Deposit paid", "PayPal is confirming your payment. Check back shortly.", "PayPal is unavailable. Try again or choose another method."],
-  it: ["Bonifico bancario", "L’hotel ti contatterà con le istruzioni per il pagamento.", "Richiesta inviata all’hotel.", "Acconto pagato", "PayPal sta confermando il pagamento. Riprova tra poco.", "PayPal non è disponibile. Riprova o scegli un altro metodo."],
+  en: ["Bank transfer", "We’ll send you instructions to complete your payment.", "We’ve received your request.", "Thank you. We’ve received your deposit.", "PayPal is still confirming your payment. Please check this page again shortly.", "PayPal is currently unavailable. Please try again or choose another payment method."],
+  it: ["Bonifico bancario", "Le invieremo le istruzioni per completare il pagamento.", "Abbiamo ricevuto la sua richiesta.", "Grazie, abbiamo ricevuto la sua caparra.", "PayPal sta verificando il pagamento. La invitiamo a controllare di nuovo questa pagina tra poco.", "PayPal al momento non è disponibile. Può riprovare o scegliere un altro metodo di pagamento."],
   fr: ["Virement bancaire", "L’hôtel vous contactera avec les instructions de paiement.", "Demande envoyée à l’hôtel.", "Acompte payé", "PayPal confirme votre paiement. Revenez dans un instant.", "PayPal est indisponible. Réessayez ou choisissez un autre moyen."],
   de: ["Banküberweisung", "Das Hotel meldet sich mit den Zahlungsanweisungen bei Ihnen.", "Anfrage an das Hotel gesendet.", "Anzahlung bezahlt", "PayPal bestätigt gerade Ihre Zahlung. Schauen Sie in Kürze erneut nach.", "PayPal ist nicht verfügbar. Versuchen Sie es erneut oder wählen Sie eine andere Zahlungsart."],
   es: ["Transferencia bancaria", "El hotel le enviará las instrucciones de pago.", "Solicitud enviada al hotel.", "Depósito pagado", "PayPal está confirmando el pago. Vuelva a consultar en breve.", "PayPal no está disponible. Inténtelo de nuevo o elija otro método."],
@@ -36,7 +36,7 @@ const copy: Record<TemplateLanguage, Copy> = {
 };
 
 const payDeposit: Record<TemplateLanguage, string> = {
-  en: "Pay deposit", it: "Paga la caparra", fr: "Payer l’acompte", de: "Anzahlung leisten",
+  en: "Pay deposit", it: "Versa la caparra", fr: "Payer l’acompte", de: "Anzahlung leisten",
   es: "Pagar el depósito", pt: "Pagar o depósito", nl: "Aanbetaling betalen", pl: "Opłać zaliczkę",
   uk: "Сплатити завдаток", ru: "Внести предоплату", ro: "Plătește avansul", cs: "Zaplatit zálohu",
   el: "Πληρώστε την προκαταβολή", hu: "Előleg befizetése", sv: "Betala handpenningen", da: "Betal depositum",
@@ -45,8 +45,40 @@ const payDeposit: Record<TemplateLanguage, string> = {
   lv: "Samaksāt depozītu", lt: "Sumokėti avansą", be: "Унесці перадаплату", tr: "Depozitoyu öde",
 };
 
+const cancellation: Record<TemplateLanguage, readonly [acceptCancellation: string, readPolicies: string]> = {
+  en: ["I accept the cancellation policy", "Read the policies"],
+  it: ["Accetto le condizioni di cancellazione", "Leggi le condizioni"],
+  fr: ["J’accepte les conditions d’annulation", "Lire les conditions"],
+  de: ["Ich akzeptiere die Stornierungsbedingungen", "Bedingungen lesen"],
+  es: ["Acepto la política de cancelación", "Leer las condiciones"],
+  pt: ["Aceito a política de cancelamento", "Ler as condições"],
+  nl: ["Ik accepteer de annuleringsvoorwaarden", "Lees de voorwaarden"],
+  pl: ["Akceptuję zasady anulowania", "Przeczytaj zasady"],
+  uk: ["Я приймаю умови скасування", "Прочитати умови"],
+  ru: ["Я принимаю условия отмены", "Прочитать условия"],
+  ro: ["Accept politica de anulare", "Citește condițiile"],
+  cs: ["Souhlasím se storno podmínkami", "Přečíst podmínky"],
+  el: ["Αποδέχομαι την πολιτική ακύρωσης", "Διαβάστε τους όρους"],
+  hu: ["Elfogadom a lemondási feltételeket", "Feltételek elolvasása"],
+  sv: ["Jag godkänner avbokningsvillkoren", "Läs villkoren"],
+  da: ["Jeg accepterer afbestillingsbetingelserne", "Læs betingelserne"],
+  no: ["Jeg godtar avbestillingsvilkårene", "Les vilkårene"],
+  fi: ["Hyväksyn peruutusehdot", "Lue ehdot"],
+  bg: ["Приемам условията за анулиране", "Прочетете условията"],
+  hr: ["Prihvaćam uvjete otkazivanja", "Pročitajte uvjete"],
+  sr: ["Prihvatam uslove otkazivanja", "Pročitajte uslove"],
+  sk: ["Súhlasím so storno podmienkami", "Prečítať podmienky"],
+  sl: ["Sprejemam pogoje odpovedi", "Preberite pogoje"],
+  et: ["Nõustun tühistamistingimustega", "Loe tingimusi"],
+  lv: ["Piekrītu atcelšanas noteikumiem", "Lasīt noteikumus"],
+  lt: ["Sutinku su atšaukimo sąlygomis", "Skaityti sąlygas"],
+  be: ["Я прымаю ўмовы скасавання", "Прачытаць умовы"],
+  tr: ["İptal koşullarını kabul ediyorum", "Koşulları okuyun"],
+};
+
 export function guestPaymentCopy(locale?: string) {
   const language = guestEmailLanguageFor(locale);
   const [bank, followUp, requested, paid, pending, paypalUnavailable] = copy[language];
-  return { language, bank, followUp, requested, paid, pending, paypalUnavailable, payDeposit: payDeposit[language] };
+  const [acceptCancellation, readPolicies] = cancellation[language];
+  return { language, bank, followUp, requested, paid, pending, paypalUnavailable, payDeposit: payDeposit[language], acceptCancellation, readPolicies };
 }

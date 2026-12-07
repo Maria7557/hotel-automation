@@ -161,7 +161,7 @@ function offerEmailHtml(hotel: HotelEmailProfile & { logoUrl?: string | null | u
   return renderGuestEmailLayout({
     language,
     title: custom?.subject ?? copy.title(snapshot?.hotelSnapshot.name ?? hotel.name),
-    heading: custom?.subject ?? copy.pageEyebrow,
+    heading: custom?.subject ?? copy.emailTitle,
     hotel,
     introductionHtml,
     actions: [action],

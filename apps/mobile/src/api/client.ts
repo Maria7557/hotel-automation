@@ -821,7 +821,7 @@ return {
         const history = proposal.messageHistory ?? [];
         if (proposal.id !== offerId || history.some(({ id: messageId }) => messageId === idempotencyKey)) return proposal;
         return { ...proposal, messageHistory: [
-          { id: idempotencyKey, template: { channel, kind: "stay_proposal", language }, sentAt, recipient },
+          { id: idempotencyKey, groupId: offerId, template: { channel, kind: "stay_proposal", language }, sentAt, recipient },
           ...history,
         ] };
       });

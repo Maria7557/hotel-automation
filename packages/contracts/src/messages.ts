@@ -25,6 +25,7 @@ export type MessageTemplateReference = { language: TemplateLanguage } & (
 
 export type OfferMessageHistoryEntry = {
   id: string;
+  groupId?: string;
   template: MessageTemplateReference;
   sentAt: string;
   recipient: string;

@@ -91,8 +91,10 @@ describe("full app language behavior", () => {
       const page = await app.inject({ method: "GET", url: accepted.headers.location! });
       expect(page.body).toContain('<html lang="en">');
       expect(page.body).toContain('<h1 id="confirmation-title">Dear Mario Rossi,</h1>');
-      expect(page.body).toContain('Kind regards,<br><strong><a class="hotel-website-link" href="https://example.com/" rel="noreferrer">Casa Aurelia</a></strong>');
-      expect(page.body).toContain("Your booking is still pending. Please wait for the hotel’s confirmation email.");
+      expect(page.body).toContain("<p>Thank you for accepting our stay proposal.</p>");
+      expect(page.body).not.toContain("Kind regards,");
+      expect(page.body).not.toContain('<strong><a class="hotel-website-link"');
+      expect(page.body).toContain("Please look out for the hotel’s confirmation email.");
     } finally { await app.close(); }
   });
   it.each(["en", "it"] as const)("renders the standalone %s widget with localized accessible board labels", async (language) => {

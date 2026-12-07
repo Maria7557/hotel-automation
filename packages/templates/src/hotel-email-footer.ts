@@ -15,14 +15,13 @@ const callLabels: Record<TemplateLanguage, string> = {
 
 export const guestPageFooterStyles = `
 .hotel-contact-footer{
-  margin:24px 0 0;padding:clamp(16px,4vw,20px);border:1px solid var(--line,#dfe5ec);
-  border-radius:var(--radius,16px);background:var(--surface,#fff);color:var(--muted,#445471);
+  margin:24px 0 0;padding:16px 0 0;border-top:1px solid var(--line,#dfe5ec);color:var(--muted,#445471);
   font-size:14px;line-height:1.5;overflow-wrap:anywhere;
 }
-.hotel-contact-content{display:flex;flex-wrap:wrap;align-items:center;gap:14px 24px}
-.hotel-contact-details{flex:1 1 16rem;min-width:0}
-.hotel-contact-name{margin:0;color:var(--text,#17233b);font-size:16px;line-height:1.35;font-weight:650}
-.hotel-contact-rows{display:grid;gap:6px;margin-top:8px}
+.hotel-contact-content{display:flex;flex-wrap:wrap;align-items:center;gap:14px 20px}
+.hotel-contact-details{flex:1 1 17rem;min-width:0}
+.hotel-contact-name{margin:0;color:var(--text,#17233b);font-size:14px;line-height:1.5;font-weight:700}
+.hotel-contact-rows{display:grid;gap:3px;margin-top:4px}
 .hotel-contact-row{display:flex;align-items:baseline;gap:8px}
 .hotel-contact-row>[aria-hidden]{flex:0 0 18px;text-align:center}
 .hotel-contact-row a{color:#1758ad;text-underline-offset:2px}
@@ -34,13 +33,10 @@ export const guestPageFooterStyles = `
   padding:8px 12px;border:1px solid var(--line,#dfe5ec);border-radius:10px;
   color:var(--text,#17233b);text-decoration:none;font-weight:600;
 }
+.hotel-contact-action>[aria-hidden]{flex:none}
+@media(max-width:539px){.hotel-contact-actions{flex:1 1 100%}.hotel-contact-action{flex:1 1 100px}}
 .hotel-contact-action:hover{border-color:#aebdd4;background:var(--primary-tint,#edf3fc)}
 .hotel-contact-footer a:focus-visible,.hotel-website-link:focus-visible{outline:2px solid #1758ad;outline-offset:3px}
-.proposal-expiry{
-  display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:2px 12px;
-  margin:14px 0 0;padding-top:12px;border-top:1px solid var(--line,#dfe5ec);font-size:13px;
-}
-.proposal-expiry time{color:var(--text,#17233b);font-weight:600}
 `;
 
 export function renderGuestHotelName(hotel: HotelEmailProfile): string {
@@ -95,6 +91,8 @@ export function renderHotelEmailFooter(hotel: HotelEmailProfile, locale?: string
   if (guestPage) {
     const rows = [
       address && guestContactRow("📍", addressHtml),
+      phone && guestContactRow("☎︎", `${labels.phone}: ${telephone ? `<a href="${escapeHtml(telephone)}">${escapeHtml(phone)}</a>` : escapeHtml(phone)}`),
+      website && guestContactRow("🌐", `${labels.website}: <a href="${escapeHtml(website)}" rel="noreferrer">${escapeHtml(hotel.website)}</a>`),
       email && guestContactRow("✉︎", `${labels.email}: ${emailLink(email)}`),
     ].filter(Boolean).join("");
     const actions = [

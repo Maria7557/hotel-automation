@@ -200,8 +200,8 @@ describe("automatic offer composer and extras", () => {
     const proposals = manual.json().data.inquiry.proposals;
     expect(proposals.find(({ id }: { id: string }) => id === otherOffer).messageHistory).toEqual([]);
     expect(proposals.find(({ id }: { id: string }) => id === currentOfferId).messageHistory).toEqual([
-      expect.objectContaining({ recipient: "+393331234567", template: { kind: "stay_proposal", channel: "whatsapp", language: "fr" } }),
-      expect.objectContaining({ sentAt: sentAt.toISOString(), recipient: "anna@example.com",
+      expect.objectContaining({ groupId: currentOfferId, recipient: "+393331234567", template: { kind: "stay_proposal", channel: "whatsapp", language: "fr" } }),
+      expect.objectContaining({ groupId: original, sentAt: sentAt.toISOString(), recipient: "anna@example.com",
         template: { kind: "stay_proposal", channel: "email", language: "en" } }),
     ]);
   });
@@ -313,7 +313,7 @@ describe("automatic offer composer and extras", () => {
       }
       const page = await app.inject({ method: "GET", url: new URL(proposalUrl).pathname });
       for (const fragment of htmlFragments) expect(page.body).toContain(fragment);
-      expect(page.body).toContain('<dt>Cancellation policies</dt>');
+      expect(page.body).toMatch(/<article class="option-card"[^>]*>.*?<section class="offer-section cancellation-section".*?Cancellation policy<\/h4>.*?<\/article>/s);
     }
   });
 

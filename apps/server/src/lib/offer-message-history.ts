@@ -57,6 +57,9 @@ export function offerMessageHistory(
     const payloadOfferId = delivery.payload.offerId;
     const sentOffer = (typeof payloadOfferId === "string" ? versions.get(payloadOfferId) : undefined) ?? version;
     const proposalId = version.proposalId ?? version.id;
+    // Payment reminders can repeat for the same offer when the payment deadline is renewed.
+    const expiresAt = delivery.payload.expiresAt;
+    const groupId = kind === "payment_reminder" && typeof expiresAt === "number" ? `${sentOffer.id}:${expiresAt}` : sentOffer.id;
     sentMessagesForDelivery(delivery).forEach(({ sentAt, subjectCiphertext, language }, index) => {
       const locale = language ?? deliveryTemplateLanguage(delivery, hotel, inquiry, sentOffer);
       const template = delivery.channel === "email"
@@ -68,7 +71,7 @@ export function offerMessageHistory(
         try { subject = unsealPrivateValue(subjectCiphertext, secret); }
         catch { /* Older records can use the template title if their original subject is unavailable. */ }
       }
-      history.push({ id: `${delivery.id}:${index}`, sentAt, template, recipient: delivery.recipient, ...(subject ? { subject } : {}) });
+      history.push({ id: `${delivery.id}:${index}`, groupId, sentAt, template, recipient: delivery.recipient, ...(subject ? { subject } : {}) });
       histories.set(proposalId, history);
     });
   }
