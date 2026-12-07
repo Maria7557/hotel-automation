@@ -703,6 +703,38 @@ class PostgresAutomationRepository implements AutomationRepository {
     });
   }
 
+  async revokeReservationOfferForUser(userId: string, inquiryId: string, offerId: string, now: Date): Promise<boolean> {
+    return this.db.transaction(async (transaction) => {
+      const [inquiry] = await transaction.select({
+        hotelId: inquiries.hotelId, currentOfferId: inquiries.currentOfferId,
+        closedAt: inquiries.closedAt, bookingFinalisedAt: inquiries.bookingFinalisedAt,
+      }).from(inquiries)
+        .innerJoin(hotelMembers, and(eq(hotelMembers.hotelId, inquiries.hotelId), eq(hotelMembers.userId, userId)))
+        .innerJoin(hotels, and(eq(hotels.id, inquiries.hotelId), isNull(hotels.deletedAt)))
+        .where(eq(inquiries.id, inquiryId))
+        .for("update", { of: inquiries });
+      if (!inquiry) return false;
+      if (inquiry.currentOfferId !== offerId) throw errors.offersChanged();
+      const [offer] = await transaction.select().from(offerVersions)
+        .where(and(eq(offerVersions.id, offerId), eq(offerVersions.inquiryId, inquiryId), eq(offerVersions.hotelId, inquiry.hotelId)));
+      if (!offer) return false;
+      if (inquiry.closedAt || inquiry.bookingFinalisedAt || offer.state === "accepted" || offer.acceptedAt) throw errors.reservationAccepted();
+      if (offer.state === "revoked" || offer.revokedAt) return true;
+      if (offer.state !== "active" || offer.expiresAt <= now) throw errors.offerExpired();
+
+      // Revoke every revision behind the shared link so it stays closed after a new offer is sent.
+      const revoked = await transaction.update(offerVersions).set({ state: "revoked", revokedAt: now })
+        .where(and(eq(offerVersions.inquiryId, inquiryId),
+          sql`coalesce(${offerVersions.proposalId}, ${offerVersions.id}) = ${offer.proposalId ?? offer.id}`))
+        .returning({ id: offerVersions.id });
+      await transaction.update(deliveries).set({ state: "cancelled", updatedAt: now })
+        .where(and(eq(deliveries.inquiryId, inquiryId), eq(deliveries.kind, "offer"),
+          inArray(deliveries.offerVersionId, revoked.map(({ id }) => id)), eq(deliveries.state, "scheduled")));
+      await transaction.update(inquiries).set({ updatedAt: now }).where(eq(inquiries.id, inquiryId));
+      return true;
+    });
+  }
+
   async acceptOfferByTokenHash(tokenHash: string, now: Date, selectedOptionIndex: number, expectedOfferId: string): Promise<OfferRecord | null> {
     return this.db.transaction(async (transaction) => {
       const [found] = await transaction.select({ inquiryId: offerVersions.inquiryId }).from(offerVersions)
@@ -1862,13 +1894,21 @@ class PostgresDeliveryWorkerRepository implements DeliveryWorkerRepository {
     now: Date;
   }): Promise<boolean> {
     return this.db.transaction(async (transaction) => {
-      const [delivery] = await transaction.select({ kind: deliveries.kind, inquiryId: deliveries.inquiryId })
+      const [delivery] = await transaction.select({
+        kind: deliveries.kind, inquiryId: deliveries.inquiryId, offerVersionId: deliveries.offerVersionId,
+      })
         .from(deliveries).where(eq(deliveries.id, input.deliveryId));
       const linkInquiryId = delivery?.kind === PAYMENT_LINK_KIND ? delivery.inquiryId : null;
-      const [inquiry] = linkInquiryId
-        ? await transaction.select({ closedAt: inquiries.closedAt }).from(inquiries).where(eq(inquiries.id, linkInquiryId)).for("update")
+      const retryOfferId = input.state === "scheduled" && delivery?.kind === "offer" ? delivery.offerVersionId : null;
+      const lockedInquiryId = retryOfferId ? delivery?.inquiryId : linkInquiryId;
+      const [inquiry] = lockedInquiryId
+        ? await transaction.select({ closedAt: inquiries.closedAt }).from(inquiries).where(eq(inquiries.id, lockedInquiryId)).for("update")
         : [];
-      const state = inquiry?.closedAt && input.state === "scheduled" ? "cancelled" : input.state;
+      // Check after taking the reservation lock so revocation and retries can't leave a queued send behind.
+      const [retryOffer] = retryOfferId
+        ? await transaction.select({ state: offerVersions.state }).from(offerVersions).where(eq(offerVersions.id, retryOfferId))
+        : [];
+      const state = input.state === "scheduled" && (inquiry?.closedAt || retryOffer?.state === "revoked") ? "cancelled" : input.state;
       const rows = await transaction.update(deliveries)
         .set({
           state,

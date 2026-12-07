@@ -1,5 +1,6 @@
 import { Switch } from "../monitoring/controls";
 import { monitoredAction } from "../monitoring/actions";
+import { Alert, confirmAction } from "../monitoring/dialogs";
 import { scopedApiClient } from "../api/client";
 import { t, translateLabel, locale } from "../i18n";
 import { formatOccupancy } from "./presentation";
@@ -10,7 +11,7 @@ import { ActivityIndicator, KeyboardAvoidingView, Linking, Modal, Platform, Scro
 import * as Clipboard from "expo-clipboard";
 import { Pressable } from "@/monitoring/Pressable";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Check, ChevronDown, ChevronUp, Copy, Plus, Trash2, X } from "lucide-react-native";
+import { Ban, Check, ChevronDown, ChevronUp, Copy, Plus, Trash2, X } from "lucide-react-native";
 import { DEFAULT_GUEST_LANGUAGE, MAX_RESERVATION_OFFERS, reservationOfferInputSchema, type OfferEditorData, type OfferQuote, type ReservationOffer, type SendReservationOffersInput } from "@hotel/contracts";
 import { theme } from "@hotel/design";
 import { apiClient } from "../api/client";
@@ -30,15 +31,51 @@ import { hasDuplicateOfferChoices, nextOfferAlternative } from "./offer-alternat
 type Choice = SendReservationOffersInput["offers"][number];
 type Draft = { key: string; roomId: string; planCode: string; planName: string; description: string; checkIn: string; checkOut: string; adults: string; childAges: string[]; mealPlan: MealPlan | ""; extraIds: string[]; discount: string; deposit: string; note: string };
 type Preview = { input: string; quote: OfferQuote | null; error: string | null; busy: boolean };
-const offerStatusLabels = { available: "Active", expired: "Expired", accepted: "Accepted" } as const;
+const offerStatusLabels = { available: "Active", expired: "Expired", accepted: "Accepted", revoked: "Deactivated" } as const;
 
-export function ReservationOffers({ request, demo, createSignal = 0, onSent }: { request: HotelRequest; demo: boolean; createSignal?: number; onSent: (request: HotelRequest) => void }) {
+export function ReservationOffers({ request, demo, createSignal = 0, onChanged }: { request: HotelRequest; demo: boolean; createSignal?: number; onChanged: (request: HotelRequest) => void }) {
   const [mode, setMode] = useState<"create" | "edit" | null>(null);
   const [now, setNow] = useState(Date.now());
   const [saved, setSaved] = useState<"save" | "send" | null>(null);
+  const [deactivating, setDeactivating] = useState(false);
+  const [deactivationError, setDeactivationError] = useState<string | null>(null);
+  const deactivationPending = useRef(false);
   const offers = request.offers ?? [];
   const accepted = hasAcceptedOffer(request);
   const links = request.proposalLinks;
+  const canDeactivate = !accepted && !!request.currentOfferId
+    && offers.some((offer) => offer.status === "available" && Date.parse(offer.expiresAt) > now);
+  const deactivate = monitoredAction("action.ReservationOffers.deactivate", "ReservationOffers.deactivate", async (signalScope, offerId: string) => {
+    if (deactivationPending.current) return;
+    const apiClient = scopedApiClient(signalScope);
+    deactivationPending.current = true;
+    setDeactivating(true);
+    setDeactivationError(null);
+    try {
+      onChanged(await apiClient.deactivateReservationOffer(request.id, offerId, { demo }));
+      setSaved(null);
+    } catch (error) {
+      signalScope.fail(error);
+      setDeactivationError(error instanceof Error ? error.message : t("Could not deactivate the offer. Try again."));
+    } finally {
+      deactivationPending.current = false;
+      setDeactivating(false);
+    }
+  });
+  const confirmDeactivation = () => {
+    const offerId = request.currentOfferId;
+    if (!offerId || deactivationPending.current) return;
+    const title = t("Deactivate this offer?");
+    const message = t("The guest link will close for every option in this proposal.");
+    if (Platform.OS === "web") {
+      if (confirmAction(`${title}\n\n${message}`)) void deactivate(offerId);
+      return;
+    }
+    Alert.alert(title, message, [
+      { text: t("Cancel"), style: "cancel" },
+      { text: t("Deactivate offer"), style: "destructive", onPress: () => void deactivate(offerId) },
+    ]);
+  };
   useEffect(() => { const interval = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(interval); }, []);
   useEffect(() => {
     if (createSignal > 0 && !accepted) {
@@ -47,8 +84,14 @@ export function ReservationOffers({ request, demo, createSignal = 0, onSent }: {
     }
   }, [createSignal]);
   return <View style={styles.section}>
-    <View style={styles.heading}><Text accessibilityRole="header" style={styles.title}>{t("Offers ·")}{" "}{offers.length}/{MAX_RESERVATION_OFFERS}</Text><Button signalAction="ui.ReservationOffers.edit.press" signalPlacement="ReservationOffers.edit" variant="create" disabled={accepted} onPress={() => { setSaved(null); setMode(offers.length ? "edit" : "create"); }}>{offers.length ? t("Edit offers") : t("Create offer")}</Button></View>
-    {links ? <OfferLinkActions key={links.guestUrl} {...links} /> : null}
+    <View style={styles.heading}><Text accessibilityRole="header" style={styles.title}>{t("Offers ·")}{" "}{offers.length}/{MAX_RESERVATION_OFFERS}</Text><Button signalAction="ui.ReservationOffers.edit.press" signalPlacement="ReservationOffers.edit" variant="create" disabled={accepted || deactivating} onPress={() => { setSaved(null); setMode(offers.length ? "edit" : "create"); }}>{offers.length ? t("Edit offers") : t("Create offer")}</Button></View>
+    <View style={styles.smallGap}>
+      <View style={styles.linkActions}>
+        {links ? <OfferLinkActions key={links.guestUrl} {...links} /> : null}
+        {canDeactivate ? <Button signalAction="ui.ReservationOffers.deactivate.press" signalPlacement="ReservationOffers.deactivate" variant="secondary" icon={Ban} loading={deactivating} onPress={confirmDeactivation}>{t("Deactivate offer")}</Button> : null}
+      </View>
+      {deactivationError ? <InlineState tone="danger">{translateLabel(deactivationError)}</InlineState> : null}
+    </View>
     {request.note && request.attentionReason === "manual_review" ? <InlineState tone="warning">{t("Request note:")}{" "}{request.note} {" "}{t("Review it, then create and send the offer.")}</InlineState> : null}
     {offers.map((offer, index) => {
       const status = offer.status === "available" && Date.parse(offer.expiresAt) <= now ? "expired" : offer.status;
@@ -61,7 +104,7 @@ export function ReservationOffers({ request, demo, createSignal = 0, onSent }: {
       </View>;
     })}
     {saved ? <InlineState tone="success">{demo ? t("Offers saved in this demo. No messages were sent.") : saved === "send" ? t("Offers queued for request #{{v0}}.", { v0: request.reservationNumber }) : t("Offers saved without resending.")}</InlineState> : null}
-    {mode ? <OfferEditor request={request} demo={demo} mode={mode} onClose={() => setMode(null)} onSaved={(updated, action) => { onSent(updated); setSaved(action); setMode(null); }} /> : null}
+    {mode ? <OfferEditor request={request} demo={demo} mode={mode} onClose={() => setMode(null)} onSaved={(updated, action) => { onChanged(updated); setDeactivationError(null); setSaved(action); setMode(null); }} /> : null}
   </View>;
 }
 
@@ -162,7 +205,7 @@ function OfferEditor({ request, demo, mode, onClose, onSaved }: { request: Hotel
     } finally { submitting.current = false; setSaving(null); }
   });
   const busy = saving !== null;
-  const canSave = mode === "edit" && !!request.currentOfferId;
+  const canSave = mode === "edit" && !!request.currentOfferId && !request.offers?.some(({ status }) => status === "revoked");
   const canSend = demo || !!request.email.recipient || !!request.whatsapp.recipient;
   return <Modal visible={!roomOpen} transparent animationType="fade" onRequestClose={close}>
     <View style={styles.backdrop}><SafeAreaView style={styles.sheet}><KeyboardAvoidingView style={styles.keyboard} behavior={Platform.OS === "ios" ? "padding" : undefined}>

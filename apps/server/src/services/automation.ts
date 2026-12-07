@@ -346,6 +346,11 @@ export class AutomationService {
     return { inquiry: await this.request(userId, inquiryId), replayed: result.replayed };
   }
 
+  async deactivateReservationOffer(userId: string, inquiryId: string, offerId: string) {
+    if (!await this.repository.revokeReservationOfferForUser(userId, inquiryId, offerId, new Date())) throw errors.inquiryNotFound();
+    return { inquiry: await this.request(userId, inquiryId) };
+  }
+
   async getProposal(rawToken: string) {
     const offer = await this.repository.findOfferByTokenHash(hashPublicToken(rawToken));
     if (!offer) throw errors.offerNotFound();
@@ -391,7 +396,9 @@ export class AutomationService {
     const page = await this.repository.findOfferPageByTokenHash(hashPublicToken(rawToken));
     if (!page) throw errors.offerNotFound();
     const { offer, hotel } = page;
-    const state = offer.acceptedAt ? "accepted" : offer.state === "active" && offer.expiresAt <= new Date() ? "expired" : offer.state;
+    const state = offer.acceptedAt ? "accepted"
+      : offer.revokedAt ? "revoked"
+      : offer.state === "active" && offer.expiresAt <= new Date() ? "expired" : offer.state;
     const websiteUrl = hotel?.website || hotel?.allowedOrigins[0] || null;
     return { ...page, state, websiteUrl };
   }
@@ -481,7 +488,7 @@ export class AutomationService {
     const [inquiry] = this.requestSummaries(facts);
     if (!inquiry) throw errors.inquiryNotFound();
     const offer = facts.offers.find(({ id }) => id === inquiry.currentOfferId);
-    const sealedUrl = offer && recoverProposalUrl(offer, facts.deliveries);
+    const sealedUrl = offer && offer.state !== "revoked" && !offer.revokedAt && recoverProposalUrl(offer, facts.deliveries);
     let proposalLinks = null;
     if (sealedUrl) {
       try {
@@ -559,7 +566,7 @@ export class AutomationService {
       const emailDelivery = channelDelivery("email");
       const whatsappDelivery = channelDelivery("whatsapp");
       const processingDeadlineAt = new Date((deliveryVersion?.createdAt ?? inquiry.createdAt).getTime() + AUTOMATIC_SENDING_TIMEOUT_MS);
-      const offerUnavailable = latest && (latest.state === "expired" || latest.state === "revoked" || latest.expiresAt <= now);
+      const offerUnavailable = latest && (latest.state === "expired" || latest.state === "revoked" || latest.revokedAt || latest.expiresAt <= now);
       const offerWasSent = latest && deliveries.some(({ state }) => ["provider_accepted", "delivered"].includes(state));
       const waitingForSending = !inquiry.bookingFinalisedAt && !inquiry.closedAt && !latest?.acceptedAt && !inquiry.attentionReason && !offerUnavailable && !offerWasSent;
       const sendingTimedOut = waitingForSending && processingDeadlineAt <= now;
@@ -755,7 +762,8 @@ function reservationOffers(offer: OfferRecord, now: Date): ReservationOffer[] {
     if (!isRecord(option) || typeof option.roomId !== "string" || typeof option.roomName !== "string" ||
       typeof option.totalCents !== "number" || typeof option.currency !== "string") return [];
     const status = offer.state === "accepted" && offer.selectedOptionIndex === index ? "accepted" as const
-      : offer.state === "active" && !offer.revokedAt && offer.expiresAt > now ? "available" as const : "expired" as const;
+      : offer.state === "revoked" || offer.revokedAt ? "revoked" as const
+      : offer.state === "active" && offer.expiresAt > now ? "available" as const : "expired" as const;
     const occupancy = occupancySchema.safeParse(option.occupancy ?? guest.occupancy);
     const nights = offerNightsSchema.safeParse(option.nights);
     const extras = Array.isArray(option.extras) ? option.extras.flatMap((extra) => {

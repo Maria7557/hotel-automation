@@ -97,7 +97,7 @@ export function ReservationScreen({ id, hotel, demo, onBack, onOpenClient, onOpe
       {request.status === "payment" ? <PaymentLinkActions request={request} busy={saving || loading} onMarkSent={() => void updatePaymentLink(false)} onSend={() => void updatePaymentLink(true)} /> : null}
       {hasAcceptedOffer(request) && request.status !== "booked" ? <Button signalAction="ui.ReservationScreen.confirmBooking.press" signalPlacement="ReservationScreen.confirmBooking" variant="secondary" icon={Check} disabled={loading || saving} onPress={confirmBooking}>{t("Finalise booking")}</Button> : null}
     </RequestCard> : null}
-    {request ? <ReservationOffers request={request} demo={demo} createSignal={createOfferSignal} onSent={(updated) => { setRequest(updated); onChanged(); }} /> : null}
+    {request ? <ReservationOffers request={request} demo={demo} createSignal={createOfferSignal} onChanged={(updated) => { setRequest(updated); onChanged(); }} /> : null}
   </ScrollView>{duplicating && request ? <ManualRequestModal demo={demo} initialRequest={request} onClose={() => setDuplicating(false)} onCreated={(result) => { setDuplicating(false); onChanged(); onOpenRequest(result.inquiryId); }} /> : null}</>;
 }
 const styles = StyleSheet.create({

@@ -49,7 +49,7 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
   const paymentLinkStates = [request.paymentLinkChannels?.email, request.paymentLinkChannels?.whatsapp].filter(Boolean);
   const paymentLinkDelivered = request.depositPaidAt || (paymentLinkStates.length > 0
     && paymentLinkStates.every((state) => state === "provider_accepted" || state === "delivered"));
-  const offerContext: OfferContext | undefined = request.currentOfferId ? {
+  const offerContext: OfferContext | undefined = request.currentOfferId && !request.offers?.some(({ status }) => status === "revoked") ? {
     inquiryId: request.id,
     demo,
     language: request.locale?.toLowerCase().startsWith("en") ? "en" : "it",

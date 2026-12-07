@@ -11,7 +11,7 @@ export function proposalExpiresAt(createdAt: Date, deadlineHours: number): Date 
   return new Date(createdAt.getTime() + deadlineHours * HOUR_MS);
 }
 
-export const reservationOfferStatusSchema = z.enum(["available", "expired", "accepted"]);
+export const reservationOfferStatusSchema = z.enum(["available", "expired", "accepted", "revoked"]);
 export type ReservationOfferStatus = z.infer<typeof reservationOfferStatusSchema>;
 export const cancellationPolicySchema = z.string().trim().max(4_000);
 

@@ -181,8 +181,10 @@ export function renderPublicOfferPage(snapshot: OfferSnapshot, context: PageRend
     ? `<button class="booking-link" type="button" disabled>${escapeHtml(copy.newBooking)}</button>`
     : `<a class="booking-link" href="${escapeHtml(websiteUrl)}" rel="noreferrer">${escapeHtml(copy.newBooking)}</a>`;
   const expiredContent = `<section class="confirmation" aria-labelledby="expired-title">
-    <h1 id="expired-title">${escapeHtml(copy.expiredTitle)}</h1>
-    <p class="status ${context.state}">${escapeHtml(statusText(context))}</p>
+    ${context.state === "revoked"
+      ? `<h1 id="expired-title" class="status revoked">${escapeHtml(copy.revoked)}</h1>`
+      : `<h1 id="expired-title">${escapeHtml(copy.expiredTitle)}</h1>
+    <p class="status expired">${escapeHtml(statusText(context))}</p>`}
     ${websiteUrl ? `<p>${escapeHtml(copy.expiredNext)}</p>${bookingAction}` : ""}
   </section>`;
   const standardContent = () => {

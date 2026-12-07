@@ -219,6 +219,12 @@ export async function registerAutomationRoutes(
     reply.header("Cache-Control", "private, no-store");
     return reply.code(result.replayed ? 200 : 201).send({ data: result });
   });
+  app.post("/v1/inquiries/:inquiryId/offers/deactivate", { preHandler: authenticate }, async (request, reply) => {
+    const { inquiryId } = z.object({ inquiryId: z.uuid() }).parse(request.params);
+    const { offerId } = z.object({ offerId: z.uuid() }).parse(request.body);
+    reply.header("Cache-Control", "private, no-store");
+    return { data: await automationService.deactivateReservationOffer(request.currentUser!.id, inquiryId, offerId) };
+  });
   app.post("/v1/inquiries", { preHandler: authenticate }, async (request, reply) => {
     const key = z.string().trim().min(1).max(153).safeParse(request.headers["idempotency-key"]);
     if (!key.success) throw errors.idempotencyKeyRequired();

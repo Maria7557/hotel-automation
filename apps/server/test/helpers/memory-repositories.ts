@@ -391,6 +391,33 @@ class MemoryAutomationRepository implements AutomationRepository {
     return { replayed: false };
   }
 
+  async revokeReservationOfferForUser(userId: string, inquiryId: string, offerId: string, now: Date): Promise<boolean> {
+    const hotel = await this.hotels.findForUser(userId);
+    const inquiry = this.inquiries.get(inquiryId);
+    if (!hotel || !inquiry || inquiry.hotelId !== hotel.id) return false;
+    if (inquiry.currentOfferId !== offerId) throw errors.offersChanged();
+    const offer = this.offers.get(offerId);
+    if (!offer) return false;
+    if (inquiry.closedAt || inquiry.bookingFinalisedAt || offer.state === "accepted" || offer.acceptedAt) throw errors.reservationAccepted();
+    if (offer.state === "revoked" || offer.revokedAt) return true;
+    if (offer.state !== "active" || offer.expiresAt <= now) throw errors.offerExpired();
+    const revoked = new Set<string>();
+    for (const revision of this.offers.values()) {
+      if (revision.inquiryId === inquiryId && (revision.proposalId ?? revision.id) === (offer.proposalId ?? offer.id)) {
+        this.offers.set(revision.id, { ...revision, state: "revoked", revokedAt: now });
+        revoked.add(revision.id);
+      }
+    }
+    for (const delivery of this.deliveries.values()) {
+      if (delivery.inquiryId === inquiryId && delivery.kind === "offer" && delivery.state === "scheduled"
+        && delivery.offerVersionId && revoked.has(delivery.offerVersionId)) {
+        this.deliveries.set(delivery.id, { ...delivery, state: "cancelled", updatedAt: now });
+      }
+    }
+    this.inquiries.set(inquiryId, { ...inquiry, updatedAt: now });
+    return true;
+  }
+
   async acceptOfferByTokenHash(tokenHash: string, now: Date, selectedOptionIndex: number, expectedOfferId: string): Promise<OfferRecord | null> {
     const found = await this.findOfferByTokenHash(tokenHash);
     const currentId = found && this.inquiries.get(found.inquiryId)?.currentOfferId;
@@ -1227,9 +1254,10 @@ class MemoryDeliveryWorkerRepository implements DeliveryWorkerRepository {
   }): Promise<boolean> {
     const current = this.automation.deliveries.get(input.deliveryId);
     if (!current || current.state !== "processing") return false;
+    const revoked = current.kind === "offer" && current.offerVersionId && this.automation.offers.get(current.offerVersionId)?.state === "revoked";
     this.automation.deliveries.set(input.deliveryId, {
       ...current,
-      state: input.state,
+      state: input.state === "scheduled" && revoked ? "cancelled" : input.state,
       attemptCount: input.attemptCount,
       nextAttemptAt: input.nextAttemptAt,
       providerMessageId: input.providerMessageId,

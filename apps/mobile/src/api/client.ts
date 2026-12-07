@@ -816,6 +816,7 @@ return {
       if (!source) throw new ApiError("INQUIRY_NOT_FOUND", "Request was not found.");
       const request = prefillDemoOffers(source);
       const offers = request.offers ?? [];
+      if (offers.some(({ status }) => status === "revoked")) throw new ApiError("OFFER_REVOKED", "This offer has been revoked.");
       const snapshot = { ...demoOfferSnapshot, inquiryId: request.id,
         hotelSnapshot: { ...demoOfferSnapshot.hotelSnapshot, name: mockProfile.name },
         guestSnapshot: { ...demoOfferSnapshot.guestSnapshot, name: request.guestName, checkIn: request.checkIn, checkOut: request.checkOut,
@@ -844,6 +845,7 @@ return {
       const recipient = request[channel].recipient;
       if (!recipient || !request.currentOfferId) throw new ApiError("OFFER_NOT_FOUND", "Offer was not found.");
       if (request.currentOfferId !== offerId) throw new ApiError("OFFERS_CHANGED", "Refresh the reservation before confirming.");
+      if (request.offers?.some(({ status }) => status === "revoked")) throw new ApiError("OFFER_REVOKED", "This offer has been revoked.");
       const sentAt = new Date().toISOString();
       request[channel] = { status: "sent", state: "provider_accepted", attemptCount: 0, recipient, lastErrorCode: null, processedAt: sentAt };
       Object.assign(request, { status: "waiting", statusLabel: requestLabel("waiting"), offerSentAt: sentAt, processingDeadlineAt: null, attentionReason: null, nextAction: undefined });
@@ -866,6 +868,7 @@ return {
       if (request.currentOfferId === currentOfferId) return request;
       if ((request.currentOfferId ?? null) !== input.baseOfferId) throw new ApiError("OFFERS_CHANGED", "Refresh the reservation before editing.");
       const sendNotifications = input.sendNotifications !== false;
+      if (!sendNotifications && request.offers?.some(({ status }) => status === "revoked")) throw new ApiError("OFFER_REVOKED", "This offer has been revoked.");
       const expiresAt = sendNotifications ? newDemoProposalExpiry() : request.offerExpiresAt ?? newDemoProposalExpiry();
       const offers: ReservationOffer[] = input.offers.map((offer, index) => ({
         ...quoteDemoOffer(request, offer), id: `${currentOfferId}:${index}`,
@@ -888,6 +891,35 @@ return {
     const response = await apiRequest<{ data: { inquiry: ApiDashboard["inquiries"][number] } }>(`/v1/inquiries/${encodeURIComponent(id)}/offers`, {
       method: "POST", headers: { "Idempotency-Key": idempotencyKey }, body: JSON.stringify(input),
     }, token);
+    return mapRequest(response.data.inquiry);
+  },
+  async deactivateReservationOffer(id: string, offerId: string, options: { demo?: boolean } = {}): Promise<HotelRequest> {
+    if (options.demo) {
+      const request = await this.getRequest(id, options);
+      if (request.currentOfferId !== offerId) throw new ApiError("OFFERS_CHANGED", "These offers have changed. Refresh the reservation before editing.");
+      if (hasAcceptedOffer(request)) throw new ApiError("RESERVATION_ACCEPTED", "An offer has already been accepted for this reservation.");
+      const offers = request.offers ?? [];
+      if (offers.some(({ status }) => status === "revoked")) return request;
+      if (!offers.some(({ status, expiresAt }) => status === "available" && Date.parse(expiresAt) > Date.now())) {
+        throw new ApiError("OFFER_EXPIRED", "This offer has expired.");
+      }
+      request.offers = offers.map((offer) => ({ ...offer, status: "revoked" }));
+      request.proposalLinks = null;
+      request.processingDeadlineAt = null;
+      request.status = "attention";
+      request.statusLabel = requestLabel("attention");
+      request.nextAction = "Review rates and request";
+      for (const channel of ["email", "whatsapp"] as const) {
+        if (request[channel].state === "scheduled") request[channel] = { ...request[channel], status: "unused", state: "cancelled" };
+      }
+      return { ...request };
+    }
+    const token = await requireToken();
+    const response = await apiRequest<{ data: { inquiry: ApiDashboard["inquiries"][number] } }>(
+      `/v1/inquiries/${encodeURIComponent(id)}/offers/deactivate`,
+      { method: "POST", body: JSON.stringify({ offerId }) },
+      token,
+    );
     return mapRequest(response.data.inquiry);
   },
   async getOfferSettings(options: { demo?: boolean } = {}): Promise<OfferSettings> {
