@@ -179,6 +179,33 @@ describe("automatic offer composer and extras", () => {
     expect(repositories.automation.offers.size).toBe(3);
   });
 
+  it("keeps successfully sent messages with their own offer through a revision", async () => {
+    const owner = await setup();
+    const { inquiryId } = (await owner.intake("Please review my request")).json().data;
+    const url = `/v1/inquiries/${inquiryId}`;
+    const choice = { roomId: owner.roomId, planCode: "flexible", pricingMode: "automatic" };
+    const send = (payload: object) => app.inject({ method: "POST", url: `${url}/offers`, headers: { ...owner.headers, "idempotency-key": randomUUID() }, payload });
+    const first = await send({ baseOfferId: null, offers: [choice, { ...choice, planName: "Alternative" }] });
+    const [original, otherOffer] = first.json().data.inquiry.offers.map(({ proposalVersionId }: { proposalVersionId: string }) => proposalVersionId);
+    const originalEmail = [...repositories.automation.deliveries.values()].find((delivery) => delivery.offerVersionId === original && delivery.channel === "email")!;
+    const sentAt = new Date();
+    repositories.automation.deliveries.set(originalEmail.id, { ...originalEmail, state: "delivered", processedAt: sentAt });
+
+    const saved = await send({ baseOfferId: original, language: "fr", sendNotifications: false, offers: [choice] });
+    expect(saved.statusCode, saved.body).toBe(201);
+    const currentOfferId = saved.json().data.inquiry.proposals.find(({ id }: { id: string }) => id !== otherOffer).id;
+    const manual = await app.inject({ method: "POST", url: `${url}/manual-sent`, headers: { ...owner.headers, "idempotency-key": randomUUID() },
+      payload: { offerId: currentOfferId, channel: "whatsapp", language: "fr" } });
+    expect(manual.statusCode, manual.body).toBe(200);
+    const proposals = manual.json().data.inquiry.proposals;
+    expect(proposals.find(({ id }: { id: string }) => id === otherOffer).messageHistory).toEqual([]);
+    expect(proposals.find(({ id }: { id: string }) => id === currentOfferId).messageHistory).toEqual([
+      expect.objectContaining({ recipient: "+393331234567", template: { kind: "stay_proposal", channel: "whatsapp", language: "fr" } }),
+      expect.objectContaining({ sentAt: sentAt.toISOString(), recipient: "anna@example.com",
+        template: { kind: "stay_proposal", channel: "email", language: "en" } }),
+    ]);
+  });
+
   it("previews extras, discounts and deposits and freezes all settings and prices when sent", async () => {
     const owner = await setup();
     const created = (await owner.intake("Please send two alternatives")).json().data;

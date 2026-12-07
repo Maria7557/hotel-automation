@@ -113,38 +113,38 @@ export function MessageSettingsScreen({ onBack, demo, initialTemplate }: { onBac
             {channels.map((channel) => <View style={styles.list} key={channel}>
               <SectionTitle>{channel === "email" ? t("Email") : "WhatsApp"}</SectionTitle>
               {visibleTemplates.filter((template) => template.channel === channel).map((template) => {
-              const key = `${template.channel}:${template.kind}`;
-              const open = expanded === key;
-              const Chevron = open ? ChevronUp : ChevronDown;
-              const Icon = template.channel === "email" ? Mail : MessageCircle;
-              return <View style={styles.card} key={key}>
-                <Pressable signalAction="ui.MessageSettingsScreen.expand.press" signalPlacement="MessageSettingsScreen.expand"
-                  accessibilityRole="button" accessibilityState={{ expanded: open, disabled: sending }} disabled={sending}
-                  onPress={() => {
-                    setExpanded(open ? null : key);
-                    setSendResult(null);
-                  }} style={({ pressed }) => [styles.templateRow, pressed && styles.pressed]}>
-                  <Icon size={18} color={theme.colors.action} />
-                  <Text style={styles.templateTitle}>{template.channel === "email" ? template.subject : template.name}</Text>
-                  <Chevron size={20} color={theme.colors.textMuted} />
-                </Pressable>
-                {open ? <View style={styles.expanded}>{template.channel === "whatsapp"
-                  ? <Text selectable style={styles.whatsappText}>{template.text}</Text>
-                  : <>
-                  <EmailTemplatePreview template={template} />
-                  {demo ? <InlineState tone="warning">{t("Test email is unavailable in demo mode.")}</InlineState>
+                const key = `${template.channel}:${template.kind}`;
+                const open = expanded === key;
+                const Chevron = open ? ChevronUp : ChevronDown;
+                const Icon = template.channel === "email" ? Mail : MessageCircle;
+                return <View style={styles.card} key={key}>
+                  <Pressable signalAction="ui.MessageSettingsScreen.expand.press" signalPlacement="MessageSettingsScreen.expand"
+                    accessibilityRole="button" accessibilityState={{ expanded: open, disabled: sending }} disabled={sending}
+                    onPress={() => {
+                      setExpanded(open ? null : key);
+                      setSendResult(null);
+                    }} style={({ pressed }) => [styles.templateRow, pressed && styles.pressed]}>
+                    <Icon size={18} color={theme.colors.action} />
+                    <Text style={styles.templateTitle}>{template.channel === "email" ? template.subject : template.name}</Text>
+                    <Chevron size={20} color={theme.colors.textMuted} />
+                  </Pressable>
+                  {open ? <View style={styles.expanded}>{template.channel === "whatsapp"
+                    ? <Text selectable style={styles.whatsappText}>{template.text}</Text>
                     : <>
-                      <Field label={t("Recipient email")} accessibilityLabel={t("Recipient email")} value={recipient}
-                        keyboardType="email-address" maxLength={320} editable={!sending}
-                        onChangeText={(value) => { setRecipient(value); setSendResult(null); }} />
-                      <Button signalAction="ui.MessageSettingsScreen.sendTest.press" signalPlacement="MessageSettingsScreen.sendTest"
-                        variant="secondary" icon={Send} loading={sending} disabled={!recipient.trim()}
-                        onPress={() => void send(template.kind)}>{t("Send test email")}</Button>
-                      {sendResult ? <InlineState tone={sendResult.tone}>{sendResult.message}</InlineState> : null}
+                    <EmailTemplatePreview template={template} />
+                    {demo ? <InlineState tone="warning">{t("Test email is unavailable in demo mode.")}</InlineState>
+                      : <>
+                        <Field label={t("Recipient email")} accessibilityLabel={t("Recipient email")} value={recipient}
+                          keyboardType="email-address" maxLength={320} editable={!sending}
+                          onChangeText={(value) => { setRecipient(value); setSendResult(null); }} />
+                        <Button signalAction="ui.MessageSettingsScreen.sendTest.press" signalPlacement="MessageSettingsScreen.sendTest"
+                          variant="secondary" icon={Send} loading={sending} disabled={!recipient.trim()}
+                          onPress={() => void send(template.kind)}>{t("Send test email")}</Button>
+                        {sendResult ? <InlineState tone={sendResult.tone}>{sendResult.message}</InlineState> : null}
+                      </>}
                     </>}
-                  </>}
-                </View> : null}
-              </View>;
+                  </View> : null}
+                </View>;
               })}
             </View>)}
             {visibleTemplates.length === 0 ? <InlineState tone="warning">{t("This message template is unavailable.")}</InlineState> : null}

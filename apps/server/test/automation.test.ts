@@ -526,7 +526,7 @@ describe("public intake and proposal automation", () => {
 
     const proposal = await app.inject({ method: "GET", url: `/proposal/${token}?lang=en` });
     expect(proposal.statusCode, proposal.body).toBe(200);
-    expect(proposal.body).toMatch(/<\/form>\s*<p class="proposal-expiry">Proposal expires <time datetime="2026-06-02T10:00:00\.000Z">2 June 2026.*12:00 GMT\+2<\/time><\/p>\s*<footer class="hotel-contact-footer"/);
+    expect(proposal.body).toMatch(/<\/form>\s*<footer class="hotel-contact-footer"[^>]*>.+<p class="proposal-expiry">Proposal expires <time datetime="2026-06-02T10:00:00\.000Z">2 June 2026 at 12:00<\/time><\/p><\/footer>\s*<\/main>/);
 
     vi.setSystemTime(expiresAt.getTime() - 1);
     expect((await app.inject({ method: "GET", url: publicUrl })).statusCode).toBe(200);

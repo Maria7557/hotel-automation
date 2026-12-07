@@ -126,10 +126,20 @@ describe("deposit payment links", () => {
     const status = async () => (await app.inject({ method: "GET", url: `/v1/inquiries/${inquiryId}`, headers })).json().data.inquiry;
     expect((await status()).paymentLinkSentAt).toBeNull();
     while (await worker.processNext(new Date(now.getTime() + 1_000))) { /* Drain test outbox. */ }
-    expect(await status()).toMatchObject({
+    const delivered = await status();
+    expect(delivered).toMatchObject({
       workflowState: "payment_link_sent", paymentLinkChannels: { email: "provider_accepted", whatsapp: "provider_accepted" },
       bankTransferRequestedAt: expect.any(String), nexiRequestedAt: expect.any(String), depositPaidAt: null,
     });
+    const [history, empty] = delivered.proposals.map(({ messageHistory }: { messageHistory: unknown[] }) => messageHistory)
+      .sort((a: unknown[], b: unknown[]) => b.length - a.length);
+    expect(empty).toEqual([]);
+    expect(history).toEqual(expect.arrayContaining([
+      expect.objectContaining({ subject: "Lien de paiement — Hotel Payment", recipient: "guest@example.com",
+        template: { channel: "email", kind: "payment_link", language: "fr" } }),
+      expect.objectContaining({ recipient: "+33612345678", template: { channel: "whatsapp", kind: "payment_link", language: "fr" } }),
+      expect.objectContaining({ template: { channel: "email", kind: "bank_transfer_confirmation", language: "fr" } }),
+    ]));
     const emailBodies = transport.mock.calls
       .filter(([url]) => String(url).includes("gmail"))
       .map(([, request]) => decodeGmailMessage(JSON.parse(String(request?.body)).raw).html);
@@ -154,6 +164,7 @@ describe("deposit payment links", () => {
     expect((await queue()).statusCode).toBe(202);
     const payment = [...repositories.automation.payments.values()][0]!;
     const job = [...repositories.automation.deliveries.values()].find(({ kind }) => kind === "payment_link")!;
+    repositories.automation.deliveries.set(job.id, { ...job, state: "provider_accepted", processedAt: job.createdAt });
     expect(payment.expiresAt!.getTime() - job.createdAt.getTime()).toBe(24 * 3_600_000);
     const path = new URL(unsealPrivateValue(String(job.payload.urlCiphertext), env.AUTH_SECRET)).pathname;
 
@@ -171,8 +182,13 @@ describe("deposit payment links", () => {
       expect((await queue()).statusCode).toBe(202);
       expect(repositories.automation.payments.get(payment.id)?.expiresAt?.getTime()).toBe(Date.now() + 12 * 3_600_000);
       expect((await app.inject(path)).statusCode).toBe(200);
-      expect((await app.inject({ url: `/v1/inquiries/${inquiryId}`, headers })).json().data.inquiry.paymentLinkExpiresAt)
-        .toBe(repositories.automation.payments.get(payment.id)?.expiresAt?.toISOString());
+      const inquiry = (await app.inject({ url: `/v1/inquiries/${inquiryId}`, headers })).json().data.inquiry;
+      expect(inquiry.paymentLinkExpiresAt).toBe(repositories.automation.payments.get(payment.id)?.expiresAt?.toISOString());
+      expect(repositories.automation.deliveries.get(job.id)?.state).toBe("scheduled");
+      expect(inquiry.proposals.flatMap(({ messageHistory }: { messageHistory: unknown[] }) => messageHistory)).toEqual([
+        expect.objectContaining({ sentAt: job.createdAt.toISOString(), recipient: job.recipient,
+          template: { kind: "payment_link", channel: job.channel, language: "fr" } }),
+      ]);
     } finally {
       vi.useRealTimers();
     }

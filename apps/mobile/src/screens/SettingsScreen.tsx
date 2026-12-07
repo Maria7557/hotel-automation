@@ -127,7 +127,7 @@ export function SettingsScreen({
       <View style={styles.section}>
         <SectionTitle>{t("Automation settings")}</SectionTitle>
         <View style={styles.menuCard}>
-          <SettingRow icon={FileText} title={t("Message templates")} subtitle={t("Preview and test hotel emails")} onPress={onOpenMessages} />
+          <SettingRow icon={FileText} title={t("Message templates")} subtitle={t("Email and WhatsApp previews")} onPress={onOpenMessages} />
           <SettingRow icon={BedDouble} title={t("Extras & offer defaults")} subtitle={t("Services, prices and terms")} onPress={onOpenOfferSettings} />
           <SettingRow icon={Clock} title={t("Expirations")} subtitle={t("Offer and payment links and reminders")} onPress={onOpenExpirationSettings} />
           <SettingRow icon={Bell} title={t("Notifications")} subtitle={t("Phone and email alerts")} onPress={onOpenNotifications} last />

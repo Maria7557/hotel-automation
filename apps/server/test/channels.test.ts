@@ -1,4 +1,4 @@
-import { hotelEmailTemplateKinds, type HotelEmailTemplate, type MessageTemplateSettings } from "@hotel/contracts";
+import { hotelEmailTemplateKinds, hotelWhatsAppTemplateKinds, type HotelEmailTemplate, type HotelWhatsAppTemplate, type MessageTemplateSettings } from "@hotel/contracts";
 import { sealPrivateValue } from "../src/lib/public-token.js";
 import { SmtpProvider } from "../src/providers/smtp.js";
 import type { FastifyInstance } from "fastify";
@@ -89,7 +89,11 @@ describe("message settings and channel connections", () => {
     const listing = await app.inject({ method: "GET", url: "/v1/hotel/email-templates?language=fr", headers: auth(owner.token) });
     expect(listing.statusCode, listing.body).toBe(200);
     const templates: HotelEmailTemplate[] = listing.json().data.templates;
+    const whatsappTemplates: HotelWhatsAppTemplate[] = listing.json().data.whatsappTemplates;
     expect(templates.map(({ kind }) => kind)).toEqual(hotelEmailTemplateKinds);
+    expect(whatsappTemplates.map(({ kind }) => kind)).toEqual(hotelWhatsAppTemplateKinds);
+    expect(whatsappTemplates.find(({ kind }) => kind === "payment_reminder")?.name).toBe("Rappel de paiement — Casa Blu");
+    for (const { text } of whatsappTemplates) expect(text).not.toMatch(/Mario Rossi|\{\{|\/proposal\/|\/payment\//);
     expect(templates.find(({ kind }) => kind === "stay_proposal")).toMatchObject({
       subject: "Offre Casa Blu",
       text: expect.stringContaining("Montant:"),

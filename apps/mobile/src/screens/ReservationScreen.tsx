@@ -42,6 +42,7 @@ export function ReservationScreen({ id, hotel, demo, onBack, onOpenClient, onOpe
     return () => clearTimeout(timer);
   }, [request?.id, request?.status, request?.processingDeadlineAt]);
   const paymentLinkIsQueued = paymentLinkQueued(request);
+  const offerMessagesPending = request?.email.status === "pending" || request?.whatsapp.status === "pending";
   const paymentDeadline = Date.parse(request?.paymentLinkExpiresAt ?? "");
   const paymentLinkExpired = paymentDeadline <= Date.now() && !request?.depositPaidAt && request?.status !== "booked";
   const paymentChannels = Object.values(request?.paymentLinkChannels ?? {});
@@ -58,13 +59,13 @@ export function ReservationScreen({ id, hotel, demo, onBack, onOpenClient, onOpe
     return () => clearTimeout(timer);
   }, [paymentDeadline, paymentLinkExpired, request?.depositPaidAt, request?.status]);
   useEffect(() => {
-    if (!paymentLinkIsQueued || demo) return;
+    if ((!paymentLinkIsQueued && !offerMessagesPending) || demo) return;
     let active = true;
     const timer = setInterval(() => {
       void apiClient.getRequest(id).then((value) => { if (active) setRequest(value); }).catch(() => undefined);
     }, 10_000);
     return () => { active = false; clearInterval(timer); };
-  }, [id, demo, paymentLinkIsQueued]);
+  }, [id, demo, paymentLinkIsQueued, offerMessagesPending]);
   const [paymentMessage, setPaymentMessage] = useState<string | null>(null);
   const updatePaymentLink = monitoredAction("action.ReservationScreen.updatePaymentLink", "ReservationScreen.updatePaymentLink", async (signalScope, send: boolean) => {
     const apiClient = scopedApiClient(signalScope);

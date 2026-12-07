@@ -468,7 +468,7 @@ export const italian = {
   "Your hotel mail connection is ready": "La connessione email dell’hotel è pronta",
   "This message template is unavailable.": "Questo modello di messaggio non è disponibile.",
   "Guest email language": "Lingua delle email per gli ospiti",
-  "Preview and test hotel emails": "Visualizza e prova le email dell’hotel",
+  "Email and WhatsApp previews": "Anteprime email e WhatsApp",
   "Send test email": "Invia email di prova",
   "Test email is unavailable in demo mode.": "L’invio di email di prova non è disponibile in modalità demo.",
   "Test email accepted for delivery to {{v0}}.": "Il provider ha accettato l’email di prova per {{v0}}.",

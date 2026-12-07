@@ -9,7 +9,7 @@ function hotelMailingAddress(hotel: HotelEmailProfile): string {
   return hotel.address?.trim() || [hotel.city, hotel.countryCode].filter(Boolean).join(", ");
 }
 
-export function renderHotelEmailFooter(hotel: HotelEmailProfile, locale?: string) {
+export function renderHotelEmailFooter(hotel: HotelEmailProfile, locale?: string, afterContactHtml = "") {
   const address = hotelMailingAddress(hotel);
   const phone = hotel.phone?.trim();
   const dialNumber = phone?.replace(/[\s().-]/g, "").replace(/^00/, "+") ?? "";
@@ -39,6 +39,6 @@ export function renderHotelEmailFooter(hotel: HotelEmailProfile, locale?: string
 
   return {
     text,
-    html: `<footer class="hotel-contact-footer" style="margin:24px 0 0;padding-top:16px;border-top:1px solid #dfe5ec;color:#4a4a4a;font-size:14px;line-height:1.55;overflow-wrap:anywhere">${html}</footer>`,
+    html: `<footer class="hotel-contact-footer" style="margin:24px 0 0;padding-top:16px;border-top:1px solid #dfe5ec;color:#4a4a4a;font-size:14px;line-height:1.55;overflow-wrap:anywhere">${html}${afterContactHtml}</footer>`,
   };
 }
