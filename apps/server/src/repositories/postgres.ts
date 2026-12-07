@@ -714,6 +714,7 @@ class PostgresAutomationRepository implements AutomationRepository {
         current: currentProposalOffer,
         hotel: {
           name: hotels.name,
+          description: hotels.description,
           address: hotels.address,
           city: hotels.city,
           countryCode: hotels.countryCode,

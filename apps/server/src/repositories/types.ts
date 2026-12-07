@@ -201,7 +201,7 @@ export type OfferRecord = {
 
 export type OfferPageRecord = {
   offer: OfferRecord;
-  hotel: Pick<HotelProfile, "name" | "address" | "city" | "countryCode" | "phone" | "email" | "website" | "logoUrl" | "allowedOrigins" | "timezone"> | null;
+  hotel: Pick<HotelProfile, "name" | "description" | "address" | "city" | "countryCode" | "phone" | "email" | "website" | "logoUrl" | "allowedOrigins" | "timezone"> | null;
   guestLanguage: string;
   bookingFinalised: boolean;
   payment?: DepositPayment | null;
