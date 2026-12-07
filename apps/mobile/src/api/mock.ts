@@ -1,25 +1,23 @@
 import { locale as uiLocale } from "../i18n";
 import { requestLabel } from "../requests/status";
 import { AUTOMATIC_SENDING_TIMEOUT_MS, AUTOMATIC_SENDING_TIMEOUT_REASON } from "@hotel/contracts";
+import { demoHotelContact } from "@hotel/templates";
 import type { DeliverySummary, HotelProfile, HotelRequest } from "./types";
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 
 export const mockProfile: HotelProfile = {
-  name: "Casa Aurelia",
-  city: "Florence, Italy",
+  ...demoHotelContact,
   address: "",
-  countryCode: "IT",
-  email: "booking@casaaurelia.it",
   currency: "EUR",
   locale: "en-GB",
   timezone: "Europe/Rome",
   description: "A small independent hotel in the heart of Florence.",
-  phone: "+39 055 000 0000",
-  website: "https://example.com",
   logoUrl: "",
   photoUrls: [],
   termsText: "Availability is confirmed by the hotel after the offer is accepted.",
+  bookingMethod: "",
+  cancellationPolicy: "",
   publicKey: "11111111-1111-4111-8111-111111111111",
   allowedOrigins: ["https://hotel.example.com"],
   widgetCss: "",

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { supportedLanguage } from "@hotel/i18n";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { DEMO_OFFER_PATH, demoOfferSnapshot, renderDemoOfferPage, renderPublicOfferPage, type OfferSnapshot } from "@hotel/templates";
 import { z } from "zod";
 import { dashboardQuerySchema, inquiryFormInputSchema, manualInquiryInputSchema, offerSettingsUpdateSchema, reservationOfferInputSchema, sendReservationOffersSchema, templateLanguageFor, templateLanguages } from "@hotel/contracts";
@@ -25,6 +25,7 @@ export async function registerAutomationRoutes(
   app: FastifyInstance,
   authService: AuthService,
   automationService: AutomationService,
+  mediaBaseUrl: string,
 ): Promise<void> {
   await app.register(async (intake) => {
     const path = "/v1/public/hotels/:publicKey/inquiries";
@@ -79,8 +80,9 @@ export async function registerAutomationRoutes(
   app.get(
     "/v1/public/offers/:token",
     { config: { cors: { origin: true } } },
-    async (request) => {
+    async (request, reply) => {
       const { token } = publicOfferParamsSchema.parse(request.params);
+      reply.header("Cache-Control", "private, no-store");
       return { data: { offer: await automationService.getProposal(token) } };
     },
   );
@@ -90,8 +92,8 @@ export async function registerAutomationRoutes(
     { config: { cors: { origin: true } } },
     async (request) => {
       const { token } = publicOfferParamsSchema.parse(request.params);
-      const { option } = acceptOfferSchema.parse(request.body ?? {});
-      return { data: { offer: await automationService.acceptProposal(token, option) } };
+      const { option, offerId } = acceptOfferSchema.parse(request.body ?? {});
+      return { data: { offer: await automationService.acceptProposal(token, option, offerId) } };
     },
   );
 
@@ -111,13 +113,15 @@ export async function registerAutomationRoutes(
 
   app.get("/proposal/test/:token", async (request, reply) => {
     const { token } = publicOfferParamsSchema.parse(request.params);
-    const { snapshot, hotel } = await automationService.testProposalPage(token);
+    const { snapshot, hotel, expiresAt } = await automationService.testProposalPage(token);
     const { option } = z.object({ option: previewOptionSchema(snapshot.options.length).optional() }).parse(request.query);
     const accepted = (request.query as { accepted?: unknown }).accepted === "1";
     const html = renderPublicOfferPage(snapshot as unknown as OfferSnapshot, {
       ...(app.signalPageContext ? { monitoring: app.signalPageContext } : {}),
       state: accepted ? "accepted" : "active",
       acceptActionPath: `/proposal/test/${token}/accept`,
+      expiresAt,
+      mediaBaseUrl,
       testMode: true,
       hotel,
       ...(option === undefined ? {} : { selectedOptionIndex: option }),
@@ -137,7 +141,7 @@ export async function registerAutomationRoutes(
     return reply.redirect(`/proposal/test/${token}?accepted=1&option=${option}${supportedLanguage((request.body as { lang?: string } | undefined)?.lang) ? `&lang=${supportedLanguage((request.body as { lang?: string }).lang)}` : ""}`, 303);
   });
 
-  app.get("/proposal/:token", async (request, reply) => {
+  const renderProposal = (previewMode: boolean) => async (request: FastifyRequest, reply: FastifyReply) => {
     const { token } = publicOfferParamsSchema.parse(request.params);
     const { offer, state, websiteUrl, hotel, guestLanguage, bookingFinalised } = await automationService.proposalPage(token);
     const snapshot = offer.snapshot as unknown as OfferSnapshot;
@@ -145,11 +149,15 @@ export async function registerAutomationRoutes(
     const html = renderPublicOfferPage(snapshot, {
       ...(app.signalPageContext ? { monitoring: app.signalPageContext } : {}),
       state,
+      expiresAt: offer.expiresAt,
+      mediaBaseUrl,
       websiteUrl,
       hotel,
       bookingFinalised,
+      previewMode,
       locale: (typeof lang === "string" ? templateLanguageFor(lang) : undefined) ?? snapshot.guestSnapshot.language ?? guestLanguage,
       acceptActionPath: `/proposal/${token}/accept`,
+      offerId: offer.id,
       ...(offer.selectedOptionIndex === null ? {} : { selectedOptionIndex: offer.selectedOptionIndex }),
     });
     return reply
@@ -157,18 +165,20 @@ export async function registerAutomationRoutes(
       .header("X-Robots-Tag", "noindex, nofollow, noarchive, nosnippet")
       .type("text/html; charset=utf-8")
       .send(html);
-  });
+  };
+  app.get("/proposal/:token", renderProposal(false));
+  app.get("/proposal/:token/preview", renderProposal(true));
 
   app.post("/proposal/:token/accept", async (request, reply) => {
     const { token } = publicOfferParamsSchema.parse(request.params);
-    const { option } = acceptOfferSchema.parse(request.body ?? {});
+    const { option, offerId } = acceptOfferSchema.parse(request.body ?? {});
     const requestedLanguage = (request.body as { lang?: unknown } | undefined)?.lang;
     const language = typeof requestedLanguage === "string" ? templateLanguageFor(requestedLanguage) : undefined;
     try {
-      await automationService.acceptProposal(token, option);
+      await automationService.acceptProposal(token, option, offerId ?? null);
     } catch (error) {
-      // A stale browser form should land on the same expired screen as the email link.
-      if (!(error instanceof AppError) || error.statusCode !== 410) throw error;
+      // Reopen the link so the guest sees the latest terms or the expired offer.
+      if (!(error instanceof AppError) || (error.statusCode !== 410 && error.code !== "OFFER_UPDATED")) throw error;
     }
     return reply.redirect(`/proposal/${token}${language ? `?lang=${language}` : ""}`, 303);
   });

@@ -94,7 +94,7 @@ function renderConnectionTest(hotel: HotelEmailProfile, to: string) {
   return {
     to,
     subject: "Your hotel mail connection is ready",
-    html: `<p>This test confirms that your hotel can send email.</p>${renderHotelEmailFooter(hotel).html}`,
+    html: `<p>This test confirms that your hotel can send email.</p>${renderHotelEmailFooter(hotel, "en").html}`,
   };
 }
 

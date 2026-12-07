@@ -14,6 +14,7 @@ import type { AppEnv } from "./config/env.js";
 import { registerAuthRoutes } from "./http/routes/auth.js";
 import { registerChannelRoutes } from "./http/routes/channels.js";
 import { registerMailConnectionRoutes } from "./http/routes/mail-connections.js";
+import { registerPaymentRoutes } from "./http/routes/payments.js";
 import { registerAutomationRoutes } from "./http/routes/automation.js";
 import { registerEmbedRoutes } from "./http/routes/embed.js";
 import { registerHotelRoutes } from "./http/routes/hotels.js";
@@ -34,9 +35,11 @@ import {
   socialClientIds,
   type SocialTokenVerifier,
 } from "./providers/social-auth.js";
+import { PayPalProvider } from "./providers/paypal.js";
 import { WahaProvider } from "./providers/waha.js";
 import type { Repositories } from "./repositories/types.js";
 import { AuthService } from "./services/auth.js";
+import { DepositPaymentsService } from "./services/deposit-payments.js";
 import { AutomationService } from "./services/automation.js";
 import { ChannelService } from "./services/channels.js";
 import { MailConnectionService } from "./services/mail-connections.js";
@@ -52,7 +55,7 @@ type AppOptions = {
       Pick<
         AppEnv,
         "NODE_ENV" | "SIGNAL_ENDPOINT" | "SIGNAL_WRITE_KEY_DEVELOPMENT" | "SIGNAL_WRITE_KEY_PRODUCTION" | "SIGNAL_PUBLIC_WRITE_KEY_DEVELOPMENT" | "SIGNAL_PUBLIC_WRITE_KEY_PRODUCTION" | "SIGNAL_RELEASE" | "SIGNAL_API_RELEASE" | "SIGNAL_WORKER_RELEASE" | "PUBLIC_BASE_URL" | "APP_BASE_URL" | "GOOGLE_CLIENT_ID" | "GOOGLE_CLIENT_SECRET" | "GOOGLE_REDIRECT_URI" |
-        "GOOGLE_AUTH_CLIENT_IDS" | "APPLE_AUTH_CLIENT_IDS" | "WAHA_BASE_URL" | "WAHA_API_KEY" |
+        "GOOGLE_AUTH_CLIENT_IDS" | "APPLE_AUTH_CLIENT_IDS" | "WAHA_BASE_URL" | "WAHA_API_KEY" | "PAYPAL_CONNECTIONS" |
         "MICROSOFT_CLIENT_ID" | "MICROSOFT_CLIENT_SECRET" | "MICROSOFT_REDIRECT_URI" | "platformAdminEmails" |
         "EXPO_ACCESS_TOKEN" | "NOTIFICATION_SMTP_HOST" | "NOTIFICATION_SMTP_PORT" |
         "NOTIFICATION_SMTP_USERNAME" | "NOTIFICATION_SMTP_PASSWORD" | "NOTIFICATION_FROM_EMAIL" | "NOTIFICATION_FROM_NAME"
@@ -67,6 +70,7 @@ type AppOptions = {
 };
 
 export async function createApp(options: AppOptions): Promise<FastifyInstance> {
+  const publicBaseUrl = options.env.PUBLIC_BASE_URL ?? "http://localhost:4000";
   const app = Fastify({
     // The deployed nginx proxy is local; remote clients cannot supply a trusted IP chain.
     trustProxy: ["127.0.0.1", "::1"],
@@ -156,11 +160,12 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
     options.repositories.notifications,
     new ExpoPushProvider(monitoredProviderFetch(signalMonitor, options.providerFetch ?? fetch, "expo"), options.env.EXPO_ACCESS_TOKEN),
     platformMailer,
+    options.repositories.hotels,
   );
   const automationService = monitoredService(signalMonitor, new AutomationService(
     options.repositories.automation,
     options.env.AUTH_SECRET,
-    options.env.PUBLIC_BASE_URL ?? "http://localhost:4000",
+    publicBaseUrl,
     notificationService,
     signalMonitor,
   ), { intake: "inquiry.submit", createFormInquiry: "inquiry.form.submit", createManualInquiry: "reservation.create", sendReservationOffers: "offer.send", acceptProposal: "offer.accept", markPaymentLinkSent: "payment_link.record", finaliseBooking: "booking.finalise", markManualOfferSent: "offer.manual_delivery.record", saveOfferSettings: "offer_settings.update" }, "automation");
@@ -214,6 +219,15 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
   await registerAuthRoutes(app, authService, {
     secure: options.env.NODE_ENV === "production" || options.env.PUBLIC_BASE_URL?.startsWith("https://") === true,
   });
+  const payPalTransport = monitoredProviderFetch(signalMonitor, options.providerFetch ?? fetch, "paypal");
+  const payPalConnections = new Map(Object.entries(options.env.PAYPAL_CONNECTIONS ?? {}).map(
+    ([hotelId, connection]) => [hotelId, new PayPalProvider(payPalTransport, connection)] as const,
+  ));
+  const payments = monitoredService(signalMonitor, new DepositPaymentsService(
+    options.repositories.automation, options.env.AUTH_SECRET, publicBaseUrl, payPalConnections, notificationService,
+  ), { sendLink: "payment.link_queue", requestMethod: "payment.method_request", startPaypal: "payment.paypal_start",
+    returnFromPaypal: "payment.paypal_return", handlePaypalWebhook: "payment.paypal_webhook" }, "payment");
+  await registerPaymentRoutes(app, authService, payments, publicBaseUrl);
   await registerChannelRoutes(app, authService, channelService);
   await registerMailConnectionRoutes(app, authService, mailService);
   await registerPlatformWhatsAppAdminRoutes(app, authService, platformWhatsAppAdminService);
@@ -222,7 +236,7 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
   await registerHotelRoutes(app, authService, hotelService);
   await registerInventoryRoutes(app, authService, inventoryService);
   await registerMediaRoutes(app, authService, options.env.PUBLIC_BASE_URL);
-  await registerAutomationRoutes(app, authService, automationService);
+  await registerAutomationRoutes(app, authService, automationService, publicBaseUrl);
   await registerEmbedRoutes(app, options.repositories.automation);
   if (options.clients) await registerClientRoutes(app, authService, options.clients);
 

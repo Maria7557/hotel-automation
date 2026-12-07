@@ -53,6 +53,7 @@ const routes = [
   "/v1/notifications/settings",
   "/v1/platform-admin/access",
   "/proposal/:token/accept",
+  "/proposal/:token/preview",
   "/proposal/test/:token",
   "/v1/clients/:clientId",
   "/v1/inquiries/:inquiryId",

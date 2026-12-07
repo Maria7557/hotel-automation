@@ -1,0 +1,39 @@
+import { randomUUID } from "node:crypto";
+import { BANK_TRANSFER_CONFIRMATION_KIND, HOTEL_PAYMENT_NOTICE_KIND } from "../repositories/types.js";
+import type { DeliveryRecord, DepositPaymentContext, InquiryRecord, ManualPaymentRequest } from "../repositories/types.js";
+
+export function paymentLinkRecipients(inquiry: Pick<InquiryRecord, "guestEmail" | "guestPhone">) {
+  return [
+    ...(inquiry.guestEmail ? [{ channel: "email" as const, recipient: inquiry.guestEmail }] : []),
+    ...(inquiry.guestPhone && /^\+[1-9]\d{7,14}$/.test(inquiry.guestPhone)
+      ? [{ channel: "whatsapp" as const, recipient: inquiry.guestPhone }] : []),
+  ];
+}
+
+export function paymentDelivery(input: Pick<DeliveryRecord, "hotelId" | "inquiryId" | "offerVersionId" | "kind" | "channel" | "idempotencyKey" | "recipient" | "payload">, now: Date): DeliveryRecord {
+  return {
+    ...input, id: randomUUID(), state: "scheduled", attemptCount: 0, nextAttemptAt: now,
+    providerMessageId: null, lastErrorCode: null, lastErrorMessage: null, processedAt: null, createdAt: now, updatedAt: now,
+  };
+}
+
+
+export function manualPaymentDeliveries(
+  { hotel, inquiry, payment }: DepositPaymentContext,
+  { method, paymentUrlCiphertext, now }: ManualPaymentRequest,
+  offerUrlCiphertext?: string,
+) {
+  const deposit = { amountCents: payment.amountCents, currency: payment.currency };
+  const shared = { hotelId: hotel.id, inquiryId: inquiry.id, offerVersionId: payment.offerVersionId, channel: "email" as const };
+  const notice = paymentDelivery({
+    ...shared, kind: HOTEL_PAYMENT_NOTICE_KIND, recipient: hotel.email || payment.staffEmail,
+    idempotencyKey: `payment-request:${payment.id}:${method}`,
+    payload: { method, ...deposit },
+  }, now);
+  if (method !== "bank" || !inquiry.guestEmail) return [notice];
+  return [notice, paymentDelivery({
+    ...shared, kind: BANK_TRANSFER_CONFIRMATION_KIND, recipient: inquiry.guestEmail,
+    idempotencyKey: `bank-transfer-confirmation:${payment.id}`,
+    payload: { ...deposit, paymentUrlCiphertext, ...(offerUrlCiphertext ? { offerUrlCiphertext } : {}) },
+  }, now)];
+}

@@ -1,0 +1,197 @@
+import { randomUUID } from "node:crypto";
+import type { TemplateLanguage } from "@hotel/contracts";
+import { z } from "zod";
+import { AppError } from "../lib/errors.js";
+import { createPublicToken, hashPublicToken, sealPrivateValue } from "../lib/public-token.js";
+import { matchesPayPalAmount, paypalAmount, type PayPalOrder, type PayPalProvider } from "../providers/paypal.js";
+import type { NotificationService } from "./notifications.js";
+import type { DepositPaymentContext, ManualPaymentMethod, PaymentRepository } from "../repositories/types.js";
+
+export const paymentPagePath = (token: string) => `/proposal/payment/${token}`;
+export type PayPalOutcome = "paid" | "pending" | "cancelled" | "unavailable";
+
+const paypalEvent = z.object({
+  event_type: z.string(),
+  resource: z.object({
+    id: z.string().min(1).max(64),
+    supplementary_data: z.object({ related_ids: z.object({ order_id: z.string().min(1).max(64) }) }).optional(),
+    links: z.array(z.object({ rel: z.string(), href: z.string() })).optional(),
+  }),
+});
+const paypalId = z.string().regex(/^[A-Za-z0-9-]{1,64}$/);
+
+export class DepositPaymentsService {
+  constructor(
+    private readonly repository: PaymentRepository,
+    private readonly authSecret: string,
+    private readonly publicBaseUrl: string,
+    private readonly paypal: ReadonlyMap<string, PayPalProvider>,
+    private readonly notifications?: NotificationService,
+  ) {}
+
+  async sendLink(userId: string, inquiryId: string) {
+    const token = createPublicToken();
+    return this.repository.queuePaymentLink({
+      userId, inquiryId, paymentId: randomUUID(), tokenHash: hashPublicToken(token), now: new Date(),
+      urlCiphertext: sealPrivateValue(this.url(token), this.authSecret),
+    });
+  }
+
+  async page(token: string) {
+    const context = await this.context(token);
+    const { payment } = context;
+    return {
+      ...context,
+      paypalAvailable: this.paypal.has(context.hotel.id) && paypalAmount(payment.amountCents, payment.currency) !== null,
+    };
+  }
+
+  async requestMethod(token: string, method: ManualPaymentMethod) {
+    const { payment, inquiry, hotel } = await this.context(token);
+    if (!await this.repository.requestManualPaymentMethod({
+      paymentId: payment.id, method, paymentUrlCiphertext: sealPrivateValue(this.url(token), this.authSecret), now: new Date(),
+    })) return;
+    try {
+      await this.notifications?.notify({
+        type: "payment_method", hotelId: hotel.id, inquiryId: inquiry.id, guestName: inquiry.guestName, mealPlan: inquiry.mealPlan, method,
+      });
+    } catch {
+      // The persisted request and queued hotel email remain available.
+    }
+  }
+
+  async startPaypal(token: string, language?: TemplateLanguage): Promise<{ outcome: PayPalOutcome } | { approvalUrl: string }> {
+    const context = await this.context(token);
+    const { payment, hotel } = context;
+    if (payment.paidAt) return { outcome: "paid" };
+    const provider = this.paypal.get(hotel.id);
+    const amount = paypalAmount(payment.amountCents, payment.currency);
+    if (!provider || amount === null) return { outcome: "unavailable" };
+    if (payment.paypalOrderId) {
+      const order = await provider.order(payment.paypalOrderId);
+      this.checkOrder(order, context, provider, payment.paypalOrderId);
+      if (order.status === "APPROVED" || order.status === "COMPLETED") {
+        const outcome = await this.confirmPayPal(context, provider, payment.paypalOrderId, order);
+        if (outcome !== "cancelled") return { outcome };
+        const captures = order.purchase_units[0]?.payments?.captures ?? [];
+        // Reuse an existing checkout until PayPal explicitly reports a terminal failure.
+        if (captures.length === 0 || !captures.every(({ status }) => status === "DECLINED" || status === "FAILED")) {
+          return { outcome: "unavailable" };
+        }
+      } else if (order.status !== "VOIDED") {
+        return payment.paypalApprovalUrl ? { approvalUrl: payment.paypalApprovalUrl } : { outcome: "pending" };
+      }
+      if (!await this.repository.resetPaypalOrder(payment.id, payment.paypalOrderId, new Date())) return { outcome: "pending" };
+      return this.startPaypal(token, language);
+    }
+
+    const languageQuery = language ? `?${new URLSearchParams({ lang: language })}` : "";
+    const order = await provider.createOrder({
+      paymentId: payment.id, attempt: payment.paypalAttempt, amount, currency: payment.currency,
+      returnUrl: `${this.url(token)}/paypal/return${languageQuery}`, cancelUrl: `${this.url(token)}/paypal/cancel${languageQuery}`,
+    });
+    if (await this.repository.savePaypalOrder(payment.id, payment.paypalAttempt, order.id, order.approvalUrl, new Date())) {
+      return { approvalUrl: order.approvalUrl };
+    }
+    const current = (await this.context(token)).payment;
+    if (current.paidAt) return { outcome: "paid" };
+    return current.paypalOrderId === order.id && current.paypalApprovalUrl
+      ? { approvalUrl: current.paypalApprovalUrl } : { outcome: "pending" };
+  }
+
+  async returnFromPaypal(token: string, candidate: unknown): Promise<PayPalOutcome> {
+    const context = await this.context(token);
+    const { payment, hotel } = context;
+    if (payment.paidAt) return "paid";
+    const key = paypalId.safeParse(candidate);
+    const provider = this.paypal.get(hotel.id);
+    if (!provider || !key.success || key.data !== payment.paypalOrderId) return "cancelled";
+    return this.confirmPayPal(context, provider, key.data);
+  }
+
+  async handlePaypalWebhook(hotelId: string, headers: Record<string, string>, event: unknown) {
+    const provider = this.paypal.get(hotelId);
+    if (!provider) throw new AppError(404, "PAYPAL_NOT_CONFIGURED", "PayPal is unavailable.");
+    if (!await provider.verifyWebhook(headers, event)) throw new AppError(400, "PAYPAL_WEBHOOK_INVALID", "Invalid PayPal notification.");
+    const parsed = paypalEvent.safeParse(event);
+    if (!parsed.success) return;
+    const { event_type: type, resource } = parsed.data;
+    const orderId = type === "CHECKOUT.ORDER.APPROVED" ? resource.id
+      : type === "PAYMENT.CAPTURE.COMPLETED" ? captureOrderId(resource) : null;
+    if (!orderId) return;
+    const context = await this.repository.findDepositPaymentByOrder(hotelId, orderId);
+    if (!context || context.payment.paidAt) return;
+    if (type === "CHECKOUT.ORDER.APPROVED") {
+      const result = await this.confirmPayPal(context, provider, orderId);
+      if (result === "cancelled") throw new AppError(503, "PAYPAL_CAPTURE_UNAVAILABLE", "PayPal confirmation is pending.");
+      return;
+    }
+    const order = await provider.order(orderId);
+    const outcome = await this.recordCapture(order, context, provider, orderId, resource.id);
+    if (outcome !== "paid") throw new AppError(503, "PAYPAL_CAPTURE_UNAVAILABLE", "PayPal confirmation is pending.");
+  }
+
+  private async confirmPayPal(context: DepositPaymentContext, provider: PayPalProvider, orderId: string, currentOrder?: PayPalOrder): Promise<PayPalOutcome> {
+    let order = currentOrder ?? await provider.order(orderId);
+    this.checkOrder(order, context, provider, orderId);
+    if (order.status === "APPROVED") {
+      try {
+        await provider.captureOrder(orderId, context.payment.id, context.payment.paypalAttempt);
+      } catch (error) {
+        order = await provider.order(orderId);
+        if (order.status === "APPROVED") throw error;
+        return this.recordCapture(order, context, provider, orderId);
+      }
+      order = await provider.order(orderId);
+      if (order.status === "APPROVED") return "pending";
+    }
+    return this.recordCapture(order, context, provider, orderId);
+  }
+
+  private async recordCapture(order: PayPalOrder, context: DepositPaymentContext, provider: PayPalProvider, orderId: string, expectedCaptureId?: string): Promise<PayPalOutcome> {
+    const unit = this.checkOrder(order, context, provider, orderId);
+    const captures = unit.payments?.captures ?? [];
+    const capture = captures.find(({ status, id }) => status === "COMPLETED" && (!expectedCaptureId || expectedCaptureId === id));
+    if (!capture) return captures.some(({ status }) => status === "PENDING") ? "pending" : "cancelled";
+    const { payment } = context;
+    if (!matchesPayPalAmount(capture.amount, payment.amountCents, payment.currency)) {
+      throw new AppError(502, "PAYPAL_CAPTURE_MISMATCH", "PayPal could not confirm the requested deposit.");
+    }
+    const recorded = await this.repository.recordPaypalDeposit(payment.id, orderId, capture.id, new Date());
+    if (!recorded) {
+      const current = await this.repository.findDepositPaymentByOrder(context.hotel.id, orderId);
+      if (current?.payment.paypalCaptureId !== capture.id || !current.payment.paidAt) return "pending";
+    }
+    return "paid";
+  }
+
+  private checkOrder(order: PayPalOrder, { payment }: DepositPaymentContext, provider: PayPalProvider, orderId: string) {
+    const unit = order.purchase_units[0];
+    if (order.id !== orderId || order.purchase_units.length !== 1 || !unit || unit.reference_id !== payment.id
+      || unit.payee.merchant_id !== provider.connection.merchantId
+      || !matchesPayPalAmount(unit.amount, payment.amountCents, payment.currency)) {
+      throw new AppError(502, "PAYPAL_ORDER_MISMATCH", "PayPal could not confirm the requested deposit.");
+    }
+    return unit;
+  }
+
+  private url(token: string) {
+    return new URL(paymentPagePath(token), this.publicBaseUrl).href;
+  }
+
+  private async context(token: string) {
+    const context = await this.repository.findDepositPaymentByToken(hashPublicToken(token));
+    if (!context) throw new AppError(404, "PAYMENT_LINK_NOT_FOUND", "This payment link is unavailable.");
+    return context;
+  }
+}
+
+
+function captureOrderId(resource: z.infer<typeof paypalEvent>["resource"]) {
+  const relatedId = resource.supplementary_data?.related_ids.order_id;
+  if (relatedId) return relatedId;
+  const parent = resource.links?.find(({ rel }) => rel === "up");
+  if (!parent) return null;
+  const path = URL.parse(parent.href)?.pathname;
+  return path?.match(/^\/v2\/checkout\/orders\/([A-Za-z0-9-]{1,64})$/)?.[1] ?? null;
+}

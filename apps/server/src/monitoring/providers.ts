@@ -13,6 +13,13 @@ export function describeProvider(provider: string, input: string | URL, method: 
       [/^\/v1\.0\/me\/sendMail$/, "mail.send", "/v1.0/me/sendMail"],
     ],
     expo: [[/^\/--\/api\/v2\/push\/send$/, "push.send", "/--/api/v2/push/send"]],
+    paypal: [
+      [/^\/v1\/oauth2\/token$/, "oauth.token", "/v1/oauth2/token"],
+      [/^\/v2\/checkout\/orders$/, "order.create", "/v2/checkout/orders"],
+      [/^\/v2\/checkout\/orders\/[^/]+$/, "order.status", "/v2/checkout/orders/:order"],
+      [/^\/v2\/checkout\/orders\/[^/]+\/capture$/, "order.capture", "/v2/checkout/orders/:order/capture"],
+      [/^\/v1\/notifications\/verify-webhook-signature$/, "webhook.verify", "/v1/notifications/verify-webhook-signature"],
+    ],
     waha: [
       [/^\/api\/sendText$/, "message.send", "/api/sendText"],
       [/^\/api\/contacts\/check-exists$/, "contact.check", "/api/contacts/check-exists"],

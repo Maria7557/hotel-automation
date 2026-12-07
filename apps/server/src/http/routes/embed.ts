@@ -1,13 +1,18 @@
 import { supportedLanguage, translate } from "@hotel/i18n";
 import type { FastifyInstance } from "fastify";
-import { DEFAULT_GUEST_LANGUAGE, templateLanguages } from "@hotel/contracts";
+import { DEFAULT_GUEST_LANGUAGE, mealPlanSchema, templateLanguages } from "@hotel/contracts";
+import { escapeHtml, guestBoardLabel } from "@hotel/templates";
 import { widgetFormScript } from "../widget-form.js";
 import { errors } from "../../lib/errors.js";
 import type { AutomationRepository } from "../../repositories/types.js";
 import { publicHotelParamsSchema } from "../public-schemas.js";
 
-const widgetKeys = ["Board basis", "Check-in", "Check-out", "Full name", "Email", "Phone / WhatsApp", "Adults", "Children", "Select age", "Select the child’s age.", "Under 1 year", "1 year old", "{{v0}} years old", "Child {{v0}} age", "Select each child’s age at check-in to calculate the child rate.", "Message", "Website", "Request availability", "Sending…", "Request sent. You will receive our offer shortly.", "Request sent. The hotel will review your message before sending an offer.", "Could not send the request. Try again or contact the hotel directly.", "Choose BB, HB or FB before sending your request.", "Preview only. No enquiry was sent.", "First name", "Last name", "Treatment", "Select board basis", "BB · Bed and breakfast", "HB · Half board", "FB · Full board", "Add room", "Remove room", "Add alternative dates", "Remove alternative dates", "Alternative check-in", "Alternative check-out", "Message (optional)", "Guest language", "Include the country code, e.g. +39.", "Privacy Policy", "I agree to receive offers and news (optional)", "I consent to the processing of my data", "Request sent. The hotel will review your request before sending an offer."];
-const widgetCopy = Object.fromEntries((["en", "it"] as const).map((language) => [language, Object.fromEntries(widgetKeys.map((key) => [key, translate(language, key)]))]));
+const widgetKeys = ["Board basis", "Check-in", "Check-out", "Full name", "Email", "Phone / WhatsApp", "Adults", "Children", "Select age", "Select the child’s age.", "Under 1 year", "1 year old", "{{v0}} years old", "Child {{v0}} age", "Select each child’s age at check-in to calculate the child rate.", "Message", "Website", "Request availability", "Sending…", "Request sent. You will receive our offer shortly.", "Request sent. The hotel will review your message before sending an offer.", "Could not send the request. Try again or contact the hotel directly.", "Select a meal plan before sending your request.", "Preview only. No enquiry was sent.", "First name", "Last name", "Treatment", "Select board basis", "Add room", "Remove room", "Add alternative dates", "Remove alternative dates", "Alternative check-in", "Alternative check-out", "Message (optional)", "Guest language", "Include the country code, e.g. +39.", "Privacy Policy", "I agree to receive offers and news (optional)", "I consent to the processing of my data", "Request sent. The hotel will review your request before sending an offer."];
+const widgetLanguages = ["en", "it"] as const;
+const widgetCopy = Object.fromEntries(widgetLanguages.map((language) => [language, Object.fromEntries(widgetKeys.map((key) => [key, translate(language, key)]))]));
+const widgetMealPlans = Object.fromEntries(widgetLanguages.map((language) => [language,
+  Object.fromEntries(mealPlanSchema.options.map((code) => [code, escapeHtml(guestBoardLabel(code, language))])),
+]));
 
 const embedScript = String.raw`/*
 Widget: <script async src="https://YOUR_API/embed.js" data-public-key="YOUR_PUBLIC_KEY"></script>
@@ -57,11 +62,12 @@ Set data-lang="en" or "it" to choose the widget language. data-language remains 
   const normalizeLanguage = (value) => /^(en|it)(?:[-_]|$)/i.test(value || "") ? value.slice(0, 2).toLowerCase() : null;
   const language = normalizeLanguage(script.dataset.lang || script.dataset.language) || normalizeLanguage(document.documentElement.lang) || "it";
   const copy = ${JSON.stringify(widgetCopy)}[language];
+  const mealPlanLabels = ${JSON.stringify(widgetMealPlans)}[language];
   const guestLanguages = ${JSON.stringify(templateLanguages)};
   const t = (key, values = {}) => (copy[key] || key).replace(/\{\{(\w+)\}\}/g, (_, name) => values[name] == null ? "" : String(values[name]));
 
   const postInquiry = async (values, sourceType, form) => {
-    if (!["BB", "HB", "FB"].includes(values.mealPlan)) throw new Error(t("Choose BB, HB or FB before sending your request."));
+    if (!Object.keys(mealPlanLabels).includes(values.mealPlan)) throw new Error(t("Select a meal plan before sending your request."));
     const ages = (Array.isArray(values.childAges) ? values.childAges : String(values.childAges || "").split(",").map((value) => value.trim()).filter(Boolean)).map(Number);
     if ((Array.isArray(values.childAges) && values.childAges.some((age) => String(age).trim() === "")) || ages.some((age) => !Number.isInteger(age) || age < 0 || age > 17)) throw new Error(t("Select the child’s age."));
     const init = {

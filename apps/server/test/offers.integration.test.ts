@@ -45,7 +45,9 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
     const inquiryId = created.json().data.inquiryId as string;
     const reservationNumber = created.json().data.reservationNumber as string;
     const offers = Array.from({ length: 6 }, (_, index) => ({ roomId: room.json().data.room.id, planName: `Offer ${index + 1}`, totalCents: 20_000 + index }));
-    const send = (baseOfferId: string | null, key = randomUUID()) => app.inject({ method: "POST", url: `/v1/inquiries/${inquiryId}/offers`, headers: { ...headers, "idempotency-key": key }, payload: { baseOfferId, offers } });
+    const send = (baseOfferId: string | null, key = randomUUID(), changes: { sendNotifications?: boolean; note?: string } = {}) =>
+      app.inject({ method: "POST", url: `/v1/inquiries/${inquiryId}/offers`, headers: { ...headers, "idempotency-key": key },
+        payload: { baseOfferId, offers: offers.map((offer) => ({ ...offer, note: changes.note })), sendNotifications: changes.sendNotifications } });
     const tokenFor = async (offerId: string) => {
       const [delivery] = await core.client`select payload from deliveries where offer_version_id = ${offerId} limit 1`;
       return unsealPrivateValue(delivery!.payload.proposalUrlCiphertext, env.AUTH_SECRET).split("/").at(-1)!;
@@ -57,6 +59,35 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
     return app.inject({ method: "POST", url: `/v1/inquiries/${context.inquiryId}/manual-sent`,
       headers: { ...context.headers, "idempotency-key": key }, payload: { offerId, channel: "email", language: "en", ...overrides } });
   }
+
+  it("saves separate profile terms, shares the cancellation default and freezes the terms on sent proposals", async () => {
+    const context = await setup();
+    const settings = { defaultDepositPercent: 20, proposalDeadlineHours: 48, cancellationPolicy: "Cancel up to 48 hours before arrival." };
+    const editProfile = (payload: object) => app.inject({ method: "PATCH", url: "/v1/hotel", headers: context.headers, payload });
+    const loadProfile = () => app.inject({ method: "GET", url: "/v1/hotel", headers: context.headers });
+    expect((await editProfile({ termsText: "Quiet hours start at 22:00." })).statusCode).toBe(200);
+    expect((await app.inject({ method: "PUT", url: "/v1/offer-settings", headers: context.headers, payload: settings })).statusCode).toBe(200);
+    expect((await loadProfile()).json().data.hotel).toMatchObject({ termsText: "Quiet hours start at 22:00.", bookingMethod: null, cancellationPolicy: settings.cancellationPolicy });
+
+    const bookingMethod = "Reply to the hotel.\nMention the <proposal> number.";
+    const cancellationPolicy = "Cancel up to 24 hours before arrival.";
+    expect((await editProfile({ bookingMethod, cancellationPolicy })).statusCode).toBe(200);
+    expect((await loadProfile()).json().data.hotel).toMatchObject({ termsText: "Quiet hours start at 22:00.", bookingMethod, cancellationPolicy });
+    const loadSettings = () => app.inject({ method: "GET", url: "/v1/offer-settings", headers: context.headers });
+    expect((await loadSettings()).json().data.settings).toMatchObject({ ...settings, cancellationPolicy });
+
+    const sent = await context.send(null);
+    expect(sent.statusCode, sent.body).toBe(201);
+    const token = await context.tokenFor(sent.json().data.inquiry.currentOfferId);
+    expect((await editProfile({ bookingMethod: null, cancellationPolicy: "" })).statusCode).toBe(200);
+    expect((await loadSettings()).json().data.settings).toMatchObject({ ...settings, cancellationPolicy: "" });
+    const proposal = await app.inject({ method: "GET", url: `/proposal/${token}?lang=en` });
+    expect(proposal.statusCode, proposal.body).toBe(200);
+    expect(proposal.body).toContain("<dt>Guest terms</dt><dd>Quiet hours start at 22:00.</dd>");
+    expect(proposal.body).toContain("<dt>Booking method</dt><dd>Reply to the hotel.\nMention the &lt;proposal&gt; number.</dd>");
+    expect(proposal.body).toContain("Cancellation policy");
+    expect(proposal.body).toContain(cancellationPolicy);
+  });
 
   it("binds manual confirmations to the opened offer and replays only identical confirmation details", async () => {
     const context = await setup();
@@ -112,10 +143,9 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
     const repository = createPostgresRepositories(core.db);
     // Isolate this channel, then claim as the real worker does.
     await core.client`update deliveries set state = 'cancelled' where inquiry_id = ${context.inquiryId} and channel = 'whatsapp'`;
-    const acknowledgement = await repository.deliveryWorker.claimNextDelivery(new Date());
-    expect(acknowledgement?.delivery.kind).toBe("inquiry_confirmation");
-    expect(acknowledgement?.inquiry).toMatchObject({ id: context.inquiryId, guestName: "Phone guest" });
-    const claim = await repository.deliveryWorker.claimNextDelivery(new Date());
+    const claims = await Promise.all([repository.deliveryWorker.claimNextDelivery(new Date()), repository.deliveryWorker.claimNextDelivery(new Date())]);
+    expect(claims.filter(Boolean)).toHaveLength(1);
+    const claim = claims.find(Boolean);
     expect(claim?.delivery.offerVersionId).toBe(offerId);
     expect((await confirm(context, offerId, randomUUID())).statusCode).toBe(200);
     const [processing] = await core.client`select state from deliveries where id = ${claim!.delivery.id}`;
@@ -124,6 +154,9 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
     // must not be claimed once staff have confirmed sending this version.
     await repository.deliveryWorker.settleClaimedDelivery({ deliveryId: claim!.delivery.id, state: "scheduled", attemptCount: 1,
       nextAttemptAt: new Date(), providerMessageId: null, lastErrorCode: "RETRY", lastErrorMessage: null, processedAt: null, now: new Date() });
+    const acknowledgement = await repository.deliveryWorker.claimNextDelivery(new Date());
+    expect(acknowledgement?.delivery.kind).toBe("inquiry_confirmation");
+    expect(acknowledgement?.suppressConfirmation).toBe(true);
     expect(await repository.deliveryWorker.claimNextDelivery(new Date())).toBeNull();
     // Force a creation-time tie to ensure manual confirmation remains visible
     // rather than letting UUID ordering select the old automatic attempt.
@@ -132,6 +165,24 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
     expect(detail.json().data.inquiry).toMatchObject({ workflowState: "offer_sent", channelStates: { email: "provider_accepted" } });
     const dashboard = await app.inject({ method: "GET", url: "/v1/dashboard?scope=today&status=waiting", headers: context.headers });
     expect(dashboard.json().data.inquiries).toEqual(expect.arrayContaining([expect.objectContaining({ id: context.inquiryId, workflowState: "offer_sent", channelStates: { email: "provider_accepted", whatsapp: "cancelled" } })]));
+  });
+
+  it.each([
+    { whatsappState: "provider_accepted", suppress: true },
+    { whatsappState: "failed", suppress: false },
+  ])("checks both proposal channels before claiming the fallback ($whatsappState)", async ({ whatsappState, suppress }) => {
+    const context = await setup();
+    expect((await context.send(null)).statusCode).toBe(201);
+    const repository = createPostgresRepositories(core.db);
+    await core.client`update deliveries set state = 'failed' where inquiry_id = ${context.inquiryId} and kind = 'offer' and channel = 'email'`;
+    const whatsapp = await repository.deliveryWorker.claimNextDelivery(new Date());
+    expect(whatsapp?.delivery.channel).toBe("whatsapp");
+    expect(await repository.deliveryWorker.claimNextDelivery(new Date())).toBeNull();
+    await core.client`update deliveries set state = ${whatsappState} where id = ${whatsapp!.delivery.id}`;
+    const fallback = await repository.deliveryWorker.claimNextDelivery(new Date());
+    expect(fallback?.delivery.kind).toBe("inquiry_confirmation");
+    expect(fallback?.inquiry).toMatchObject({ id: context.inquiryId, guestName: "Phone guest" });
+    expect(fallback?.suppressConfirmation).toBe(suppress);
   });
 
   it("rejects missing offer IDs, foreign owners and confirmations against expired offers", async () => {
@@ -169,13 +220,19 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
     expect(stay).toMatchObject({ reservation_number: context.reservationNumber, locale: "en-GB", check_in: "2027-02-01", check_out: "2027-02-04", meal_plan: "HB", occupancies: [{ adults: 2, childrenAges: [] }] });
 
     const updatedHotel = await app.inject({ method: "PATCH", url: "/v1/hotel", headers: context.headers,
-      payload: { name: "Casa Blu", address: "Via Roma 30", phone: "+39 06 1234567", website: "https://hotel.example/contact" } });
+      payload: { name: "Casa Blu", address: "Via Roma 30", phone: "+39 06 1234567", email: "hello@hotel.example", website: "https://hotel.example/contact", logoUrl: "https://hotel.example/new-logo.png" } });
     expect(updatedHotel.statusCode, updatedHotel.body).toBe(200);
     const pending = await app.inject({ method: "GET", url: `/proposal/${token}` });
     expect(pending.statusCode, pending.body).toBe(200);
     expect(pending.body).toContain('<html lang="en">');
-    expect(pending.body).toContain("Dear Casa Blu,");
-    expect(pending.body).toContain("Via Roma 30\nTel: +39 06 1234567");
+    expect(pending.body).toContain('<h1 id="confirmation-title">Dear Phone guest,</h1>');
+    expect(pending.body).toContain("Thank you for accepting our stay proposal.");
+    expect(pending.body).toContain("Via Roma 30");
+    expect(pending.body).toContain('<a class="guest-page-brand" href="https://hotel.example/contact"');
+    expect(pending.body).toContain('<img class="guest-page-logo" src="https://hotel.example/new-logo.png"');
+    expect(pending.body).toMatch(/href="tel:\+39061234567"[^>]*>\+39 06 1234567<\/a>/);
+    expect(pending.body).toContain('href="https://wa.me/39061234567"');
+    expect(pending.body).toContain('href="mailto:hello@hotel.example"');
     expect(pending.body).toContain('href="https://hotel.example/contact"');
     expect(pending.body).toContain("1 February 2027");
     expect(pending.body).toContain("4 February 2027");
@@ -226,6 +283,62 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
     expect(counts).toEqual({ reservations: 1, offers: 1, deliveries: 3 });
   });
 
+  it("saves silently and resends on the same legacy guest link", async () => {
+    const context = await setup();
+    const sent = await context.send(null);
+    const original = sent.json().data.inquiry;
+    const token = await context.tokenFor(original.currentOfferId);
+    const path = `/proposal/${token}`;
+    // Older offers stored their URLs only in the delivery payload.
+    await core.client`update offer_versions set proposal_url_ciphertext = null where id = ${original.currentOfferId}`;
+    const manualKey = randomUUID();
+    expect((await confirm(context, original.currentOfferId, manualKey)).statusCode).toBe(200);
+    const before = await app.inject({ method: "GET", url: path });
+    expect(before.body).toContain(`name="offerId" value="${original.currentOfferId}"`);
+    const deliveryRows = () => core.client`select id, state, channel from deliveries
+      where inquiry_id = ${context.inquiryId} and kind = 'offer' order by id`;
+    const previousDeliveries = await deliveryRows();
+    const key = randomUUID();
+    const changes = { sendNotifications: false, note: "Quiet edit for the guest" };
+    const saved = await context.send(original.currentOfferId, key, changes);
+    expect(saved.statusCode, saved.body).toBe(201);
+    const revision = saved.json().data.inquiry;
+    expect(revision).toMatchObject({ workflowState: "offer_sent", channelStates: { email: "provider_accepted", whatsapp: "scheduled" } });
+    expect(revision.offers[0].expiresAt).toBe(original.offers[0].expiresAt);
+    expect(await deliveryRows()).toEqual(previousDeliveries);
+    expect((await context.send(original.currentOfferId, key, changes)).statusCode).toBe(200);
+    expect((await confirm(context, original.currentOfferId, manualKey)).statusCode).toBe(200);
+    const dashboard = await app.inject({ method: "GET", url: "/v1/dashboard?scope=today&status=waiting", headers: context.headers });
+    expect(dashboard.json().data.inquiries).toEqual(expect.arrayContaining([expect.objectContaining({ id: context.inquiryId, currentOfferId: revision.currentOfferId })]));
+    const page = await app.inject({ method: "GET", url: path });
+    expect(page.body).toContain(changes.note);
+    expect(page.body).toContain(`name="offerId" value="${revision.currentOfferId}"`);
+    const stale = await app.inject({ method: "POST", url: `${path}/accept`, payload: { option: 0, offerId: original.currentOfferId } });
+    expect(stale.statusCode).toBe(303);
+    expect(stale.headers.location).toBe(path);
+    const latest = await app.inject({ method: "GET", url: `/v1/public/offers/${token}` });
+    expect(latest.json().data.offer).toMatchObject({ id: revision.currentOfferId, state: "active" });
+    const share = await app.inject({ method: "GET", url: `/v1/inquiries/${context.inquiryId}/share-message?channel=email`, headers: context.headers });
+    expect(new URL(share.json().data.message.proposalUrl).pathname).toBe(path);
+    await core.client`update deliveries set state = 'cancelled'
+      where inquiry_id = ${context.inquiryId} and kind = 'inquiry_confirmation'`;
+    const repository = createPostgresRepositories(core.db);
+    const pending = await repository.deliveryWorker.claimNextDelivery(new Date());
+    expect(pending?.delivery).toMatchObject({ channel: "whatsapp", offerVersionId: original.currentOfferId });
+    expect(pending?.offer).toMatchObject({ id: revision.currentOfferId });
+
+    const resent = await context.send(revision.currentOfferId, randomUUID(), { sendNotifications: true, note: "Resent revision" });
+    expect(resent.statusCode, resent.body).toBe(201);
+    const resentId = resent.json().data.inquiry.currentOfferId;
+    const resendJobs = await core.client`select channel, payload from deliveries where offer_version_id = ${resentId} order by channel`;
+    expect(resendJobs.map(({ channel }) => channel)).toEqual(["email", "whatsapp"]);
+    for (const { payload } of resendJobs) expect(new URL(unsealPrivateValue(payload.proposalUrlCiphertext, env.AUTH_SECRET)).pathname).toBe(path);
+    expect((await app.inject({ method: "GET", url: path })).body).toContain("Resent revision");
+    const accepted = await app.inject({ method: "POST", url: `${path}/accept`, payload: { option: 0, offerId: resentId } });
+    expect(accepted.statusCode, accepted.body).toBe(303);
+    expect((await app.inject({ method: "GET", url: `/v1/public/offers/${token}` })).json().data.offer).toMatchObject({ id: resentId, state: "accepted" });
+  });
+
   it("allows only one concurrent choice and prevents later editing or switching", async () => {
     const context = await setup();
     const sent = await context.send(null);
@@ -244,6 +357,49 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
     expect(row).toMatchObject({ reservation_number: context.reservationNumber, selected_option_index: accepted.selectedOptionIndex, state: "accepted" });
   });
 
+  it("queues a single deposit link per channel and settles both under concurrent workers", async () => {
+    const context = await setup();
+    const settings = await app.inject({ method: "PUT", url: "/v1/offer-settings", headers: context.headers,
+      payload: { defaultDepositPercent: 30, proposalDeadlineHours: 48, cancellationPolicy: "" } });
+    expect(settings.statusCode, settings.body).toBe(200);
+    const sent = await context.send(null);
+    expect(sent.statusCode, sent.body).toBe(201);
+    const offerId = sent.json().data.inquiry.currentOfferId;
+    const token = await context.tokenFor(offerId);
+    expect((await app.inject({ method: "POST", url: `/v1/public/offers/${token}/accept`, payload: { option: 2 } })).statusCode).toBe(200);
+
+    const queue = () => app.inject({ method: "POST", url: `/v1/inquiries/${context.inquiryId}/payment-link`, headers: context.headers });
+    const results = await Promise.all([queue(), queue()]);
+    expect(results.map(({ statusCode }) => statusCode)).toEqual([202, 202]);
+    const payment = await core.client`select id, amount_cents, currency from deposit_payments where inquiry_id = ${context.inquiryId}`;
+    expect(payment).toHaveLength(1);
+    expect(payment[0]).toMatchObject({ amount_cents: 6_001, currency: "EUR" });
+    const deliveries = await core.client`select id, channel from deliveries where inquiry_id = ${context.inquiryId} and kind = 'payment_link' order by channel`;
+    expect(deliveries.map(({ channel }) => channel)).toEqual(["email", "whatsapp"]);
+    await core.client`update deliveries set state = 'processing' where inquiry_id = ${context.inquiryId} and kind = 'payment_link'`;
+    const repository = createPostgresRepositories(core.db).deliveryWorker;
+    const now = new Date();
+    expect(await Promise.all(deliveries.map(({ id }) => repository.settleClaimedDelivery({
+      deliveryId: id, state: "provider_accepted", attemptCount: 1, nextAttemptAt: now, providerMessageId: null,
+      lastErrorCode: null, lastErrorMessage: null, processedAt: now, now,
+    })))).toEqual([true, true]);
+    const [closed] = await core.client`select closed_at is not null as sent from inquiries where id = ${context.inquiryId}`;
+    expect(closed?.sent).toBe(true);
+    const [guestLink] = await core.client`select payload from deliveries where inquiry_id = ${context.inquiryId} and kind = 'payment_link' limit 1`;
+    const paymentUrl = unsealPrivateValue(guestLink!.payload.urlCiphertext, env.AUTH_SECRET);
+    const bankPath = new URL(paymentUrl).pathname + "/bank";
+    // A legacy offer stores its guest URL only in the original proposal delivery.
+    await core.client`update offer_versions set proposal_url_ciphertext = null where id = ${offerId}`;
+    const choices = await Promise.all([bankPath, bankPath].map((url) => app.inject({ method: "POST", url })));
+    expect(choices.map(({ statusCode }) => statusCode)).toEqual([303, 303]);
+    const confirmations = await core.client`select recipient, payload from deliveries
+      where inquiry_id = ${context.inquiryId} and kind = 'bank_transfer_confirmation'`;
+    expect(confirmations).toHaveLength(1);
+    expect(confirmations[0]?.recipient).toBe("guest@example.com");
+    expect(unsealPrivateValue(confirmations[0]!.payload.offerUrlCiphertext, env.AUTH_SECRET)).toBe(`${env.PUBLIC_BASE_URL}/proposal/${token}`);
+
+  });
+
   it("serializes editing against acceptance of the previous email link", async () => {
     const context = await setup();
     const sent = await context.send(null);
@@ -251,16 +407,16 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
     const token = await context.tokenFor(offerId);
     const [edit, accept] = await Promise.all([
       context.send(offerId),
-      app.inject({ method: "POST", url: `/v1/public/offers/${token}/accept`, payload: { option: 2 } }),
+      app.inject({ method: "POST", url: `/v1/public/offers/${token}/accept`, payload: { option: 2, offerId } }),
     ]);
-    expect([[201, 410], [409, 200]]).toContainEqual([edit.statusCode, accept.statusCode]);
+    expect([[201, 409], [409, 200]]).toContainEqual([edit.statusCode, accept.statusCode]);
     const [row] = await core.client`select count(*)::int as reservations from inquiries where hotel_id = ${context.hotelId}`;
     expect(row!.reservations).toBe(1);
     if (edit.statusCode === 201) {
       const previous = await app.inject({ method: "GET", url: `/proposal/${token}` });
       expect(previous.statusCode).toBe(200);
-      expect(previous.body).toContain('id="expired-title"');
-      expect(previous.body).toContain('href="https://hotel.example/booking"');
+      expect(previous.body).toContain(`name="offerId" value="${edit.json().data.inquiry.currentOfferId}"`);
+      expect(accept.json().error.code).toBe("OFFER_UPDATED");
     }
   });
 });

@@ -22,11 +22,12 @@ import { AuthFlow } from "@/screens/AuthFlow";
 import { ClientScreen, ClientsScreen } from "@/screens/ClientsScreen";
 import { ReservationScreen } from "@/screens/ReservationScreen";
 import { RequestClientStatusProvider } from "@/components/RequestClientStatus";
+import { RoomNavigation } from "@/components/RoomLink";
 import { TooltipProvider } from "@/components/Tooltip";
 import { useDetailPages } from "@/navigation/detail-pages";
 import { RequestsScreen } from "@/screens/RequestsScreen";
 import { SettingsScreen } from "@/screens/SettingsScreen";
-import { InventoryScreen } from "@/screens/InventoryScreen";
+import { InventoryScreen, LinkedRoomScreen } from "@/screens/InventoryScreen";
 import { HotelProfileScreen } from "@/screens/HotelProfileScreen";
 import { MessageSettingsScreen } from "@/screens/MessageSettingsScreen";
 import { ConnectionsScreen } from "@/screens/ConnectionsScreen";
@@ -110,10 +111,12 @@ function HotelApp({ startWithLogin = false }: { startWithLogin?: boolean }) {
   const [requestRevision, setRequestRevision] = useState(0);
   const openRequest = (id: string) => details.open({ kind: "reservation", id });
   const openClient = (id: string) => details.open({ kind: "client", id });
+  const roomPage = details.page?.kind === "room" ? details.page : undefined;
+  const sourceDetail = details.source;
   const currentScreen = appState.status === "booting" ? "Bootstrap"
     : appState.status === "signedOut" ? "Authentication"
     : appState.status === "authenticated" && !appState.profile ? "HotelSetup"
-    : details.page ? (details.page.kind === "client" ? "Client" : "Reservation")
+    : details.page ? ({ client: "Client", reservation: "Reservation", room: "Room" } as const)[details.page.kind]
     : profileOpen ? "HotelProfile" : inventoryOpen ? "Inventory" : offerSettingsOpen ? "OfferSettings"
     : messagesOpen ? "MessageSettings" : connectionsOpen ? "Connections" : siteIntegrationOpen ? "SiteIntegration"
     : notificationsOpen ? "Notifications" : formOpen ? "InquiryForm"
@@ -262,7 +265,8 @@ function HotelApp({ startWithLogin = false }: { startWithLogin?: boolean }) {
             />
           </View>
         ) : profile ? (
-          <RequestClientStatusProvider key={`${profile.id ?? "demo"}:${appState.status}`} demo={appState.status === "demo"}><View style={styles.shell}>
+          <RequestClientStatusProvider key={`${profile.id ?? "demo"}:${appState.status}`} demo={appState.status === "demo"}>
+          <RoomNavigation.Provider value={{ openRoom: (id) => details.open({ kind: "room", id }), roomOpen: !!roomPage }}><View style={styles.shell}>
             <View style={[styles.route, details.page && styles.hiddenRoute]}>
               {profileOpen ? (
                 <HotelProfileScreen
@@ -334,10 +338,11 @@ function HotelApp({ startWithLogin = false }: { startWithLogin?: boolean }) {
                 />
               )}
             </View>
-            {details.page ? <View style={styles.route}>
-              {details.page.kind === "reservation" ? <ReservationScreen key={`reservation:${details.page.id}`} id={details.page.id} hotel={profile} demo={appState.status === "demo"} onBack={details.back} onOpenClient={openClient} onOpenRequest={openRequest} onChanged={() => setRequestRevision((value) => value + 1)} />
-                : <ClientScreen key={`client:${details.page.id}`} id={details.page.id} hotel={profile} demo={appState.status === "demo"} onBack={details.back} onOpenRequest={openRequest} onOpenClient={openClient} />}
+            {sourceDetail ? <View style={[styles.route, roomPage && styles.hiddenRoute]}>
+              {sourceDetail.kind === "reservation" ? <ReservationScreen key={`reservation:${sourceDetail.id}`} id={sourceDetail.id} hotel={profile} demo={appState.status === "demo"} onBack={details.back} onOpenClient={openClient} onOpenRequest={openRequest} onChanged={() => setRequestRevision((value) => value + 1)} />
+                : <ClientScreen key={`client:${sourceDetail.id}`} id={sourceDetail.id} hotel={profile} demo={appState.status === "demo"} onBack={details.back} onOpenRequest={openRequest} onOpenClient={openClient} />}
             </View> : null}
+            {roomPage ? <View style={styles.route}><LinkedRoomScreen key={roomPage.id} id={roomPage.id} demo={appState.status === "demo"} onBack={details.back} /></View> : null}
             <SafeAreaView edges={["bottom"]} style={styles.navSafeArea}>
               <View style={styles.nav} accessibilityRole="tablist">
                 <NavItem label={t("Requests")} icon={ClipboardList} selected={tab === "requests"} onPress={() => openTab("requests")} />
@@ -346,7 +351,7 @@ function HotelApp({ startWithLogin = false }: { startWithLogin?: boolean }) {
                 <NavItem label={t("Support")} icon={Headphones} selected={tab === "support"} onPress={() => openTab("support")} />
               </View>
             </SafeAreaView>
-          </View></RequestClientStatusProvider>
+          </View></RoomNavigation.Provider></RequestClientStatusProvider>
         ) : null}
       </SafeAreaView>
       </TooltipProvider>

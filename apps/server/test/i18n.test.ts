@@ -54,7 +54,7 @@ describe("full app language behavior", () => {
     await repositories.auth.updateUserLanguage(user.id, "it");
     await repositories.notifications.registerPushDeviceForUser(user.id, { expoPushToken: "ExponentPushToken[test]", platform: "ios", deviceName: "Phone" });
     const messages: Array<{ title: string; body: string }> = [];
-    const notifications = new NotificationService(repositories.notifications, { send: async (batch) => { messages.push(...batch); return []; } }, { configured: false, send: async () => {} });
+    const notifications = new NotificationService(repositories.notifications, { send: async (batch) => { messages.push(...batch); return []; } }, { configured: false, send: async () => {} }, repositories.hotels);
     await notifications.notify({ type: "payment", hotelId: hotel.id, inquiryId: "inquiry", mealPlan: "BB", guestName: "Anna" });
     expect(messages[0]?.title).toBe("BB · L’ospite ha accettato");
     expect(messages[0]?.body).toContain("Anna è in attesa");
@@ -66,8 +66,14 @@ describe("full app language behavior", () => {
     const fallback = renderOfferDelivery({ snapshot, hotel: snapshot.hotelSnapshot, proposalUrl: "https://offers.example/proposal/token", channel: "email", settings });
     expect(fallback.channel === "email" && fallback.text).toContain("Hello Mario Rossi");
     expect(fallback.channel === "email" && fallback.html).toContain('<html lang="en">');
-    const custom = renderOfferDelivery({ snapshot, hotel: snapshot.hotelSnapshot, proposalUrl: "https://offers.example/proposal/token", channel: "email", settings: { ...settings, translations: { en: { emailSubjectTemplate: "Welcome {{guest_name}}", emailBodyTemplate: "Your stay", whatsappBodyTemplate: "English WhatsApp" } } } });
-    expect(custom.channel === "email" && custom.subject).toContain("Welcome Mario Rossi");
+    const custom = renderOfferDelivery({
+      snapshot: { ...snapshot, guestSnapshot: { ...snapshot.guestSnapshot, mealPlan: "FB" } },
+      hotel: snapshot.hotelSnapshot, proposalUrl: "https://offers.example/proposal/token", channel: "email",
+      settings: { ...settings, translations: { en: { emailSubjectTemplate: "Welcome {{guest_name}}", emailBodyTemplate: "Your stay includes {{meal_plan}}.", whatsappBodyTemplate: "English WhatsApp" } } },
+    });
+    expect(custom.channel === "email" && custom.subject).toBe("Welcome Mario Rossi");
+    expect(custom.channel === "email" && custom.text).toContain("Your stay includes All Inclusive.");
+    expect(custom.channel === "email" && custom.html).toContain("Your stay includes All Inclusive.");
     expect(custom.channel === "email" && custom.text).not.toContain("Corpo italiano");
     const html = renderPublicOfferPage(snapshot, { state: "active", acceptActionPath: "/proposal/token/accept", locale: "it" });
     expect(html).toContain('name="lang" value="it"');
@@ -84,7 +90,8 @@ describe("full app language behavior", () => {
       expect(accepted.headers.location).toContain("lang=en");
       const page = await app.inject({ method: "GET", url: accepted.headers.location! });
       expect(page.body).toContain('<html lang="en">');
-      expect(page.body).toContain("Kind regards,<br><strong>Mario Rossi</strong>");
+      expect(page.body).toContain('<h1 id="confirmation-title">Dear Mario Rossi,</h1>');
+      expect(page.body).toContain("Kind regards,<br><strong>Casa Aurelia</strong>");
       expect(page.body).toContain("Your booking is still pending. Please wait for the hotel’s confirmation email.");
     } finally { await app.close(); }
   });
@@ -99,7 +106,9 @@ describe("full app language behavior", () => {
       runInNewContext(script.body, { URL, document: { currentScript: { src: "https://api.example/embed.js", dataset: { publicKey: "11111111-1111-4111-8111-111111111111", lang: language }, insertAdjacentElement() {} }, documentElement: { lang: language === "it" ? "en" : "it" }, createElement: () => host } });
       expect(host.lang).toBe(language);
       expect(html).toContain(language === "it" ? "Richiedi disponibilità" : "Request availability");
-      expect(html).toContain(language === "it" ? "HB · Mezza pensione" : "HB · Half board");
+      expect(html).toContain(language === "it" ? '<option value="BB">Camera e colazione</option>' : '<option value="BB">Bed &amp; Breakfast</option>');
+      expect(html).toContain(language === "it" ? '<option value="HB">Mezza pensione</option>' : '<option value="HB">Half Board</option>');
+      expect(html).toContain('<option value="FB">All Inclusive</option>');
     } finally { await app.close(); }
   });
 });

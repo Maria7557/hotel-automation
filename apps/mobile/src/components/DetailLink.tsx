@@ -2,10 +2,10 @@ import { translateLabel } from "../i18n";
 import type { ReactNode } from "react";
 import { Platform, type PressableProps } from "react-native";
 import { Pressable } from "@/monitoring/Pressable";
-import { detailHref, shouldOpenInApp } from "../navigation/detail-href";
+import { detailHref, shouldOpenInApp, type DetailPage } from "../navigation/detail-href";
 
 type Props = {
-  kind: "reservation" | "client";
+  kind: DetailPage["kind"];
   id: string;
   label: string;
   onOpen: () => void;

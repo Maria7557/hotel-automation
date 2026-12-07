@@ -1,5 +1,5 @@
 import { locale as uiLocale, t } from "../i18n";
-import type { HotelRequest } from "../api/types";
+import type { HotelRequest, RoomReference } from "../api/types";
 
 const dayMs = 86_400_000;
 const dateParts = (value: string) => new Date(`${value}T00:00:00Z`);
@@ -32,6 +32,19 @@ export function formatOccupancyParts(request: RequestStay) {
 export function formatOccupancy(request: RequestStay): string {
   const { summary, breakdown } = formatOccupancyParts(request);
   return `${summary} ${breakdown}`;
+}
+
+export function roomsForRequest({ offers }: Pick<HotelRequest, "offers">): RoomReference[] {
+  const accepted = offers?.find(({ status }) => status === "accepted");
+  return distinctRooms(accepted ? [accepted] : offers ?? []);
+}
+
+export function distinctRooms(rooms: readonly RoomReference[]): RoomReference[] {
+  const unique = new Map<string, RoomReference>();
+  for (const { roomId, roomName } of rooms) {
+    if (roomId && !unique.has(roomId)) unique.set(roomId, { roomId, roomName });
+  }
+  return [...unique.values()];
 }
 
 export function contactUrl(channel: "email" | "whatsapp", recipient?: string, message?: { text: string; subject?: string }): string | null {

@@ -16,6 +16,7 @@ import type {
   OfferRecord,
 } from "../src/repositories/types.js";
 import { DeliveryWorker } from "../src/services/delivery-worker.js";
+import { decodeGmailMessage } from "./helpers/gmail-message.js";
 import { createMemoryRepositories, type MemoryRepositories } from "./helpers/memory-repositories.js";
 
 const secret = "delivery-worker-secret-that-is-at-least-32-characters";
@@ -152,9 +153,9 @@ describe("DeliveryWorker", () => {
   });
 
   it.each([
-    ["it-IT", "it", "Gentile Anna,"],
-    ["de-AT", "de", "Guten Tag Anna,"],
-  ])("sends a Gmail offer in the saved guest language %s", async (locale, language, greeting) => {
+    ["it-IT", "it", "Gentile Anna,", "Proposta di soggiorno — Hotel Sole"],
+    ["de-AT", "de", "Guten Tag Anna,", "Angebot für Ihren Aufenthalt — Hotel Sole"],
+  ])("sends a Gmail offer in the saved guest language %s", async (locale, language, greeting, subject) => {
     const repositories = createMemoryRepositories();
     const { delivery, hotel, offer } = seedDelivery(repositories, "email");
     Object.assign(offer.snapshot.guestSnapshot as object, { language: locale });
@@ -175,12 +176,17 @@ describe("DeliveryWorker", () => {
     });
     const request = (fetchMock.mock.calls as unknown as Array<[string | URL, RequestInit?]>)[0];
     const requestBody = JSON.parse(String(request?.[1]?.body)) as { raw: string };
-    const mime = Buffer.from(requestBody.raw, "base64url").toString("utf8");
-    expect(mime).toContain("To: anna@example.com");
-    expect(mime).toContain(`<html lang="${language}">`);
-    expect(mime).toContain(greeting);
-    expect(mime).toContain("https://offers.example/proposal/opaque-token");
-    expect(mime).toContain("Hotel Sole");
+    const { headers, html } = decodeGmailMessage(requestBody.raw);
+    expect(headers).toContain("To: anna@example.com");
+    expect(headers).toContain(`Subject: =?UTF-8?B?${Buffer.from(subject).toString("base64")}?=\r\n`);
+    const action = 'href="https://offers.example/proposal/opaque-token"';
+    expect(html).toContain(`<html lang="${language}">`);
+    expect(html).toContain(greeting);
+    expect(html).toContain(action);
+    expect(html).toContain('class="price-breakdown"');
+    expect(html.indexOf(greeting)).toBeLessThan(html.indexOf(action));
+    expect(html.indexOf(action)).toBeLessThan(html.indexOf('class="price-breakdown"'));
+    expect(html).toContain("Hotel Sole");
   });
 
   it("retries 429/5xx with exponential backoff and fails at max attempts", async () => {
@@ -368,6 +374,7 @@ function hotelRecord(): HotelProfile {
     logoUrl: null,
     photoUrls: [],
     termsText: null,
+    bookingMethod: null,
     createdAt: now,
     updatedAt: now,
   };

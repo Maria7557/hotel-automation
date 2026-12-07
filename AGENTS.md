@@ -9,21 +9,33 @@ Use the [Ospio release workflow](deploy/TEAM_DEPLOY.md#4-run-and-verify-a-releas
 and complete its automated checks, backup and migration validation, and live
 verification.
 
-# Organization email footer
+# Shared hotel contact footer
 
-Every email sent on behalf of a hotel must end with the shared hotel profile
-footer. Apply it to automatic emails, editable templates, manually shared
-email drafts, and mail connection tests. Use the current sender's hotel
-profile and include these contact fields when configured.
+Every hotel email and every guest-facing proposal workflow page must end with
+the same hotel contact footer. This includes automatic emails, editable template
+sends and previews, manually shared email drafts, mail connection tests, and
+the open, accepted, expired, revoked, test and payment proposal pages. Use the
+current hotel profile so one profile edit updates all future renders.
 
 - Organization name (`name`)
 - Mailing address (`address`), with `city` and `countryCode` as the fallback
-- Telephone number (`phone`)
-- Website (`website`)
-- Contact email address (`email`)
+- Telephone number (`phone`), with a `tel:` link when dialable
+- Website (`website`), linked to the configured URL
+- Contact email address (`email`), with a `mailto:` link
+- WhatsApp, linked to the profile phone in international format (`+` or `00`)
 
-Use the shared HTML and plain-text footer renderer in
-`packages/templates/src/hotel-email-footer.ts`.
+Render the HTML and plain-text versions with
+`packages/templates/src/hotel-email-footer.ts`. Make all footer wording and
+layout changes there. For plain-text drafts, include the full WhatsApp URL and
+the email address for link detection by the mail client.
+
+# Guest page header
+
+Every public guest page with a hotel contact footer must use the shared header
+in `packages/templates/src/guest-page-header.ts`. Show the hotel name and
+configured logo at the top and link both to the website from the current hotel
+profile. Keep language choices behind the small globe control in the top-right
+corner and preserve the guest's place in the workflow when changing language.
 
 # Guest email language
 
@@ -37,3 +49,21 @@ template for that same language. Cover every language listed in
 `packages/contracts/src/languages.ts`. Use the default guest language for legacy
 requests with a missing or unsupported language. Preserve guest messages and
 hotel-authored names and notes as supplied.
+
+# Guest meal-plan labels
+
+Show meal plans by name in all guest emails, email drafts and previews, and
+public guest pages and forms. Use the shared guest meal-plan formatter in
+`packages/templates/src/board.ts` for display, including email template variables.
+In English, use Bed & Breakfast for `BB`, Half Board for `HB`, and All Inclusive
+for `FB`. Use the corresponding translations in other guest languages. Keep
+the codes for staff workflows, pricing, storage, and form submissions.
+
+# Email action buttons
+
+Place every email action button directly after the heading and short
+introduction, before summaries, prices, tables, and other details. Use the
+action slot in `packages/templates/src/guest-email-layout.ts` for HTML emails.
+Keep the same order for action links in plain-text previews and drafts. Saved
+templates use the first line of copy as the introduction, with additional copy
+in the details. The shared layout controls button placement.

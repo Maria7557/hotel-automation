@@ -9,7 +9,7 @@ import { locale as uiLocale, getLanguage, t } from "../i18n";
 import { hasAcceptedOffer, requestLabel } from "../requests/status";
 import { AUTOMATIC_SENDING_TIMEOUT_MS, AUTOMATIC_SENDING_TIMEOUT_REASON, guestEmailLanguageFor, type TemplateLanguage } from "@hotel/contracts";
 import { DASHBOARD_PAGE_SIZE, dashboardQuerySchema, dashboardIncludesRequest, type DashboardQuery, type InquiryFormInput, type OfferEditorData, type OfferQuote, type OfferSettings, type ReservationOffer, type SendReservationOffersInput } from "@hotel/contracts";
-import { demoOfferEditor, getDemoOfferSettings, newDemoProposalExpiry, prefillDemoOffers, quoteDemoOffer, saveDemoOfferSettings } from "./demo-offers";
+import { demoOfferEditor, findDemoRoom, getDemoOfferSettings, newDemoProposalExpiry, prefillDemoOffers, quoteDemoOffer, saveDemoOfferSettings } from "./demo-offers";
 import { demoOfferSnapshot } from "@hotel/templates";
 import { demoMessageSettings, renderDemoMessagePreview } from "./demo-message-preview";
 import type { ClientFilters, ClientFilterOptions, ClientPage, ClientHistory, ClientInput, ClientProfile, OfferShareMessage, RequestClientStatus } from "./types";
@@ -23,6 +23,7 @@ import type {
   DeliverySummary,
   HotelProfile,
   HotelRequest,
+  LinkedRoom,
   RequestStatus,
   ManualInquiryInput,
   ManualInquiryResult,
@@ -73,6 +74,8 @@ type ApiHotel = {
   logoUrl?: string | null;
   photoUrls?: string[];
   termsText?: string | null;
+  bookingMethod?: string | null;
+  cancellationPolicy?: string;
   publicKey?: string;
   allowedOrigins?: string[];
   widgetCss?: string;
@@ -98,6 +101,10 @@ type ApiDashboard = {
     offerSentAt: string | null;
     acceptedAt: string | null;
     paymentLinkSentAt: string | null;
+    paymentLinkChannels?: HotelRequest["paymentLinkChannels"];
+    depositPaidAt?: string | null;
+    bankTransferRequestedAt?: string | null;
+    nexiRequestedAt?: string | null;
     bookingFinalisedAt: string | null;
     mealPlan: "BB" | "HB" | "FB" | null;
     checkIn: string;
@@ -106,6 +113,7 @@ type ApiDashboard = {
     details?: import("@hotel/contracts").ReceivedEnquiryDetails | null;
     offerSummary: { roomName: string; totalCents: number; currency: string } | null;
     currentOfferId?: string | null;
+    proposalLinks?: HotelRequest["proposalLinks"];
     offers?: ReservationOffer[];
     channelStates: { email: ApiDeliveryState | null; whatsapp: ApiDeliveryState | null };
     channelDetails: {
@@ -239,6 +247,8 @@ function mapHotel(hotel: ApiHotel): HotelProfile {
     logoUrl: hotel.logoUrl ?? "",
     photoUrls: hotel.photoUrls ?? [],
     termsText: hotel.termsText ?? "",
+    bookingMethod: hotel.bookingMethod ?? "",
+    cancellationPolicy: hotel.cancellationPolicy ?? "",
     publicKey: hotel.publicKey ?? "",
     allowedOrigins: hotel.allowedOrigins ?? [],
     widgetCss: hotel.widgetCss ?? "",
@@ -418,6 +428,7 @@ return {
           description: input.description || null,
           logoUrl: input.logoUrl || null,
           termsText: input.termsText || null,
+          bookingMethod: input.bookingMethod === "" ? null : input.bookingMethod,
         }),
       },
       token,
@@ -440,6 +451,20 @@ return {
     const token = await requireToken();
     const response = await apiRequest<{ data: { rooms: Room[] } }>("/v1/rooms", {}, token);
     return response.data.rooms;
+  },
+
+  async getRoom(roomId: string, options: { demo?: boolean } = {}): Promise<LinkedRoom> {
+    // Unsaved message templates preview with the built-in proposal's sample rooms.
+    if (options.demo || demoOfferSnapshot.options.some((option) => option.roomId === roomId)) {
+      const room = findDemoRoom(roomId);
+      if (!room) throw new ApiError("ROOM_NOT_FOUND", "Room was not found.");
+      return { ...room, sample: true };
+    }
+    const token = await requireToken();
+    const response = await apiRequest<{ data: { room: LinkedRoom } }>(
+      `/v1/rooms/${encodeURIComponent(roomId)}?includeArchived=true`, {}, token,
+    );
+    return response.data.room;
   },
 
   async createRoom(input: RoomInput): Promise<Room> {
@@ -840,19 +865,23 @@ return {
       const currentOfferId = idempotencyKey;
       if (request.currentOfferId === currentOfferId) return request;
       if ((request.currentOfferId ?? null) !== input.baseOfferId) throw new ApiError("OFFERS_CHANGED", "Refresh the reservation before editing.");
-      const expiresAt = newDemoProposalExpiry();
+      const sendNotifications = input.sendNotifications !== false;
+      const expiresAt = sendNotifications ? newDemoProposalExpiry() : request.offerExpiresAt ?? newDemoProposalExpiry();
       const offers: ReservationOffer[] = input.offers.map((offer, index) => ({
-        ...quoteDemoOffer(request, offer), id: `${currentOfferId}:${index}`, status: "available", expiresAt,
+        ...quoteDemoOffer(request, offer), id: `${currentOfferId}:${index}`,
+        status: Date.parse(expiresAt) > Date.now() ? "available" : "expired", expiresAt,
       }));
       const first = offers[0]!;
-      for (const channel of ["email", "whatsapp"] as const) {
-        const recipient = request[channel].recipient;
-        request[channel] = recipient ? { status: "pending", state: "scheduled", attemptCount: 0, recipient, lastErrorCode: null, processedAt: null } : { status: "unused" };
+      if (sendNotifications) {
+        for (const channel of ["email", "whatsapp"] as const) {
+          const recipient = request[channel].recipient;
+          request[channel] = recipient ? { status: "pending", state: "scheduled", attemptCount: 0, recipient, lastErrorCode: null, processedAt: null } : { status: "unused" };
+        }
+        Object.assign(request, { status: "new", statusLabel: requestLabel("new"), attentionReason: null, nextAction: undefined,
+          offerSentAt: null, processingDeadlineAt: new Date(Date.now() + AUTOMATIC_SENDING_TIMEOUT_MS).toISOString() });
       }
       Object.assign(request, { currentOfferId, offers, locale: input.language ?? request.locale, offerExpiresAt: expiresAt, roomLabel: first.roomName,
-        totalCents: first.totalCents, totalLabel: new Intl.NumberFormat(uiLocale(), { style: "currency", currency: first.currency }).format(first.totalCents / 100),
-        status: "new", statusLabel: requestLabel("new"), attentionReason: null, nextAction: undefined,
-        processingDeadlineAt: new Date(Date.now() + AUTOMATIC_SENDING_TIMEOUT_MS).toISOString() });
+        totalCents: first.totalCents, totalLabel: new Intl.NumberFormat(uiLocale(), { style: "currency", currency: first.currency }).format(first.totalCents / 100) });
       return { ...request };
     }
     const token = await requireToken();
@@ -880,6 +909,16 @@ return {
     if (options.demo) return quoteDemoOffer(await this.getRequest(id, options), input);
     const response = await apiRequest<{ data: { offer: OfferQuote } }>(`/v1/inquiries/${encodeURIComponent(id)}/offers/preview`, { method: "POST", body: JSON.stringify(input) }, await requireToken());
     return response.data.offer;
+  },
+  async sendPaymentLink(inquiryId: string, options: { demo?: boolean } = {}): Promise<void> {
+    if (options.demo) {
+      mockDashboard.requests = mockDashboard.requests.map((request) => request.id === inquiryId && request.status === "payment" ? {
+        ...request, status: "completed", statusLabel: requestLabel("completed"), paymentLinkSentAt: new Date().toISOString(),
+        paymentLinkChannels: { email: request.email.recipient ? "provider_accepted" : null, whatsapp: request.whatsapp.recipient ? "provider_accepted" : null },
+      } : request);
+      return;
+    }
+    await apiRequest(`/v1/inquiries/${encodeURIComponent(inquiryId)}/payment-link`, { method: "POST" }, await requireToken());
   },
   async markPaymentLinkSent(inquiryId: string, options: { demo?: boolean } = {}): Promise<void> {
     if (options.demo) {
@@ -1000,8 +1039,13 @@ function mapRequest(inquiry: ApiDashboard["inquiries"][number]): HotelRequest {
     offerSentAt: inquiry.offerSentAt,
     acceptedAt: inquiry.acceptedAt,
     paymentLinkSentAt: inquiry.paymentLinkSentAt,
+    paymentLinkChannels: inquiry.paymentLinkChannels ?? { email: null, whatsapp: null },
+    depositPaidAt: inquiry.depositPaidAt ?? null,
+    bankTransferRequestedAt: inquiry.bankTransferRequestedAt ?? null,
+    nexiRequestedAt: inquiry.nexiRequestedAt ?? null,
     bookingFinalisedAt: inquiry.bookingFinalisedAt ?? null,
     currentOfferId: inquiry.currentOfferId ?? null,
+    proposalLinks: inquiry.proposalLinks ?? null,
     offers: inquiry.offers ?? [],
     stayLabel: `${inquiry.checkIn} — ${inquiry.checkOut} · ${countLabel(nights, "night", "nights")}`,
     guestLabel: `${adults}${children ? ` · ${countLabel(children, "child", "children")}` : ""}`,

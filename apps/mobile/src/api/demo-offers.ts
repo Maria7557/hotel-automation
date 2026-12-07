@@ -1,7 +1,8 @@
 import { OFFER_VALIDITY_MS, hotelSchema, inquirySchema, offerSettingsSchema, proposalExpiresAt, ratePeriodSchema, roomSchema, type OfferEditorData, type OfferQuote, type OfferSettings, type SendReservationOffersInput } from "@hotel/contracts";
 import { buildOfferDraft, calculateOfferTotal } from "@hotel/domain";
+import { demoOfferSnapshot } from "@hotel/templates";
 import { hasAcceptedOffer } from "../requests/status";
-import type { HotelRequest } from "./types";
+import type { HotelRequest, Room, RoomReference } from "./types";
 
 let settings: OfferSettings = offerSettingsSchema.parse({ extras: [
   { id: "10000000-0000-4000-8000-000000000001", name: "Covered parking", description: "A reserved space for your stay", unitPriceCents: 1400, chargeMode: "per_night" },
@@ -9,16 +10,29 @@ let settings: OfferSettings = offerSettingsSchema.parse({ extras: [
 ], cancellationPolicy: "Free cancellation up to 7 days before arrival. Later cancellations are charged the deposit." });
 const timestamp = "2026-01-01T00:00:00Z";
 const hotel = hotelSchema.parse({ id: "demo", ownerUserId: "demo", name: "Casa Aurelia", currency: "EUR", createdAt: timestamp, updatedAt: timestamp });
-const rooms = ["Deluxe Room", "Junior Suite", "Family Room"].map((name, index) => roomSchema.parse({
+const rooms = ["Deluxe Room", "Junior Suite", "Family Room", "Classic Double"].map((name, index) => roomSchema.parse({
   id: `00000000-0000-4000-8000-00000000000${index + 1}`, hotelId: hotel.id, name,
   maxAdults: 4, maxChildren: 3, maxGuests: 6, createdAt: timestamp, updatedAt: timestamp,
 }));
 const rates = rooms.flatMap((room, index) => (["BB", "HB", "FB"] as const).map((mealPlan, boardIndex) => ratePeriodSchema.parse({
   id: `${room.id}:${mealPlan}`, hotelId: hotel.id, roomId: room.id, planCode: "standard", planName: "Flexible rate",
-  mealPlan, start: "2026-01-01", endExclusive: "2032-01-01", nightlyBaseCents: [14000, 19000, 18000][index]! + boardIndex * 2000,
+  mealPlan, start: "2026-01-01", endExclusive: "2032-01-01", nightlyBaseCents: [14000, 19000, 18000, 21000][index]! + boardIndex * 2000,
   includedAdults: 2, includedChildren: 0, extraAdultCents: 4000, extraChildCents: 1500,
   createdAt: timestamp, updatedAt: timestamp,
 })));
+
+export function demoRoomReference(name: string): RoomReference | undefined {
+  const room = rooms.find((item) => item.name === name);
+  return room && { roomId: room.id, roomName: room.name };
+}
+
+export function findDemoRoom(roomId: string): Room | undefined {
+  const sample = demoOfferSnapshot.options.find((item) => item.roomId === roomId);
+  const room = rooms.find((item) => item.id === roomId || item.name === sample?.roomName);
+  if (!room) return undefined;
+  const photo = (sample ?? demoOfferSnapshot.options.find((item) => item.roomName === room.name))?.roomSnapshot;
+  return { ...room, photoUrls: (photo?.photos ?? room.photos).map(({ url }) => url) };
+}
 
 export function getDemoOfferSettings(): OfferSettings { return structuredClone(settings); }
 export function saveDemoOfferSettings(value: OfferSettings): OfferSettings {
@@ -54,7 +68,7 @@ export function quoteDemoOffer(request: RequestStay, choice: SendReservationOffe
     guests: occupancy.adults + occupancy.childAges.length, extras, discountPercent: choice.discountPercent ?? 0, depositPercent: choice.depositPercent ?? settings.defaultDepositPercent });
   return { roomId: option.roomId, roomName: option.roomName, planCode: option.planCode, planName: choice.planName ?? option.planName,
     checkIn, checkOut, occupancy, mealPlan: option.mealPlan, currency: "EUR", description: choice.description ?? "", note: choice.note,
-    pricingSource: "rates", nights: option.nights, cancellationPolicy: choice.cancellationPolicy ?? settings.cancellationPolicy, ...pricing };
+    pricingSource: "rates", nights: option.nights, cancellationPolicy: settings.cancellationPolicy, ...pricing };
 }
 export function demoOfferEditor(request: RequestStay): OfferEditorData {
   const result = draftFor(request);

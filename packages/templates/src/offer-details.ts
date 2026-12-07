@@ -1,9 +1,13 @@
+import { guestEmailLanguageFor } from "@hotel/contracts";
 import { copyFor, formatGuests, formatMoney, formatStay } from "./content.js";
-import { boardLabel } from "./board.js";
-import { escapeHtml } from "./security.js";
+import { roomDetailsLabels } from "./guest-offer-copy.js";
 import type { OfferSnapshot } from "./types.js";
 
 type Option = OfferSnapshot["options"][number];
+
+export function roomDescriptions(option: Option): string[] {
+  return [...new Set([option.roomSnapshot?.description?.trim(), option.description?.trim()].filter((value): value is string => Boolean(value)))];
+}
 
 export function offerAccommodationLines(
   option: Pick<Option, "accommodationCents" | "currency"> & Partial<Pick<Option, "nights">>,
@@ -55,28 +59,58 @@ export function snapshotForOption(snapshot: OfferSnapshot, option?: Option): Off
     checkIn: option.checkIn ?? snapshot.guestSnapshot.checkIn, checkOut: option.checkOut ?? snapshot.guestSnapshot.checkOut,
     occupancy: option.occupancy ?? snapshot.guestSnapshot.occupancy, mealPlan: option.mealPlan } };
 }
-export function offerDetailsText(snapshot: OfferSnapshot, option: Option, locale?: string, includeOverview = true): string {
+
+export function hasAlternativeStay(snapshot: OfferSnapshot, option: Option): boolean {
+  const requested = snapshot.guestSnapshot;
+  const offered = snapshotForOption(snapshot, option).guestSnapshot;
+  return offered.checkIn !== requested.checkIn || offered.checkOut !== requested.checkOut
+    || offered.occupancy.adults !== requested.occupancy.adults
+    || offered.occupancy.childAges.join(",") !== requested.occupancy.childAges.join(",");
+}
+
+export function offerPricing(option: Option, locale?: string) {
+  const copy = copyFor(locale);
+  const money = (cents: number) => formatMoney(cents, locale, option.currency);
+  const deposit = option.depositCents ?? 0;
+  return {
+    accommodation: offerAccommodationLines(option, locale).map(({ label, cents, calculation }) => ({ label, amount: money(cents), calculation })),
+    extras: (option.extras ?? []).map((extra) => ({
+      label: extra.name,
+      amount: money(extra.totalCents),
+      calculation: `${extra.quantity} × ${money(extra.unitPriceCents)}`,
+      chargeMode: copy.extraChargeModes[extra.chargeMode],
+      description: extra.description,
+    })),
+    adjustments: option.discountPercent ? [
+      { label: copy.subtotal, amount: money(option.totalCents + (option.discountCents ?? 0)) },
+      { label: `${copy.discount} (${option.discountPercent}%)`, amount: `−${money(option.discountCents ?? 0)}` },
+    ] : [],
+    total: money(option.totalCents),
+    payments: option.depositPercent === undefined ? [] : [
+      { label: `${copy.deposit} (${option.depositPercent}%)`, amount: money(deposit) },
+      { label: copy.dueAtCheckIn, amount: money(option.totalCents - deposit) },
+    ],
+  };
+}
+
+export function offerDetailsText(snapshot: OfferSnapshot, option: Option, board: string, locale?: string): string {
   const copy = copyFor(locale);
   const stay = snapshotForOption(snapshot, option);
-  const money = (cents: number) => formatMoney(cents, locale, option.currency);
   const ages = stay.guestSnapshot.occupancy.childAges;
   const guests = `${formatGuests(stay, locale)}${ages.length ? ` (${copy.ages(ages.join(", "))})` : ""}`;
-  const accommodation = offerAccommodationLines(option, locale);
-  const extras = option.extras ?? [];
+  const { accommodation, extras, adjustments, payments, total } = offerPricing(option, locale);
+  const descriptions = roomDescriptions(option);
   const stayNights = (Date.parse(stay.guestSnapshot.checkOut) - Date.parse(stay.guestSnapshot.checkIn)) / 86_400_000;
   return [
-    includeOverview && option.checkIn ? `${copy.stay}: ${formatStay(stay, locale)} · ${copy.nights(stayNights)} · ${guests} · ${boardLabel(option.mealPlan, locale)}` : null,
-    includeOverview ? option.description || null : null,
-    accommodation.length || extras.length || option.discountPercent ? copy.priceBreakdown : null,
-    ...accommodation.map(({ label, cents, calculation }) => `${label}: ${money(cents)}${calculation ? ` (${calculation})` : ""}`),
-    ...extras.map((extra) => `${copy.extras} · ${extra.name}: ${extra.quantity} × ${money(extra.unitPriceCents)} = ${money(extra.totalCents)} (${copy.extraChargeModes[extra.chargeMode]})${extra.description ? ` · ${extra.description}` : ""}`),
-    option.discountPercent ? `${copy.subtotal}: ${money(option.totalCents + (option.discountCents ?? 0))}` : null,
-    option.discountPercent ? `${copy.discount} (${option.discountPercent}%): −${money(option.discountCents ?? 0)}` : null,
-    option.depositPercent === undefined ? null : `${copy.deposit} (${option.depositPercent}%): ${money(option.depositCents ?? 0)}`,
-    option.cancellationPolicy ? `${copy.cancellationPolicy}: ${option.cancellationPolicy}` : null,
+    hasAlternativeStay(snapshot, option) ? `${copy.stay}: ${formatStay(stay, locale)} · ${copy.nights(stayNights)} · ${guests} · ${board}\n` : `${board}\n`,
+    option.note ? `${option.note}\n` : null,
+    ...(descriptions.length ? [roomDetailsLabels[guestEmailLanguageFor(locale)], ...descriptions, ""] : []),
+    copy.priceBreakdown,
+    ...accommodation.map(({ label, amount, calculation }) => `${label}: ${amount}${calculation ? ` (${calculation})` : ""}`),
+    ...extras.map(({ label, amount, calculation, chargeMode, description }) => `${copy.extras} · ${label}: ${calculation} = ${amount} (${chargeMode})${description ? ` · ${description}` : ""}`),
+    ...adjustments.map(({ label, amount }) => `${label}: ${amount}`),
+    `${copy.perStay}: ${total}`,
+    ...payments.map(({ label, amount }) => `${label}: ${amount}`),
+    option.cancellationPolicy ? `\n${copy.cancellationPolicy}\n${option.cancellationPolicy}` : null,
   ].filter((line): line is string => line !== null).join("\n");
-}
-export function renderOfferDetails(snapshot: OfferSnapshot, option: Option, locale?: string, includeOverview = true): string {
-  const text = offerDetailsText(snapshot, option, locale, includeOverview);
-  return text ? `<span class="offer-details">${text.split("\n").map((line) => `<span>${escapeHtml(line)}</span>`).join("")}</span>` : "";
 }

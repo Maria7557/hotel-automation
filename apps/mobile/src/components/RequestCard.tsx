@@ -7,18 +7,20 @@ import { Pressable } from "@/monitoring/Pressable";
 import * as Clipboard from "expo-clipboard";
 import { ArrowRight, ArrowUpRight, Baby, BedDouble, Check, ChevronDown, ChevronUp, CircleAlert, Clock, Copy, CreditCard, Inbox, Info, Languages, Mail, MessageCircle, Minus, UserRound, Users, X, type LucideIcon } from "lucide-react-native";
 import { theme, type StatusColors } from "@hotel/design";
-import { renderHotelEmailFooter, type HotelEmailProfile } from "@hotel/templates";
+import { renderHotelEmailFooter, renderPaymentLinkEmailDraft, type HotelEmailProfile } from "@hotel/templates";
 import { guestEmailLanguageFor, type TemplateLanguage } from "@hotel/contracts";
 import { apiClient } from "@/api/client";
 import type { DeliverySummary, HotelRequest, OfferShareMessage } from "@/api/types";
 import { DetailLink } from "./DetailLink";
+import { RoomLink, useRoomNavigation } from "./RoomLink";
 import { BoardBadge } from "./BoardBadge";
 import { StatusPill } from "./StatusPill";
 import { Tooltip } from "./Tooltip";
 import { actionStyles } from "./actionStyles";
 import { RequestClientStatus, useRequestClient } from "./RequestClientStatus";
 import { requestAppearance, requestSendingDetails, requestStatusHelp } from "../requests/status";
-import { contactUrl, formatOccupancyParts, formatPaymentLinkWait, formatStay, formatTimestamp, requestWait } from "../requests/presentation";
+import { contactUrl, formatOccupancyParts, formatPaymentLinkWait, formatStay, formatTimestamp, requestWait, roomsForRequest } from "../requests/presentation";
+import { demoRoomReference } from "../api/demo-offers";
 import { requestSourceLabels } from "../requests/sources";
 
 type Props = {
@@ -39,7 +41,21 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
   const appearance: StatusColors = requestAppearance(request);
   const sendingDetails = requestSendingDetails(request);
   const occupancy = formatOccupancyParts(request);
+  const linkedRooms = roomsForRequest(request);
+  const demoRoom = demo && linkedRooms.length === 0 ? demoRoomReference(request.roomLabel) : undefined;
+  const rooms = demoRoom ? [demoRoom] : linkedRooms;
   const wait = requestWait(request);
+  const paymentPending = request.status === "payment";
+  const paymentLinkStates = [request.paymentLinkChannels?.email, request.paymentLinkChannels?.whatsapp].filter(Boolean);
+  const paymentLinkDelivered = request.depositPaidAt || (paymentLinkStates.length > 0
+    && paymentLinkStates.every((state) => state === "provider_accepted" || state === "delivered"));
+  const offerContext: OfferContext | undefined = request.currentOfferId ? {
+    inquiryId: request.id,
+    demo,
+    language: request.locale?.toLowerCase().startsWith("en") ? "en" : "it",
+    offerId: request.currentOfferId,
+    onManualSent,
+  } : undefined;
   const selectable = !onOpen;
   const textPointerEvents = selectable ? "auto" : "none";
   const additional = isPage ? <View pointerEvents={textPointerEvents} style={styles.additional}>
@@ -56,7 +72,10 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
       {request.locale ? <AdditionalDetail icon={Languages}><Text selectable={selectable} style={styles.caption}>{t("Guest language:")}{" "}{request.locale}</Text></AdditionalDetail> : null}
       {request.offerExpiresAt ? <AdditionalDetail icon={Clock}><Text selectable={selectable} style={styles.caption}>{t("Offer expires:")}{" "}{formatTimestamp(request.offerExpiresAt)}</Text></AdditionalDetail> : null}
       {request.acceptedAt ? <AdditionalDetail icon={Check} tooltip={t("When the guest accepted the offer.")}><Text selectable={selectable} style={styles.caption}>{t("Accepted:")}{" "}{formatTimestamp(request.acceptedAt)}</Text></AdditionalDetail> : null}
-      {request.paymentLinkSentAt ? <AdditionalDetail icon={CreditCard}><Text selectable={selectable} style={styles.caption}>{t("Payment link marked sent:")}{" "}{formatTimestamp(request.paymentLinkSentAt)}</Text></AdditionalDetail> : null}
+      {request.paymentLinkSentAt ? <AdditionalDetail icon={CreditCard}><Text selectable={selectable} style={styles.caption}>{t(paymentLinkDelivered ? "Payment link sent" : "Payment link marked sent:")}{" "}{formatTimestamp(request.paymentLinkSentAt)}</Text></AdditionalDetail> : null}
+      {request.depositPaidAt ? <AdditionalDetail icon={Check}><Text selectable={selectable} style={styles.caption}>{t("PayPal deposit paid")}{" · "}{formatTimestamp(request.depositPaidAt)}</Text></AdditionalDetail> : null}
+      {request.bankTransferRequestedAt ? <AdditionalDetail icon={CreditCard}><Text selectable={selectable} style={styles.caption}>{t("Bank transfer requested")}{" · "}{formatTimestamp(request.bankTransferRequestedAt)}</Text></AdditionalDetail> : null}
+      {request.nexiRequestedAt ? <AdditionalDetail icon={CreditCard}><Text selectable={selectable} style={styles.caption}>{t("Nexi payment requested")}{" · "}{formatTimestamp(request.nexiRequestedAt)}</Text></AdditionalDetail> : null}
       {request.bookingFinalisedAt ? <AdditionalDetail icon={Check}><Text selectable={selectable} style={styles.caption}>{t("Booking finalised")}{" · "}{formatTimestamp(request.bookingFinalisedAt)}</Text></AdditionalDetail> : null}
       {request.attentionReason ? <AdditionalDetail icon={CircleAlert}><Text selectable={selectable} style={styles.error}>{t("Issue:")}{" "}{request.attentionReason.replace(/_/g, " ").toLowerCase()}</Text></AdditionalDetail> : null}
       {([request.email, request.whatsapp]).map((delivery, index) => delivery.lastErrorCode ? <AdditionalDetail key={index} icon={CircleAlert}><Text selectable={selectable} style={styles.error}>{index ? "WhatsApp" : t("Email")}: {delivery.lastErrorCode.replace(/_/g, " ").toLowerCase()}</Text></AdditionalDetail> : null)}
@@ -87,7 +106,12 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
         <View pointerEvents={textPointerEvents} style={styles.priceWrap}><Text selectable={selectable} style={styles.price}>{request.totalLabel === "—" ? "—" : new Intl.NumberFormat(locale(), { style: "currency", currency: request.currency }).format(request.totalCents / 100)}</Text></View>
       </View>
       <View pointerEvents="box-none" style={[styles.row, styles.detailsInset]}>
-        <View pointerEvents={textPointerEvents} style={styles.entityLine}><BedDouble size={theme.controls.actionIconSize} style={actionStyles.icon} color={theme.colors.textMuted} /><Text selectable={selectable} style={styles.text}>{request.roomLabel === "No offer created" ? t("No offer created") : request.roomLabel}</Text></View>
+        <View pointerEvents={rooms.length ? "box-none" : textPointerEvents} style={styles.entityLine}>
+          <View pointerEvents="none"><BedDouble size={theme.controls.actionIconSize} style={actionStyles.icon} color={theme.colors.textMuted} /></View>
+          {rooms.length ? <View pointerEvents="box-none" style={styles.roomLinks}>
+            {rooms.map(({ roomId, roomName }) => <RoomLink key={roomId} roomId={roomId} name={roomName} style={styles.text} />)}
+          </View> : <Text selectable={selectable} style={styles.text}>{request.roomLabel === "No offer created" ? t("No offer created") : request.roomLabel}</Text>}
+        </View>
       </View>
       {sendingDetails.length ? <View pointerEvents={textPointerEvents} style={[styles.sendingDetails, styles.detailsInset]}>
         {sendingDetails.map(({ channel, label }) => {
@@ -115,8 +139,8 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
         </View>
       </View>
       {isPage || expanded ? <View pointerEvents="box-none" style={[styles.contacts, isPage && styles.pageContacts, isPage && styles.detailsInset]}>
-        <ContactDetail channel="email" hotel={hotel} guestLanguage={request.locale} detail={request.email} selectable={selectable} offerContext={request.currentOfferId ? { inquiryId: request.id, demo, language: request.locale?.toLowerCase().startsWith("en") ? "en" : "it", offerId: request.currentOfferId, onManualSent } : undefined} />
-        <ContactDetail channel="whatsapp" detail={request.whatsapp} selectable={selectable} offerContext={request.currentOfferId ? { inquiryId: request.id, demo, language: request.locale?.toLowerCase().startsWith("en") ? "en" : "it", offerId: request.currentOfferId, onManualSent } : undefined} />
+        <ContactDetail channel="email" hotel={hotel} guestLanguage={request.locale} detail={request.email} selectable={selectable} paymentPending={paymentPending} offerContext={paymentPending ? undefined : offerContext} />
+        <ContactDetail channel="whatsapp" detail={request.whatsapp} selectable={selectable} offerContext={offerContext} />
       </View> : null}
       {additional}
       {children}
@@ -204,17 +228,18 @@ export function CopyValue({ value, label, display = value, iconOnly = false, sel
 type OfferContext = { inquiryId: string; demo: boolean; language: "en" | "it"; offerId: string; onManualSent?: ((request: HotelRequest) => void) | undefined };
 
 type ContactDetailProps = (
-  | { channel: "email"; hotel: HotelEmailProfile; guestLanguage?: string | undefined }
-  | { channel: "whatsapp"; hotel?: never; guestLanguage?: never }
+  | { channel: "email"; hotel: HotelEmailProfile; guestLanguage?: string | undefined; paymentPending?: boolean }
+  | { channel: "whatsapp"; hotel?: never; guestLanguage?: never; paymentPending?: never }
 ) & { detail: DeliverySummary; showDeliveryStatus?: boolean; selectable?: boolean; offerContext?: OfferContext | undefined };
 
-export function ContactDetail({ channel, hotel, guestLanguage, detail, showDeliveryStatus = true, selectable = false, offerContext }: ContactDetailProps) {
+export function ContactDetail({ channel, hotel, guestLanguage, paymentPending, detail, showDeliveryStatus = true, selectable = false, offerContext }: ContactDetailProps) {
   const [error, setError] = useState<string | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const label = channel === "email" ? t("Email") : "WhatsApp";
   const Icon = channel === "email" ? Mail : MessageCircle;
   const draft = channel === "email" && !offerContext
-    ? { text: `\n\n${renderHotelEmailFooter(hotel, guestEmailLanguageFor(guestLanguage)).text}` }
+    ? paymentPending ? renderPaymentLinkEmailDraft(hotel, guestLanguage)
+      : { text: `\n\n${renderHotelEmailFooter(hotel, guestEmailLanguageFor(guestLanguage)).text}` }
     : undefined;
   const url = contactUrl(channel, detail.recipient, draft);
   const send = monitoredAction("action.ContactDetail.send", "ContactDetail.send", async (signalScope) => {
@@ -275,6 +300,7 @@ export function ContactDetail({ channel, hotel, guestLanguage, detail, showDeliv
 }
 
 function OfferSharePreview({ channel, recipient, context, onClose }: { channel: "email" | "whatsapp"; recipient: string; context: OfferContext; onClose: () => void }) {
+  const { roomOpen } = useRoomNavigation();
   const [language, setLanguage] = useState<"en" | "it">(context.language);
   const [message, setMessage] = useState<OfferShareMessage | null>(null);
   const [loading, setLoading] = useState(true);
@@ -331,13 +357,13 @@ function OfferSharePreview({ channel, recipient, context, onClose }: { channel: 
       </View>
     </View></View>
   </Modal>;
-  return <Modal visible transparent animationType="fade" onRequestClose={onClose}>
+  return <Modal visible={!roomOpen} transparent animationType="fade" onRequestClose={onClose}>
     <View style={styles.previewBackdrop}><View style={styles.previewSheet}>
       <View style={styles.previewHeader}><Text accessibilityRole="header" style={styles.previewTitle}>{t("Send offer")}</Text><Pressable signalAction="ui.OfferSharePreview.onClose.press" signalPlacement="OfferSharePreview.onClose" accessibilityRole="button" accessibilityLabel={t("Close")} onPress={onClose} style={actionStyles.iconButton}><X size={20} color={theme.colors.textMuted} /></Pressable></View>
       <ScrollView contentContainerStyle={styles.previewContent}>
         <Text style={styles.previewLabel}>{t("Offer")}</Text>
         {commonStay ? <Text style={styles.caption}>{commonStay}</Text> : null}
-        {message?.offers.map((offer) => <View key={offer.id} style={styles.previewOffer}><Text style={styles.previewOfferTitle}>{offer.roomName}</Text>{!commonStay && offer.checkIn && offer.checkOut ? <Text style={styles.caption}>{formatStay(offer.checkIn, offer.checkOut)}</Text> : null}<Text style={styles.caption}>{offer.mealPlan} · {new Intl.NumberFormat(locale(), { style: "currency", currency: offer.currency }).format(offer.totalCents / 100)}</Text></View>)}
+        {message?.offers.map((offer) => <View key={offer.id} style={styles.previewOffer}><RoomLink roomId={offer.roomId} name={offer.roomName} style={styles.previewOfferTitle} />{!commonStay && offer.checkIn && offer.checkOut ? <Text style={styles.caption}>{formatStay(offer.checkIn, offer.checkOut)}</Text> : null}<Text style={styles.caption}>{offer.mealPlan} · {new Intl.NumberFormat(locale(), { style: "currency", currency: offer.currency }).format(offer.totalCents / 100)}</Text></View>)}
         <Text style={styles.previewLabel}>{t("Language")}</Text>
         {channel === "email" ? (message ? <Text style={styles.caption}>{new Intl.DisplayNames(locale(), { type: "language" }).of(message.language)}</Text> : null)
           : <View style={styles.languageRow}>{([['it', 'Italiano'], ['en', 'English']] as const).map(([value, label]) => <Pressable signalAction="ui.OfferSharePreview.setLanguage.press" signalPlacement="OfferSharePreview.setLanguage" key={value} accessibilityRole="radio" accessibilityState={{ checked: language === value }} onPress={() => setLanguage(value)} style={[styles.languageChoice, language === value && styles.languageChoiceActive]}><Text style={[styles.languageText, language === value && styles.languageTextActive]}>{label}</Text></Pressable>)}</View>}
@@ -375,6 +401,7 @@ const styles = StyleSheet.create({
   row: { ...actionStyles.row, minHeight: theme.controls.helperSize, alignContent: "center" },
   detailsInset: { paddingLeft: theme.controls.actionSize + theme.controls.actionGap },
   entityLine: { ...actionStyles.associated, flexShrink: 1 },
+  roomLinks: { flexDirection: "row", flexWrap: "wrap", columnGap: theme.controls.actionGap, flexShrink: 1 },
   text: { ...theme.typography.bodySmall, color: theme.colors.textSecondary, flexShrink: 1, minWidth: 0 },
   nameRow: { ...actionStyles.row, minHeight: theme.controls.actionSize, alignContent: "center" }, clientDetails: { ...actionStyles.row, flex: 1 },
   nameValue: { ...actionStyles.associated, flexShrink: 1 },

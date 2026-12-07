@@ -1,9 +1,16 @@
 import { DEFAULT_GUEST_LANGUAGE, templateLanguageFor, type TemplateLanguage } from "./languages.js";
 
+export type PaymentLinkTemplates = {
+  emailSubjectTemplate?: string | undefined;
+  emailBodyTemplate?: string | undefined;
+  whatsappBodyTemplate?: string | undefined;
+};
+
 export type MessageTemplates = {
   emailSubjectTemplate: string;
   emailBodyTemplate: string;
   whatsappBodyTemplate: string;
+  paymentLink?: PaymentLinkTemplates | undefined;
 };
 
 export type MessageTemplateSettings = MessageTemplates & {

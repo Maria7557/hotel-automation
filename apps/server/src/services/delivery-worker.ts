@@ -4,7 +4,7 @@ import { MicrosoftProvider } from "../providers/microsoft.js";
 import { SmtpProvider } from "../providers/smtp.js";
 import { ProviderError } from "../providers/http.js";
 import { WahaProvider, type WahaConfig } from "../providers/waha.js";
-import { INQUIRY_CONFIRMATION_KIND } from "../repositories/types.js";
+import { BANK_TRANSFER_CONFIRMATION_KIND, HOTEL_PAYMENT_NOTICE_KIND, INQUIRY_CONFIRMATION_KIND, PAYMENT_LINK_KIND } from "../repositories/types.js";
 import type {
   ChannelRepository,
   ClaimedDelivery,
@@ -13,6 +13,7 @@ import type {
 } from "../repositories/types.js";
 import { MailSender } from "./mail-sender.js";
 import { renderInquiryConfirmationDelivery } from "./inquiry-confirmation.js";
+import { renderBankTransferDelivery, renderHotelPaymentNotice, renderPaymentLinkDelivery } from "./payment-delivery-renderer.js";
 import { renderOfferDelivery } from "./offer-delivery-renderer.js";
 import type { NotificationService } from "./notifications.js";
 import { jobContext } from "../monitoring/scope.js";
@@ -34,7 +35,13 @@ export type DeliveryWorkerLogger = {
 const silentLogger: DeliveryWorkerLogger = { info: () => undefined, error: () => undefined };
 
 function deliveryJobName(delivery: DeliveryRecord) {
-  return delivery.kind === INQUIRY_CONFIRMATION_KIND ? "inquiry.confirmation" : "offer.delivery";
+  switch (delivery.kind) {
+    case INQUIRY_CONFIRMATION_KIND: return "inquiry.confirmation";
+    case PAYMENT_LINK_KIND: return "payment.link_delivery";
+    case HOTEL_PAYMENT_NOTICE_KIND: return "payment.hotel_notice";
+    case BANK_TRANSFER_CONFIRMATION_KIND: return "payment.bank_transfer_confirmation";
+    default: return "offer.delivery";
+  }
 }
 
 export class DeliveryWorker {
@@ -69,14 +76,30 @@ export class DeliveryWorker {
   private async processClaim(job: ClaimedDelivery, now: Date): Promise<void> {
     const { delivery, hotel, inquiry, offer } = job;
     const nextAttempt = delivery.attemptCount + 1;
+    let sent: { providerMessageId: string | null; connectionUpdateFailed?: boolean };
     try {
       const confirmation = delivery.kind === INQUIRY_CONFIRMATION_KIND;
-      const context = confirmation ? inquiry : offer;
+      if (confirmation && job.suppressConfirmation) {
+        await this.repository.settleClaimedDelivery({
+          deliveryId: delivery.id,
+          state: "cancelled",
+          attemptCount: delivery.attemptCount,
+          nextAttemptAt: now,
+          providerMessageId: null,
+          lastErrorCode: null,
+          lastErrorMessage: null,
+          processedAt: now,
+          now,
+        });
+        jobOutcome(this.monitor, deliveryJobName(delivery), "completed", { state: "cancelled", attempt: delivery.attemptCount });
+        return;
+      }
+      const context = delivery.kind === "offer" ? offer : inquiry;
       if (!hotel || context?.hotelId !== delivery.hotelId) {
         await this.fail(delivery, nextAttempt, now, "DELIVERY_CONTEXT_MISSING");
         return;
       }
-      if (!confirmation && offer && (offer.state !== "active" || offer.expiresAt <= now)) {
+      if (delivery.kind === "offer" && offer && (offer.state !== "active" || offer.expiresAt <= now)) {
         await this.fail(delivery, nextAttempt, now, "OFFER_NOT_ACTIVE");
         return;
       }
@@ -96,9 +119,16 @@ export class DeliveryWorker {
         }
       }
 
-      let rendered: ReturnType<typeof renderOfferDelivery> | ReturnType<typeof renderInquiryConfirmationDelivery>;
+      let rendered: ReturnType<typeof renderOfferDelivery> | ReturnType<typeof renderInquiryConfirmationDelivery>
+        | ReturnType<typeof renderPaymentLinkDelivery> | ReturnType<typeof renderHotelPaymentNotice> | ReturnType<typeof renderBankTransferDelivery>;
       if (confirmation && inquiry) {
         rendered = renderInquiryConfirmationDelivery(hotel, inquiry, delivery);
+      } else if (delivery.kind === PAYMENT_LINK_KIND && inquiry) {
+        rendered = renderPaymentLinkDelivery(hotel, inquiry, delivery, job.settings, this.authSecret);
+      } else if (delivery.kind === HOTEL_PAYMENT_NOTICE_KIND && inquiry) {
+        rendered = renderHotelPaymentNotice(hotel, inquiry, delivery);
+      } else if (delivery.kind === BANK_TRANSFER_CONFIRMATION_KIND && inquiry) {
+        rendered = renderBankTransferDelivery(hotel, inquiry, delivery, this.authSecret);
       } else {
         const sealedUrl = delivery.payload.proposalUrlCiphertext;
         if (typeof sealedUrl !== "string" || !offer) {
@@ -117,37 +147,14 @@ export class DeliveryWorker {
       if (rendered.channel === "email") {
         const { subject, html } = rendered;
         const replyTo = "replyTo" in rendered ? rendered.replyTo : undefined;
-        const sent = await this.mailSender().send(job.connection, { to: delivery.recipient, subject, html, ...(replyTo ? { replyTo } : {}) });
-        await this.succeed(delivery, nextAttempt, now, sent.providerMessageId);
-        if (sent.connectionUpdateFailed) {
-          this.logger.error({ deliveryId: delivery.id, code: "CONNECTION_STATE_UPDATE_FAILED" }, "Provider accepted delivery but connection state update failed");
-        }
+        sent = await this.mailSender().send(job.connection, { to: delivery.recipient, subject, html, ...(replyTo ? { replyTo } : {}) });
       } else {
-        const sent = await this.wahaProvider.sendText(
+        sent = await this.wahaProvider.sendText(
           wahaConfig(job.connection, this.authSecret, this.wahaPlatform),
           delivery.recipient,
           rendered.text,
         );
-        await this.succeed(delivery, nextAttempt, now, sent.providerMessageId);
-        try {
-          await this.channels.updateConnectionForHotel({
-            hotelId: delivery.hotelId,
-            kind: "waha",
-            state: "connected",
-            lastCheckedAt: now,
-            lastErrorCode: null,
-          });
-        } catch {
-          this.logger.error(
-            { deliveryId: delivery.id, code: "CONNECTION_STATE_UPDATE_FAILED" },
-            "Provider accepted delivery but connection state update failed",
-          );
-        }
       }
-      this.logger.info(
-        { deliveryId: delivery.id, kind: delivery.kind, channel: delivery.channel, state: "provider_accepted" },
-        "Delivery processed",
-      );
     } catch (error) {
       if (error instanceof ProviderError) {
         if (error.code === "EMAIL_CONNECTION_NOT_READY") {
@@ -183,7 +190,32 @@ export class DeliveryWorker {
         "failed",
         "DELIVERY_RENDER_OR_CREDENTIALS_INVALID",
       );
+      return;
     }
+
+    // If settlement fails after the provider accepted, keep the claim for reconciliation.
+    await this.succeed(delivery, nextAttempt, now, sent.providerMessageId);
+    let connectionUpdateFailed = sent.connectionUpdateFailed;
+    if (delivery.channel === "whatsapp") {
+      try {
+        await this.channels.updateConnectionForHotel({
+          hotelId: delivery.hotelId,
+          kind: "waha",
+          state: "connected",
+          lastCheckedAt: now,
+          lastErrorCode: null,
+        });
+      } catch {
+        connectionUpdateFailed = true;
+      }
+    }
+    if (connectionUpdateFailed) {
+      this.logger.error({ deliveryId: delivery.id, code: "CONNECTION_STATE_UPDATE_FAILED" }, "Provider accepted delivery but connection state update failed");
+    }
+    this.logger.info(
+      { deliveryId: delivery.id, kind: delivery.kind, channel: delivery.channel, state: "provider_accepted" },
+      "Delivery processed",
+    );
   }
 
   private async notifyError(job: ClaimedDelivery, code: string): Promise<void> {

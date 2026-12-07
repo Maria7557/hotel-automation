@@ -84,11 +84,11 @@ describe("website multipart enquiries", () => {
     expect(headers).toContain("Content-Transfer-Encoding: base64");
     const html = Buffer.from(body!, "base64").toString("utf8");
     for (const fragment of [
-      "Thank you for your request!", `href="mailto:${profile.email}">Click here to answer:`,
+      "Thank you for your request!", `href="mailto:${profile.email}" style="display:inline-block`, ">Click here to answer</a>",
       profile.logoUrl, "Hotel &amp; Spa", profile.address, profile.phone, profile.website,
       'scope="row" width="36%"', ">Sample</td>", ">Guest</td>", `href="mailto:${fields.email}"`, fields.telefono,
       "13 June 2027", "20 June 2027", "Total Adults</th><td", ">5</td>", "Total Children</th><td", ">1</td>",
-      "All Inclusive", "HB · Half board", "<strong>Age</strong><br>0",
+      "All Inclusive", "<strong>Treatment</strong><br>Half Board", "<strong>Age</strong><br>0",
       "&lt;script&gt;guest note&lt;/script&gt;<br>", "é".repeat(900),
     ]) expect(html).toContain(fragment);
     expect(html).not.toContain("<script>");

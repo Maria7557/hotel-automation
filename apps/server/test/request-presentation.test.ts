@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { contactUrl, formatOccupancy, formatPaymentLinkWait, formatStay, requestWait } from "../../mobile/src/requests/presentation.js";
+import { renderPaymentLinkEmailDraft } from "@hotel/templates";
+import { contactUrl, formatOccupancy, formatPaymentLinkWait, formatStay, requestWait, roomsForRequest } from "../../mobile/src/requests/presentation.js";
+import type { ReservationOffer } from "@hotel/contracts";
 
 describe("reservation summary formatting", () => {
   it("formats stays without timezone shifts, including month and year boundaries", () => {
@@ -11,12 +13,35 @@ describe("reservation summary formatting", () => {
     expect(formatOccupancy({ checkIn: "2026-10-24", checkOut: "2026-10-26", occupancy: { adults: 2, childAges: [5, 9] } })).toBe("2 nights · 4 people (2 adults, 2 children)");
     expect(formatOccupancy({ checkIn: "2026-11-01", checkOut: "2026-11-02", occupancy: { adults: 1, childAges: [] } })).toBe("1 night · 1 person (1 adult, 0 children)");
   });
+  it("links each offered room once and uses the selected room after acceptance", () => {
+    const standard = { roomId: "standard", roomName: "Standard" };
+    const suite = { roomId: "suite", roomName: "Suite" };
+    const offers: ReservationOffer[] = [standard, standard, suite].map((room, index) => ({
+      id: String(index), ...room, planName: "Flexible", totalCents: 10000, note: "", mealPlan: "BB",
+      currency: "EUR", status: "available", expiresAt: "2026-11-09T10:00:00Z",
+    }));
+    expect(roomsForRequest({ offers })).toEqual([standard, suite]);
+    expect(roomsForRequest({ offers: offers.map((offer) => ({ ...offer, status: offer.roomId === "suite" ? "accepted" : "expired" })) })).toEqual([suite]);
+    expect(roomsForRequest({})).toEqual([]);
+  });
   it("builds compose links from complete contacts and rejects invalid destinations", () => {
     expect(contactUrl("email", "guest+one@example.com")).toBe("mailto:guest%2Bone%40example.com");
     expect(contactUrl("whatsapp", "0039 (333) 123-4567")).toBe("https://wa.me/393331234567");
     expect(contactUrl("whatsapp", "3331234567")).toBeNull();
     expect(contactUrl("email", "guest@example.com\nBcc:other@example.com")).toBeNull();
     expect(contactUrl("email")).toBeNull();
+  });
+
+  it.each([
+    ["it-IT", "Link per il pagamento"],
+    ["en-GB", "Payment link"],
+    ["fr-CA", "Lien de paiement"],
+    [undefined, "Link per il pagamento"],
+  ])("prepares a payment email in the guest language %s", (language, subject) => {
+    const draft = renderPaymentLinkEmailDraft({ name: "Hotel Sole", address: "Via Roma 1" }, language);
+    const url = new URL(contactUrl("email", "guest@example.com", draft)!);
+    expect(url.searchParams.get("subject")).toBe(`${subject} — Hotel Sole`);
+    expect(url.searchParams.get("body")).toBe("\n\nHotel Sole\nVia Roma 1");
   });
 });
 

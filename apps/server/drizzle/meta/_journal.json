@@ -141,6 +141,27 @@
       "when": 1796511413587,
       "tag": "0019_hotel_address",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796672766681,
+      "tag": "0020_hotel_booking_method",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796674385771,
+      "tag": "0021_deposit_payments",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796675117663,
+      "tag": "0022_offer_revisions",
+      "breakpoints": true
     }
   ]
 }

@@ -82,6 +82,9 @@ describe("inventory API", () => {
     expect(
       (await app.inject({ method: "GET", url: `/v1/rooms/${room.id}`, headers: auth(token) })).statusCode,
     ).toBe(404);
+    const archived = await app.inject({ method: "GET", url: `/v1/rooms/${room.id}?includeArchived=true`, headers: auth(token) });
+    expect(archived.statusCode).toBe(200);
+    expect(archived.json().data.room).toMatchObject({ id: room.id, name: room.name, active: false, archived: true });
   });
 
   it("does not expose another hotel's rooms or rates", async () => {
@@ -99,6 +102,10 @@ describe("inventory API", () => {
       payload: ratePayload("2026-01-01", "2026-01-31", 10_000),
     });
     expect(rateCreate.statusCode).toBe(404);
+
+    await app.inject({ method: "DELETE", url: `/v1/rooms/${roomId}`, headers: auth(owner) });
+    const archivedRead = await app.inject({ method: "GET", url: `/v1/rooms/${roomId}?includeArchived=true`, headers: auth(other) });
+    expect(archivedRead.statusCode).toBe(404);
   });
 
   it("converts the inclusive UI end date and rejects overlapping active rates with 409", async () => {

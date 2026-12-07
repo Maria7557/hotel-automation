@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   formatMoney,
+  guestBoardLabel,
   renderEmailHtml,
   renderEmailSubject,
   renderEmailText,
@@ -39,14 +40,31 @@ describe("message renderers", () => {
     expect(renderPublicOfferPage(snapshot, { state: "active", acceptActionPath: "/o/token/accept" })).toContain('<html lang="en">');
   });
 
-  it.each([["BB", 1], ["HB", 2], ["FB", 3]] as const)("renders %s with a continuous bottom border showing its coverage", (board, filled) => {
+  it.each([
+    ["BB", 1, "Bed & Breakfast", "Bed &amp; Breakfast"],
+    ["HB", 2, "Half Board", "Half Board"],
+    ["FB", 3, "All Inclusive", "All Inclusive"],
+  ] as const)("renders %s by its guest label while keeping its visual coverage", (board, filled, label, escapedLabel) => {
     const html = renderBoardBadge(board, "en");
     expect(html).toContain(`data-board="${board}"`);
     expect(html).toContain(`data-coverage="${filled}/3"`);
     expect(html).toContain(`width:${filled / 3 * 100}%`);
+    expect(html).toContain(`>${escapedLabel}</strong>`);
+    expect(html).not.toContain(`>${board}<`);
     const original = offerSnapshot();
-    const snapshot = { ...original, guestSnapshot: { ...original.guestSnapshot, mealPlan: board } };
-    expect(renderEmailText(snapshot, messageContext)).toContain(`${board} ·`);
+    const snapshot = { ...original, guestSnapshot: { ...original.guestSnapshot, mealPlan: board },
+      options: original.options.map((option) => ({ ...option, mealPlan: board })) };
+    const context = { ...messageContext, locale: "en-GB" };
+    expect(renderEmailSubject(snapshot, messageContext)).toBe("Proposta di soggiorno — Hotel Sole");
+    expect(renderEmailText(snapshot, messageContext)).toContain(`Trattamento: ${guestBoardLabel(board, "it")}`);
+    expect(renderEmailText(snapshot, context)).toContain(`Board: ${label}`);
+    expect(renderEmailText(snapshot, context)).not.toContain(`${board} ·`);
+    expect(renderEmailHtml(snapshot, context)).toContain(`>${escapedLabel}</strong>`);
+    for (const state of ["active", "accepted"] as const) {
+      const page = renderPublicOfferPage(snapshot, { state, acceptActionPath: "/o/token/accept", locale: "en-GB" });
+      expect(page).toContain(`>${escapedLabel}<`);
+      expect(page).not.toContain(`${board} ·`);
+    }
     expect(renderWhatsAppText(snapshot, messageContext)).toContain(`${board} ·`);
   });
   it("renders stable Italian email and WhatsApp output", () => {
@@ -54,7 +72,7 @@ describe("message renderers", () => {
     expect({
       subject: renderEmailSubject(snapshot, messageContext),
       text: renderEmailText(snapshot, messageContext),
-      html: renderEmailHtml(snapshot, messageContext),
+      html: renderEmailHtml(snapshot, messageContext).replace(/^[ \t]+$/gm, ""),
       whatsapp: renderWhatsAppText(snapshot, messageContext),
     }).toMatchSnapshot();
   });
@@ -70,6 +88,17 @@ describe("message renderers", () => {
     expect(
       renderEmailText(snapshot, { ...messageContext, locale: "ja-JP" }),
     ).toContain("Gentile Anna,");
+  });
+
+  it("shows the localized balance immediately after the deposit", () => {
+    const original = offerSnapshot();
+    const snapshot = {
+      ...original,
+      options: [{ ...original.options[0]!, totalCents: 84_000, depositPercent: 30, depositCents: 25_200 }],
+    };
+    expect(renderEmailText(snapshot, messageContext)).toContain("Caparra (30%): 252,00 €\nDa pagare il giorno del check-in: 588,00 €");
+    expect(renderEmailText(snapshot, { ...messageContext, locale: "en" })).toContain("Deposit (30%): €252.00\nPay at check in day: €588.00");
+    expect(renderEmailText(snapshot, { ...messageContext, locale: "fr-FR" })).toContain("À régler le jour de l’arrivée: 588,00 €");
   });
 
   it("always formats monetary values as EUR", () => {
@@ -164,13 +193,13 @@ describe("public offer page", () => {
   });
 
   it("renders a stable mobile-first active page", () => {
-    expect(
-      renderPublicOfferPage(offerSnapshot(), {
-        state: "active",
-        acceptActionPath: "/o/opaque-token/accept",
-        locale: "it-IT",
-      }),
-    ).toMatchSnapshot();
+    const html = renderPublicOfferPage(offerSnapshot(), {
+      state: "active",
+      acceptActionPath: "/o/opaque-token/accept",
+      locale: "it-IT",
+      expiresAt: new Date("2027-01-08T23:30:00Z"),
+    });
+    expect(html.replace(/^[ \t]+$/gm, "")).toMatchSnapshot();
   });
 
   it("has exactly one POST form and does not put guest PII in its URL", () => {
@@ -210,24 +239,33 @@ describe("public offer page", () => {
       state: "accepted",
       acceptActionPath: "/o/opaque-token/accept",
       selectedOptionIndex: 1,
-      hotel: { name: "Hotel Sole & Spa", address: "Via Roma 30", phone: "+39 06 1234567", website: "https://hotel.example" },
+      expiresAt: new Date("2027-01-08T23:30:00Z"),
+      hotel: { name: "Hotel Sole & Spa", city: "Portofino", countryCode: "IT", phone: "+375 25 548-24-47",
+        email: "hello+stay@hotel.example", website: "https://hotel.example" },
     });
     expect(html).toContain('class="confirmation"');
-    expect(html).toContain("Gentile Hotel Sole &amp; Spa,");
-    expect(html).toContain("Cordiali saluti,<br><strong>Anna</strong>");
+    expect(html).toContain('<h1 id="confirmation-title">Gentile Anna,</h1>');
+    expect(html).toContain("Grazie per aver accettato la nostra proposta di soggiorno.");
+    expect(html).toContain("Cordiali saluti,<br><strong>Hotel Sole &amp; Spa</strong>");
     expect(html).toContain("Junior Suite");
+    expect(html).toContain('id="option-1"');
+    expect(html).toContain('class="room-hero" href="#photo-1-0"');
+    expect(html).toContain('src="https://images.unsplash.com/photo-1566665797739-1674de7a421a');
+    expect(html).not.toContain('class="proposal-expiry"');
     expect(html).toContain("Più spazio per il soggiorno.");
     expect(html).toContain("<dt>Arrivo</dt><dd>15 gennaio 2027</dd>");
     expect(html).toContain("<dt>Partenza</dt><dd>17 gennaio 2027</dd>");
-    expect(html).toContain("HB · Mezza pensione");
+    expect(html).toContain("<dt>Trattamento</dt><dd>Mezza pensione</dd>");
     expect(html).toContain("<dt>Adulti</dt><dd>3</dd>");
     expect(html).toContain("<dt>Bambini</dt><dd>0</dd>");
     expect(html).toContain(formatMoney(28_000, "it"));
     expect(html).toContain('class="booking-status booking-warning"');
     expect(html).toContain("Attenzione!");
     expect(html).toContain("La prenotazione è ancora in attesa di conferma. Attenda l’e-mail di conferma dell’hotel.");
-    expect(html).toContain('<footer class="confirmation-footer">');
-    expect(html).toContain("Via Roma 30\nTel: +39 06 1234567");
+    expect(html).toContain('<footer class="hotel-contact-footer"');
+    expect(html).toContain('Portofino, IT<br>Telefono: <a href="tel:+375255482447"');
+    expect(html).toContain('<a href="https://wa.me/375255482447"');
+    expect(html).toContain('Email: <a href="mailto:hello%2Bstay@hotel.example"');
     expect(html).toContain('href="https://hotel.example/"');
     expect(html).not.toContain("Camera Doppia");
     expect(html).not.toContain('class="option-card"');
@@ -294,7 +332,8 @@ describe("security boundaries", () => {
     const acceptedPage = renderPublicOfferPage(snapshot, {
       state: "accepted",
       acceptActionPath: "/o/opaque-token/accept",
-      hotel: { name: snapshot.hotelSnapshot.name, address: "<script>alert(1)</script>", website: "javascript:alert(1)" },
+      hotel: { name: snapshot.hotelSnapshot.name, address: "<script>alert(1)</script>", website: "javascript:alert(1)",
+        phone: '12345" onclick="alert(1)', email: "invalid@example.com?subject=unexpected" },
     });
     for (const html of [email, page, acceptedPage]) {
       expect(html).not.toContain("<script>alert");
@@ -303,6 +342,9 @@ describe("security boundaries", () => {
       expect(html).not.toContain("data:image/svg+xml");
       expect(html).toContain("&lt;");
     }
+    expect(acceptedPage).not.toContain('href="tel:');
+    expect(acceptedPage).not.toContain('href="https://wa.me/');
+    expect(acceptedPage).not.toContain('href="mailto:');
   });
 
   it("removes CRLF and control characters from the email subject", () => {

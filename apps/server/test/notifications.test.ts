@@ -13,8 +13,8 @@ class PushSpy implements PushNotificationProvider {
 
 class MailSpy implements PlatformNotificationMailer {
   readonly configured = true;
-  messages: Array<{ to: string; subject: string; text: string }> = [];
-  async send(message: { to: string; subject: string; text: string }) { this.messages.push(message); }
+  messages: Array<Parameters<PlatformNotificationMailer["send"]>[0]> = [];
+  async send(message: Parameters<PlatformNotificationMailer["send"]>[0]) { this.messages.push(message); }
 }
 
 describe("notification service", () => {
@@ -23,7 +23,7 @@ describe("notification service", () => {
     const user = await repositories.auth.createUser({ email: "owner@example.com", displayName: "Owner", passwordHash: "hash" });
     const hotel = await repositories.hotels.createForUser(user.id, {
       name: "Casa Blu", city: "Firenze", countryCode: "IT", locale: "en-GB", description: null,
-      currency: "EUR", timezone: "Europe/Rome", email: null, phone: null, website: null, logoUrl: null,
+      currency: "EUR", timezone: "Europe/Rome", email: "hello@hotel.example", phone: "+39 055 1234567", website: null, logoUrl: null,
       photoUrls: [], termsText: null,
     });
     await repositories.notifications.registerPushDeviceForUser(user.id, {
@@ -31,7 +31,7 @@ describe("notification service", () => {
     });
     const push = new PushSpy();
     const mail = new MailSpy();
-    const service = new NotificationService(repositories.notifications, push, mail);
+    const service = new NotificationService(repositories.notifications, push, mail, repositories.hotels);
 
     await service.notify({ type: "inquiry", mealPlan: "BB", hotelId: hotel.id, inquiryId: "inquiry-1", guestName: "Anna", checkIn: "2027-01-01", checkOut: "2027-01-02", attentionReason: null });
     expect(push.messages).toHaveLength(0);
@@ -46,5 +46,7 @@ describe("notification service", () => {
     await service.notify({ type: "inquiry", mealPlan: "BB", hotelId: hotel.id, inquiryId: "inquiry-2", guestName: "Marco", checkIn: "2027-02-01", checkOut: "2027-02-03", attentionReason: null });
     expect(push.messages.at(-1)?.title).toBe("BB · New request");
     expect(mail.messages).toMatchObject([{ to: "desk@example.com", subject: "BB · New request: Marco" }]);
+    expect(mail.messages[0]?.html).toContain('href="mailto:hello@hotel.example"');
+    expect(mail.messages[0]?.text).toContain("WhatsApp: https://wa.me/390551234567");
   });
 });

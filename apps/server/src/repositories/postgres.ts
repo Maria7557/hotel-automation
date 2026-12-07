@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { MailConnectionLostError, MailConnectionBusyError, mailKinds, selectMailConnection } from "./mail-selection.js";
 import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import type { DashboardQuery, MealPlan, OfferSettings, OfferSettingsUpdate } from "@hotel/contracts";
 import { AUTOMATIC_SENDING_TIMEOUT_MS, offerSettingsSchema, receivedEnquiryDetailsSchema } from "@hotel/contracts";
 
@@ -9,6 +10,7 @@ import {
   authSessions,
   connections,
   deliveries,
+  depositPayments,
   hotelMessageSettings,
   hotelOfferSettings,
   hotelMembers,
@@ -22,7 +24,7 @@ import {
   rooms,
   users,
 } from "../db/schema.js";
-import { INQUIRY_CONFIRMATION_KIND } from "./types.js";
+import { BANK_TRANSFER_CONFIRMATION_KIND, CONFIRMATION_SUPPRESSED_BY_PROPOSAL_STATES, HOTEL_PAYMENT_NOTICE_KIND, INQUIRY_CONFIRMATION_KIND, PAYMENT_LINK_KIND, PENDING_PROPOSAL_DELIVERY_STATES } from "./types.js";
 import type {
   AutomationRepository,
   AuthRepository,
@@ -34,9 +36,12 @@ import type {
   DashboardFacts,
   DashboardPageFacts,
   DeliveryRecord,
+  ManualPaymentRequest,
+  QueuePaymentLink,
   HotelCreate,
   HotelIntakeUpdate,
   HotelProfile,
+  HotelProfileWithOfferSettings,
   HotelRepository,
   HotelUpdate,
   InventoryRepository,
@@ -65,8 +70,10 @@ import type {
   UserRecord,
   WhatsAppSupportRecord,
 } from "./types.js";
-import { errors } from "../lib/errors.js";
-import { acceptedStay } from "../lib/accepted-stay.js";
+import { AppError, errors } from "../lib/errors.js";
+import { proposalUrlCiphertext } from "../lib/offer-proposal-url.js";
+import { manualPaymentDeliveries, paymentDelivery, paymentLinkRecipients } from "../lib/payment-delivery.js";
+import { acceptedDeposit, acceptedStay } from "../lib/accepted-stay.js";
 
 function requireRow<T>(rows: T[], operation: string): T {
   const row = rows[0];
@@ -106,6 +113,7 @@ function mapHotel(row: typeof hotels.$inferSelect): HotelProfile {
     logoUrl: row.logoUrl,
     photoUrls: row.photoUrls,
     termsText: row.termsText,
+    bookingMethod: row.bookingMethod,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -140,6 +148,15 @@ function mapInquiry(row: typeof inquiries.$inferSelect): InquiryRecord {
 function mapOffer(row: typeof offerVersions.$inferSelect): OfferRecord {
   return { ...row };
 }
+
+const currentProposalOffer = alias(offerVersions, "current_proposal_offer");
+const sameProposal = and(
+  eq(currentProposalOffer.id, inquiries.currentOfferId),
+  eq(currentProposalOffer.inquiryId, offerVersions.inquiryId),
+  ne(offerVersions.state, "revoked"),
+  isNull(offerVersions.revokedAt),
+  sql`coalesce(${currentProposalOffer.proposalId}, ${currentProposalOffer.id}) = coalesce(${offerVersions.proposalId}, ${offerVersions.id})`,
+);
 
 function mapDelivery(row: typeof deliveries.$inferSelect): DeliveryRecord {
   return { ...row };
@@ -369,6 +386,14 @@ class PostgresAuthRepository implements AuthRepository {
   }
 }
 
+function saveHotelOfferSettings(db: Pick<Database, "insert">, hotelId: string, settings: Partial<OfferSettingsUpdate>) {
+  return db.insert(hotelOfferSettings).values({ hotelId, settings })
+    .onConflictDoUpdate({
+      target: hotelOfferSettings.hotelId,
+      set: { settings: sql`${hotelOfferSettings.settings} || excluded.settings`, updatedAt: new Date() },
+    }).returning();
+}
+
 class PostgresHotelRepository implements HotelRepository {
   constructor(private readonly db: Database) {}
 
@@ -378,7 +403,8 @@ class PostgresHotelRepository implements HotelRepository {
     return row ? mapHotel(row) : null;
   }
 
-  async createForUser(userId: string, input: HotelCreate): Promise<HotelProfile> {
+  async createForUser(userId: string, input: HotelCreate): Promise<HotelProfileWithOfferSettings> {
+    const { cancellationPolicy, ...profile } = input;
     return this.db.transaction(async (transaction) => {
       const existing = await transaction
         .select({ id: hotels.id })
@@ -393,36 +419,42 @@ class PostgresHotelRepository implements HotelRepository {
         throw error;
       }
 
-      const hotelRows = await transaction.insert(hotels).values(input).returning();
+      const hotelRows = await transaction.insert(hotels).values(profile).returning();
       const hotel = requireRow(hotelRows, "create hotel");
       await transaction.insert(hotelMembers).values({ hotelId: hotel.id, userId, role: "owner" });
-      return mapHotel(hotel);
+      if (cancellationPolicy) {
+        await saveHotelOfferSettings(transaction, hotel.id, { cancellationPolicy });
+      }
+      return { ...mapHotel(hotel), cancellationPolicy: cancellationPolicy ?? "" };
     });
   }
 
-  async findForUser(userId: string): Promise<HotelProfile | null> {
+  async findForUser(userId: string): Promise<HotelProfileWithOfferSettings | null> {
     const [row] = await this.db
-      .select({ hotel: hotels })
+      .select({ hotel: hotels, offerSettings: hotelOfferSettings.settings })
       .from(hotelMembers)
       .innerJoin(hotels, eq(hotels.id, hotelMembers.hotelId))
+      .leftJoin(hotelOfferSettings, eq(hotels.id, hotelOfferSettings.hotelId))
       .where(and(eq(hotelMembers.userId, userId), isNull(hotels.deletedAt)))
       .limit(1);
 
-    return row ? mapHotel(row.hotel) : null;
+    return row ? { ...mapHotel(row.hotel), cancellationPolicy: row.offerSettings?.cancellationPolicy ?? "" } : null;
   }
 
-  async updateForUser(userId: string, input: HotelUpdate): Promise<HotelProfile | null> {
+  async updateForUser(userId: string, input: HotelUpdate): Promise<HotelProfileWithOfferSettings | null> {
     const current = await this.findForUser(userId);
     if (!current) return null;
 
-    const rows = await this.db
-      .update(hotels)
-      .set({ ...input, updatedAt: new Date() })
-      .where(and(eq(hotels.id, current.id), isNull(hotels.deletedAt)))
-      .returning();
-
-    const row = rows[0];
-    return row ? mapHotel(row) : null;
+    const { cancellationPolicy, ...profile } = input;
+    return this.db.transaction(async (transaction) => {
+      const [hotel] = await transaction.update(hotels).set({ ...profile, updatedAt: new Date() })
+        .where(and(eq(hotels.id, current.id), isNull(hotels.deletedAt))).returning();
+      if (!hotel) return null;
+      const [offerSettings] = cancellationPolicy === undefined
+        ? await transaction.select().from(hotelOfferSettings).where(eq(hotelOfferSettings.hotelId, hotel.id))
+        : await saveHotelOfferSettings(transaction, hotel.id, { cancellationPolicy });
+      return { ...mapHotel(hotel), cancellationPolicy: offerSettings?.settings.cancellationPolicy ?? "" };
+    });
   }
 
   async updateIntakeSettingsForUser(userId: string, settings: HotelIntakeUpdate): Promise<HotelProfile | null> {
@@ -469,11 +501,7 @@ class PostgresAutomationRepository implements AutomationRepository {
       .where(eq(hotelMembers.userId, userId)).limit(1);
     if (!membership) return null;
     // Older clients omit the deadline. Merge the settings atomically to retain it.
-    const [row] = await this.db.insert(hotelOfferSettings).values({ hotelId: membership.hotelId, settings })
-      .onConflictDoUpdate({
-        target: hotelOfferSettings.hotelId,
-        set: { settings: sql`${hotelOfferSettings.settings} || excluded.settings`, updatedAt: new Date() },
-      }).returning();
+    const [row] = await saveHotelOfferSettings(this.db, membership.hotelId, settings);
     return row ? offerSettingsSchema.parse(row.settings) : null;
   }
 
@@ -593,27 +621,33 @@ class PostgresAutomationRepository implements AutomationRepository {
     });
   }
 
-  async findOfferByTokenHash(tokenHash: string): Promise<OfferRecord | null> {
-    const [row] = await this.db
-      .select()
+  async findOfferByTokenHash(tokenHash: string, db: Pick<Database, "select"> = this.db): Promise<OfferRecord | null> {
+    const [row] = await db
+      .select({ linked: offerVersions, current: currentProposalOffer })
       .from(offerVersions)
+      .innerJoin(inquiries, eq(inquiries.id, offerVersions.inquiryId))
+      .leftJoin(currentProposalOffer, sameProposal)
       .where(eq(offerVersions.publicTokenHash, tokenHash))
       .limit(1);
-    return row ? mapOffer(row) : null;
+    return row ? mapOffer(row.current ?? row.linked) : null;
   }
 
   async findOfferPageByTokenHash(tokenHash: string): Promise<OfferPageRecord | null> {
     const [row] = await this.db
       .select({
-        offer: offerVersions,
+        linked: offerVersions,
+        current: currentProposalOffer,
         hotel: {
           name: hotels.name,
           address: hotels.address,
           city: hotels.city,
           countryCode: hotels.countryCode,
           phone: hotels.phone,
+          email: hotels.email,
           website: hotels.website,
+          logoUrl: hotels.logoUrl,
           allowedOrigins: hotels.allowedOrigins,
+          timezone: hotels.timezone,
         },
         guestLanguage: inquiries.locale,
         currentOfferId: inquiries.currentOfferId,
@@ -621,15 +655,18 @@ class PostgresAutomationRepository implements AutomationRepository {
       })
       .from(offerVersions)
       .innerJoin(inquiries, and(eq(inquiries.id, offerVersions.inquiryId), eq(inquiries.hotelId, offerVersions.hotelId)))
+      .leftJoin(currentProposalOffer, sameProposal)
       .leftJoin(hotels, and(eq(hotels.id, offerVersions.hotelId), isNull(hotels.deletedAt)))
       .where(eq(offerVersions.publicTokenHash, tokenHash))
       .limit(1);
-    return row ? {
-      offer: mapOffer(row.offer),
+    if (!row) return null;
+    const offer = mapOffer(row.current ?? row.linked);
+    return {
+      offer,
       hotel: row.hotel,
       guestLanguage: row.guestLanguage,
-      bookingFinalised: row.currentOfferId === row.offer.id && row.bookingFinalisedAt !== null,
-    } : null;
+      bookingFinalised: row.currentOfferId === offer.id && row.bookingFinalisedAt !== null,
+    };
   }
 
   async replaceReservationOffers(input: ReservationOffersCreate): Promise<{ replayed: boolean } | null> {
@@ -644,26 +681,38 @@ class PostgresAutomationRepository implements AutomationRepository {
       if (existing.some(({ id }) => id === input.offer.id)) return { replayed: true };
       if (row.inquiry.closedAt || existing.some(({ state }) => state === "accepted")) throw errors.reservationAccepted();
       if (row.inquiry.currentOfferId !== input.baseOfferId) throw errors.offersChanged();
+      const base = existing.find(({ id }) => id === input.baseOfferId);
+      const linked = base?.state === "revoked" || base?.revokedAt ? undefined : base;
+      if (!input.sendNotifications && !linked) throw errors.offerRevoked();
       await transaction.update(offerVersions).set({ state: "expired" })
         .where(and(eq(offerVersions.inquiryId, input.inquiryId), eq(offerVersions.state, "active")));
-      await transaction.update(deliveries).set({ state: "cancelled", updatedAt: input.now })
-        .where(and(eq(deliveries.inquiryId, input.inquiryId), eq(deliveries.kind, "offer"), eq(deliveries.state, "scheduled")));
-      await transaction.insert(offerVersions).values({ ...input.offer, version: Math.max(0, ...existing.map(({ version }) => version)) + 1 });
-      await transaction.insert(deliveries).values(input.deliveries);
-      await transaction.update(inquiries).set({ currentOfferId: input.offer.id, locale: input.locale, attentionReason: null, updatedAt: input.now })
+      if (input.sendNotifications) {
+        await transaction.update(deliveries).set({ state: "cancelled", updatedAt: input.now })
+          .where(and(eq(deliveries.inquiryId, input.inquiryId), eq(deliveries.kind, "offer"), eq(deliveries.state, "scheduled")));
+      }
+      await transaction.insert(offerVersions).values({
+        ...input.offer, version: Math.max(0, ...existing.map(({ version }) => version)) + 1,
+        proposalId: linked?.proposalId ?? linked?.id ?? null,
+        deliveryVersionId: input.sendNotifications ? null : linked?.deliveryVersionId ?? linked?.id ?? null,
+      });
+      if (input.deliveries.length) await transaction.insert(deliveries).values(input.deliveries);
+      await transaction.update(inquiries).set({ currentOfferId: input.offer.id, locale: input.locale,
+        attentionReason: input.sendNotifications ? null : row.inquiry.attentionReason, updatedAt: input.now })
         .where(eq(inquiries.id, input.inquiryId));
       return { replayed: false };
     });
   }
 
-  async acceptOfferByTokenHash(tokenHash: string, now: Date, selectedOptionIndex: number): Promise<OfferRecord | null> {
+  async acceptOfferByTokenHash(tokenHash: string, now: Date, selectedOptionIndex: number, expectedOfferId: string): Promise<OfferRecord | null> {
     return this.db.transaction(async (transaction) => {
-      const [found] = await transaction.select().from(offerVersions).where(eq(offerVersions.publicTokenHash, tokenHash)).limit(1);
+      const [found] = await transaction.select({ inquiryId: offerVersions.inquiryId }).from(offerVersions)
+        .where(eq(offerVersions.publicTokenHash, tokenHash)).limit(1);
       if (!found) return null;
       await transaction.select({ id: inquiries.id }).from(inquiries).where(eq(inquiries.id, found.inquiryId)).for("update");
-      const [current] = await transaction.select().from(offerVersions).where(eq(offerVersions.id, found.id));
+      const current = await this.findOfferByTokenHash(tokenHash, transaction);
       if (!current) return null;
-      if (current.state !== "active" || current.expiresAt <= now) return mapOffer(current);
+      if (current.id !== expectedOfferId) throw errors.publicOfferChanged();
+      if (current.state !== "active" || current.expiresAt <= now) return current;
       const [accepted] = await transaction.select({ id: offerVersions.id }).from(offerVersions)
         .where(and(eq(offerVersions.inquiryId, current.inquiryId), eq(offerVersions.state, "accepted"))).limit(1);
       if (accepted) {
@@ -672,7 +721,7 @@ class PostgresAutomationRepository implements AutomationRepository {
       }
       const [result] = await transaction.update(offerVersions).set({ state: "accepted", acceptedAt: now, selectedOptionIndex })
         .where(and(eq(offerVersions.id, current.id), eq(offerVersions.state, "active"), gt(offerVersions.expiresAt, now))).returning();
-      if (!result) return mapOffer(current);
+      if (!result) return current;
       await transaction.update(offerVersions).set({ state: "expired" }).where(and(eq(offerVersions.inquiryId, current.inquiryId),
         ne(offerVersions.id, current.id), eq(offerVersions.state, "active")));
       await transaction.update(deliveries).set({ state: "cancelled", updatedAt: now }).where(and(eq(deliveries.inquiryId, current.inquiryId),
@@ -686,23 +735,144 @@ class PostgresAutomationRepository implements AutomationRepository {
     });
   }
 
+  async queuePaymentLink(input: QueuePaymentLink) {
+    return this.db.transaction(async (transaction) => {
+      const [row] = await transaction.select({ inquiry: inquiries, offer: offerVersions, staffEmail: users.email })
+        .from(inquiries)
+        .innerJoin(hotelMembers, and(eq(hotelMembers.hotelId, inquiries.hotelId), eq(hotelMembers.userId, input.userId)))
+        .innerJoin(users, eq(users.id, hotelMembers.userId))
+        .innerJoin(hotels, and(eq(hotels.id, inquiries.hotelId), isNull(hotels.deletedAt)))
+        .innerJoin(offerVersions, eq(offerVersions.id, inquiries.currentOfferId))
+        .where(and(eq(inquiries.id, input.inquiryId), eq(offerVersions.state, "accepted")))
+        .for("update", { of: inquiries });
+      if (!row) throw errors.inquiryNotFound();
+      const { inquiry, offer } = row;
+      const previous = await transaction.select().from(deliveries)
+        .where(and(eq(deliveries.inquiryId, inquiry.id), eq(deliveries.kind, PAYMENT_LINK_KIND)));
+      const previousChannels = previous.flatMap(({ channel }) => channel === "push" ? [] : [channel]);
+      if (inquiry.closedAt || inquiry.bookingFinalisedAt) {
+        if (previousChannels.length > 0) return { channels: previousChannels };
+        throw new AppError(409, "PAYMENT_LINK_NOT_NEEDED", "This request is no longer waiting for a payment link.");
+      }
+      const recipients = paymentLinkRecipients(inquiry);
+      if (recipients.length === 0) throw new AppError(409, "PAYMENT_LINK_NO_RECIPIENT", "Add a guest email address or an international phone number before sending a payment link.");
+      if (previous.length > 0) {
+        await transaction.update(deliveries).set({
+          state: "scheduled", attemptCount: 0, nextAttemptAt: input.now, updatedAt: input.now,
+          lastErrorCode: null, lastErrorMessage: null, processedAt: null,
+        }).where(and(eq(deliveries.inquiryId, inquiry.id), eq(deliveries.kind, PAYMENT_LINK_KIND), eq(deliveries.state, "failed")));
+        return { channels: previousChannels };
+      }
+      const deposit = acceptedDeposit(offer.snapshot, offer.selectedOptionIndex);
+      if (!deposit) throw new AppError(409, "PAYMENT_DEPOSIT_MISSING", "This accepted offer has no deposit to collect.");
+      await transaction.insert(depositPayments).values({
+        ...deposit, id: input.paymentId, inquiryId: inquiry.id, offerVersionId: offer.id,
+        tokenHash: input.tokenHash, staffEmail: row.staffEmail, createdAt: input.now, updatedAt: input.now,
+      });
+      await transaction.insert(deliveries).values(recipients.map(({ channel, recipient }) => paymentDelivery({
+        hotelId: inquiry.hotelId, inquiryId: inquiry.id, offerVersionId: offer.id, kind: PAYMENT_LINK_KIND,
+        channel, recipient, idempotencyKey: `payment-link:${offer.id}:${channel}`,
+        payload: { urlCiphertext: input.urlCiphertext, ...deposit },
+      }, input.now)));
+      return { channels: recipients.map(({ channel }) => channel) };
+    });
+  }
+
+  private depositQuery() {
+    return this.db.select({ payment: depositPayments, inquiry: inquiries, hotel: hotels })
+      .from(depositPayments)
+      .innerJoin(inquiries, eq(inquiries.id, depositPayments.inquiryId))
+      .innerJoin(hotels, and(eq(hotels.id, inquiries.hotelId), isNull(hotels.deletedAt)));
+  }
+
+  async findDepositPaymentByToken(tokenHash: string) {
+    const [row] = await this.depositQuery().where(eq(depositPayments.tokenHash, tokenHash)).limit(1);
+    return row ? { payment: row.payment, inquiry: mapInquiry(row.inquiry), hotel: mapHotel(row.hotel) } : null;
+  }
+
+  async findDepositPaymentByOrder(hotelId: string, orderId: string) {
+    const [row] = await this.depositQuery()
+      .where(and(eq(hotels.id, hotelId), eq(depositPayments.paypalOrderId, orderId))).limit(1);
+    return row ? { payment: row.payment, inquiry: mapInquiry(row.inquiry), hotel: mapHotel(row.hotel) } : null;
+  }
+
+  async savePaypalOrder(paymentId: string, attempt: number, orderId: string, approvalUrl: string, now: Date) {
+    const rows = await this.db.update(depositPayments).set({ paypalOrderId: orderId, paypalApprovalUrl: approvalUrl, updatedAt: now })
+      .where(and(eq(depositPayments.id, paymentId), eq(depositPayments.paypalAttempt, attempt),
+        isNull(depositPayments.paypalOrderId), isNull(depositPayments.paidAt)))
+      .returning({ id: depositPayments.id });
+    return rows.length === 1;
+  }
+
+  async resetPaypalOrder(paymentId: string, orderId: string, now: Date) {
+    const rows = await this.db.update(depositPayments).set({
+      paypalOrderId: null, paypalApprovalUrl: null, paypalAttempt: sql`${depositPayments.paypalAttempt} + 1`, updatedAt: now,
+    }).where(and(eq(depositPayments.id, paymentId), eq(depositPayments.paypalOrderId, orderId), isNull(depositPayments.paidAt)))
+      .returning({ id: depositPayments.id });
+    return rows.length === 1;
+  }
+
+  async recordPaypalDeposit(paymentId: string, orderId: string, captureId: string, now: Date) {
+    return this.db.transaction(async (transaction) => {
+      const [payment] = await transaction.update(depositPayments)
+        .set({ paypalCaptureId: captureId, paidAt: now, updatedAt: now })
+        .where(and(eq(depositPayments.id, paymentId), eq(depositPayments.paypalOrderId, orderId), isNull(depositPayments.paidAt)))
+        .returning();
+      if (!payment) return false;
+      await transaction.update(inquiries).set({ closedAt: sql`coalesce(${inquiries.closedAt}, ${now.toISOString()}::timestamptz)`, updatedAt: now })
+        .where(eq(inquiries.id, payment.inquiryId));
+      return true;
+    });
+  }
+
+  async requestManualPaymentMethod(input: ManualPaymentRequest) {
+    const { paymentId, method, now } = input;
+    const field = method === "bank" ? "bankRequestedAt" : "nexiRequestedAt";
+    return this.db.transaction(async (transaction) => {
+      const [payment] = await transaction.update(depositPayments).set({ [field]: now, updatedAt: now })
+        .where(and(eq(depositPayments.id, paymentId), isNull(depositPayments[field]), isNull(depositPayments.paidAt)))
+        .returning();
+      if (!payment) return false;
+      const [row] = await transaction.select({ inquiry: inquiries, hotel: hotels }).from(inquiries)
+        .innerJoin(hotels, and(eq(hotels.id, inquiries.hotelId), isNull(hotels.deletedAt)))
+        .where(eq(inquiries.id, payment.inquiryId));
+      if (!row) throw errors.inquiryNotFound();
+      let offerUrl: string | undefined;
+      if (method === "bank" && row.inquiry.guestEmail) {
+        const [offer] = await transaction.select({
+          id: offerVersions.id, proposalUrlCiphertext: offerVersions.proposalUrlCiphertext, deliveryVersionId: offerVersions.deliveryVersionId,
+        }).from(offerVersions).where(eq(offerVersions.id, payment.offerVersionId));
+        if (offer) {
+          const sources = offer.proposalUrlCiphertext ? [] : await transaction.select({
+            offerVersionId: deliveries.offerVersionId, kind: deliveries.kind, payload: deliveries.payload,
+          }).from(deliveries).where(and(eq(deliveries.inquiryId, row.inquiry.id), eq(deliveries.kind, "offer"),
+            inArray(deliveries.offerVersionId, [...new Set([offer.id, offer.deliveryVersionId ?? offer.id])])));
+          offerUrl = proposalUrlCiphertext(offer, sources);
+        }
+      }
+      await transaction.insert(deliveries).values(manualPaymentDeliveries({
+        payment, inquiry: mapInquiry(row.inquiry), hotel: mapHotel(row.hotel),
+      }, input, offerUrl));
+      return true;
+    });
+  }
+
   async markPaymentLinkSentForUser(userId: string, inquiryId: string, now: Date): Promise<InquiryRecord | null> {
-    const rows = await this.db
-      .select({ inquiry: inquiries })
-      .from(inquiries)
-      .innerJoin(hotelMembers, and(eq(hotelMembers.hotelId, inquiries.hotelId), eq(hotelMembers.userId, userId)))
-      .innerJoin(offerVersions, eq(offerVersions.id, inquiries.currentOfferId))
-      .where(and(eq(inquiries.id, inquiryId), isNotNull(offerVersions.acceptedAt)))
-      .limit(1);
-    const existing = rows[0]?.inquiry;
-    if (!existing) return null;
-    if (existing.closedAt) return mapInquiry(existing);
-    const updated = await this.db
-      .update(inquiries)
-      .set({ closedAt: now, updatedAt: now })
-      .where(and(eq(inquiries.id, inquiryId), eq(inquiries.hotelId, existing.hotelId), isNull(inquiries.closedAt)))
-      .returning();
-    return updated[0] ? mapInquiry(updated[0]) : mapInquiry({ ...existing, closedAt: now, updatedAt: now });
+    return this.db.transaction(async (transaction) => {
+      const [row] = await transaction.select({ inquiry: inquiries }).from(inquiries)
+        .innerJoin(hotelMembers, and(eq(hotelMembers.hotelId, inquiries.hotelId), eq(hotelMembers.userId, userId)))
+        .innerJoin(hotels, and(eq(hotels.id, inquiries.hotelId), isNull(hotels.deletedAt)))
+        .innerJoin(offerVersions, eq(offerVersions.id, inquiries.currentOfferId))
+        .where(and(eq(inquiries.id, inquiryId), isNotNull(offerVersions.acceptedAt)))
+        .for("update", { of: inquiries });
+      if (!row) return null;
+      if (row.inquiry.closedAt) return mapInquiry(row.inquiry);
+      await transaction.update(deliveries).set({ state: "cancelled", updatedAt: now })
+        .where(and(eq(deliveries.inquiryId, inquiryId), eq(deliveries.kind, PAYMENT_LINK_KIND), eq(deliveries.state, "scheduled")));
+      const [updated] = await transaction.update(inquiries).set({ closedAt: now, updatedAt: now })
+        .where(eq(inquiries.id, inquiryId)).returning();
+      return updated ? mapInquiry(updated) : null;
+    });
   }
 
   async finaliseBookingForUser(userId: string, inquiryId: string, now: Date): Promise<InquiryRecord | null> {
@@ -743,7 +913,7 @@ class PostgresAutomationRepository implements AutomationRepository {
         .where(and(eq(deliveries.hotelId, row.inquiry.hotelId), eq(deliveries.idempotencyKey, storageKey)))
         .limit(1);
       if (existing) {
-        if (existing.inquiryId !== input.inquiryId || existing.offerVersionId !== input.offerId || existing.channel !== input.channel
+        if (existing.inquiryId !== input.inquiryId || (existing.payload.offerId ?? existing.offerVersionId) !== input.offerId || existing.channel !== input.channel
           || existing.payload.language !== input.language || existing.payload.actorUserId !== input.userId || existing.payload.source !== "manual") throw errors.idempotencyConflict();
         return mapDelivery(existing);
       }
@@ -752,10 +922,11 @@ class PostgresAutomationRepository implements AutomationRepository {
       if (row.offer.state !== "active" || row.offer.expiresAt <= input.now || row.inquiry.closedAt) return null;
       const recipient = input.channel === "email" ? row.inquiry.guestEmail : row.inquiry.guestPhone;
       if (!recipient) return null;
+      const deliveryVersionId = row.offer.deliveryVersionId ?? row.offer.id;
 
       await transaction.update(deliveries).set({ state: "cancelled", updatedAt: input.now })
         .where(and(
-          eq(deliveries.offerVersionId, row.offer.id),
+          eq(deliveries.offerVersionId, deliveryVersionId),
           eq(deliveries.channel, input.channel),
           eq(deliveries.kind, "offer"),
           eq(deliveries.state, "scheduled"),
@@ -763,7 +934,7 @@ class PostgresAutomationRepository implements AutomationRepository {
       const [created] = await transaction.insert(deliveries).values({
         hotelId: row.inquiry.hotelId,
         inquiryId: row.inquiry.id,
-        offerVersionId: row.offer.id,
+        offerVersionId: deliveryVersionId,
         kind: "offer",
         channel: input.channel,
         state: "provider_accepted",
@@ -772,6 +943,7 @@ class PostgresAutomationRepository implements AutomationRepository {
         payload: {
           schemaVersion: 1,
           source: "manual",
+          offerId: row.offer.id,
           actorUserId: input.userId,
           confirmedAt: input.now.toISOString(),
           language: input.language,
@@ -802,7 +974,8 @@ class PostgresAutomationRepository implements AutomationRepository {
         .where(eq(offerVersions.hotelId, hotel.id))
         .orderBy(asc(offerVersions.inquiryId), desc(offerVersions.version)).as("latest_offer");
       const option = sql`${latest.snapshot}->'options'->coalesce(${latest.selectedOptionIndex}, 0)`;
-      const processingDeadline = sql<Date>`coalesce(${latest.createdAt}, ${inquiries.createdAt}) + ${AUTOMATIC_SENDING_TIMEOUT_MS} * interval '1 millisecond'`;
+      const deliveryVersion = alias(offerVersions, "delivery_version");
+      const processingDeadline = sql<Date>`coalesce(${deliveryVersion.createdAt}, ${latest.createdAt}, ${inquiries.createdAt}) + ${AUTOMATIC_SENDING_TIMEOUT_MS} * interval '1 millisecond'`;
       // This follows requestSummaries' precedence, including an accepted but expired offer.
       const status = sql<string>`case
         when ${inquiries.bookingFinalisedAt} is not null then 'booked'
@@ -811,7 +984,8 @@ class PostgresAutomationRepository implements AutomationRepository {
         when ${inquiries.attentionReason} is not null then 'attention'
         when ${latest.state} in ('expired', 'revoked') or ${latest.expiresAt} <= now() then 'attention'
         when exists (select 1 from ${deliveries} where ${deliveries.inquiryId} = ${inquiries.id}
-          and ${deliveries.offerVersionId} = ${latest.id} and ${deliveries.state} in ('provider_accepted', 'delivered')) then 'waiting'
+          and ${deliveries.offerVersionId} = coalesce(${latest.deliveryVersionId}, ${latest.id})
+          and ${deliveries.kind} = 'offer' and ${deliveries.state} in ('provider_accepted', 'delivered')) then 'waiting'
         when ${processingDeadline} <= now() then 'attention'
         else 'new' end`;
       const todayStart = sql<Date>`date_trunc('day', now() at time zone ${hotel.timezone}) at time zone ${hotel.timezone}`;
@@ -835,6 +1009,7 @@ class PostgresAutomationRepository implements AutomationRepository {
             when 'booked' then 'Booking finalised Prenotazione confermata'
             when 'waiting' then 'Waiting for reply' when 'attention' then 'Review needed Not delivered' else 'New request' end)`.as("search_text"),
       }).from(inquiries).leftJoin(latest, eq(latest.inquiryId, inquiries.id))
+        .leftJoin(deliveryVersion, eq(deliveryVersion.id, latest.deliveryVersionId))
         .where(eq(inquiries.hotelId, hotel.id)));
 
       const reservationNumber = /^#?\s*(\d+)$/.exec(query.search)?.[1];
@@ -865,12 +1040,13 @@ class PostgresAutomationRepository implements AutomationRepository {
         .innerJoin(inquiries, eq(inquiries.id, rows.id)).where(matches)
         .orderBy(order(rows.createdAt), order(rows.id)).limit(query.limit).offset((page - 1) * query.limit);
       const ids = pageRows.map(({ inquiry }) => inquiry.id);
-      const [offerRows, deliveryRows] = ids.length === 0 ? [[], []] : await Promise.all([
+      const [offerRows, deliveryRows, paymentRows] = ids.length === 0 ? [[], [], []] : await Promise.all([
         db.select().from(offerVersions).where(and(eq(offerVersions.hotelId, hotel.id), inArray(offerVersions.inquiryId, ids))),
         db.select().from(deliveries).where(and(eq(deliveries.hotelId, hotel.id), inArray(deliveries.inquiryId, ids))),
+        db.select().from(depositPayments).where(inArray(depositPayments.inquiryId, ids)),
       ]);
       return { hotel: mapHotel(hotel), inquiries: pageRows.map(({ inquiry }) => mapInquiry(inquiry)),
-        offers: offerRows.map(mapOffer), deliveries: deliveryRows.map(mapDelivery), counts, hasRequests,
+        offers: offerRows.map(mapOffer), deliveries: deliveryRows.map(mapDelivery), depositPayments: paymentRows, counts, hasRequests,
         pagination: { page, limit: query.limit, total: filteredTotal },
         nextProcessingDeadlineAt: nextProcessingDeadlineAt ? new Date(nextProcessingDeadlineAt) : null,
         evaluatedAt: new Date(evaluatedAt) };
@@ -895,17 +1071,19 @@ class PostgresAutomationRepository implements AutomationRepository {
       .orderBy(desc(inquiries.createdAt))
       .limit(1_000);
     const foundIds = inquiryRows.map(({ id }) => id);
-    const [offerRows, deliveryRows] = foundIds.length === 0
-      ? [[], []]
+    const [offerRows, deliveryRows, paymentRows] = foundIds.length === 0
+      ? [[], [], []]
       : await Promise.all([
           this.db.select().from(offerVersions).where(and(eq(offerVersions.hotelId, membership.hotel.id), inArray(offerVersions.inquiryId, foundIds))),
           this.db.select().from(deliveries).where(and(eq(deliveries.hotelId, membership.hotel.id), inArray(deliveries.inquiryId, foundIds))),
+          this.db.select().from(depositPayments).where(inArray(depositPayments.inquiryId, foundIds)),
         ]);
     return {
       hotel: mapHotel(membership.hotel),
       inquiries: inquiryRows.map(mapInquiry),
       offers: offerRows.map(mapOffer),
       deliveries: deliveryRows.map(mapDelivery),
+      depositPayments: paymentRows,
     };
   }
 }
@@ -931,15 +1109,16 @@ class PostgresInventoryRepository implements InventoryRepository {
     return rows.map(mapRoom);
   }
 
-  async findRoomForUser(userId: string, roomId: string): Promise<RoomProfile | null> {
+  async findRoomForUser(userId: string, roomId: string, includeArchived = false): Promise<RoomProfile | null> {
     const hotelId = await this.findActiveHotelId(userId);
     if (!hotelId) return null;
     const [row] = await this.db
       .select()
       .from(rooms)
-      .where(and(eq(rooms.id, roomId), eq(rooms.hotelId, hotelId), isNull(rooms.deletedAt)))
+      .where(and(eq(rooms.id, roomId), eq(rooms.hotelId, hotelId), includeArchived ? undefined : isNull(rooms.deletedAt)))
       .limit(1);
-    return row ? mapRoom(row) : null;
+    if (!row) return null;
+    return { ...mapRoom(row), ...(row.deletedAt ? { archived: true } : {}) };
   }
 
   async updateRoomForUser(userId: string, roomId: string, input: RoomUpdate): Promise<RoomProfile | null> {
@@ -1553,15 +1732,35 @@ class PostgresDeliveryWorkerRepository implements DeliveryWorkerRepository {
 
   async claimNextDelivery(now: Date): Promise<ClaimedDelivery | null> {
     return this.db.transaction(async (transaction) => {
+      const proposal = alias(deliveries, "proposal_delivery");
+      // Check all proposal channels for the same inquiry before claiming its fallback email.
+      // A sent or possibly sent proposal takes precedence over one still awaiting a result.
+      const proposalOutcome = transaction.select({ state: proposal.state })
+        .from(proposal)
+        .where(and(
+          eq(deliveries.kind, INQUIRY_CONFIRMATION_KIND),
+          eq(proposal.inquiryId, deliveries.inquiryId),
+          eq(proposal.hotelId, deliveries.hotelId),
+          eq(proposal.kind, "offer"),
+          inArray(proposal.channel, ["email", "whatsapp"]),
+          inArray(proposal.state, [...PENDING_PROPOSAL_DELIVERY_STATES, ...CONFIRMATION_SUPPRESSED_BY_PROPOSAL_STATES]),
+        ))
+        .orderBy(desc(inArray(proposal.state, CONFIRMATION_SUPPRESSED_BY_PROPOSAL_STATES)))
+        .limit(1)
+        .as("proposal_outcome");
       const [candidate] = await transaction
-        .select()
+        .select({ id: deliveries.id, proposalState: proposalOutcome.state })
         .from(deliveries)
+        .leftJoinLateral(proposalOutcome, sql`true`)
         .where(
           and(
             eq(deliveries.state, "scheduled"),
             lte(deliveries.nextAttemptAt, now),
             or(
-              and(eq(deliveries.kind, INQUIRY_CONFIRMATION_KIND), eq(deliveries.channel, "email")),
+              and(eq(deliveries.kind, INQUIRY_CONFIRMATION_KIND), eq(deliveries.channel, "email"),
+                or(isNull(proposalOutcome.state), inArray(proposalOutcome.state, CONFIRMATION_SUPPRESSED_BY_PROPOSAL_STATES))),
+              and(eq(deliveries.kind, PAYMENT_LINK_KIND), inArray(deliveries.channel, ["email", "whatsapp"])),
+              and(inArray(deliveries.kind, [HOTEL_PAYMENT_NOTICE_KIND, BANK_TRANSFER_CONFIRMATION_KIND]), eq(deliveries.channel, "email")),
               and(
                 eq(deliveries.kind, "offer"),
                 inArray(deliveries.channel, ["email", "whatsapp"]),
@@ -1576,9 +1775,9 @@ class PostgresDeliveryWorkerRepository implements DeliveryWorkerRepository {
             ),
           ),
         )
-        .orderBy(asc(deliveries.nextAttemptAt), asc(deliveries.createdAt), desc(eq(deliveries.kind, INQUIRY_CONFIRMATION_KIND)))
+        .orderBy(asc(deliveries.nextAttemptAt), asc(deliveries.createdAt))
         .limit(1)
-        .for("update", { skipLocked: true });
+        .for("update", { of: deliveries, skipLocked: true });
       if (!candidate) return null;
 
       const [claimed] = await transaction
@@ -1592,13 +1791,19 @@ class PostgresDeliveryWorkerRepository implements DeliveryWorkerRepository {
       const [offer, inquiry, hotel, settings, connectionRows] = await Promise.all([
         claimed.offerVersionId
           ? transaction
-              .select()
+              .select({ original: offerVersions, current: currentProposalOffer })
               .from(offerVersions)
+              .innerJoin(inquiries, eq(inquiries.id, offerVersions.inquiryId))
+              .leftJoin(currentProposalOffer, and(
+                eq(currentProposalOffer.id, inquiries.currentOfferId),
+                eq(currentProposalOffer.inquiryId, inquiries.id),
+                eq(currentProposalOffer.deliveryVersionId, offerVersions.id),
+              ))
               .where(eq(offerVersions.id, claimed.offerVersionId))
               .limit(1)
-              .then((rows) => rows[0] ?? null)
+              .then(([row]) => row ? row.current ?? row.original : null)
           : Promise.resolve(null),
-        confirmation && claimed.inquiryId
+        claimed.kind !== "offer" && claimed.inquiryId
           ? transaction
               .select()
               .from(inquiries)
@@ -1633,6 +1838,7 @@ class PostgresDeliveryWorkerRepository implements DeliveryWorkerRepository {
 
       return {
         delivery: mapDelivery(claimed),
+        suppressConfirmation: candidate.proposalState !== null && CONFIRMATION_SUPPRESSED_BY_PROPOSAL_STATES.includes(candidate.proposalState),
         offer: offer ? mapOffer(offer) : null,
         inquiry: inquiry ? mapInquiry(inquiry) : null,
         hotel: hotel ? mapHotel(hotel) : null,
@@ -1646,7 +1852,7 @@ class PostgresDeliveryWorkerRepository implements DeliveryWorkerRepository {
 
   async settleClaimedDelivery(input: {
     deliveryId: string;
-    state: "scheduled" | "provider_accepted" | "failed" | "unknown";
+    state: "scheduled" | "provider_accepted" | "failed" | "unknown" | "cancelled";
     attemptCount: number;
     nextAttemptAt: Date;
     providerMessageId: string | null;
@@ -1655,21 +1861,37 @@ class PostgresDeliveryWorkerRepository implements DeliveryWorkerRepository {
     processedAt: Date | null;
     now: Date;
   }): Promise<boolean> {
-    const rows = await this.db
-      .update(deliveries)
-      .set({
-        state: input.state,
-        attemptCount: input.attemptCount,
-        nextAttemptAt: input.nextAttemptAt,
-        providerMessageId: input.providerMessageId,
-        lastErrorCode: input.lastErrorCode,
-        lastErrorMessage: input.lastErrorMessage,
-        processedAt: input.processedAt,
-        updatedAt: input.now,
-      })
-      .where(and(eq(deliveries.id, input.deliveryId), eq(deliveries.state, "processing")))
-      .returning({ id: deliveries.id });
-    return rows.length === 1;
+    return this.db.transaction(async (transaction) => {
+      const [delivery] = await transaction.select({ kind: deliveries.kind, inquiryId: deliveries.inquiryId })
+        .from(deliveries).where(eq(deliveries.id, input.deliveryId));
+      const linkInquiryId = delivery?.kind === PAYMENT_LINK_KIND ? delivery.inquiryId : null;
+      const [inquiry] = linkInquiryId
+        ? await transaction.select({ closedAt: inquiries.closedAt }).from(inquiries).where(eq(inquiries.id, linkInquiryId)).for("update")
+        : [];
+      const state = inquiry?.closedAt && input.state === "scheduled" ? "cancelled" : input.state;
+      const rows = await transaction.update(deliveries)
+        .set({
+          state,
+          attemptCount: input.attemptCount,
+          nextAttemptAt: input.nextAttemptAt,
+          providerMessageId: input.providerMessageId,
+          lastErrorCode: input.lastErrorCode,
+          lastErrorMessage: input.lastErrorMessage,
+          processedAt: input.processedAt,
+          updatedAt: input.now,
+        })
+        .where(and(eq(deliveries.id, input.deliveryId), eq(deliveries.state, "processing")))
+        .returning({ id: deliveries.id });
+      if (rows.length === 0) return false;
+      if (linkInquiryId && input.state === "provider_accepted") {
+        await transaction.update(inquiries).set({ closedAt: input.now, updatedAt: input.now }).where(and(
+          eq(inquiries.id, linkInquiryId), isNull(inquiries.closedAt),
+          sql`not exists (select 1 from deliveries where inquiry_id = ${linkInquiryId}
+            and kind = ${PAYMENT_LINK_KIND} and state not in ('provider_accepted', 'delivered'))`,
+        ));
+      }
+      return true;
+    });
   }
 }
 

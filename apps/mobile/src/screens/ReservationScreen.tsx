@@ -3,7 +3,7 @@ import { monitoredAction } from "../monitoring/actions";
 import { Alert, confirmAction } from "../monitoring/dialogs";
 import { scopedApiClient } from "../api/client";
 import { t, translateLabel } from "../i18n";
-import { hasAcceptedOffer, requestLabel } from "../requests/status";
+import { hasAcceptedOffer } from "../requests/status";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Pressable } from "@/monitoring/Pressable";
@@ -13,7 +13,7 @@ import { apiClient } from "@/api/client";
 import type { HotelProfile, HotelRequest } from "@/api/types";
 import { RequestCard } from "@/components/RequestCard";
 import { actionStyles } from "@/components/actionStyles";
-import { PaymentLinkSentAction } from "@/components/PaymentLinkSentAction";
+import { PaymentLinkActions, paymentLinkQueued } from "@/components/PaymentLinkActions";
 import { Button, EmptyState, InlineState, uiStyles } from "@/components/ui";
 import { ReservationOffers } from "../requests/ReservationOffers";
 import { ManualRequestModal } from "../requests/ManualRequestModal";
@@ -40,16 +40,30 @@ export function ReservationScreen({ id, hotel, demo, onBack, onOpenClient, onOpe
     const timer = setTimeout(() => setReload((value) => value + 1), Math.max(250, deadline - Date.now() + 50));
     return () => clearTimeout(timer);
   }, [request?.id, request?.status, request?.processingDeadlineAt]);
-  const markSent = monitoredAction("action.ReservationScreen.markSent", "ReservationScreen.markSent", async (signalScope) => {
+  const paymentLinkIsQueued = paymentLinkQueued(request);
+  useEffect(() => {
+    if (!paymentLinkIsQueued || demo) return;
+    let active = true;
+    const timer = setInterval(() => {
+      void apiClient.getRequest(id).then((value) => { if (active) setRequest(value); }).catch(() => undefined);
+    }, 10_000);
+    return () => { active = false; clearInterval(timer); };
+  }, [id, demo, paymentLinkIsQueued]);
+  const [paymentMessage, setPaymentMessage] = useState<string | null>(null);
+  const updatePaymentLink = monitoredAction("action.ReservationScreen.updatePaymentLink", "ReservationScreen.updatePaymentLink", async (signalScope, send: boolean) => {
     const apiClient = scopedApiClient(signalScope);
     if (!request) return;
-    setSaving(true); setError(null);
+    setSaving(true); setError(null); setPaymentMessage(null);
     try {
-      await apiClient.markPaymentLinkSent(id, { demo });
-      const { nextAction: _next, ...rest } = request;
-      const completed: HotelRequest = { ...rest, status: "completed", statusLabel: requestLabel("completed"), paymentLinkSentAt: new Date().toISOString() };
-      setRequest(completed); onChanged();
-    } catch { signalScope.fail(undefined); setError("Could not mark the payment link as sent. Try again."); }
+      if (send) await apiClient.sendPaymentLink(id, { demo });
+      else await apiClient.markPaymentLinkSent(id, { demo });
+      setRequest(await apiClient.getRequest(id, { demo }));
+      if (send && demo) setPaymentMessage(t("Payment link simulated. No messages were sent."));
+      onChanged();
+    } catch (error) {
+      signalScope.fail(error);
+      setError(error instanceof Error ? error.message : t("Could not update the payment link. Try again."));
+    }
     finally { setSaving(false); }
   });
   const finaliseBooking = monitoredAction("action.ReservationScreen.finaliseBooking", "ReservationScreen.finaliseBooking", async (signalScope) => {
@@ -77,9 +91,10 @@ export function ReservationScreen({ id, hotel, demo, onBack, onOpenClient, onOpe
     <View style={styles.heading}><Pressable signalAction="ui.ReservationScreen.onBack.press" signalPlacement="ReservationScreen.onBack" accessibilityRole="button" accessibilityLabel={t("Back")} onPress={onBack} style={styles.back}><ArrowLeft size={theme.controls.actionIconSize} color={theme.colors.text} /></Pressable><Text selectable accessibilityRole="header" style={styles.title}>{t("Request")}{request ? ` #${request.reservationNumber}` : ""}</Text>{request ? <View style={styles.actions}><Button signalAction="ui.ReservationScreen.setCreateOfferSignal.press" signalPlacement="ReservationScreen.setCreateOfferSignal" variant="create" icon={Plus} disabled={loading || saving || hasAcceptedOffer(request)} onPress={() => setCreateOfferSignal((value) => value + 1)}>{request.offers?.length ? t("Edit offers") : t("Create offer")}</Button><Button signalAction="ui.ReservationScreen.setDuplicating.press" signalPlacement="ReservationScreen.setDuplicating" variant="tertiary" icon={CopyPlus} disabled={loading || saving} onPress={() => setDuplicating(true)}>{t("Duplicate")}</Button></View> : null}</View>
     {loading && !request ? <ActivityIndicator color={theme.colors.action} /> : null}
     {error ? <InlineState tone="danger">{translateLabel(error)}</InlineState> : null}
+    {paymentMessage ? <InlineState tone="success">{paymentMessage}</InlineState> : null}
     {!loading && !request ? <><EmptyState title={t("Request unavailable")} description={t("Try again or go back to the request list.")} /><Button signalAction="ui.ReservationScreen.setReload.press" signalPlacement="ReservationScreen.setReload" onPress={() => setReload((value) => value + 1)}>{t("Try again")}</Button></> : null}
     {request ? <RequestCard request={request} hotel={hotel} demo={demo} onOpenClient={onOpenClient} variant="page" onManualSent={(updated) => { setRequest(updated); onChanged(); }}>
-      {request.status === "payment" ? <PaymentLinkSentAction busy={saving || loading} onPress={() => void markSent()} /> : null}
+      {request.status === "payment" ? <PaymentLinkActions request={request} busy={saving || loading} onMarkSent={() => void updatePaymentLink(false)} onSend={() => void updatePaymentLink(true)} /> : null}
       {hasAcceptedOffer(request) && request.status !== "booked" ? <Button signalAction="ui.ReservationScreen.confirmBooking.press" signalPlacement="ReservationScreen.confirmBooking" variant="secondary" icon={Check} disabled={loading || saving} onPress={confirmBooking}>{t("Finalise booking")}</Button> : null}
     </RequestCard> : null}
     {request ? <ReservationOffers request={request} demo={demo} createSignal={createOfferSignal} onSent={(updated) => { setRequest(updated); onChanged(); }} /> : null}

@@ -48,7 +48,7 @@ export class SmtpNotificationMailer implements PlatformNotificationMailer {
     this.configured = Boolean(config.host && config.username && config.password && config.fromEmail);
   }
 
-  async send(input: { to: string; subject: string; text: string }): Promise<void> {
+  async send(input: Parameters<PlatformNotificationMailer["send"]>[0]): Promise<void> {
     if (!this.configured) return;
     const port = this.config.port ?? 587;
     const transport = nodemailer.createTransport({
@@ -66,6 +66,7 @@ export class SmtpNotificationMailer implements PlatformNotificationMailer {
       to: input.to,
       subject: input.subject,
       text: input.text,
+      ...(input.html ? { html: input.html } : {}),
     });
   }
 }

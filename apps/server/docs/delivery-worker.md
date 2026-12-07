@@ -2,7 +2,7 @@
 
 The worker claims due, scheduled offer deliveries and guest confirmation emails in PostgreSQL with `FOR UPDATE SKIP LOCKED`. It changes each claimed row to `processing` before contacting the provider.
 
-A new enquiry with a guest email address queues one confirmation in the same transaction. The confirmation uses the requested stay and the hotel’s current profile, including its logo URL and contact details.
+A new enquiry with a guest email address queues one fallback acknowledgment in the same transaction. The worker cancels it if a proposal was sent on email or WhatsApp or if a provider outcome is unknown. The acknowledgment waits for pending proposal deliveries and goes out if proposal delivery was skipped, failed or cancelled. It uses the requested stay and the hotel’s current profile, including its logo and contact details.
 
 ## Outcomes
 
@@ -32,3 +32,13 @@ Microsoft stored credentials use camelCase; parsing also accepts the existing sn
 Run repository integration tests against a dedicated disposable PostgreSQL database with `MAIL_TEST_DATABASE_URL` and `npm test --workspace @hotel/server -- --run test/mail-repository.integration.test.ts`. Tests apply migrations and create/delete only their synthetic hotels/users. Two tests terminate the dedicated mail-lock backend to simulate connection loss, so **never use a shared or production database**. The suite covers distinct sessions, account isolation, simultaneous activation/refresh, connection loss, stale snapshots/callbacks, and pool saturation. The database test role must be allowed to terminate its own test sessions.
 
 Remaining boundary: OAuth `senderEmail` still comes from the entered address rather than verified provider identity. This change does not prove real mailbox identity, OAuth consent, provider publication, or live deliverability. A connection-test email or guest send already handed to an external provider cannot be recalled by disconnecting.
+
+## Deposit payment links
+
+Staff can queue a link once the guest accepts an offer with a positive deposit. Each usable guest contact gets a delivery job with the same private URL and quoted deposit. The task closes once both available providers accept their messages or a PayPal deposit is confirmed. A definite failure can be retried from the request. An ambiguous delivery uses the worker’s existing reconciliation behavior.
+
+Bank transfer and Nexi selections record the requested method and queue a hotel email. The email goes to the hotel profile address or the staff account that queued the link. Registered organization devices also receive a push notification. The first bank transfer selection also queues a confirmation email for the guest with the accepted offer and payment methods links.
+
+Set the server-only `PAYPAL_CONNECTIONS` JSON map to enable PayPal for a hotel. Use the Ospio hotel ID as the key. Each entry has `environment` (`sandbox` or `live`), `clientId`, `clientSecret`, `merchantId` and `webhookId` from the hotel’s PayPal REST app. Register `<PUBLIC_BASE_URL>/v1/public/paypal/<hotelId>/webhook` in that same app for `CHECKOUT.ORDER.APPROVED` and `PAYMENT.CAPTURE.COMPLETED`. The service verifies the webhook and checks the order, recipient, amount and currency before recording the deposit. Booking finalisation remains a separate staff action.
+
+Optional payment copy lives under `translations.<language>.paymentLink` in message settings. It accepts `emailSubjectTemplate`, `emailBodyTemplate` and `whatsappBodyTemplate`. The supported variables are `guest_name`, `hotel_name`, `reservation_number`, `deposit` and `payment_url`.

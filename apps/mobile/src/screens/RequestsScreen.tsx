@@ -6,7 +6,7 @@ import { requestStatusDescriptions, requestStatusLabels } from "../requests/stat
 import { DASHBOARD_PAGE_SIZE, type DashboardQuery } from "@hotel/contracts";
 import { RequestCard } from "@/components/RequestCard";
 import { actionStyles } from "@/components/actionStyles";
-import { PaymentLinkSentAction } from "@/components/PaymentLinkSentAction";
+import { PaymentLinkActions, paymentLinkQueued } from "@/components/PaymentLinkActions";
 import { Tooltip } from "@/components/Tooltip";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, FlatList, StyleSheet, Text, View } from "react-native";
@@ -139,15 +139,25 @@ export function RequestsScreen({ profile, demo, reloadVersion, onOpenProfile, on
   const actionableCount = (dashboard?.newCount ?? 0) + (dashboard?.paymentPendingCount ?? 0) + (dashboard?.attentionCount ?? 0);
   const visibleRequests = listLoading || error ? [] : dashboard?.requests ?? [];
 
-  const markPaymentLinkSent = monitoredAction("action.RequestsScreen.markPaymentLinkSent", "RequestsScreen.markPaymentLinkSent", async (signalScope, request: HotelRequest) => {
+  useEffect(() => {
+    if (!dashboard?.requests.some(paymentLinkQueued)) return;
+    const timer = setInterval(() => { void latestLoad.current(true); }, 10_000);
+    return () => clearInterval(timer);
+  }, [dashboard?.requests]);
+
+  const updatePaymentLink = monitoredAction("action.RequestsScreen.updatePaymentLink", "RequestsScreen.updatePaymentLink", async (signalScope, request: HotelRequest, send: boolean) => {
     const apiClient = scopedApiClient(signalScope);
     setBusyRequestId(request.id);
     setActionError(null);
+    setCreatedMessage(null);
     try {
-      await apiClient.markPaymentLinkSent(request.id, { demo });
+      if (send) await apiClient.sendPaymentLink(request.id, { demo });
+      else await apiClient.markPaymentLinkSent(request.id, { demo });
+      if (send && demo) setCreatedMessage(t("Payment link simulated. No messages were sent."));
       await latestLoad.current(true);
-    } catch { signalScope.fail(undefined);
-      setActionError("Could not mark the payment link as sent. Try again.");
+    } catch (error) {
+      signalScope.fail(error);
+      setActionError(error instanceof Error ? error.message : t("Could not update the payment link. Try again."));
     } finally {
       setBusyRequestId(null);
     }
@@ -198,7 +208,7 @@ export function RequestsScreen({ profile, demo, reloadVersion, onOpenProfile, on
     data={visibleRequests}
     keyExtractor={(item) => item.id}
     renderItem={({ item }) => <RequestCard request={item} hotel={profile} demo={demo} onOpen={() => onOpenRequest(item.id)} onOpenClient={onOpenClient} onManualSent={() => { void latestLoad.current(true); }}>
-      {viewMode === "actions" && item.status === "payment" ? <PaymentLinkSentAction busy={busyRequestId === item.id} onPress={() => void markPaymentLinkSent(item)} /> : null}
+      {viewMode === "actions" && item.status === "payment" ? <PaymentLinkActions request={item} busy={busyRequestId !== null} onMarkSent={() => void updatePaymentLink(item, false)} onSend={() => void updatePaymentLink(item, true)} /> : null}
     </RequestCard>}
     ItemSeparatorComponent={() => <View style={{ height: theme.spacing[3] }} />}
     ListHeaderComponent={<>

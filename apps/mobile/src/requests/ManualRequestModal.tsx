@@ -16,6 +16,7 @@ import type { ClientProfile, HotelRequest, ManualInquiryResult } from "../api/ty
 import { ExistingClientPicker } from "../clients/ExistingClientPicker";
 import { demoLinkRequestClient } from "../clients/demo";
 import { actionStyles } from "../components/actionStyles";
+import { RoomLink, useRoomNavigation } from "../components/RoomLink";
 import { EnquiryFields, enquiryInput, newEnquiryDraft } from "./EnquiryFields";
 import { Button, Field, InlineState } from "../components/ui";
 import { duplicateRequestDraft } from "./duplicate-request";
@@ -27,6 +28,7 @@ export function ManualRequestModal({ demo, initialRequest, onClose, onCreated }:
   onClose: () => void;
   onCreated: (result: ManualInquiryResult) => void;
 }) {
+  const { roomOpen } = useRoomNavigation();
   const [initial] = useState(() => initialRequest ? duplicateRequestDraft(initialRequest) : null);
   const [draft, setDraft] = useState(() => newEnquiryDraft(initial));
   const [receivedVia, setReceivedVia] = useState<ManualRequestSource>(initial?.receivedVia ?? "phone");
@@ -101,7 +103,7 @@ export function ManualRequestModal({ demo, initialRequest, onClose, onCreated }:
     }
   });
 
-  return <Modal visible transparent animationType="fade" onRequestClose={close}>
+  return <Modal visible={!roomOpen} transparent animationType="fade" onRequestClose={close}>
     <View style={styles.backdrop}><SafeAreaView style={styles.sheet}>
       <KeyboardAvoidingView style={styles.keyboard} behavior={Platform.OS === "ios" ? "padding" : undefined}>
         <View style={styles.header}>
@@ -119,7 +121,7 @@ export function ManualRequestModal({ demo, initialRequest, onClose, onCreated }:
             {offers.length ? <View style={styles.fields}>
               <Text accessibilityRole="header" style={styles.sectionTitle}>{t("Copied offers")}</Text>
               {offers.map((offer, index) => <View key={index} style={styles.delivery}>
-                <View style={styles.deliveryHeading}><Text style={[styles.label, styles.column]}>{initialRequest?.offers?.find(({ roomId }) => roomId === offer.roomId)?.roomName ?? t("Room")}</Text><Pressable signalAction="ui.ManualRequestModal.setOffers.press" signalPlacement="ManualRequestModal.setOffers" accessibilityRole="button" accessibilityLabel={t("Remove offer")} disabled={saving} onPress={() => setOffers((current) => current.filter((_, i) => i !== index))} style={actionStyles.iconButton}><Trash2 size={18} color={theme.colors.danger} /></Pressable></View>
+                <View style={styles.deliveryHeading}><RoomLink roomId={offer.roomId} name={initialRequest?.offers?.find(({ roomId }) => roomId === offer.roomId)?.roomName ?? t("Room")} style={styles.label} /><Pressable signalAction="ui.ManualRequestModal.setOffers.press" signalPlacement="ManualRequestModal.setOffers" accessibilityRole="button" accessibilityLabel={t("Remove offer")} disabled={saving} onPress={() => setOffers((current) => current.filter((_, i) => i !== index))} style={actionStyles.iconButton}><Trash2 size={18} color={theme.colors.danger} /></Pressable></View>
                 <Field label={t("Name")} value={offer.planName ?? t("Stay offer")} onChangeText={(planName) => setOffers((current) => current.map((item, i) => i === index ? { ...item, planName } : item))} error={errors[`offers.${index}.planName`]} maxLength={160} editable={!saving} />
                 <Field label={t("Guest note")} value={offer.note} onChangeText={(note) => setOffers((current) => current.map((item, i) => i === index ? { ...item, note } : item))} error={errors[`offers.${index}.note`]} multiline maxLength={2_000} editable={!saving} />
                 {errors[`offers.${index}.roomId`] ? <Text accessibilityRole="alert" style={styles.error}>{errors[`offers.${index}.roomId`]}</Text> : null}

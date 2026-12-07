@@ -74,7 +74,7 @@ export function OfferSettingsScreen({ demo, currency, onBack }: { demo: boolean;
           keyboardType="number-pad"
         />
         <Field label={t("Default deposit (%)")} value={deposit} onChangeText={(value) => { setDeposit(value); setSaved(false); }} keyboardType="decimal-pad" />
-        <Field label={t("Default cancellation policy")} tooltip={t("Enter your hotel’s standard cancellation terms in the text area below. They are copied into new offers and shown to guests. You can change them for each offer; sent offers keep their original terms.")} value={policy} onChangeText={(value) => { setPolicy(value); setSaved(false); }} multiline numberOfLines={4} maxLength={4000} />
+        <Field label={t("Cancellation policy")} tooltip={t("New offers show this policy to guests. Sent offers keep their original terms.")} value={policy} onChangeText={(value) => { setPolicy(value); setSaved(false); }} multiline numberOfLines={4} maxLength={4000} />
       </View>
       <Text accessibilityRole="header" style={styles.subTitle}>{t("Extras ·")}{" "}{extras.length}/50</Text>
       {extras.map((extra, index) => <View key={extra.id} style={styles.card}>

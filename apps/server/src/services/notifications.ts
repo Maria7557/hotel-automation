@@ -1,9 +1,11 @@
 import { resolveLanguage, translate, type Language } from "@hotel/i18n";
-import type { NotificationRepository } from "../repositories/types.js";
+import { escapeHtml, renderHotelEmailFooter } from "@hotel/templates";
+import type { HotelRepository, ManualPaymentMethod, NotificationRepository } from "../repositories/types.js";
 import type { MealPlan } from "@hotel/contracts";
 
 export type NotificationEvent =
   | { type: "inquiry"; hotelId: string; inquiryId: string; guestName: string; checkIn: string; checkOut: string; mealPlan: string | null; attentionReason: string | null }
+  | { type: "payment_method"; hotelId: string; inquiryId: string; guestName: string; mealPlan: MealPlan | null; method: ManualPaymentMethod }
   | { type: "payment"; hotelId: string; inquiryId: string; guestName: string; mealPlan: MealPlan }
   | { type: "error"; hotelId: string; inquiryId: string; guestName: string; message: string };
 
@@ -20,7 +22,7 @@ export interface PushNotificationProvider {
 
 export interface PlatformNotificationMailer {
   readonly configured: boolean;
-  send(input: { to: string; subject: string; text: string }): Promise<void>;
+  send(input: { to: string; subject: string; text: string; html?: string }): Promise<void>;
 }
 
 export class NotificationService {
@@ -28,6 +30,7 @@ export class NotificationService {
     private readonly repository: NotificationRepository,
     private readonly pushProvider: PushNotificationProvider,
     private readonly mailer: PlatformNotificationMailer,
+    private readonly hotels: Pick<HotelRepository, "findById">,
   ) {}
 
   async settings(userId: string) {
@@ -63,6 +66,7 @@ export class NotificationService {
     const targets = await this.repository.listTargetsForHotel(event.hotelId);
     const messages: PushMessage[] = [];
     const emailTasks: Promise<void>[] = [];
+    let hotelForEmail: ReturnType<HotelRepository["findById"]> | undefined;
 
     for (const target of targets) {
       const language = resolveLanguage(target.user.uiLanguage);
@@ -87,10 +91,14 @@ export class NotificationService {
         && target.preferences.emailAddress
         && this.mailer.configured
       ) {
-        emailTasks.push(this.mailer.send({
-          to: target.preferences.emailAddress,
-          subject: `${event.mealPlan ?? translate(language, "Board needed")} · ${translate(language, "New request: {{v0}}", { v0: event.guestName })}`,
-          text: `${event.mealPlan ?? translate(language, "Board needed")} · ${event.guestName}\n${event.checkIn} — ${event.checkOut}${event.attentionReason ? `\n${translate(language, "Needs attention: {{v0}}", { v0: event.attentionReason })}` : ""}`,
+        const to = target.preferences.emailAddress;
+        hotelForEmail ??= this.hotels.findById(event.hotelId);
+        emailTasks.push(hotelForEmail.then(async (hotel) => {
+          if (!hotel) return;
+          const subject = `${event.mealPlan ?? translate(language, "Board needed")} · ${translate(language, "New request: {{v0}}", { v0: event.guestName })}`;
+          const message = `${event.mealPlan ?? translate(language, "Board needed")} · ${event.guestName}\n${event.checkIn} — ${event.checkOut}${event.attentionReason ? `\n${translate(language, "Needs attention: {{v0}}", { v0: event.attentionReason })}` : ""}`;
+          const footer = renderHotelEmailFooter(hotel, language);
+          await this.mailer.send({ to, subject, text: `${message}\n\n${footer.text}`, html: `<p>${escapeHtml(message).replace(/\r\n?|\n/g, "<br>")}</p>${footer.html}` });
         }));
       }
     }
@@ -106,6 +114,10 @@ export class NotificationService {
 }
 
 function notificationContent(event: NotificationEvent, language: Language): { title: string; body: string } {
+  if (event.type === "payment_method") {
+    const title = translate(language, event.method === "bank" ? "Bank transfer requested" : "Nexi payment requested");
+    return { title, body: translate(language, "Send payment instructions to {{v0}}.", { v0: event.guestName }) };
+  }
   if (event.type === "payment") {
     return { title: `${event.mealPlan} · ${translate(language, "Guest accepted")}`, body: translate(language, "{{v0}} is waiting for confirmation and payment.", { v0: event.guestName }) };
   }
