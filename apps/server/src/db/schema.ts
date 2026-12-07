@@ -15,7 +15,8 @@ import {
   varchar,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import type { MessageTemplates, OfferSettingsUpdate, TemplateLanguage } from "@hotel/contracts";
+import type { MessageTemplates, TemplateLanguage } from "@hotel/contracts";
+import type { StoredOfferSettings } from "../repositories/types.js";
 
 const timestamps = {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -126,7 +127,7 @@ export const hotelMessageSettings = pgTable("hotel_message_settings", {
 
 export const hotelOfferSettings = pgTable("hotel_offer_settings", {
   hotelId: uuid("hotel_id").primaryKey().references(() => hotels.id, { onDelete: "cascade" }),
-  settings: jsonb("settings").$type<Partial<OfferSettingsUpdate>>().notNull(),
+  settings: jsonb("settings").$type<StoredOfferSettings>().notNull(),
   ...timestamps,
 });
 
@@ -315,6 +316,7 @@ export const depositPayments = pgTable(
     paypalOrderId: varchar("paypal_order_id", { length: 64 }).unique(),
     paypalApprovalUrl: text("paypal_approval_url"),
     paypalCaptureId: varchar("paypal_capture_id", { length: 64 }).unique(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
     paidAt: timestamp("paid_at", { withTimezone: true }),
     bankRequestedAt: timestamp("bank_requested_at", { withTimezone: true }),
     nexiRequestedAt: timestamp("nexi_requested_at", { withTimezone: true }),

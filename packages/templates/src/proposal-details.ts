@@ -70,11 +70,11 @@ const chipStyle = "display:inline-block;margin:4px 6px 0 0;padding:4px 8px;borde
 const priceTableStyle = "width:100%;border-collapse:collapse;font-size:14px;line-height:20px";
 const detailStyle = "margin:0 0 8px;color:#4a4a4a;font-size:14px;line-height:21px";
 
-export function offerSections(option: Option, locale?: string, heading: "h3" | "h4" = "h4"): string {
+export function offerSections(option: Option | undefined, locale?: string, heading: "h3" | "h4" = "h4"): string {
   const copy = copyFor(locale);
-  const pricing = offerPricing(option, locale);
-  const descriptions = roomDescriptions(option);
-  const facts = roomDetails(option, locale);
+  const pricing = option ? offerPricing(option, locale) : { accommodation: [], extras: [], adjustments: [], total: "", payments: [] };
+  const descriptions = option ? roomDescriptions(option) : [];
+  const facts = option ? roomDetails(option, locale) : "";
   const row = ({ label, amount, calculation, description }: { label: string; amount: string; calculation?: string | undefined; description?: string }, total = false) => {
     const border = total ? "border-top:1px solid #ccd9ec;background:#edf3fc;" : "border-bottom:1px solid #edf0f4;";
     const subline = (value: string) => `<small style="display:block;color:#4a4a4a;font-size:13px;font-weight:400">${escapeHtml(value)}</small>`;
@@ -86,7 +86,7 @@ export function offerSections(option: Option, locale?: string, heading: "h3" | "
     ...pricing.adjustments,
   ];
   return `<div class="offer-sections">
-    ${option.note?.trim() ? `<p class="offer-note detail-copy" style="${detailStyle};white-space:pre-line">${escapeHtml(option.note).replace(/\r\n?|\n/g, "<br>")}</p>` : ""}
+    ${option?.note?.trim() ? `<p class="offer-note detail-copy" style="${detailStyle};white-space:pre-line">${escapeHtml(option.note).replace(/\r\n?|\n/g, "<br>")}</p>` : ""}
     ${descriptions.length || facts ? `<section class="offer-section room-details" style="${sectionStyle}">
       ${detailHeading(heading, "🛏︎", roomDetailsLabels[guestEmailLanguageFor(locale)])}
       ${descriptions.map((description) => `<p class="detail-copy" style="${detailStyle}">${escapeHtml(description).replace(/\r\n?|\n/g, "<br>")}</p>`).join("")}
@@ -100,7 +100,7 @@ export function offerSections(option: Option, locale?: string, heading: "h3" | "
         ${pricing.payments.length ? `<tbody class="payment-rows">${pricing.payments.map((payment) => row(payment)).join("")}</tbody>` : ""}
       </table>
     </section>
-    ${option.cancellationPolicy?.trim() ? `<section class="offer-section cancellation-section" style="${sectionStyle}">
+    ${option?.cancellationPolicy?.trim() ? `<section class="offer-section cancellation-section" style="${sectionStyle}">
       ${detailHeading(heading, "ⓘ", copy.cancellationPolicy)}
       <div style="padding:12px 14px 4px;background:#f3f5f7;border-radius:10px">
         ${option.cancellationPolicy.trim().split(/\r\n?|\n/).filter((line) => line.trim()).map((line) => `<p class="detail-copy" style="${detailStyle}">${escapeHtml(line)}</p>`).join("")}

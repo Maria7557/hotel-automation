@@ -1,5 +1,5 @@
 import { resolveLanguage, translate, type Language } from "@hotel/i18n";
-import { escapeHtml, renderHotelEmailFooter } from "@hotel/templates";
+import { renderNewRequestNotification } from "@hotel/templates";
 import type { HotelRepository, ManualPaymentMethod, NotificationRepository } from "../repositories/types.js";
 import type { MealPlan } from "@hotel/contracts";
 
@@ -95,10 +95,7 @@ export class NotificationService {
         hotelForEmail ??= this.hotels.findById(event.hotelId);
         emailTasks.push(hotelForEmail.then(async (hotel) => {
           if (!hotel) return;
-          const subject = `${event.mealPlan ?? translate(language, "Board needed")} · ${translate(language, "New request: {{v0}}", { v0: event.guestName })}`;
-          const message = `${event.mealPlan ?? translate(language, "Board needed")} · ${event.guestName}\n${event.checkIn} — ${event.checkOut}${event.attentionReason ? `\n${translate(language, "Needs attention: {{v0}}", { v0: event.attentionReason })}` : ""}`;
-          const footer = renderHotelEmailFooter(hotel, language);
-          await this.mailer.send({ to, subject, text: `${message}\n\n${footer.text}`, html: `<p>${escapeHtml(message).replace(/\r\n?|\n/g, "<br>")}</p>${footer.html}` });
+          await this.mailer.send({ to, ...renderNewRequestNotification(hotel, language, event) });
         }));
       }
     }

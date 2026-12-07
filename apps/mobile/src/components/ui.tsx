@@ -11,7 +11,7 @@ import { Tooltip } from "./Tooltip";
 type ButtonProps = {
   children: ReactNode;
   onPress: () => void;
-  variant?: "primary" | "secondary" | "tertiary" | "create";
+  variant?: "primary" | "secondary" | "tertiary" | "create" | "danger";
   disabled?: boolean;
   loading?: boolean;
   icon?: LucideIcon;
@@ -32,7 +32,7 @@ export function Button({
   signalAction = "ui.button.press",
 }: ButtonProps) {
   const blocked = disabled || loading;
-  const filled = variant === "primary" || variant === "create";
+  const filled = variant === "primary" || variant === "create" || variant === "danger";
   return (
     <Pressable signalPlacement={signalPlacement} signalAction={signalAction}
       accessibilityRole="button"
@@ -46,6 +46,7 @@ export function Button({
         variant === "secondary" && styles.buttonSecondary,
         variant === "tertiary" && styles.buttonTertiary,
         variant === "create" && styles.buttonCreate,
+        variant === "danger" && styles.buttonDanger,
         pressed && !blocked && (variant === "create" ? styles.createPressed : styles.buttonPressed),
         blocked && styles.buttonDisabled,
       ]}
@@ -200,6 +201,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: theme.spacing[5],
   },
   buttonPrimary: { backgroundColor: theme.colors.action },
+  buttonDanger: { backgroundColor: theme.colors.danger },
   buttonCreate: { ...actionStyles.control, backgroundColor: theme.colors.action },
   buttonCreateLabel: { ...actionStyles.label },
   createPressed: { opacity: 0.7 },

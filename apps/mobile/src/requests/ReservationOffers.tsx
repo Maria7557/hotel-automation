@@ -10,8 +10,8 @@ import { ActivityIndicator, KeyboardAvoidingView, Linking, Modal, Platform, Scro
 import * as Clipboard from "expo-clipboard";
 import { Pressable } from "@/monitoring/Pressable";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Ban, Check, ChevronDown, ChevronUp, Copy, Plus, RotateCcw, Trash2, X } from "lucide-react-native";
-import { DEFAULT_GUEST_LANGUAGE, MAX_RESERVATION_OFFERS, reservationOfferInputSchema, type OfferEditorData, type OfferQuote, type ReactivateReservationOfferInput, type ReservationOffer, type SendReservationOffersInput } from "@hotel/contracts";
+import { Ban, Check, ChevronDown, ChevronUp, Copy, Plus, RotateCcw, X } from "lucide-react-native";
+import { DEFAULT_GUEST_LANGUAGE, MAX_RESERVATION_OFFERS, reservationOfferInputSchema, type OfferEditorData, type OfferQuote, type ReactivateReservationOfferInput, type ReservationOffer, type ReservationProposal, type SendReservationOffersInput } from "@hotel/contracts";
 import { theme } from "@hotel/design";
 import { apiClient } from "../api/client";
 import type { HotelRequest, MealPlan } from "../api/types";
@@ -24,6 +24,7 @@ import { RoomGuestFields } from "./EnquiryFields";
 import { Button, Field, InlineState } from "../components/ui";
 import { actionStyles } from "../components/actionStyles";
 import { OfferDetails } from "./OfferDetails";
+import { DraftOfferActionDialog, OfferActionDialog, OfferDialog } from "./OfferActionDialog";
 import { extraChargeLabels, newOfferKey, offerMoney } from "./offer-format";
 import { hasDuplicateOfferChoices, nextOfferAlternative } from "./offer-alternatives";
 
@@ -32,36 +33,49 @@ type Draft = { key: string; roomId: string; planCode: string; planName: string; 
 type Preview = { input: string; quote: OfferQuote | null; error: string | null; busy: boolean };
 type AvailabilityConfirmation = { action: "deactivate"; offerId: string }
   | { action: "reactivate"; input: ReactivateReservationOfferInput; expiresAt: string; validityHours: number };
+type OfferConfirmation = AvailabilityConfirmation | { action: "actions" | "delete"; offerId: string };
+type OfferAction = "deactivate" | "delete" | "exit" | "send";
+const offerActionErrors = {
+  deactivate: "Could not deactivate the offer. Try again.",
+  delete: "Could not delete the offer. Try again.",
+  exit: "Could not reactivate the offer. Try again.",
+  send: "Could not reactivate the offer. Try again.",
+} as const;
 const offerStatusLabels = { available: "Active", expired: "Expired", accepted: "Accepted", revoked: "Deactivated" } as const;
 
 export function ReservationOffers({ request, demo, createSignal = 0, onChanged }: { request: HotelRequest; demo: boolean; createSignal?: number; onChanged: (request: HotelRequest) => void }) {
-  const [mode, setMode] = useState<"create" | "edit" | null>(null);
+  const [editor, setEditor] = useState<{ baseOfferId: string | null } | null>(null);
   const [now, setNow] = useState(Date.now());
   const [saved, setSaved] = useState<"save" | "send" | null>(null);
-  const [confirmation, setConfirmation] = useState<AvailabilityConfirmation | null>(null);
-  const [updatingAvailability, setUpdatingAvailability] = useState(false);
+  const [confirmation, setConfirmation] = useState<OfferConfirmation | null>(null);
+  const [updatingAvailability, setUpdatingAvailability] = useState<OfferAction | null>(null);
   const [availabilityError, setAvailabilityError] = useState<string | null>(null);
-  const [reactivatedUntil, setReactivatedUntil] = useState<string | null>(null);
+  const [reactivated, setReactivated] = useState<{ expiresAt: string; sentAgain: boolean } | null>(null);
   const availabilityPending = useRef(false);
   const offers = request.offers ?? [];
   const accepted = hasAcceptedOffer(request);
-  const links = request.proposalLinks;
-  const canDeactivate = !accepted && !!request.currentOfferId
-    && offers.some((offer) => offer.status === "available" && Date.parse(offer.expiresAt) > now);
-  const canReactivate = !accepted && !!request.offerReactivation && !!request.currentOfferId && !!request.offerExpiresAt;
-  const updateAvailability = monitoredAction("action.ReservationOffers.updateAvailability", "ReservationOffers.updateAvailability", async (signalScope, change: AvailabilityConfirmation) => {
+  const atLimit = offers.length >= MAX_RESERVATION_OFFERS;
+  const proposalFor = (id: string) => request.proposals?.find((proposal) => proposal.id === id)
+    ?? (id === request.currentOfferId ? { id, links: request.proposalLinks ?? null, reactivation: request.offerReactivation ?? null } : undefined);
+  const updateAvailability = monitoredAction("action.ReservationOffers.updateAvailability", "ReservationOffers.updateAvailability", async (signalScope, change: AvailabilityConfirmation | { action: "delete"; offerId: string }, action: OfferAction) => {
     if (availabilityPending.current) return;
     const apiClient = scopedApiClient(signalScope);
     availabilityPending.current = true;
-    setUpdatingAvailability(true);
+    setUpdatingAvailability(action);
     setAvailabilityError(null);
     try {
-      const updated = change.action === "reactivate"
-        ? await apiClient.reactivateReservationOffer(request.id, change.input, { demo })
-        : await apiClient.deactivateReservationOffer(request.id, change.offerId, { demo });
-      onChanged(updated);
+      if (change.action === "reactivate") {
+        const { inquiry, expiresAt } = await apiClient.reactivateReservationOffer(request.id, { ...change.input, sendNotifications: action === "send" }, { demo });
+        onChanged(inquiry);
+        setReactivated(expiresAt ? { expiresAt, sentAgain: action === "send" } : null);
+      } else {
+        const updated = change.action === "delete"
+          ? await apiClient.deleteReservationOffer(request.id, change.offerId, { demo })
+          : await apiClient.deactivateReservationOffer(request.id, change.offerId, { demo });
+        onChanged(updated);
+        setReactivated(null);
+      }
       setSaved(null);
-      setReactivatedUntil(change.action === "reactivate" ? updated.offerExpiresAt ?? null : null);
       setConfirmation(null);
     } catch (error) {
       signalScope.fail(error);
@@ -69,66 +83,88 @@ export function ReservationOffers({ request, demo, createSignal = 0, onChanged }
         setConfirmation({ ...change, input: { ...change.input, keepDeadline: false } });
         setAvailabilityError(t("The previous deadline has passed. Review the new duration before confirming."));
       } else {
-        setAvailabilityError(error instanceof Error ? error.message : t(change.action === "reactivate"
-          ? "Could not reactivate the offer. Try again." : "Could not deactivate the offer. Try again."));
+        setAvailabilityError(error instanceof Error ? error.message : t(offerActionErrors[action]));
       }
     } finally {
       availabilityPending.current = false;
-      setUpdatingAvailability(false);
+      setUpdatingAvailability(null);
     }
   });
-  const confirmAvailability = (action: AvailabilityConfirmation["action"]) => {
-    const offerId = request.currentOfferId;
-    if (!offerId) return;
+  const confirmReactivation = (proposal: Pick<ReservationProposal, "id" | "reactivation">, expiresAt: string) => {
+    const { id: offerId, reactivation } = proposal;
+    if (!reactivation) return;
     setAvailabilityError(null);
-    if (action === "deactivate") {
-      setConfirmation({ action, offerId });
-    } else {
-      const expiresAt = request.offerExpiresAt;
-      const reactivation = request.offerReactivation;
-      if (!expiresAt || !reactivation) return;
-      setConfirmation({ action, expiresAt, validityHours: reactivation.validityHours,
-        input: { offerId, revokedAt: reactivation.revokedAt, keepDeadline: Date.parse(expiresAt) > Date.now() },
-      });
-    }
+    setConfirmation({ action: "reactivate", expiresAt, validityHours: reactivation.validityHours,
+      input: { offerId, revokedAt: reactivation.revokedAt, keepDeadline: Date.parse(expiresAt) > Date.now() },
+    });
+  };
+  const openEditor = (baseOfferId: string | null) => {
+    setSaved(null);
+    setEditor({ baseOfferId });
   };
   const closeConfirmation = () => { if (!availabilityPending.current) setConfirmation(null); };
   useEffect(() => { const interval = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(interval); }, []);
   useEffect(() => {
-    if (createSignal > 0 && !accepted) {
-      setSaved(null);
-      setMode(offers.length ? "edit" : "create");
-    }
+    if (createSignal > 0 && !accepted && !atLimit) openEditor(null);
   }, [createSignal]);
   return <View style={styles.section}>
-    <View style={styles.heading}><Text accessibilityRole="header" style={styles.title}>{t("Offers ·")}{" "}{offers.length}/{MAX_RESERVATION_OFFERS}</Text><Button signalAction="ui.ReservationOffers.edit.press" signalPlacement="ReservationOffers.edit" variant="create" disabled={accepted || updatingAvailability} onPress={() => { setSaved(null); setMode(offers.length ? "edit" : "create"); }}>{offers.length ? t("Edit offers") : t("Create offer")}</Button></View>
-    {links || canDeactivate || canReactivate ? <View style={styles.linkActions}>
-      {links ? <OfferLinkActions key={links.guestUrl} {...links} /> : null}
-      {canDeactivate ? <Button signalAction="ui.ReservationOffers.deactivate.press" signalPlacement="ReservationOffers.deactivate" variant="secondary" icon={Ban} onPress={() => confirmAvailability("deactivate")}>{t("Deactivate offer")}</Button> : null}
-      {canReactivate ? <Button signalAction="ui.ReservationOffers.reactivate.press" signalPlacement="ReservationOffers.reactivate" variant="secondary" icon={RotateCcw} onPress={() => confirmAvailability("reactivate")}>{t("Re-activate offer")}</Button> : null}
-    </View> : null}
-    {reactivatedUntil ? <InlineState tone="success">{t("Offer re-activated until {{v0}}.", { v0: formatTimestamp(reactivatedUntil) })}</InlineState> : null}
+    <View style={styles.heading}>
+      <Text accessibilityRole="header" style={styles.title}>{t("Offers ·")}{" "}{offers.length}/{MAX_RESERVATION_OFFERS}</Text>
+      <Button signalAction="ui.ReservationOffers.edit.press" signalPlacement="ReservationOffers.edit" variant="create" disabled={accepted || atLimit || updatingAvailability !== null} onPress={() => openEditor(null)}>{t(offers.length ? "Add offer" : "Create offer")}</Button>
+    </View>
+    {reactivated ? <InlineState tone="success">
+      {t("Offer re-activated until {{v0}}.", { v0: formatTimestamp(reactivated.expiresAt) })}
+      {reactivated.sentAgain ? ` ${t(demo ? "Delivery simulated in demo." : "Offer queued to send again.")}` : null}
+    </InlineState> : null}
     {request.note && request.attentionReason === "manual_review" ? <InlineState tone="warning">{t("Request note:")}{" "}{request.note} {" "}{t("Review it, then create and send the offer.")}</InlineState> : null}
     {offers.map((offer, index) => {
       const status = offer.status === "available" && Date.parse(offer.expiresAt) <= now ? "expired" : offer.status;
+      const proposalId = offerProposalId(offer);
+      const proposal = offers.find((choice) => offerProposalId(choice) === proposalId)?.id === offer.id ? proposalFor(proposalId) : undefined;
       return <View key={offer.id} style={styles.offer}>
         <View style={styles.heading}>
           <View style={styles.offerName}><Text style={styles.offerTitle}>{t("Offer")} {index + 1} ·</Text><RoomLink roomId={offer.roomId} name={offer.roomName} style={styles.offerTitle} /></View>
           <StatusPill label={t(offerStatusLabels[status])} tone={status === "accepted" ? "success" : status === "available" ? "action" : "neutral"} />
         </View>
         <OfferDetails offer={offer} />
+        <Text style={styles.hint}>{t("Offer expires:")} {formatTimestamp(offer.expiresAt)}</Text>
+        {proposal ? <View style={styles.linkActions}>
+          {proposal.links ? <OfferLinkActions key={proposal.links.guestUrl} {...proposal.links} /> : null}
+          {!accepted && status !== "revoked" ? <Button signalAction="ui.ReservationOffers.editProposal.press" signalPlacement="ReservationOffers.editProposal" variant="secondary" disabled={updatingAvailability !== null} onPress={() => openEditor(proposal.id)}>{t("Edit offer")}</Button> : null}
+          {!accepted ? <Button signalAction="ui.ReservationOffers.deactivate.press" signalPlacement="ReservationOffers.deactivate" variant="secondary" disabled={updatingAvailability !== null} icon={Ban} onPress={() => {
+            setAvailabilityError(null);
+            setConfirmation({ action: "actions", offerId: proposal.id });
+          }}>{t("Deactivate")}</Button> : null}
+          {!accepted && proposal.reactivation ? <Button signalAction="ui.ReservationOffers.reactivate.press" signalPlacement="ReservationOffers.reactivate" variant="secondary" disabled={updatingAvailability !== null} icon={RotateCcw} onPress={() => confirmReactivation(proposal, offer.expiresAt)}>{t("Re-activate offer")}</Button> : null}
+        </View> : null}
       </View>;
     })}
     {saved ? <InlineState tone="success">{demo ? t("Offers saved in this demo. No messages were sent.") : saved === "send" ? t("Offers queued for request #{{v0}}.", { v0: request.reservationNumber }) : t("Offers saved without resending.")}</InlineState> : null}
-    {mode ? <OfferEditor request={request} demo={demo} mode={mode} onClose={() => setMode(null)} onSaved={(updated, action) => { onChanged(updated); setReactivatedUntil(null); setSaved(action); setMode(null); }} /> : null}
-    {confirmation ? <OfferAvailabilityDialog confirmation={confirmation} busy={updatingAvailability} error={availabilityError} onClose={closeConfirmation} onConfirm={() => void updateAvailability(confirmation)} /> : null}
+    {editor ? <OfferEditor request={request} demo={demo} baseOfferId={editor.baseOfferId} onClose={() => setEditor(null)} onSaved={(updated, action) => { onChanged(updated); setReactivated(null); setSaved(action); setEditor(null); }} /> : null}
+    {confirmation ? <Modal visible transparent animationType="fade" onRequestClose={closeConfirmation}>
+      {confirmation.action === "reactivate" || confirmation.action === "deactivate"
+        ? <OfferAvailabilityDialog confirmation={confirmation} pendingAction={updatingAvailability}
+            canSend={!!request.email.recipient || !!request.whatsapp.recipient}
+            error={availabilityError} onClose={closeConfirmation} onConfirm={(action) => void updateAvailability(confirmation, action)} />
+        : <OfferActionDialog step={confirmation.action} busy={updatingAvailability === "delete"} error={availabilityError}
+            onClose={closeConfirmation} onChooseDelete={() => setConfirmation({ action: "delete", offerId: confirmation.offerId })}
+            onDelete={() => void updateAvailability({ action: "delete", offerId: confirmation.offerId }, "delete")}
+            onDeactivate={offers.some((offer) => offerProposalId(offer) === confirmation.offerId && offer.status === "available" && Date.parse(offer.expiresAt) > now)
+              ? () => setConfirmation({ action: "deactivate", offerId: confirmation.offerId }) : undefined} />}
+    </Modal> : null}
   </View>;
 }
 
-function OfferAvailabilityDialog({ confirmation, busy, error, onClose, onConfirm }: {
-  confirmation: AvailabilityConfirmation; busy: boolean; error: string | null; onClose: () => void; onConfirm: () => void;
+function offerProposalId(offer: ReservationOffer) {
+  return offer.proposalVersionId ?? offer.id.split(":")[0]!;
+}
+
+function OfferAvailabilityDialog({ confirmation, pendingAction, canSend, error, onClose, onConfirm }: {
+  confirmation: AvailabilityConfirmation; pendingAction: OfferAction | null; canSend: boolean; error: string | null;
+  onClose: () => void; onConfirm: (action: "deactivate" | "exit" | "send") => void;
 }) {
   const reactivating = confirmation.action === "reactivate";
+  const busy = pendingAction !== null;
   let message: string;
   if (confirmation.action === "deactivate") {
     message = t("The guest link will close for every option in this proposal.");
@@ -140,20 +176,18 @@ function OfferAvailabilityDialog({ confirmation, busy, error, onClose, onConfirm
       .format(fullDays ? confirmation.validityHours / 24 : confirmation.validityHours);
     message = t("The guest link will reopen for {{v0}} from the time you confirm.", { v0: duration });
   }
-  return <Modal visible transparent animationType="fade" onRequestClose={onClose}>
-    <View style={[styles.backdrop, styles.confirmationBackdrop]}>
-      <View accessibilityViewIsModal style={styles.confirmationSheet}>
-        <Text accessibilityRole="header" style={styles.title}>{t(reactivating ? "Re-activate this offer?" : "Deactivate this offer?")}</Text>
-        <Text style={styles.body}>{message}</Text>
-        {!reactivating ? <Text style={styles.hint}>{t("You will be able to re-activate the offer.")}</Text> : null}
-        {error ? <InlineState tone="danger">{translateLabel(error)}</InlineState> : null}
-        <View style={styles.confirmationActions}>
-          <Button variant="secondary" disabled={busy} signalAction="ui.OfferAvailabilityDialog.cancel.press" signalPlacement="OfferAvailabilityDialog.cancel" onPress={onClose}>{t("Cancel")}</Button>
-          <Button loading={busy} signalAction="ui.OfferAvailabilityDialog.confirm.press" signalPlacement="OfferAvailabilityDialog.confirm" onPress={onConfirm}>{t(reactivating ? "Re-activate offer" : "Deactivate offer")}</Button>
-        </View>
-      </View>
-    </View>
-  </Modal>;
+  return <OfferDialog title={t(reactivating ? "Re-activate this offer?" : "Deactivate this offer?")} actions={<>
+    <Button variant="secondary" disabled={busy} signalAction="ui.OfferAvailabilityDialog.cancel.press" signalPlacement="OfferAvailabilityDialog.cancel" onPress={onClose}>{t("Cancel")}</Button>
+    {reactivating ? <>
+      <Button variant="secondary" disabled={busy} loading={pendingAction === "exit"} signalAction="ui.OfferAvailabilityDialog.exit.press" signalPlacement="OfferAvailabilityDialog.exit" onPress={() => onConfirm("exit")}>{t("Re-activate & Exit")}</Button>
+      <Button disabled={busy || !canSend} loading={pendingAction === "send"} signalAction="ui.OfferAvailabilityDialog.send.press" signalPlacement="OfferAvailabilityDialog.send" onPress={() => onConfirm("send")}>{t("Re-activate & Send again")}</Button>
+    </> : <Button loading={pendingAction === "deactivate"} signalAction="ui.OfferAvailabilityDialog.confirm.press" signalPlacement="OfferAvailabilityDialog.confirm" onPress={() => onConfirm("deactivate")}>{t("Deactivate offer")}</Button>}
+  </>}>
+    <Text style={styles.body}>{message}</Text>
+    {!reactivating ? <Text style={styles.hint}>{t("You will be able to re-activate the offer.")}</Text> : null}
+    {reactivating && !canSend ? <Text style={styles.hint}>{t("Add an email or WhatsApp number to the request before sending offers.")}</Text> : null}
+    {error ? <InlineState tone="danger">{translateLabel(error)}</InlineState> : null}
+  </OfferDialog>;
 }
 
 function OfferLinkActions({ guestUrl, previewUrl }: NonNullable<HotelRequest["proposalLinks"]>) {
@@ -204,11 +238,16 @@ function OfferLinkActions({ guestUrl, previewUrl }: NonNullable<HotelRequest["pr
   </View>;
 }
 
-function OfferEditor({ request, demo, mode, onClose, onSaved }: { request: HotelRequest; demo: boolean; mode: "create" | "edit"; onClose: () => void; onSaved: (request: HotelRequest, action: "save" | "send") => void }) {
+function OfferEditor({ request, demo, baseOfferId, onClose, onSaved }: { request: HotelRequest; demo: boolean; baseOfferId: string | null; onClose: () => void; onSaved: (request: HotelRequest, action: "save" | "send") => void }) {
   const { roomOpen } = useRoomNavigation();
+  const editing = baseOfferId !== null;
+  const existing = request.offers ?? [];
+  const editedOffers = existing.filter((offer) => offerProposalId(offer) === baseOfferId);
+  const limit = editing ? editedOffers.length : MAX_RESERVATION_OFFERS - existing.length;
   const [data, setData] = useState<OfferEditorData | null>(null);
   const [language, setLanguage] = useState(request.locale ?? DEFAULT_GUEST_LANGUAGE);
   const [drafts, setDrafts] = useState<Draft[]>([]);
+  const [draftWithActions, setDraftWithActions] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [previews, setPreviews] = useState<Record<string, Preview>>({});
   const [loading, setLoading] = useState(true);
@@ -223,25 +262,28 @@ function OfferEditor({ request, demo, mode, onClose, onSaved }: { request: Hotel
     void apiClient.getOfferEditor(request.id, { demo }).then((editor) => {
       if (!active) return;
       setData(editor);
-      const initial = (request.offers ?? []).map((offer) => makeDraft(request, editor, offer));
+      const initial = editedOffers.map((offer) => makeDraft(request, editor, offer));
       if (!initial.length) initial.push(makeDraft(request, editor));
       setDrafts(initial); setExpanded(initial.at(-1)?.key ?? null);
     }).catch((cause) => { if (active) setError(cause instanceof Error ? cause.message : t("Could not prepare offers.")); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [request.id, demo, mode, reload]);
+  }, [request.id, demo, baseOfferId, reload]);
   const onPreview = useCallback((key: string, value: Preview) => setPreviews((current) => ({ ...current, [key]: value })), []);
   const update = (key: string, patch: Partial<Draft>) => setDrafts((items) => items.map((item) => item.key === key ? { ...item, ...patch } : item));
   const close = () => { if (!submitting.current) onClose(); };
-  const duplicateChoices = hasDuplicateOfferChoices(drafts);
-  const ready = drafts.length > 0 && !duplicateChoices && drafts.every((draft) => {
+  const closeModal = () => draftWithActions ? setDraftWithActions(null) : close();
+  const duplicateChoices = hasDuplicateOfferChoices(drafts, (draft) => JSON.stringify({
+    ...draftInput(draft), extraIds: [...draft.extraIds].sort(),
+  }));
+  const ready = drafts.length > 0 && drafts.length <= limit && !duplicateChoices && drafts.every((draft) => {
     const preview = previews[draft.key];
     return !!preview?.quote && !preview.busy && preview.input === JSON.stringify(draftInput(draft));
   });
   const submit = monitoredAction("action.OfferEditor.submit", "OfferEditor.submit", async (signalScope, action: "save" | "send") => {
     const apiClient = scopedApiClient(signalScope);
     if (submitting.current || !ready) return;
-    const input: SendReservationOffersInput = { baseOfferId: request.currentOfferId ?? null, language, sendNotifications: action === "send",
+    const input: SendReservationOffersInput = { baseOfferId, language, sendNotifications: action === "send",
       offers: drafts.map((draft) => ({ ...draftInput(draft), quotedTotalCents: previews[draft.key]!.quote!.totalCents })) };
     const body = JSON.stringify(input);
     if (submission.current?.body !== body) submission.current = { body, key: newOfferKey() };
@@ -253,35 +295,47 @@ function OfferEditor({ request, demo, mode, onClose, onSaved }: { request: Hotel
     } finally { submitting.current = false; setSaving(null); }
   });
   const busy = saving !== null;
-  const canSave = mode === "edit" && !!request.currentOfferId && !request.offers?.some(({ status }) => status === "revoked");
+  const canSave = editing && editedOffers.every(({ status }) => status !== "revoked");
   const canSend = demo || !!request.email.recipient || !!request.whatsapp.recipient;
-  return <Modal visible={!roomOpen} transparent animationType="fade" onRequestClose={close}>
-    <View style={styles.backdrop}><SafeAreaView style={styles.sheet}><KeyboardAvoidingView style={styles.keyboard} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-      <View style={styles.header}><View style={styles.grow}><Text accessibilityRole="header" style={styles.title}>{mode === "create" ? t("Create offer") : t("Edit offers")}</Text><Text style={styles.hint}>{t("Request #")}{request.reservationNumber} · {drafts.length}/{MAX_RESERVATION_OFFERS}</Text></View><Button signalAction="ui.OfferEditor.close.press" signalPlacement="OfferEditor.close" variant="tertiary" icon={X} disabled={busy} onPress={close}>{t("Close")}</Button></View>
+  return <Modal visible={!roomOpen} transparent animationType="fade" onRequestClose={closeModal}>
+    <View style={styles.backdrop}><SafeAreaView style={styles.sheet}>
+    <KeyboardAvoidingView style={styles.keyboard} behavior={Platform.OS === "ios" ? "padding" : undefined} aria-hidden={draftWithActions !== null} importantForAccessibility={draftWithActions ? "no-hide-descendants" : "auto"}>
+      <View style={styles.header}><View style={styles.grow}><Text accessibilityRole="header" style={styles.title}>{editing ? t("Edit offer") : t("Create offer")}</Text><Text style={styles.hint}>{t("Request #")}{request.reservationNumber} · {drafts.length}/{limit}</Text></View><Button signalAction="ui.OfferEditor.close.press" signalPlacement="OfferEditor.close" variant="tertiary" icon={X} disabled={busy} onPress={close}>{t("Close")}</Button></View>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <View style={styles.note}><Text style={styles.offerTitle}>{request.guestName}</Text><Text selectable style={styles.body}>{[request.email.recipient, request.whatsapp.recipient].filter(Boolean).join(" · ") || t("No guest contact details")}</Text><Text style={styles.hint}>{request.checkIn} — {request.checkOut} · {formatOccupancy(request)} · {request.mealPlan ?? t("Choose board")}</Text>{request.note ? <Text selectable style={styles.body}>{t("Request note:")}{" "}{request.note}</Text> : null}</View>
         <GuestLanguageField value={language} onChange={setLanguage} disabled={busy} />
         <Text style={styles.hint}>{t("Guest details and stay settings are prefilled. Prices update automatically from your room rates. Each offer can use alternative dates, guests, board and extras.")}</Text>
+        {!editing ? <Text style={styles.hint}>{t("Each offer has its own link and deadline. Accepting one expires all other offers on this reservation.")}</Text> : null}
         {loading ? <ActivityIndicator color={theme.colors.action} /> : !data ? <Button signalAction="ui.OfferEditor.setReload.press" signalPlacement="OfferEditor.setReload" onPress={() => setReload((value) => value + 1)}>{t("Try again")}</Button> : !data.rooms.length ? <InlineState tone="warning">{t("Add rooms and rates in Settings → Rooms & rates, then return to create an offer.")}</InlineState> : null}
         {data ? <View pointerEvents={busy ? "none" : "auto"} style={styles.section}>
-          {drafts.map((draft, index) => <DraftOffer key={draft.key} draft={draft} index={index} request={request} demo={demo} data={data} expanded={expanded === draft.key} removable={drafts.length > 1} busy={busy} preview={previews[draft.key]} onExpand={() => setExpanded(expanded === draft.key ? null : draft.key)} onChange={(patch) => update(draft.key, patch)} onRemove={() => setDrafts((items) => items.filter((item) => item.key !== draft.key))} onPreview={onPreview} />)}
-          <Button signalAction="ui.OfferEditor.nextOfferAlternative.press" signalPlacement="OfferEditor.nextOfferAlternative" variant="secondary" icon={Plus} disabled={busy || !data.rooms.length || drafts.length >= MAX_RESERVATION_OFFERS || !nextOfferAlternative(data, drafts, request)} onPress={() => { if (busy || drafts.length >= MAX_RESERVATION_OFFERS || !nextOfferAlternative(data, drafts, request)) return; const next = makeDraft(request, data, undefined, drafts); setDrafts((items) => [...items, next]); setExpanded(next.key); }}>{t("Add offer")}</Button>
+          {drafts.map((draft, index) => <DraftOffer key={draft.key} draft={draft} index={index} request={request} demo={demo} data={data} expanded={expanded === draft.key} busy={busy} preview={previews[draft.key]} onExpand={() => setExpanded(expanded === draft.key ? null : draft.key)} onChange={(patch) => update(draft.key, patch)} onActions={drafts.length > 1 ? () => setDraftWithActions(draft.key) : undefined} onPreview={onPreview} />)}
+          {!editing ? <Button signalAction="ui.OfferEditor.nextOfferAlternative.press" signalPlacement="OfferEditor.nextOfferAlternative" variant="secondary" icon={Plus} disabled={busy || !data.rooms.length || drafts.length >= limit} onPress={() => {
+            if (busy || drafts.length >= limit) return;
+            const next = makeDraft(request, data, undefined, drafts);
+            setDrafts((items) => [...items, next]);
+            setExpanded(next.key);
+          }}>{t("Add offer")}</Button> : null}
         </View> : null}
       </ScrollView>
-      <View style={styles.footer}>{duplicateChoices ? <InlineState tone="danger">{t("Choose a different room, rate, board or stay dates for each offer.")}</InlineState> : null}{error ? <InlineState tone="danger">{translateLabel(error)}</InlineState> : null}{!request.email.recipient && !request.whatsapp.recipient ? <InlineState tone="warning">{t("This request needs an email or WhatsApp number before offers can be sent.")}</InlineState> : null}
+      <View style={styles.footer}>{duplicateChoices ? <InlineState tone="danger">{t("Change at least one detail to make each offer distinct.")}</InlineState> : null}{error ? <InlineState tone="danger">{translateLabel(error)}</InlineState> : null}{!request.email.recipient && !request.whatsapp.recipient ? <InlineState tone="warning">{t("This request needs an email or WhatsApp number before offers can be sent.")}</InlineState> : null}
         {canSave ? <>
           <Text style={styles.hint}>{t("Both options keep the same guest link.")}</Text>
           <Button signalAction="ui.OfferEditor.save.press" signalPlacement="OfferEditor.save" loading={saving === "save"} disabled={busy || loading || !ready} onPress={() => void submit("save")}>{t("Save without resending")}</Button>
         </> : null}
         <Button signalAction="ui.OfferEditor.send.press" signalPlacement="OfferEditor.send" variant={canSave ? "secondary" : "primary"} loading={saving === "send"} disabled={busy || loading || !ready || !canSend} onPress={() => void submit("send")}>{canSave ? t("Save and resend") : t("Send")}</Button>
       </View>
-    </KeyboardAvoidingView></SafeAreaView></View>
+    </KeyboardAvoidingView>
+    {draftWithActions ? <DraftOfferActionDialog onClose={() => setDraftWithActions(null)} onDelete={() => {
+      setDrafts((items) => items.filter(({ key }) => key !== draftWithActions));
+      setDraftWithActions(null);
+    }} /> : null}
+    </SafeAreaView></View>
   </Modal>;
 }
 
-function DraftOffer({ draft, index, request, demo, data, expanded, removable, busy, preview, onExpand, onChange, onRemove, onPreview }: {
-  draft: Draft; index: number; request: HotelRequest; demo: boolean; data: OfferEditorData; expanded: boolean; removable: boolean; busy: boolean; preview: Preview | undefined;
-  onExpand: () => void; onChange: (patch: Partial<Draft>) => void; onRemove: () => void; onPreview: (key: string, value: Preview) => void;
+function DraftOffer({ draft, index, request, demo, data, expanded, busy, preview, onExpand, onChange, onActions, onPreview }: {
+  draft: Draft; index: number; request: HotelRequest; demo: boolean; data: OfferEditorData; expanded: boolean; busy: boolean; preview: Preview | undefined;
+  onExpand: () => void; onChange: (patch: Partial<Draft>) => void; onActions: (() => void) | undefined; onPreview: (key: string, value: Preview) => void;
 }) {
   const [extrasExpanded, setExtrasExpanded] = useState(false);
   const input = JSON.stringify(draftInput(draft));
@@ -323,7 +377,7 @@ function DraftOffer({ draft, index, request, demo, data, expanded, removable, bu
           {expanded ? <ChevronUp size={18} color={theme.colors.textMuted} /> : <ChevronDown size={18} color={theme.colors.textMuted} />}
         </Pressable>
       </View>
-      {removable ? <Pressable signalAction="ui.DraftOffer.onRemove.press" signalPlacement="DraftOffer.onRemove" accessibilityRole="button" accessibilityLabel={t("Remove offer")} onPress={onRemove} style={actionStyles.iconButton}><Trash2 size={18} color={theme.colors.danger} /></Pressable> : null}
+      {onActions ? <Button signalAction="ui.DraftOffer.deactivate.press" signalPlacement="DraftOffer.deactivate" variant="secondary" disabled={busy} icon={Ban} onPress={onActions}>{t("Deactivate")}</Button> : null}
     </View>
     {expanded ? <View style={styles.section}>
       <View style={styles.row}><View style={styles.grow}><FilterDateField label={t("Offer {{v0}} check-in", { v0: index + 1 })} value={draft.checkIn} onChange={(checkIn) => onChange({ checkIn })} /></View><View style={styles.grow}><FilterDateField label={t("Offer {{v0}} check-out", { v0: index + 1 })} value={draft.checkOut} onChange={(checkOut) => onChange({ checkOut })} /></View></View>
@@ -417,9 +471,6 @@ const styles = StyleSheet.create({
   extrasList: { gap: theme.spacing[3], paddingHorizontal: theme.spacing[3], paddingBottom: theme.spacing[3] },
   offerTitle: { ...theme.typography.bodyMedium, color: theme.colors.text, flexShrink: 1 }, body: { ...theme.typography.bodySmall, color: theme.colors.text }, hint: { ...theme.typography.bodySmall, color: theme.colors.textSecondary },
   backdrop: { flex: 1, backgroundColor: "rgba(20, 30, 50, 0.35)", alignItems: "center", justifyContent: "center" }, sheet: { width: "100%", maxWidth: 760, maxHeight: "94%", backgroundColor: theme.colors.surface, borderRadius: theme.radii.lg, overflow: "hidden", flexShrink: 1 }, keyboard: { flexShrink: 1 },
-  confirmationBackdrop: { padding: theme.controls.contentInset },
-  confirmationSheet: { width: "100%", maxWidth: 440, backgroundColor: theme.colors.surface, borderRadius: theme.radii.lg, padding: theme.controls.contentInset, gap: theme.spacing[3] },
-  confirmationActions: { flexDirection: "row", justifyContent: "flex-end", flexWrap: "wrap", gap: theme.spacing[2], marginTop: theme.spacing[2] },
   header: { padding: theme.controls.contentInset, borderBottomWidth: 1, borderColor: theme.colors.border, flexDirection: "row", alignItems: "center", gap: theme.spacing[3] }, content: { padding: theme.controls.contentInset, gap: theme.spacing[4] }, footer: { padding: theme.spacing[4], gap: theme.spacing[2], borderTopWidth: 1, borderColor: theme.colors.border },
   note: { backgroundColor: theme.colors.surfaceMuted, padding: theme.spacing[3], borderRadius: theme.radii.md, gap: theme.spacing[2] }, choices: { flexDirection: "row", flexWrap: "wrap", gap: theme.spacing[2] }, choice: { padding: theme.spacing[3], minHeight: theme.controls.minTarget, borderWidth: 1, borderColor: theme.colors.borderStrong, borderRadius: theme.radii.md }, selected: { borderColor: theme.colors.action, backgroundColor: theme.colors.actionTint },
 });

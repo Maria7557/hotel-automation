@@ -2,6 +2,7 @@ import { guestEmailLanguageFor, type TemplateLanguage } from "@hotel/contracts";
 import { copyFor, formatMoney } from "./content.js";
 import { guestPageHeaderStyles, renderGuestPageHeader, type GuestPageHotel } from "./guest-page-header.js";
 import { guestPaymentCopy } from "./guest-payment-copy.js";
+import { expiredPaymentNotice } from "./guest-reminder.js";
 import { renderHotelEmailFooter } from "./hotel-email-footer.js";
 import { paymentLinkSubjects } from "./payment-link-email.js";
 import { escapeHtml, requireAcceptActionPath } from "./security.js";
@@ -20,6 +21,7 @@ export function renderPaymentPage(input: {
   bankRequested: boolean;
   nexiRequested: boolean;
   outcome: "pending" | "unavailable" | null;
+  expired?: boolean;
 }) {
   const { hotel, paid, bankRequested, nexiRequested, outcome, paypalAvailable } = input;
   const path = requireAcceptActionPath(input.actionPath);
@@ -51,7 +53,8 @@ ${guestPageHeaderStyles}
 <body><main>${renderGuestPageHeader({ hotel, language: copy.language, guestLanguage: guestEmailLanguageFor(input.locale), languageHref, mediaBaseUrl: input.mediaBaseUrl })}
 <h1>${escapeHtml(title)}</h1>
 <p class="summary">${escapeHtml(copyFor(copy.language).deposit)} · #${escapeHtml(input.reservationNumber)}<strong>${escapeHtml(amount)}</strong></p>
-${paid ? `<p class="notice paid" role="status">${escapeHtml(copy.paid)}</p>` : `
+${paid ? `<p class="notice paid" role="status">${escapeHtml(copy.paid)}</p>` : input.expired
+  ? `<p class="notice" role="status">${escapeHtml(expiredPaymentNotice(copy.language))}</p>` : `
   ${outcome === "pending" ? `<p class="notice" role="status">${escapeHtml(copy.pending)}</p>` : ""}
   ${method("paypal", "PayPal", !paypalAvailable, !paypalAvailable || outcome === "unavailable" ? copy.paypalUnavailable : undefined)}
   ${method("bank", copy.bank, bankRequested, bankRequested ? `${copy.requested} ${copy.followUp}` : copy.followUp)}

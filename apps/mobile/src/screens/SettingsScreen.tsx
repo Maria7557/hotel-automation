@@ -14,9 +14,9 @@ import {
   Check,
   ChevronRight,
   CircleHelp,
+  Clock,
   Code2,
   FileText,
-  FileInput,
   Globe2,
   LogOut,
   Mail,
@@ -40,8 +40,8 @@ export function SettingsScreen({
   onOpenConnections,
   onOpenSiteIntegration,
   onOpenNotifications,
-  onOpenForm,
   onOpenOfferSettings,
+  onOpenExpirationSettings,
   onOpenSupport,
 }: {
   profile: HotelProfile;
@@ -55,8 +55,8 @@ export function SettingsScreen({
   onOpenConnections: () => void;
   onOpenSiteIntegration: () => void;
   onOpenNotifications: () => void;
-  onOpenForm: () => void;
   onOpenOfferSettings: () => void;
+  onOpenExpirationSettings: () => void;
   onOpenSupport: () => void;
 }) {
   const notReady = (title: string) => Alert.alert(title, t("This section will be connected to the API in the next iteration."));
@@ -127,8 +127,9 @@ export function SettingsScreen({
       <View style={styles.section}>
         <SectionTitle>{t("Automation settings")}</SectionTitle>
         <View style={styles.menuCard}>
-          <SettingRow icon={FileText} title={t("Offer messages")} subtitle={t("Email, WhatsApp, preview and test")} onPress={onOpenMessages} />
-          <SettingRow icon={BedDouble} title={t("Extras & offer defaults")} subtitle={t("Services, prices, proposal deadline and terms")} onPress={onOpenOfferSettings} />
+          <SettingRow icon={FileText} title={t("Message templates")} subtitle={t("Preview and test hotel emails")} onPress={onOpenMessages} />
+          <SettingRow icon={BedDouble} title={t("Extras & offer defaults")} subtitle={t("Services, prices and terms")} onPress={onOpenOfferSettings} />
+          <SettingRow icon={Clock} title={t("Expirations")} subtitle={t("Offer and payment links and reminders")} onPress={onOpenExpirationSettings} />
           <SettingRow icon={Bell} title={t("Notifications")} subtitle={t("Phone and email alerts")} onPress={onOpenNotifications} last />
         </View>
       </View>
@@ -139,13 +140,6 @@ export function SettingsScreen({
           <View style={{ padding: 20, gap: 12 }}><Text style={uiStyles.h2}>{t("App language")}</Text><LanguageSelector authenticated={!demo} /></View>
           <SettingRow icon={Users} title={t("Team members")} subtitle={t("Invitations will be added later")} onPress={() => notReady(t("Team members"))} />
           <SettingRow icon={CircleHelp} title={t("Support")} subtitle={t("WhatsApp · Telegram · Email · Phone")} onPress={onOpenSupport} last />
-        </View>
-      </View>
-
-      <View style={styles.section}>
-        <SectionTitle>{t("Testing")}</SectionTitle>
-        <View style={styles.menuCard}>
-          <SettingRow icon={FileInput} title={t("Form")} subtitle={t("Send request")} onPress={onOpenForm} last />
         </View>
       </View>
 

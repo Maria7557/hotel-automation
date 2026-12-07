@@ -2,7 +2,7 @@ export type RequestStatus = "payment" | "completed" | "booked" | "attention" | "
 export type { DashboardQuery, DashboardPagination } from "@hotel/contracts";
 export type { ClientFilters, ClientFilterOptions } from "@hotel/contracts";
 export type { ManualInquiryInput, ManualInquiryResult, ManualRequestSource } from "@hotel/contracts";
-import type { ReceivedEnquiryDetails, ManualRequestSource, MessageTemplateSettings, OfferReactivationDetails, ReservationOffer, TemplateLanguage } from "@hotel/contracts";
+import type { ReceivedEnquiryDetails, ManualRequestSource, MessageTemplateSettings, OfferReactivationDetails, ProposalLinks, ReservationOffer, ReservationProposal, TemplateLanguage } from "@hotel/contracts";
 export type { MessageTemplates } from "@hotel/contracts";
 
 export type DeliverySummary = {
@@ -49,6 +49,7 @@ export type HotelRequest = {
   offerSentAt?: string | null;
   acceptedAt?: string | null;
   paymentLinkSentAt?: string | null;
+  paymentLinkExpiresAt?: string | null;
   paymentLinkChannels?: { email: NonNullable<DeliverySummary["state"]> | null; whatsapp: NonNullable<DeliverySummary["state"]> | null };
   depositPaidAt?: string | null;
   bankTransferRequestedAt?: string | null;
@@ -56,7 +57,8 @@ export type HotelRequest = {
   bookingFinalisedAt?: string | null;
   currentOfferId?: string | null;
   offerReactivation?: OfferReactivationDetails | null;
-  proposalLinks?: { guestUrl: string; previewUrl: string } | null;
+  proposalLinks?: ProposalLinks | null;
+  proposals?: ReservationProposal[];
   offers?: ReservationOffer[];
   email: DeliverySummary;
   whatsapp: DeliverySummary;
@@ -177,11 +179,7 @@ export type RatePreview =
 
 export type MessageChannel = "email" | "whatsapp";
 
-export type MessageSettings = MessageTemplateSettings & {
-  allowedVariables: string[];
-};
-
-export type MessageSettingsInput = Omit<MessageSettings, "allowedVariables">;
+export type MessageSettingsInput = MessageTemplateSettings;
 
 export type MessageOfferContext = {
   url: string;
@@ -195,20 +193,6 @@ export type MessageOfferContext = {
 export type MessagePreview =
   | { channel: "email"; subject: string; text: string; html: string; offer: MessageOfferContext }
   | { channel: "whatsapp"; text: string; offer: MessageOfferContext };
-
-export type TestSendResult = {
-  provider: "fake" | "gmail" | "microsoft" | "smtp" | "waha";
-  accepted: boolean;
-  delivery: {
-    id: string;
-    channel: MessageChannel;
-    state: string;
-    recipient: string;
-    lastErrorCode: string | null;
-    createdAt: string;
-  };
-  rendered: MessagePreview;
-};
 
 export type ConnectionStatus = {
   kind: "mail" | "waha";

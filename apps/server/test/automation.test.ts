@@ -401,7 +401,7 @@ describe("public intake and proposal automation", () => {
     const capacity = await manualIntake(app, owner.token, "room-capacity", { occupancy: { adults: 4, childAges: [] }, offers: [{ ...offer, roomId: owner.roomId }] });
     expect(capacity.statusCode).toBe(422);
     expect(capacity.json().error.code).toBe("ROOM_CAPACITY_EXCEEDED");
-    for (const offers of [[], Array(7).fill({ ...offer, roomId: owner.roomId }), [{ ...offer, roomId: owner.roomId, totalCents: -1 }]]) {
+    for (const offers of [[], Array(11).fill({ ...offer, roomId: owner.roomId }), [{ ...offer, roomId: owner.roomId, totalCents: -1 }]]) {
       expect((await manualIntake(app, owner.token, "invalid-offers", { offers })).statusCode).toBe(400);
     }
     expect(repositories.automation.inquiries.size).toBe(0);
@@ -419,35 +419,35 @@ describe("public intake and proposal automation", () => {
     const offers = Array.from({ length: 6 }, (_, index) => ({ roomId: owner.roomId, planName: `Agreed option ${index + 1}`, totalCents: 20_000 + index * 1_000, note: "Discussed by phone" }));
     const send = (key: string, baseOfferId: string | null, choices = offers) => app.inject({ method: "POST", url: `/v1/inquiries/${inquiryId}/offers`,
       headers: { ...auth(owner.token), "idempotency-key": key }, payload: { baseOfferId, offers: choices } });
-    const sent = await send("six-choices", originalOffer.id);
+    const sent = await send("six-choices", null);
     expect(sent.statusCode, sent.body).toBe(201);
     const request = sent.json().data.inquiry;
     expect(request).toMatchObject({ id: inquiryId, reservationNumber, note: "", attentionReason: null });
-    expect(request.offers).toHaveLength(6);
-    expect(request.offers.map(({ status }: { status: string }) => status)).toEqual(Array(6).fill("available"));
+    expect(request.offers).toHaveLength(7);
+    expect(request.offers.map(({ status }: { status: string }) => status)).toEqual(Array(7).fill("available"));
     expect(repositories.automation.inquiries.size).toBe(1);
-    expect(repositories.automation.offers.get(originalOffer.id)?.state).toBe("expired");
-    expect([...repositories.automation.deliveries.values()].filter(({ offerVersionId }) => offerVersionId === originalOffer.id).every(({ state }) => state === "cancelled")).toBe(true);
-    expect((await app.inject({ method: "GET", url: new URL(proposalUrl).pathname })).body).toContain("Agreed option 1");
-    const replay = await send("six-choices", originalOffer.id);
+    expect(repositories.automation.offers.get(originalOffer.id)?.state).toBe("active");
+    expect([...repositories.automation.deliveries.values()].filter(({ offerVersionId }) => offerVersionId === originalOffer.id).every(({ state }) => state === "scheduled")).toBe(true);
+    expect((await app.inject({ method: "GET", url: new URL(proposalUrl).pathname })).body).toContain('class="option-card"');
+    const replay = await send("six-choices", null);
     expect(replay.statusCode).toBe(200);
     expect(replay.json().data.replayed).toBe(true);
-    expect(repositories.automation.offers.size).toBe(2);
-    expect(repositories.automation.deliveries.size).toBe(5);
+    expect(repositories.automation.offers.size).toBe(7);
+    expect(repositories.automation.deliveries.size).toBe(15);
     // A retry must still replay its immutable quote after the room leaves the catalog.
     const room = repositories.inventory.rooms.get(owner.roomId)!;
     repositories.inventory.rooms.set(room.id, { ...room, active: false });
-    expect((await send("six-choices", originalOffer.id)).statusCode).toBe(200);
+    expect((await send("six-choices", null)).statusCode).toBe(200);
     repositories.inventory.rooms.set(room.id, room);
-    expect((await send("stale-editor", originalOffer.id)).statusCode).toBe(409);
-    const edited = await send("edited-choices", request.currentOfferId, offers.map((offer, i) => i === 0 ? { ...offer, totalCents: 12_345, note: "Updated price" } : offer));
+    const edited = await send("edited-choice", request.currentOfferId, [{ ...offers[5]!, totalCents: 12_345, note: "Updated price" }]);
     expect(edited.statusCode, edited.body).toBe(201);
+    expect((await send("stale-editor", request.currentOfferId, [offers[5]!])).statusCode).toBe(409);
     expect(edited.json().data.inquiry).toMatchObject({ id: inquiryId, reservationNumber });
-    expect(edited.json().data.inquiry.offers[0]).toMatchObject({ totalCents: 12_345, note: "Updated price" });
+    expect(edited.json().data.inquiry.offers.at(-1)).toMatchObject({ totalCents: 12_345, note: "Updated price" });
     const token = sentToken(edited.json().data.inquiry.currentOfferId);
-    expect(token).toBe(proposalUrl.split("/").at(-1));
+    expect(token).toBe(sentToken(request.currentOfferId));
     const page = await app.inject({ method: "GET", url: `/proposal/${token}` });
-    expect(page.body.match(/class="option-card"/g)).toHaveLength(6);
+    expect(page.body.match(/class="option-card"/g)).toHaveLength(1);
     expect(page.body).toContain("Updated price");
     expect(page.body).toContain("123,45");
     expect(repositories.automation.inquiries.get(inquiryId)?.reservationNumber).toBe(reservationNumber);
@@ -456,14 +456,13 @@ describe("public intake and proposal automation", () => {
 
   it("accepts exactly one of six offers and keeps that choice accepted after the validity period", async () => {
     const owner = await setupHotel(app, "accept-six@example.com", true);
-    const created = await intake(app, owner.publicKey, "accept-six");
-    const { inquiryId, reservationNumber } = created.json().data;
-    const sent = await app.inject({ method: "POST", url: `/v1/inquiries/${inquiryId}/offers`, headers: { ...auth(owner.token), "idempotency-key": "accept-six" }, payload: {
-      baseOfferId: repositories.automation.inquiries.get(inquiryId)!.currentOfferId,
+    const created = await manualIntake(app, owner.token, "accept-six", {
+      sendOffer: true,
       offers: Array.from({ length: 6 }, (_, index) => ({ roomId: owner.roomId, planName: `Offer ${index}`, totalCents: 20_000 + index })),
-    } });
-    expect(sent.statusCode, sent.body).toBe(201);
-    const offerId = sent.json().data.inquiry.currentOfferId;
+    });
+    expect(created.statusCode, created.body).toBe(201);
+    const { inquiryId, reservationNumber } = created.json().data;
+    const offerId = repositories.automation.inquiries.get(inquiryId)!.currentOfferId!;
     const token = sentToken(offerId);
     const results = await Promise.all([1, 4].map((option) => app.inject({ method: "POST", url: `/v1/public/offers/${token}/accept`, payload: { option } })));
     expect(results.map(({ statusCode }) => statusCode).sort()).toEqual([200, 410]);
@@ -490,11 +489,16 @@ describe("public intake and proposal automation", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-06-01T10:00:00Z"));
     const owner = await setupHotel(app, "proposal-deadline@example.com", true);
-    const saveDeadline = (proposalDeadlineHours: number) => app.inject({
-      method: "PUT", url: "/v1/offer-settings", headers: auth(owner.token), payload: { proposalDeadlineHours },
+    const saveDeadline = (offerLinkHours: number) => app.inject({
+      method: "PUT", url: "/v1/expiration-settings", headers: auth(owner.token), payload: { offerLinkHours },
     });
 
+    expect((await app.inject({ url: "/v1/expiration-settings" })).statusCode).toBe(401);
+    expect((await app.inject({ method: "PUT", url: "/v1/expiration-settings", headers: auth(owner.token),
+      payload: { offerLinkHours: 24, offerReminderHours: 24 } })).statusCode).toBe(400);
     expect((await saveDeadline(24)).statusCode).toBe(200);
+    expect((await app.inject({ url: "/v1/expiration-settings", headers: auth(owner.token) })).json().data.settings)
+      .toEqual({ offerLinkHours: 24, paymentLinkHours: 168, offerReminderHours: null, paymentReminderHours: null });
     const automatic = await intake(app, owner.publicKey, "proposal-deadline");
     expect(automatic.statusCode, automatic.body).toBe(202);
     const token = automatic.json().data.proposalUrl.split("/").at(-1);
@@ -514,10 +518,11 @@ describe("public intake and proposal automation", () => {
     const replacement = await app.inject({
       method: "POST", url: `/v1/inquiries/${inquiryId}/offers`,
       headers: { ...auth(owner.token), "idempotency-key": "updated-proposal-deadline" },
-      payload: { baseOfferId, offers },
+      payload: { baseOfferId: null, offers: offers.map((offer) => ({ ...offer, validityHours: 5 })) },
     });
     expect(replacement.statusCode, replacement.body).toBe(201);
-    expect(replacement.json().data.inquiry.offers[0].expiresAt).toBe("2026-06-03T10:00:00.000Z");
+    expect(replacement.json().data.inquiry.offers.map(({ expiresAt }: { expiresAt: string }) => expiresAt))
+      .toEqual([expiresAt.toISOString(), "2026-06-03T10:00:00.000Z"]);
 
     const proposal = await app.inject({ method: "GET", url: `/proposal/${token}?lang=en` });
     expect(proposal.statusCode, proposal.body).toBe(200);
@@ -548,7 +553,7 @@ describe("public intake and proposal automation", () => {
     expect(detail.offers[0].status).toBe("expired");
   });
 
-  it("enforces the six-offer limit, prices, room ownership, authentication, and reservation ownership", async () => {
+  it("enforces the ten-offer limit, prices, room ownership, authentication, and reservation ownership", async () => {
     const owner = await setupHotel(app, "offer-owner@example.com", true);
     const other = await setupHotel(app, "offer-other@example.com", true);
     const created = await intake(app, owner.publicKey, "offer-validation");
@@ -559,7 +564,7 @@ describe("public intake and proposal automation", () => {
     expect((await app.inject({ method: "POST", url: `/v1/inquiries/${id}/offers`, payload: { baseOfferId, offers: [offer] } })).statusCode).toBe(401);
     expect((await send([offer], other.token)).statusCode).toBe(404);
     expect((await send([{ ...offer, roomId: other.roomId }])).statusCode).toBe(404);
-    for (const offers of [[], Array(7).fill(offer), [{ ...offer, totalCents: -1 }], [{ ...offer, totalCents: 123.45 }]]) {
+    for (const offers of [[], Array(11).fill(offer), [{ ...offer, totalCents: -1 }], [{ ...offer, totalCents: 123.45 }]]) {
       expect((await send(offers)).statusCode).toBe(400);
     }
     expect(repositories.automation.offers.size).toBe(1);
@@ -752,9 +757,10 @@ describe("public intake and proposal automation", () => {
       offerSummary: { roomName: "Camera Deluxe", totalCents: 20_000 }, workflowState: "new",
     });
     const summaries = await app.inject({ method: "POST", url: "/v1/inquiries/summaries", headers: auth(owner.token), payload: { inquiryIds: [id, id] } });
-    const { proposalLinks, offerReactivation, ...summary } = detail.json().data.inquiry;
+    const { proposalLinks, offerReactivation, proposals, ...summary } = detail.json().data.inquiry;
     expect(proposalLinks?.previewUrl).toBe(`${proposalLinks?.guestUrl}/preview`);
     expect(offerReactivation).toBeNull();
+    expect(proposals).toMatchObject([{ links: proposalLinks }]);
     expect(summaries.json().data.inquiries).toEqual([summary]);
     expect((await app.inject({ method: "GET", url: `/v1/inquiries/${id}`, headers: auth(other.token) })).statusCode).toBe(404);
     expect((await app.inject({ method: "POST", url: "/v1/inquiries/summaries", headers: auth(other.token), payload: { inquiryIds: [id] } })).json().data.inquiries).toEqual([]);

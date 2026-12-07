@@ -1,10 +1,11 @@
 import { unsealPrivateValue } from "../lib/public-token.js";
+import { renderGuestReminder } from "@hotel/templates";
 import { GoogleProvider } from "../providers/google.js";
 import { MicrosoftProvider } from "../providers/microsoft.js";
 import { SmtpProvider } from "../providers/smtp.js";
 import { ProviderError } from "../providers/http.js";
 import { WahaProvider, type WahaConfig } from "../providers/waha.js";
-import { BANK_TRANSFER_CONFIRMATION_KIND, HOTEL_PAYMENT_NOTICE_KIND, INQUIRY_CONFIRMATION_KIND, PAYMENT_LINK_KIND } from "../repositories/types.js";
+import { BANK_TRANSFER_CONFIRMATION_KIND, HOTEL_PAYMENT_NOTICE_KIND, INQUIRY_CONFIRMATION_KIND, OFFER_REMINDER_KIND, PAYMENT_LINK_KIND, PAYMENT_REMINDER_KIND } from "../repositories/types.js";
 import type {
   ChannelRepository,
   ClaimedDelivery,
@@ -18,6 +19,9 @@ import { renderOfferDelivery } from "./offer-delivery-renderer.js";
 import type { NotificationService } from "./notifications.js";
 import { jobContext } from "../monitoring/scope.js";
 import { monitoredJob, jobOutcome, type Monitor } from "../monitoring/workflows.js";
+import { isGuestReminder } from "../lib/guest-reminder.js";
+import { deliveryTemplateLanguage, type SentMessageMetadata } from "../lib/offer-message-history.js";
+import { paymentLinkExpired } from "../lib/payment-delivery.js";
 
 type GoogleConfig = {
   GOOGLE_CLIENT_ID?: string;
@@ -40,6 +44,8 @@ function deliveryJobName(delivery: DeliveryRecord) {
     case PAYMENT_LINK_KIND: return "payment.link_delivery";
     case HOTEL_PAYMENT_NOTICE_KIND: return "payment.hotel_notice";
     case BANK_TRANSFER_CONFIRMATION_KIND: return "payment.bank_transfer_confirmation";
+    case OFFER_REMINDER_KIND: return "offer.review_reminder";
+    case PAYMENT_REMINDER_KIND: return "payment.reminder";
     default: return "offer.delivery";
   }
 }
@@ -77,9 +83,12 @@ export class DeliveryWorker {
     const { delivery, hotel, inquiry, offer } = job;
     const nextAttempt = delivery.attemptCount + 1;
     let sent: { providerMessageId: string | null; connectionUpdateFailed?: boolean };
+    let sentMessage: SentMessageMetadata;
     try {
       const confirmation = delivery.kind === INQUIRY_CONFIRMATION_KIND;
-      if (confirmation && job.suppressConfirmation) {
+      const reminder = isGuestReminder(delivery.kind);
+      if ((confirmation && job.suppressConfirmation) || (reminder && job.suppressReminder)
+        || (delivery.kind === PAYMENT_LINK_KIND && job.payment && paymentLinkExpired(job.payment, now))) {
         await this.repository.settleClaimedDelivery({
           deliveryId: delivery.id,
           state: "cancelled",
@@ -123,6 +132,18 @@ export class DeliveryWorker {
         | ReturnType<typeof renderPaymentLinkDelivery> | ReturnType<typeof renderHotelPaymentNotice> | ReturnType<typeof renderBankTransferDelivery>;
       if (confirmation && inquiry) {
         rendered = renderInquiryConfirmationDelivery(hotel, inquiry, delivery);
+      } else if (reminder && inquiry) {
+        const { urlCiphertext, language } = delivery.payload;
+        if (typeof urlCiphertext !== "string") {
+          await this.fail(delivery, nextAttempt, now, "REMINDER_URL_MISSING");
+          return;
+        }
+        const message = renderGuestReminder({
+          hotel, guestName: inquiry.guestName, reservationNumber: inquiry.reservationNumber,
+          checkIn: inquiry.checkIn, checkOut: inquiry.checkOut, locale: typeof language === "string" ? language : inquiry.locale,
+          url: unsealPrivateValue(urlCiphertext, this.authSecret), payment: delivery.kind === PAYMENT_REMINDER_KIND,
+        });
+        rendered = delivery.channel === "email" ? { channel: "email", ...message } : { channel: "whatsapp", text: message.whatsapp };
       } else if (delivery.kind === PAYMENT_LINK_KIND && inquiry) {
         rendered = renderPaymentLinkDelivery(hotel, inquiry, delivery, job.settings, this.authSecret);
       } else if (delivery.kind === HOTEL_PAYMENT_NOTICE_KIND && inquiry) {
@@ -144,6 +165,10 @@ export class DeliveryWorker {
         });
       }
 
+      sentMessage = {
+        language: deliveryTemplateLanguage(delivery, hotel, inquiry, offer),
+        ...(rendered.channel === "email" ? { subject: rendered.subject } : {}),
+      };
       if (rendered.channel === "email") {
         const { subject, html } = rendered;
         const replyTo = "replyTo" in rendered ? rendered.replyTo : undefined;
@@ -194,7 +219,7 @@ export class DeliveryWorker {
     }
 
     // If settlement fails after the provider accepted, keep the claim for reconciliation.
-    await this.succeed(delivery, nextAttempt, now, sent.providerMessageId);
+    await this.succeed(delivery, nextAttempt, now, sent.providerMessageId, sentMessage);
     let connectionUpdateFailed = sent.connectionUpdateFailed;
     if (delivery.channel === "whatsapp") {
       try {
@@ -279,6 +304,7 @@ export class DeliveryWorker {
     attemptCount: number,
     now: Date,
     providerMessageId: string | null,
+    sentMessage: SentMessageMetadata,
   ) {
     await this.repository.settleClaimedDelivery({
       deliveryId: delivery.id,
@@ -289,6 +315,7 @@ export class DeliveryWorker {
       lastErrorCode: null,
       lastErrorMessage: null,
       processedAt: now,
+      sentMessage,
       now,
     });
     jobOutcome(this.monitor, deliveryJobName(delivery), "completed", { state: "provider_accepted", attempt: attemptCount });

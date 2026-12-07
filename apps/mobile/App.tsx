@@ -34,7 +34,7 @@ import { ConnectionsScreen } from "@/screens/ConnectionsScreen";
 import { SiteIntegrationScreen } from "@/screens/SiteIntegrationScreen";
 import { SupportScreen } from "@/screens/SupportScreen";
 import { NotificationSettingsScreen } from "@/screens/NotificationSettingsScreen";
-import { InquiryFormScreen } from "@/screens/InquiryFormScreen";
+import { ExpirationSettingsScreen } from "@/screens/ExpirationSettingsScreen";
 import { OfferSettingsScreen } from "@/screens/OfferSettingsScreen";
 import { DemoOfferPreviewScreen, isDemoOfferPreview } from "@/screens/DemoOfferPreviewScreen";
 import { PasswordRecoveryScreen } from "@/screens/PasswordRecoveryScreen";
@@ -105,7 +105,7 @@ function HotelApp({ startWithLogin = false }: { startWithLogin?: boolean }) {
   const [connectionsOpen, setConnectionsOpen] = useState(false);
   const [siteIntegrationOpen, setSiteIntegrationOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
-  const [formOpen, setFormOpen] = useState(false);
+  const [expirationSettingsOpen, setExpirationSettingsOpen] = useState(false);
   const [offerSettingsOpen, setOfferSettingsOpen] = useState(false);
   const details = useDetailPages();
   const [requestRevision, setRequestRevision] = useState(0);
@@ -118,8 +118,8 @@ function HotelApp({ startWithLogin = false }: { startWithLogin?: boolean }) {
     : appState.status === "authenticated" && !appState.profile ? "HotelSetup"
     : details.page ? ({ client: "Client", reservation: "Reservation", room: "Room" } as const)[details.page.kind]
     : profileOpen ? "HotelProfile" : inventoryOpen ? "Inventory" : offerSettingsOpen ? "OfferSettings"
-    : messagesOpen ? "MessageSettings" : connectionsOpen ? "Connections" : siteIntegrationOpen ? "SiteIntegration"
-    : notificationsOpen ? "Notifications" : formOpen ? "InquiryForm"
+    : expirationSettingsOpen ? "ExpirationSettings" : messagesOpen ? "MessageSettings" : connectionsOpen ? "Connections" : siteIntegrationOpen ? "SiteIntegration"
+    : notificationsOpen ? "Notifications"
     : ({ requests: "Requests", clients: "Clients", settings: "Settings", support: "Support" } as const)[tab];
   useEffect(() => {
     if (currentScreen !== "Authentication" && currentScreen !== "Inventory") screenViewed(currentScreen);
@@ -220,8 +220,8 @@ function HotelApp({ startWithLogin = false }: { startWithLogin?: boolean }) {
     setConnectionsOpen(false);
     setSiteIntegrationOpen(false);
     setNotificationsOpen(false);
-    setFormOpen(false);
     setOfferSettingsOpen(false);
+    setExpirationSettingsOpen(false);
     setTab(nextTab);
   };
 
@@ -282,6 +282,8 @@ function HotelApp({ startWithLogin = false }: { startWithLogin?: boolean }) {
                 <InventoryScreen onBack={() => setInventoryOpen(false)} />
               ) : offerSettingsOpen ? (
                 <OfferSettingsScreen demo={appState.status === "demo"} currency={profile.currency} onBack={() => setOfferSettingsOpen(false)} />
+              ) : expirationSettingsOpen ? (
+                <ExpirationSettingsScreen demo={appState.status === "demo"} onBack={() => setExpirationSettingsOpen(false)} />
               ) : messagesOpen ? (
                 <MessageSettingsScreen onBack={() => setMessagesOpen(false)} demo={appState.status === "demo"} />
               ) : connectionsOpen ? (
@@ -301,8 +303,6 @@ function HotelApp({ startWithLogin = false }: { startWithLogin?: boolean }) {
                 />
               ) : notificationsOpen ? (
                 <NotificationSettingsScreen onBack={() => setNotificationsOpen(false)} demo={appState.status === "demo"} />
-              ) : formOpen ? (
-                <InquiryFormScreen profile={profile} demo={appState.status === "demo"} onBack={() => setFormOpen(false)} onSubmitted={() => setRequestRevision((value) => value + 1)} onOpenRequest={openRequest} />
               ) : tab === "requests" ? (
                 <RequestsScreen
                   reloadVersion={requestRevision}
@@ -332,8 +332,8 @@ function HotelApp({ startWithLogin = false }: { startWithLogin?: boolean }) {
                   onOpenConnections={() => setConnectionsOpen(true)}
                   onOpenSiteIntegration={() => setSiteIntegrationOpen(true)}
                   onOpenNotifications={() => setNotificationsOpen(true)}
-                  onOpenForm={() => setFormOpen(true)}
                   onOpenOfferSettings={() => setOfferSettingsOpen(true)}
+                  onOpenExpirationSettings={() => setExpirationSettingsOpen(true)}
                   onOpenSupport={() => setTab("support")}
                 />
               )}

@@ -120,7 +120,7 @@ describe("automatic offer composer and extras", () => {
   ])("saves the selected %s language for manual offers, messages and the proposal page", async (language, greeting, pageLanguage) => {
     const owner = await setup();
     const { inquiryId } = (await owner.intake("Please review my request")).json().data;
-    const payload = { baseOfferId: null, language: ` ${language} `, offers: [{ roomId: owner.roomId, planCode: "flexible", pricingMode: "automatic" }] };
+    const payload = { baseOfferId: null as string | null, language: ` ${language} `, offers: [{ roomId: owner.roomId, planCode: "flexible", pricingMode: "automatic" }] };
     const send = (key: string, body = payload) => app.inject({ method: "POST", url: `/v1/inquiries/${inquiryId}/offers`, headers: { ...owner.headers, "idempotency-key": key }, payload: body });
     const sent = await send("selected-language");
     expect(sent.statusCode, sent.body).toBe(201);
@@ -139,7 +139,7 @@ describe("automatic offer composer and extras", () => {
     const replay = await send("selected-language", { ...payload, language: "de" });
     expect(replay.statusCode, replay.body).toBe(200);
     expect(replay.json().data.inquiry.locale).toBe(language);
-    const stale = await send("stale-language", { ...payload, language: "fr" });
+    const stale = await send("stale-language", { ...payload, baseOfferId: randomUUID(), language: "fr" });
     expect(stale.statusCode, stale.body).toBe(409);
     const refreshed = await app.inject({ method: "GET", url: `/v1/inquiries/${inquiryId}`, headers: owner.headers });
     expect(refreshed.json().data.inquiry.locale).toBe(language);
@@ -234,11 +234,8 @@ describe("automatic offer composer and extras", () => {
       { totalCents: 84000, cancellationPolicy: settings.cancellationPolicy, nights: Array.from({ length: 7 }, () => ({ baseCents: 11000, guestCharges: { extraChild: { guestCount: 2, unitPriceCents: 500 } } })) },
       { totalCents: 45810, depositCents: 11453, cancellationPolicy: settings.cancellationPolicy },
     ]);
-    const offer = repositories.automation.offers.get(detail.currentOfferId)!;
     breakfast!.nightlyBaseCents = 99000;
     nextPeriod.nightlyBaseCents = 99000;
-    const delivery = [...repositories.automation.deliveries.values()].find(({ offerVersionId }) => offerVersionId === offer.id)!;
-    const proposalUrl = unsealPrivateValue(String(delivery.payload.proposalUrlCiphertext), env.AUTH_SECRET);
     const expected = [
       "€840.00", "Room: €770.00 (€110.00 per night × 7 nights)", "Extra children: €70.00 (€5.00 × 2 children × 7 nights)", "Deposit (0%): €0.00",
       "Pay at check in day: €840.00",
@@ -260,30 +257,35 @@ describe("automatic offer composer and extras", () => {
       "Spa access", "8 × €2.00 · per guest, per night", "Subtotal", "€509.00", "Discount (10%)", "−€50.90", "€458.10", "Deposit (25%)", "€114.53",
       "€343.57", settings.cancellationPolicy, "Dinner included.", "Late arrival arranged.",
     ];
-    for (const channel of ["email", "whatsapp"] as const) {
-      for (const settings of [null, customSettings]) {
-        const message = renderOfferDelivery({ snapshot: offer.snapshot, hotel: repositories.hotels.hotels.get(owner.hotelId)!, proposalUrl, channel, settings });
-        for (const line of expected) expect(message.text).toContain(line);
-        expect(message.text).toMatch(/half board/i);
-        if (message.channel === "email") {
-          for (const fragment of expectedHtml) expect(message.html).toContain(fragment);
-          const button = `href="${proposalUrl}"`;
-          expect(message.html).toContain(button);
-          expect(message.html.indexOf(button)).toBeLessThan(message.html.indexOf('class="price-breakdown"'));
-          expect(message.text.indexOf(proposalUrl)).toBeLessThan(message.text.indexOf("€840.00"));
+    for (const [index, choice] of detail.offers.entries()) {
+      const offer = repositories.automation.offers.get(choice.proposalVersionId)!;
+      const proposalUrl = unsealPrivateValue(offer.proposalUrlCiphertext!, env.AUTH_SECRET);
+      const textFragments = index === 0 ? expected.slice(0, 5) : expected.slice(5);
+      const htmlFragments = index === 0 ? expectedHtml.slice(0, 9) : [...expectedHtml.slice(0, 2), ...expectedHtml.slice(9)];
+      for (const channel of ["email", "whatsapp"] as const) {
+        for (const settings of [null, customSettings]) {
+          const message = renderOfferDelivery({ snapshot: offer.snapshot, hotel: repositories.hotels.hotels.get(owner.hotelId)!, proposalUrl, channel, settings });
+          for (const line of textFragments) expect(message.text).toContain(line);
+          if (message.channel === "email") {
+            for (const fragment of htmlFragments) expect(message.html).toContain(fragment);
+            expect(message.html.indexOf(`href="${proposalUrl}"`)).toBeLessThan(message.html.indexOf('class="price-breakdown"'));
+            expect(message.text.indexOf(proposalUrl)).toBeLessThan(message.text.indexOf(index === 0 ? "€840.00" : "€458.10"));
+          }
+        }
+        if (index === 1) {
+          const share = await app.inject({ method: "GET", url: `/v1/inquiries/${inquiryId}/share-message?channel=${channel}`, headers: owner.headers });
+          expect(share.statusCode, share.body).toBe(200);
+          const { message } = share.json().data;
+          for (const line of textFragments) expect(message.text).toContain(line);
+          if (message.channel === "email") {
+            expect(message.text).toContain(`View your proposal: ${message.proposalUrl}`);
+            expect(message.text.indexOf(message.proposalUrl)).toBeLessThan(message.text.indexOf("€458.10"));
+          }
         }
       }
-      const share = await app.inject({ method: "GET", url: `/v1/inquiries/${inquiryId}/share-message?channel=${channel}`, headers: owner.headers });
-      expect(share.statusCode, share.body).toBe(200);
-      const { message } = share.json().data;
-      for (const line of expected) expect(message.text).toContain(line);
-      if (message.channel === "email") {
-        expect(message.text).toContain(`View your proposal: ${message.proposalUrl}`);
-        expect(message.text.indexOf(message.proposalUrl)).toBeLessThan(message.text.indexOf("€840.00"));
-      }
+      const page = await app.inject({ method: "GET", url: new URL(proposalUrl).pathname });
+      for (const fragment of htmlFragments) expect(page.body).toContain(fragment);
     }
-    const page = await app.inject({ method: "GET", url: new URL(proposalUrl).pathname });
-    for (const fragment of expectedHtml) expect(page.body).toContain(fragment);
   });
 
   it("recalculates alternative dates, guests and board and applies the accepted stay to the same reservation", async () => {

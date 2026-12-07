@@ -173,7 +173,7 @@ describe("buildOfferDraft", () => {
     expect(sourceInquiry).toEqual(before);
   });
 
-  it("returns at most six deterministic, deeply frozen snapshots", () => {
+  it("returns at most ten deterministic, deeply frozen snapshots when requested", () => {
     const result = buildOfferDraft({
       hotel: hotel({
         photos: [
@@ -186,7 +186,7 @@ describe("buildOfferDraft", () => {
         rate({ id: "rate-b", planCode: "b", planName: "B", nightlyBaseCents: 11_000 }),
         rate({ id: "rate-c", planCode: "c", planName: "C", nightlyBaseCents: 12_000 }),
         rate({ id: "rate-a", planCode: "a", planName: "A", nightlyBaseCents: 10_000 }),
-        ...["g", "e", "f"].map((planCode, index) => rate({ id: `rate-${planCode}`, planCode, planName: planCode, nightlyBaseCents: 14_000 + index * 1_000 })),
+        ...["g", "e", "f", "h", "i", "j", "k"].map((planCode, index) => rate({ id: `rate-${planCode}`, planCode, planName: planCode, nightlyBaseCents: 14_000 + index * 1_000 })),
       ],
       inquiry: inquiry(),
       maxOptions: 10,
@@ -194,7 +194,7 @@ describe("buildOfferDraft", () => {
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.draft.options.map(({ planCode }) => planCode)).toEqual(["a", "b", "c", "d", "g", "e"]);
+    expect(result.draft.options.map(({ planCode }) => planCode)).toEqual(["a", "b", "c", "d", "g", "e", "f", "h", "i", "j"]);
     expect(Object.isFrozen(result.draft)).toBe(true);
     expect(Object.isFrozen(result.draft.options)).toBe(true);
     expect(Object.isFrozen(result.draft.hotelSnapshot.photos[0])).toBe(true);

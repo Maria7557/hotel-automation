@@ -47,38 +47,38 @@ export function renderPaymentLinkEmailDraft(hotel: HotelEmailProfile, locale?: s
 
 export function renderPaymentLinkMessage(input: {
   hotel: HotelEmailProfile & { logoUrl?: string | null };
-  guestName: string;
-  reservationNumber: string;
+  guestName?: string;
+  reservationNumber?: string;
   locale?: string;
-  amountCents: number;
-  currency: string;
-  url: string;
+  amountCents?: number;
+  currency?: string;
+  url?: string;
   templates?: PaymentLinkTemplates | undefined;
 }) {
-  const { hotel, locale, guestName, reservationNumber, amountCents, currency, templates } = input;
+  const { hotel, locale, guestName = "", reservationNumber = "", amountCents, currency, templates } = input;
   const language = guestEmailLanguageFor(locale);
   const copy = copyFor(language);
-  const url = requirePublicOfferUrl(input.url);
+  const url = input.url === undefined ? undefined : requirePublicOfferUrl(input.url);
   const title = paymentLinkSubjects[language];
-  const deposit = formatMoney(amountCents, language, currency);
-  const values = { hotel_name: hotel.name, guest_name: guestName, reservation_number: reservationNumber, deposit, payment_url: url };
-  const summary = `${copy.deposit}: ${deposit} · #${reservationNumber}`;
+  const deposit = amountCents === undefined ? "" : formatMoney(amountCents, language, currency);
+  const values = { hotel_name: hotel.name, guest_name: guestName, reservation_number: reservationNumber, deposit, payment_url: url ?? "" };
+  const summary = `${copy.deposit}: ${deposit}${reservationNumber ? ` · #${reservationNumber}` : ""}`.trimEnd();
   const greeting = copy.greeting(guestName);
   const defaultBody = `${greeting}\n\n${summary}`;
   const subject = templates?.emailSubjectTemplate && safeHeaderText(renderMessageTemplate(templates.emailSubjectTemplate, values))
     || safeHeaderText(`${title} — ${hotel.name}`);
   const withRequiredSummary = (text: string) =>
-    text.includes(deposit) && text.includes(reservationNumber) ? text : `${text}\n\n${summary}`.trim();
+    deposit && reservationNumber && text.includes(deposit) && text.includes(reservationNumber) ? text : `${text}\n\n${summary}`.trim();
   const action = { label: title, url };
   const body = templates?.emailBodyTemplate ? renderMessageTemplate(templates.emailBodyTemplate, values) : greeting;
   const sections = splitTemplatedEmailBody(body, action);
-  const startsWithDetails = sections.introduction.includes(deposit) || sections.introduction.includes(reservationNumber);
+  const startsWithDetails = (deposit && sections.introduction.includes(deposit)) || (reservationNumber && sections.introduction.includes(reservationNumber));
   const introduction = startsWithDetails ? greeting : sections.introduction || greeting;
   const details = withRequiredSummary(startsWithDetails
     ? [sections.introduction, sections.details].filter(Boolean).join("\n\n")
     : sections.details);
-  const cta = `${title}: ${url}`;
-  const withRequiredLink = (text: string) => text.includes(url) ? text : `${text}\n\n${cta}`;
+  const cta = url ? `${title}: ${url}` : title;
+  const withRequiredLink = (text: string) => text.includes(url ?? cta) ? text : `${text}\n\n${cta}`;
   const whatsapp = templates?.whatsappBodyTemplate
     ? withRequiredSummary(renderMessageTemplate(templates.whatsappBodyTemplate, values).trim())
     : `${defaultBody}\n\n${cta}\n${hotel.name}`;

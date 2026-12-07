@@ -1,4 +1,4 @@
-import { OFFER_VALIDITY_MS, hotelSchema, inquirySchema, offerSettingsSchema, proposalExpiresAt, ratePeriodSchema, roomSchema, type OfferEditorData, type OfferQuote, type OfferSettings, type SendReservationOffersInput } from "@hotel/contracts";
+import { expirationSettingsSchema, hotelSchema, inquirySchema, offerSettingsSchema, proposalExpiresAt, ratePeriodSchema, roomSchema, type ExpirationSettings, type OfferEditorData, type OfferQuote, type OfferSettings, type OfferSettingsUpdate, type SendReservationOffersInput } from "@hotel/contracts";
 import { buildOfferDraft, calculateOfferTotal } from "@hotel/domain";
 import { demoOfferSnapshot } from "@hotel/templates";
 import { hasAcceptedOffer } from "../requests/status";
@@ -8,6 +8,7 @@ let settings: OfferSettings = offerSettingsSchema.parse({ extras: [
   { id: "10000000-0000-4000-8000-000000000001", name: "Covered parking", description: "A reserved space for your stay", unitPriceCents: 1400, chargeMode: "per_night" },
   { id: "10000000-0000-4000-8000-000000000002", name: "Station transfer", description: "Return transfer to the train station", unitPriceCents: 2500, chargeMode: "per_stay" },
 ], cancellationPolicy: "Free cancellation up to 7 days before arrival. Later cancellations are charged the deposit." });
+let expirations = expirationSettingsSchema.parse({});
 const timestamp = "2026-01-01T00:00:00Z";
 const hotel = hotelSchema.parse({ id: "demo", ownerUserId: "demo", name: "Casa Aurelia", currency: "EUR", createdAt: timestamp, updatedAt: timestamp });
 const rooms = ["Deluxe Room", "Junior Suite", "Family Room", "Classic Double"].map((name, index) => roomSchema.parse({
@@ -34,14 +35,20 @@ export function findDemoRoom(roomId: string): Room | undefined {
   return { ...room, photoUrls: (photo?.photos ?? room.photos).map(({ url }) => url) };
 }
 
-export function getDemoOfferSettings(): OfferSettings { return structuredClone(settings); }
-export function saveDemoOfferSettings(value: OfferSettings): OfferSettings {
+export function getDemoExpirationSettings() { return { ...expirations }; }
+export function saveDemoExpirationSettings(value: ExpirationSettings) {
+  expirations = expirationSettingsSchema.parse(value);
+  return getDemoExpirationSettings();
+}
+
+export function getDemoOfferSettings(): OfferSettings { return { ...structuredClone(settings), proposalDeadlineHours: expirations.offerLinkHours }; }
+export function saveDemoOfferSettings(value: OfferSettingsUpdate): OfferSettings {
   settings = offerSettingsSchema.parse(value);
   return getDemoOfferSettings();
 }
 
 export function newDemoProposalExpiry(): string {
-  return proposalExpiresAt(new Date(), settings.proposalDeadlineHours).toISOString();
+  return proposalExpiresAt(new Date(), expirations.offerLinkHours).toISOString();
 }
 
 type RequestStay = Pick<HotelRequest, "id" | "guestName" | "checkIn" | "checkOut" | "occupancy" | "mealPlan">;
@@ -79,7 +86,7 @@ export function prefillDemoOffers(request: HotelRequest): HotelRequest {
   if (request.offers !== undefined || request.totalCents <= 0 || request.attentionReason === "manual_review") return request;
   const room = rooms.find(({ name }) => name === request.roomLabel) ?? rooms[0]!;
   const offerId = `00000000-0000-4000-9000-${request.reservationNumber.padStart(12, "0")}`;
-  const expiresAt = request.offerExpiresAt ?? new Date(Date.now() + OFFER_VALIDITY_MS).toISOString();
+  const expiresAt = request.offerExpiresAt ?? newDemoProposalExpiry();
   request.currentOfferId = offerId;
   request.offerExpiresAt = expiresAt;
   request.offers = [{ id: `${offerId}:0`, roomId: room.id, roomName: room.name, planCode: "standard", planName: "Flexible rate",

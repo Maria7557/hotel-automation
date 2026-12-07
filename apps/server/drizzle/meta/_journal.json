@@ -169,6 +169,13 @@
       "when": 1796678317584,
       "tag": "0023_deposit_payment_table_access",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796679115646,
+      "tag": "0024_payment_link_expiration",
+      "breakpoints": true
     }
   ]
 }

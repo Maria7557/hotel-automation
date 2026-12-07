@@ -20,26 +20,31 @@ export async function registerPaymentRoutes(app: FastifyInstance, auth: AuthServ
 
   app.get("/proposal/payment/:token", async (request, reply) => {
     const { token } = tokenParams.parse(request.params);
-    const { hotel, inquiry, payment, paypalAvailable } = await payments.page(token);
+    const { hotel, inquiry, payment, paypalAvailable, expired } = await payments.page(token);
     const query = request.query as { paypal?: unknown };
     const outcome = query.paypal === "pending" || query.paypal === "unavailable" ? query.paypal : null;
-    return privatePage(reply).type("text/html; charset=utf-8").send(renderPaymentPage({
+    return privatePage(reply).code(expired ? 410 : 200).type("text/html; charset=utf-8").send(renderPaymentPage({
       hotel, locale: inquiry.locale, requestedLanguage: paymentLanguage(request), mediaBaseUrl,
       reservationNumber: inquiry.reservationNumber, amountCents: payment.amountCents,
       currency: payment.currency, actionPath: paymentPagePath(token), paypalAvailable, paid: Boolean(payment.paidAt),
-      bankRequested: Boolean(payment.bankRequestedAt), nexiRequested: Boolean(payment.nexiRequestedAt), outcome,
+      bankRequested: Boolean(payment.bankRequestedAt), nexiRequested: Boolean(payment.nexiRequestedAt), outcome, expired,
     }));
   });
 
   app.post("/proposal/payment/:token/:method", async (request, reply) => {
     const { token, method } = methodParams.parse(request.params);
     const language = paymentLanguage(request);
-    if (method !== "paypal") {
-      await payments.requestMethod(token, method);
+    try {
+      if (method !== "paypal") {
+        await payments.requestMethod(token, method);
+        return privatePage(reply).redirect(paymentLocation(token, language), 303);
+      }
+      const result = await paypalGuestAction(request, () => payments.startPaypal(token, language));
+      return privatePage(reply).redirect("approvalUrl" in result ? result.approvalUrl : paymentLocation(token, language, result.outcome), 303);
+    } catch (error) {
+      if (!(error instanceof AppError) || error.code !== "PAYMENT_LINK_EXPIRED") throw error;
       return privatePage(reply).redirect(paymentLocation(token, language), 303);
     }
-    const result = await paypalGuestAction(request, () => payments.startPaypal(token, language));
-    return privatePage(reply).redirect("approvalUrl" in result ? result.approvalUrl : paymentLocation(token, language, result.outcome), 303);
   });
 
   app.get("/proposal/payment/:token/paypal/return", async (request, reply) => {

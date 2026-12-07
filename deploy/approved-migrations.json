@@ -40,6 +40,11 @@
       "created_at": 1796678317584,
       "sha256": "453dae3231e892739938429aa456fa8a7955567e7be93249ae5000ff7e827c3b",
       "kind": "additive"
+    },
+    "0024_payment_link_expiration": {
+      "created_at": 1796679115646,
+      "sha256": "3337bd7a1a66c3907346c1b7fa750266cdb73feb99b5ecfbc5ab95391162e2e6",
+      "kind": "additive"
     }
   }
 }

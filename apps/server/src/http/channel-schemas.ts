@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { mealPlanSchema, templateLanguages } from "@hotel/contracts";
+import { DEFAULT_GUEST_LANGUAGE, hotelEmailTemplateKinds, mealPlanSchema, templateLanguages } from "@hotel/contracts";
 
 export const allowedMessageVariables = [
   "guest_name",
@@ -12,47 +12,14 @@ export const allowedMessageVariables = [
   "offer_url",
 ] as const;
 
-const allowedVariableSet = new Set<string>(allowedMessageVariables);
-const paymentVariables = new Set(["guest_name", "hotel_name", "reservation_number", "deposit", "payment_url"]);
-const variablePattern = /{{\s*([a-z_][a-z0-9_]*)\s*}}/g;
-
-function messageTemplate(maxLength: number, singleLine = false, allowed = allowedVariableSet) {
-  return z
-    .string()
-    .trim()
-    .min(1)
-    .max(maxLength)
-    .superRefine((value, context) => {
-      if (singleLine && /[\r\n]/.test(value)) {
-        context.addIssue({ code: "custom", message: "The subject must be one line." });
-      }
-      const variables = [...value.matchAll(variablePattern)].map((match) => match[1]);
-      for (const variable of variables) {
-        if (variable && !allowed.has(variable)) {
-          context.addIssue({ code: "custom", message: `Unknown template variable: ${variable}.` });
-        }
-      }
-      if (value.replace(variablePattern, "").includes("{{") || value.replace(variablePattern, "").includes("}}")) {
-        context.addIssue({ code: "custom", message: "Malformed template variable." });
-      }
-    });
-}
-
-const templatesSchema = z.object({
-  emailSubjectTemplate: messageTemplate(160, true),
-  emailBodyTemplate: messageTemplate(5_000),
-  whatsappBodyTemplate: messageTemplate(2_000),
+export const hotelEmailTemplatesQuerySchema = z.object({
+  language: z.enum(templateLanguages).default(DEFAULT_GUEST_LANGUAGE),
 });
 
-export const messageSettingsInputSchema = templatesSchema.extend({
-  templateLanguage: z.enum(templateLanguages).optional(),
-  translations: z.partialRecord(z.enum(templateLanguages), templatesSchema.extend({
-    paymentLink: z.object({
-      emailSubjectTemplate: messageTemplate(160, true, paymentVariables).optional(),
-      emailBodyTemplate: messageTemplate(5_000, false, paymentVariables).optional(),
-      whatsappBodyTemplate: messageTemplate(2_000, false, paymentVariables).optional(),
-    }).optional(),
-  })).optional(),
+export const testHotelEmailTemplateSchema = z.strictObject({
+  kind: z.enum(hotelEmailTemplateKinds),
+  language: z.enum(templateLanguages),
+  recipient: z.email().max(320),
 });
 
 export const previewSampleSchema = z.object({

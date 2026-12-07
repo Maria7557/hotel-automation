@@ -6,7 +6,7 @@ export const guestEmailStyles = {
   summary: "padding:20px;background:#edf3fc;border-radius:16px",
 };
 
-type WebAction = { label: string; url: string };
+export type WebAction = { label: string; url?: string | undefined };
 type EmailAction = WebAction | { label: string; email: string };
 
 const actionStyle = "display:inline-block;padding:16px 24px;border-radius:12px;background:#1769ff;color:#ffffff;text-decoration:none;font-size:14px;font-weight:600";
@@ -14,13 +14,14 @@ const actionStyle = "display:inline-block;padding:16px 24px;border-radius:12px;b
 function renderAction(action: EmailAction): string {
   if ("email" in action) return emailLink(action.email, action.label, actionStyle);
   const url = safeWebsiteUrl(action.url);
-  return url ? `<a href="${escapeHtml(url)}" style="${actionStyle}">${escapeHtml(action.label)}</a>` : "";
+  if (url) return `<a href="${escapeHtml(url)}" style="${actionStyle}">${escapeHtml(action.label)}</a>`;
+  return action.url === undefined ? `<span style="${actionStyle}">${escapeHtml(action.label)}</span>` : "";
 }
 
 export function splitTemplatedEmailBody(body: string, { label, url }: WebAction) {
   const lines = body.split(/\r\n?|\n/).map((line) => {
-    const text = line.replaceAll(url, "").trimEnd();
-    return text !== line.trimEnd() && text.replace(/[:：]$/, "").trim() === label ? "" : text;
+    const text = (url ? line.replaceAll(url, "") : line).trimEnd();
+    return (!url || text !== line.trimEnd()) && text.replace(/[:：]$/, "").trim() === label ? "" : text;
   });
   const [introduction = "", ...details] = lines.join("\n").trim().split("\n");
   return { introduction: introduction.trimEnd(), details: details.join("\n").trim() };
@@ -33,7 +34,7 @@ export function renderGuestEmailText({ language, hotel, introduction, actions, d
   actions: readonly WebAction[];
   details: string;
 }): string {
-  return [introduction, ...actions.map(({ label, url }) => `${label}: ${url}`), details, renderHotelEmailFooter(hotel, language).text]
+  return [introduction, ...actions.map(({ label, url }) => url ? `${label}: ${url}` : label), details, renderHotelEmailFooter(hotel, language).text]
     .filter(Boolean).join("\n\n");
 }
 

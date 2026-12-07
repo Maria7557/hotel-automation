@@ -49,6 +49,7 @@ export const errors = {
   offerNotFound: () => new AppError(404, "OFFER_NOT_FOUND", "Offer was not found."),
   offerExpired: () => new AppError(410, "OFFER_EXPIRED", "This offer has expired."),
   offersChanged: () => new AppError(409, "OFFERS_CHANGED", "These offers have changed. Refresh the reservation before editing."),
+  offerLimit: () => new AppError(409, "OFFER_LIMIT", "A reservation can have up to 10 offers."),
   offerReactivationDeadlineChanged: () => new AppError(409, "OFFER_DEADLINE_CHANGED", "The offer deadline changed. Reopen this dialog to review the new deadline."),
   publicOfferChanged: () => new AppError(409, "OFFER_UPDATED", "This offer has changed. Reopen the link to review the latest offer."),
   reservationAccepted: () => new AppError(409, "RESERVATION_ACCEPTED", "An offer has already been accepted for this reservation."),

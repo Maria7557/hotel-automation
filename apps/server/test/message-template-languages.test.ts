@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { templateLanguages, type MessageTemplateSettings } from "@hotel/contracts";
 import { demoOfferSnapshot } from "@hotel/templates";
-import { messageSettingsInputSchema, previewSampleSchema } from "../src/http/channel-schemas.js";
+import { hotelEmailTemplatesQuerySchema, previewSampleSchema, testHotelEmailTemplateSchema } from "../src/http/channel-schemas.js";
 import { renderOfferDelivery } from "../src/services/offer-delivery-renderer.js";
 import { renderDemoMessagePreview } from "../../mobile/src/api/demo-message-preview";
 
@@ -27,9 +27,10 @@ function render(language: string, channel: "email" | "whatsapp", settings: Messa
 }
 
 describe("European message templates", () => {
-  it.each(templateLanguages)("accepts %s for templates, translations and previews", (language) => {
-    const input = { ...legacy, templateLanguage: language, translations: { [language]: french } };
-    expect(messageSettingsInputSchema.parse(input)).toEqual(input);
+  it.each(templateLanguages)("accepts %s for email previews and test sends", (language) => {
+    const input = { kind: "stay_proposal", language, recipient: "owner@example.com" };
+    expect(hotelEmailTemplatesQuerySchema.parse({ language }).language).toBe(language);
+    expect(testHotelEmailTemplateSchema.parse(input)).toEqual(input);
     expect(previewSampleSchema.parse({ language }).language).toBe(language);
   });
 
@@ -81,9 +82,8 @@ describe("European message templates", () => {
     expect(fallback.text).toContain(channel === "email" ? "Guten Tag Mario Rossi" : "italiano per Mario Rossi");
   });
 
-  it("rejects unsupported language codes and invalid variables in translations", () => {
-    expect(messageSettingsInputSchema.safeParse({ ...legacy, templateLanguage: "xx" }).success).toBe(false);
-    expect(messageSettingsInputSchema.safeParse({ ...legacy, translations: { xx: french } }).success).toBe(false);
-    expect(messageSettingsInputSchema.safeParse({ ...legacy, translations: { fr: { ...french, emailBodyTemplate: "{{password}}" } } }).success).toBe(false);
+  it("rejects unsupported preview and test languages", () => {
+    expect(hotelEmailTemplatesQuerySchema.safeParse({ language: "xx" }).success).toBe(false);
+    expect(testHotelEmailTemplateSchema.safeParse({ kind: "stay_proposal", language: "xx", recipient: "owner@example.com" }).success).toBe(false);
   });
 });
