@@ -95,6 +95,10 @@ describe("deposit payment links", () => {
     expect(updated.statusCode, updated.body).toBe(200);
     const path = new URL(offerUrl).pathname;
     const page = await app.inject(`${path}?payment=1&lang=en`);
+    expect(page.body).toContain('<script defer src="/proposal/guest-payment.js"></script>');
+    const script = await app.inject("/proposal/guest-payment.js");
+    expect(script.statusCode).toBe(200);
+    expect(script.headers["content-type"]).toMatch(/^application\/javascript/);
     const form = page.body.match(/<form class="payment-form" method="post">([\s\S]*?)<\/form>/)?.[1];
     expect(form).toContain('role="switch" name="cancellationPolicyAccepted" value="1" autocomplete="off" required> I accept the cancellation policy');
     expect(form).toContain("<summary>Read the policies</summary>");

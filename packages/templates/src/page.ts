@@ -233,7 +233,7 @@ export function renderPublicOfferPage(snapshot: OfferSnapshot, context: PageRend
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' https:; style-src 'unsafe-inline'; form-action ${formSources}; base-uri 'none'; frame-ancestors 'none'${scriptPolicy}${monitoringPolicy}">
-  ${context.payment ? '<script defer src="/guest-payment.js"></script>\n  ' : ""}${collectorOrigin ? '<script defer src="/signal.js" data-signal-screen="Offer"></script>\n  ' : ""}<title>${escapeHtml(copy.title(snapshot.hotelSnapshot.name))}</title>
+  ${context.payment ? '<script defer src="/proposal/guest-payment.js"></script>\n  ' : ""}${collectorOrigin ? '<script defer src="/signal.js" data-signal-screen="Offer"></script>\n  ' : ""}<title>${escapeHtml(copy.title(snapshot.hotelSnapshot.name))}</title>
   <style>
     ${guestPageHeaderStyles}
     ${guestPageFooterStyles}

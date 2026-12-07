@@ -30,7 +30,7 @@ if (payment && !window.location.hash) {
 `;
 
 export async function registerPaymentRoutes(app: FastifyInstance, auth: AuthService, payments: DepositPaymentsService, mediaBaseUrl: string) {
-  app.get("/guest-payment.js", async (_request, reply) => reply
+  app.get("/proposal/guest-payment.js", async (_request, reply) => reply
     .header("Cache-Control", "no-cache")
     .type("application/javascript; charset=utf-8")
     .send(guestPaymentScript));

@@ -123,7 +123,7 @@ export function renderPaymentPage(input: OfferPaymentControls & GuestPaymentDeta
   return `<!doctype html>
 <html lang="${copy.language}">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>${escapeHtml(message.title)} — ${escapeHtml(hotel.name)}</title>
-<script defer src="/guest-payment.js"></script>
+<script defer src="/proposal/guest-payment.js"></script>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f1f1f1;color:#17233b;font:16px/1.5 system-ui,sans-serif}
 main{width:min(100% - 32px,560px);margin:clamp(24px,8vh,80px) auto}
