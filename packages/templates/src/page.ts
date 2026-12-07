@@ -3,6 +3,7 @@ import { translate } from "@hotel/i18n";
 import { copyFor, formatDate, formatGuests, formatStay, languageFor, localeFor } from "./content.js";
 import { additionalAcceptanceCopy } from "./guest-acceptance-copy.js";
 import { guestPageHeaderStyles, renderGuestPageHeader } from "./guest-page-header.js";
+import { guestPaymentCopy } from "./guest-payment-copy.js";
 import { offerPaymentStyles, renderOfferPayment } from "./payment-page.js";
 import { guestPageFooterStyles, renderHotelEmailFooter } from "./hotel-email-footer.js";
 import { escapeHtml, requireAcceptActionPath, safeImageUrl, safeWebsiteUrl } from "./security.js";
@@ -10,7 +11,7 @@ import type { OfferSnapshot, PageRenderContext } from "./types.js";
 import { guestBoardLabel, renderBoardBadge, renderOfferBoardBadge } from "./board.js";
 import { hasAlternativeStay, snapshotForOption } from "./offer-details.js";
 import { offerSections, proposalStayFacts, stayLength } from "./proposal-details.js";
-import { renderGuestTerms, renderOfferTerms } from "./offer-terms.js";
+import { renderOfferTerms } from "./offer-terms.js";
 
 function statusText(context: PageRenderContext): string {
   const copy = copyFor(context.locale);
@@ -82,7 +83,7 @@ function optionCards(snapshot: OfferSnapshot, context: PageRenderContext): strin
           </div>
           <div class="option-board" id="option-board-${index}">${meal}</div>
           ${hasAlternativeStay(snapshot, option) ? `<dl class="option-stay"><div><dt>${escapeHtml(copy.stay)}</dt><dd>${escapeHtml(formatStay(stay, context.locale))}</dd></div><div><dt>${escapeHtml(copy.lengthOfStay)}</dt><dd>${escapeHtml(copy.nights(stayLength(stay)))}</dd></div><div><dt>${escapeHtml(copy.guests)}</dt><dd>${escapeHtml(formatGuests(stay, context.locale))}${ages.length ? ` (${escapeHtml(copy.ages(ages.join(", ")))})` : ""}</dd></div></dl>` : ""}
-          ${offerSections(option, context.locale)}
+          ${offerSections(option, context.locale, { guestTerms: snapshot.hotelSnapshot.termsText })}
         </div>
       </article>`;
     })
@@ -129,7 +130,7 @@ function acceptedProposal(snapshot: OfferSnapshot, context: PageRenderContext): 
       ${option ? `<div class="accepted-room" id="option-${selectedIndex}"><h3 class="room-name">${escapeHtml(translate(language, option.roomName))}</h3>${rateName.trim() !== board ? `<p class="rate-name">${escapeHtml(rateName)}</p>` : ""}</div>` : ""}
       ${option ? roomGallery(option.roomSnapshot?.photos, option.roomName, selectedIndex, context) : ""}
       <dl class="accepted-facts">${stayRows.map(([label, value]) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`).join("")}</dl>
-      ${option ? offerSections(option, locale) : ""}
+      ${option ? offerSections(option, locale, { guestTerms: snapshot.hotelSnapshot.termsText }) : ""}
     </section>
     ${payment ? renderOfferPayment(payment, locale) : ""}
   </section>`;
@@ -195,9 +196,16 @@ export function renderPublicOfferPage(snapshot: OfferSnapshot, context: PageRend
   };
   const formSources = context.previewMode ? "'none'" : context.payment ? "'self' https://www.paypal.com https://www.sandbox.paypal.com" : "'self'";
   const showAcceptAction = context.state === "active" && snapshot.options.length > 0;
+  const payment = context.payment;
+  const showPaymentAction = context.state === "accepted" && payment && !payment.paid && !payment.expired;
+  const paymentPending = showPaymentAction && (payment.bankRequested || payment.nexiRequested || payment.outcome === "pending");
+  const paymentCopy = guestPaymentCopy(lang);
+  const paymentAction = showPaymentAction ? `<div class="offer-actions${paymentPending ? " payment-actions-pending" : ""}">
+    <a class="payment-action" href="#payment-methods" aria-controls="payment-options"${paymentPending ? ' aria-describedby="payment-action-status"' : ""}>${escapeHtml(paymentPending ? paymentCopy.otherOptions : paymentCopy.payDeposit)}</a>
+    ${paymentPending ? `<p id="payment-action-status" role="status">${escapeHtml(paymentCopy.requestProcessing)}</p>` : ""}
+  </div>` : "";
   const showTerms = context.state === "active" || context.state === "accepted";
   const terms = showTerms ? renderOfferTerms(snapshot, lang) : "";
-  const guestTerms = showTerms ? renderGuestTerms(snapshot.hotelSnapshot.termsText, lang) : "";
   const expiry = renderProposalExpiry(snapshot, context);
   const bookingAction = context.previewMode
     ? `<button class="booking-link" type="button" disabled>${escapeHtml(copy.newBooking)}</button>`
@@ -252,20 +260,20 @@ export function renderPublicOfferPage(snapshot: OfferSnapshot, context: PageRend
     .option-stay dt{color:var(--muted);font-size:12px}
     .option-stay dd{margin:0;font-weight:600}
     .detail-icon{font-variant-emoji:text}
-    :root{--proposal-card-gap:16px;--proposal-card-padding:clamp(16px,4vw,20px)}
-    ${terms || guestTerms ? `.offer-terms,.guest-terms{margin:var(--proposal-card-gap) 0 0;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius)}
-    .offer-terms{padding:var(--proposal-card-padding)}
+    ${terms ? `.offer-terms{margin:16px 0 0;padding:clamp(16px,4vw,20px);background:var(--surface);border:1px solid var(--line);border-radius:var(--radius)}
     .offer-terms h2{margin:0 0 12px}.offer-terms dl{display:grid;gap:12px;margin:0}
     .offer-terms dl>div+div{padding-top:12px;border-top:1px solid var(--line)}
     .offer-terms dt{font-weight:600}.offer-terms dd{margin:4px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
-    .guest-terms>summary{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;padding:var(--proposal-card-padding);border-radius:inherit;list-style:none;font-weight:650;line-height:1.35;cursor:pointer;overflow-wrap:anywhere}
-    .guest-terms>summary::-webkit-details-marker{display:none}
-    .guest-terms>summary::after{content:"";flex:none;width:8px;height:8px;margin-inline:4px;border:solid var(--muted);border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg)}
-    .guest-terms[open]>summary::after{transform:translateY(2px) rotate(225deg)}
-    .guest-terms>summary:focus-visible{outline:3px solid var(--text);outline-offset:3px}
-    .guest-terms-content{margin:0 var(--proposal-card-padding);padding:14px 0 var(--proposal-card-padding);border-top:1px solid var(--line);color:var(--muted);font-size:14px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
-    .guest-terms-list{margin:0;padding-inline-start:20px}.guest-terms-list>li+li{margin-top:6px}
-    ` : ""}.booking-link{display:block;margin-top:24px;padding:16px 20px;background:#1769ff;color:#fff;border-radius:12px;text-align:center;text-decoration:none;font-weight:600}
+    ` : ""}.guest-rules>summary{display:flex;align-items:center;min-height:44px;list-style:none;font-weight:650;cursor:pointer}
+    .guest-rules>summary .detail-icon{flex:none}
+    .guest-rules>summary::-webkit-details-marker{display:none}
+    .guest-rules>summary::after{content:"";flex:none;width:7px;height:7px;margin-inline-start:auto;border:solid var(--muted);border-width:0 2px 2px 0;transform:translate(-5px,-2px) rotate(45deg)}
+    .guest-rules[open]>summary::after{transform:translate(-5px,2px) rotate(225deg)}
+    .guest-rules>summary:focus-visible{outline:2px solid var(--text);outline-offset:2px;border-radius:6px}
+    .guest-rule-content{margin-top:8px;padding:12px 14px;border-radius:10px;background:#f3f5f7;color:var(--muted);font-size:14px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+    .guest-rule-content .guest-terms-list{margin:0;padding-inline-start:18px}
+    .guest-rule-content .guest-terms-list+.guest-terms-list,.guest-rule-content li+li{margin-top:8px}
+    .booking-link{display:block;margin-top:24px;padding:16px 20px;background:#1769ff;color:#fff;border-radius:12px;text-align:center;text-decoration:none;font-weight:600}
     .proposal-expiry{margin:20px 0 0;text-align:center;color:var(--muted);font-size:14px}
     .proposal-expiry time{display:block;margin-top:2px;color:var(--text);font-weight:650}
     :root{--primary:#1769ff;--primary-tint:#edf3fc;--text:#202020;--muted:#4a4a4a;--line:#e5e5e5;--surface:#fff;--background:#f1f1f1;--warning:#fff1d9;--success:#e4f5ed;--success-strong:#178457;--danger:#fce7e8;--radius:16px}
@@ -286,13 +294,13 @@ export function renderPublicOfferPage(snapshot: OfferSnapshot, context: PageRend
     .booking-status h2 span{display:inline-grid;width:24px;height:24px;place-items:center;border:1px solid currentColor;border-radius:50%;font-size:15px}
     .booking-status p{margin:0}
     @media(min-width:540px){.accepted-facts{grid-template-columns:repeat(3,minmax(0,1fr))}}
-` : ""}${showAcceptAction ? `
+` : ""}${showAcceptAction || showPaymentAction ? `
     @media screen {
       :root {
         --accept-button-height: 54px;
         --accept-bar-padding: 12px;
         --accept-bar-bottom: calc(var(--accept-bar-padding) + env(safe-area-inset-bottom, 0px));
-        --accept-bar-height: calc(var(--accept-button-height) + var(--accept-bar-padding) + var(--accept-bar-bottom) + 1px);
+        --accept-bar-height: calc(var(--accept-button-height) + var(--accept-bar-padding) + var(--accept-bar-bottom) + ${paymentPending ? 45 : 1}px);
         scroll-padding-bottom: var(--accept-bar-height);
       }
       main { padding-bottom: calc(var(--accept-bar-height) + 20px); }
@@ -304,12 +312,25 @@ export function renderPublicOfferPage(snapshot: OfferSnapshot, context: PageRend
         border-top: 1px solid var(--line);
         background: var(--surface);
       }
-      .offer-actions button {
+      .offer-actions :is(button,.payment-action) {
         display: block;
         max-width: 680px;
         min-height: var(--accept-button-height);
         margin: 0 auto;
       }
+      ${showPaymentAction ? `.offer-actions .payment-action {
+        display: grid;
+        place-items: center;
+        padding: 8px 14px;
+        border-radius: 12px;
+        background: var(--primary);
+        color: #fff;
+        text-align: center;
+        text-decoration: none;
+        font: 600 14px Poppins, Inter, sans-serif;
+      }
+      .payment-actions-pending .payment-action { border: 1px solid #bac8d9; background: #f7f9fc; color: #24334b; }
+      .payment-actions-pending p { max-width: 680px; margin: 6px auto 0; color: var(--muted); font-size: 13px; text-align: center; }` : ""}
     }
 ` : ""}
 ${context.previewMode ? `    .preview-banner{display:flex;align-items:center;justify-content:center;gap:6px;background:var(--line);color:var(--muted)}
@@ -321,7 +342,7 @@ ${context.previewMode ? `    .preview-banner{display:flex;align-items:center;jus
 <body><main>
   ${renderGuestPageHeader({ hotel, language: lang, guestLanguage: context.state === "accepted" ? guestLanguage : undefined, languageHref, mediaBaseUrl: context.mediaBaseUrl })}
   ${banner ? `${banner}\n  ` : ""}${context.state === "accepted" ? acceptedProposal(snapshot, context) : context.state === "expired" || context.state === "revoked" ? expiredContent : standardContent()}
-  ${terms ? `${terms}\n  ` : ""}${guestTerms ? `${guestTerms}\n  ` : ""}${expiry ? `${expiry}\n  ` : ""}${renderHotelEmailFooter(hotel, lang, { guestPage: true }).html}
+  ${paymentAction ? `${paymentAction}\n  ` : ""}${terms ? `${terms}\n  ` : ""}${expiry ? `${expiry}\n  ` : ""}${renderHotelEmailFooter(hotel, lang, { guestPage: true }).html}
 </main></body>
 </html>`;
 }

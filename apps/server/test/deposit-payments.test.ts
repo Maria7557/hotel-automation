@@ -122,9 +122,12 @@ describe("deposit payment links", () => {
         headers: { "content-type": "application/x-www-form-urlencoded" }, payload: "cancellationPolicyAccepted=1",
       });
       expect(sent.statusCode, sent.body).toBe(303);
-      expect(sent.headers.location).toBe(`${path}?lang=en&payment=1#payment-methods`);
+      expect(sent.headers.location).toBe(`${path}?lang=en`);
     }
-    expect((await app.inject(`${path}?lang=en`)).body).toContain("We’ve received your request.");
+    const pending = (await app.inject(`${path}?lang=en`)).body;
+    expect(pending).toContain("We’ve received your request.");
+    expect(pending).toMatch(/<div class="offer-actions payment-actions-pending">\s*<a[^>]+>See other payment options<\/a>\s*<p[^>]+>We are processing your payment request<\/p>/);
+    expect(pending).not.toContain('tabindex="-1" data-focus-payment');
   });
 
   it("requires consent when the accepted proposal stores cancellation terms under Guest terms", async () => {
@@ -132,7 +135,7 @@ describe("deposit payment links", () => {
     const { offerUrl } = await setup(true, "", policy);
     const path = new URL(offerUrl).pathname;
     const page = await app.inject(`${path}?payment=1&lang=en`);
-    expect(page.body).toContain(`<div class="payment-policy-content">${policy}</div>`);
+    expect(page.body).toContain(`<div class="payment-policy-content"><ul class="guest-terms-list"><li>${policy}</li></ul></div>`);
     expect(page.body).toContain('role="switch" name="cancellationPolicyAccepted"');
     const rejected = await app.inject({ method: "POST", url: `${path}/payment/bank` });
     expect(rejected.statusCode, rejected.body).toBe(400);
@@ -216,7 +219,7 @@ describe("deposit payment links", () => {
     expect(guestPage.body).toContain('<img class="guest-page-logo" src="https://hotel.example/logo.png"');
     expect(guestPage.body).toContain("img-src 'self' https:");
     expect(guestPage.body).toMatch(/<section class="accepted-stay"[\s\S]*?<\/section>\s*<section class="payment-controls"/);
-    expect(guestPage.body).toContain('<h2 id="payment-title">Payer l’acompte</h2>');
+    expect(guestPage.body).toContain('<a class="payment-action" href="#payment-methods" aria-controls="payment-options">Payer l’acompte</a>');
     expect(guestPage.body).toMatch(/<fieldset class="payment-methods"[^>]*>\s*<button[^>]+\/paypal[\s\S]*?\/bank[\s\S]*?\/nexi[\s\S]*?<\/fieldset>/);
     expect(guestPage.body).toContain("Offer one");
     expect(guestPage.body).not.toContain("Offer two");
@@ -225,10 +228,11 @@ describe("deposit payment links", () => {
 
     const translated = await app.inject(`${path}?lang=it-IT&paypal=pending`);
     expect(translated.body).toContain('<html lang="it">');
-    expect(translated.body).toContain('href="?lang=fr&amp;payment=1&amp;paypal=pending#payment-methods"');
+    expect(translated.body).toContain('href="?lang=fr&amp;paypal=pending"');
+    expect(translated.body).toContain("Stiamo elaborando la sua richiesta di pagamento");
     expect(translated.body).toContain(`action="${path}/payment/bank?lang=it"`);
     const requested = await app.inject({ method: "POST", url: `${path}/payment/bank?lang=it` });
-    expect(requested.headers.location).toBe(`${path}?lang=it&payment=1#payment-methods`);
+    expect(requested.headers.location).toBe(`${path}?lang=it`);
     expect((await app.inject(`${path}/payment/paypal/cancel?lang=it`)).headers.location).toBe(`${path}?lang=it&payment=1#payment-methods`);
 
     for (const method of ["bank", "bank", "nexi", "nexi"]) {

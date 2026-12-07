@@ -20,9 +20,9 @@ export const guestPageHeaderStyles = `
 a.guest-page-brand:hover .guest-page-name{text-decoration:underline;text-underline-offset:3px}
 .guest-page-logo{display:block;flex:none;width:auto;height:56px;max-width:min(112px,30vw);object-fit:contain;object-position:left center}
 .guest-page-language{position:relative;flex:none;color:#4a4a4a}
-.guest-page-language summary{display:grid;place-items:center;width:44px;height:44px;border-radius:8px;list-style:none;cursor:pointer}
+.guest-page-language summary{display:grid;place-items:center;width:44px;height:44px;border:0;background:transparent;list-style:none;cursor:pointer}
 .guest-page-language summary::-webkit-details-marker{display:none}
-.guest-page-language summary:hover,.guest-page-language[open] summary{background:#edf3fc;color:#202020}
+.guest-page-language summary:hover,.guest-page-language[open] summary{color:#202020}
 .guest-page-language nav{
   position:absolute;z-index:10;inset-inline-end:0;top:calc(100% + 4px);
   min-width:134px;max-height:calc(100dvh - 100px);overflow:auto;

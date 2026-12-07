@@ -40,6 +40,7 @@ exports[`message renderers > renders stable Italian email and WhatsApp output 1`
       </table>
     </section>
 
+
   </div>
       </td></tr>
     </table>
@@ -66,6 +67,7 @@ exports[`message renderers > renders stable Italian email and WhatsApp output 1`
 
       </table>
     </section>
+
 
   </div>
       </td></tr>
@@ -160,9 +162,9 @@ exports[`public offer page > renders a stable mobile-first active page 1`] = `
 a.guest-page-brand:hover .guest-page-name{text-decoration:underline;text-underline-offset:3px}
 .guest-page-logo{display:block;flex:none;width:auto;height:56px;max-width:min(112px,30vw);object-fit:contain;object-position:left center}
 .guest-page-language{position:relative;flex:none;color:#4a4a4a}
-.guest-page-language summary{display:grid;place-items:center;width:44px;height:44px;border-radius:8px;list-style:none;cursor:pointer}
+.guest-page-language summary{display:grid;place-items:center;width:44px;height:44px;border:0;background:transparent;list-style:none;cursor:pointer}
 .guest-page-language summary::-webkit-details-marker{display:none}
-.guest-page-language summary:hover,.guest-page-language[open] summary{background:#edf3fc;color:#202020}
+.guest-page-language summary:hover,.guest-page-language[open] summary{color:#202020}
 .guest-page-language nav{
   position:absolute;z-index:10;inset-inline-end:0;top:calc(100% + 4px);
   min-width:134px;max-height:calc(100dvh - 100px);overflow:auto;
@@ -213,7 +215,15 @@ a.guest-page-brand:hover .guest-page-name{text-decoration:underline;text-underli
     .option-stay dt{color:var(--muted);font-size:12px}
     .option-stay dd{margin:0;font-weight:600}
     .detail-icon{font-variant-emoji:text}
-    :root{--proposal-card-gap:16px;--proposal-card-padding:clamp(16px,4vw,20px)}
+    .guest-rules>summary{display:flex;align-items:center;min-height:44px;list-style:none;font-weight:650;cursor:pointer}
+    .guest-rules>summary .detail-icon{flex:none}
+    .guest-rules>summary::-webkit-details-marker{display:none}
+    .guest-rules>summary::after{content:"";flex:none;width:7px;height:7px;margin-inline-start:auto;border:solid var(--muted);border-width:0 2px 2px 0;transform:translate(-5px,-2px) rotate(45deg)}
+    .guest-rules[open]>summary::after{transform:translate(-5px,2px) rotate(225deg)}
+    .guest-rules>summary:focus-visible{outline:2px solid var(--text);outline-offset:2px;border-radius:6px}
+    .guest-rule-content{margin-top:8px;padding:12px 14px;border-radius:10px;background:#f3f5f7;color:var(--muted);font-size:14px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+    .guest-rule-content .guest-terms-list{margin:0;padding-inline-start:18px}
+    .guest-rule-content .guest-terms-list+.guest-terms-list,.guest-rule-content li+li{margin-top:8px}
     .booking-link{display:block;margin-top:24px;padding:16px 20px;background:#1769ff;color:#fff;border-radius:12px;text-align:center;text-decoration:none;font-weight:600}
     .proposal-expiry{margin:20px 0 0;text-align:center;color:var(--muted);font-size:14px}
     .proposal-expiry time{display:block;margin-top:2px;color:var(--text);font-weight:650}
@@ -236,12 +246,13 @@ a.guest-page-brand:hover .guest-page-name{text-decoration:underline;text-underli
         border-top: 1px solid var(--line);
         background: var(--surface);
       }
-      .offer-actions button {
+      .offer-actions :is(button,.payment-action) {
         display: block;
         max-width: 680px;
         min-height: var(--accept-button-height);
         margin: 0 auto;
       }
+
     }
 
   </style>
@@ -326,6 +337,7 @@ a.guest-page-brand:hover .guest-page-name{text-decoration:underline;text-underli
       </table>
     </section>
 
+
   </div>
         </div>
       </article>
@@ -388,6 +400,7 @@ a.guest-page-brand:hover .guest-page-name{text-decoration:underline;text-underli
 
       </table>
     </section>
+
 
   </div>
         </div>

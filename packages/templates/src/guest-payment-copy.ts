@@ -76,9 +76,41 @@ const cancellation: Record<TemplateLanguage, readonly [acceptCancellation: strin
   tr: ["İptal koşullarını kabul ediyorum", "Koşulları okuyun"],
 };
 
+const processing: Record<TemplateLanguage, readonly [otherOptions: string, requestProcessing: string]> = {
+  en: ["See other payment options", "We are processing your payment request"],
+  it: ["Vedi altre opzioni di pagamento", "Stiamo elaborando la sua richiesta di pagamento"],
+  fr: ["Voir les autres options de paiement", "Nous traitons votre demande de paiement"],
+  de: ["Weitere Zahlungsoptionen ansehen", "Wir bearbeiten Ihre Zahlungsanfrage"],
+  es: ["Ver otras opciones de pago", "Estamos procesando su solicitud de pago"],
+  pt: ["Ver outras opções de pagamento", "Estamos a processar o seu pedido de pagamento"],
+  nl: ["Bekijk andere betaalopties", "We verwerken uw betaalverzoek"],
+  pl: ["Zobacz inne opcje płatności", "Przetwarzamy Twoją prośbę o płatność"],
+  uk: ["Переглянути інші способи оплати", "Ми обробляємо ваш запит на оплату"],
+  ru: ["Посмотреть другие способы оплаты", "Мы обрабатываем ваш запрос на оплату"],
+  ro: ["Vezi alte opțiuni de plată", "Procesăm solicitarea dvs. de plată"],
+  cs: ["Zobrazit další možnosti platby", "Zpracováváme vaši žádost o platbu"],
+  el: ["Δείτε άλλες επιλογές πληρωμής", "Επεξεργαζόμαστε το αίτημα πληρωμής σας"],
+  hu: ["Egyéb fizetési lehetőségek megtekintése", "Feldolgozzuk a fizetési kérelmét"],
+  sv: ["Visa andra betalningsalternativ", "Vi behandlar din betalningsförfrågan"],
+  da: ["Se andre betalingsmuligheder", "Vi behandler din betalingsanmodning"],
+  no: ["Se andre betalingsalternativer", "Vi behandler betalingsforespørselen din"],
+  fi: ["Katso muut maksutavat", "Käsittelemme maksupyyntöäsi"],
+  bg: ["Вижте други начини на плащане", "Обработваме заявката ви за плащане"],
+  hr: ["Pogledajte druge načine plaćanja", "Obrađujemo vaš zahtjev za plaćanje"],
+  sr: ["Pogledajte druge načine plaćanja", "Obrađujemo vaš zahtev za plaćanje"],
+  sk: ["Zobraziť ďalšie možnosti platby", "Spracúvame vašu žiadosť o platbu"],
+  sl: ["Oglejte si druge možnosti plačila", "Obdelujemo vašo zahtevo za plačilo"],
+  et: ["Vaata teisi maksevõimalusi", "Töötleme teie maksetaotlust"],
+  lv: ["Skatīt citus maksāšanas veidus", "Mēs apstrādājam jūsu maksājuma pieprasījumu"],
+  lt: ["Peržiūrėti kitus mokėjimo būdus", "Apdorojame jūsų mokėjimo užklausą"],
+  be: ["Паглядзець іншыя спосабы аплаты", "Мы апрацоўваем ваш запыт на аплату"],
+  tr: ["Diğer ödeme seçeneklerini görün", "Ödeme talebinizi işleme alıyoruz"],
+};
+
 export function guestPaymentCopy(locale?: string) {
   const language = guestEmailLanguageFor(locale);
   const [bank, followUp, requested, paid, pending, paypalUnavailable] = copy[language];
   const [acceptCancellation, readPolicies] = cancellation[language];
-  return { language, bank, followUp, requested, paid, pending, paypalUnavailable, payDeposit: payDeposit[language], acceptCancellation, readPolicies };
+  const [otherOptions, requestProcessing] = processing[language];
+  return { language, bank, followUp, requested, paid, pending, paypalUnavailable, payDeposit: payDeposit[language], acceptCancellation, readPolicies, otherOptions, requestProcessing };
 }

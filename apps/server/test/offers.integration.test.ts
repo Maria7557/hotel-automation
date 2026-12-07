@@ -252,9 +252,9 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
     expect((await loadSettings()).json().data.settings).toMatchObject({ ...settings, cancellationPolicy: "" });
     const proposal = await app.inject({ method: "GET", url: `/proposal/${token}?lang=en` });
     expect(proposal.statusCode, proposal.body).toBe(200);
-    expect(proposal.body).toContain('<details class="guest-terms"><summary>Guest terms</summary><div class="guest-terms-content"><strong>Quiet hours</strong> start at 22:00.<ul class="guest-terms-list"><li>Keep noise down</li><li>Use the side entrance</li></ul></div></details>');
+    expect(proposal.body).toMatch(/<article class="option-card"[^>]*>.*?<details class="offer-section guest-rules guest-terms".*?Guest terms<\/summary>\s*<div class="guest-rule-content"><ul class="guest-terms-list"><li><strong>Quiet hours<\/strong> start at 22:00\.<\/li><\/ul><ul class="guest-terms-list"><li>Keep noise down<\/li><li>Use the side entrance<\/li><\/ul><\/div>.*?<\/article>/s);
     expect(proposal.body).toContain("<dt>Booking method</dt><dd>Reply to the hotel.\nMention the &lt;proposal&gt; number.</dd>");
-    expect(proposal.body).toMatch(/<article class="option-card"[^>]*>.*?<section class="offer-section cancellation-section".*?Cancellation policy<\/h4>.*?<\/article>/s);
+    expect(proposal.body).toMatch(/<article class="option-card"[^>]*>.*?<details class="offer-section guest-rules cancellation-section".*?Cancellation policy<\/summary>.*?<\/article>/s);
     expect(proposal.body).toContain(cancellationPolicy);
   });
 
