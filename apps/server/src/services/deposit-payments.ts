@@ -3,12 +3,15 @@ import type { TemplateLanguage } from "@hotel/contracts";
 import { z } from "zod";
 import { AppError } from "../lib/errors.js";
 import { paymentLinkExpired } from "../lib/payment-delivery.js";
-import { createPublicToken, hashPublicToken, sealPrivateValue } from "../lib/public-token.js";
+import { hashPublicToken, sealPrivateValue, unsealPrivateValue } from "../lib/public-token.js";
 import { matchesPayPalAmount, paypalAmount, type PayPalOrder, type PayPalProvider } from "../providers/paypal.js";
 import type { NotificationService } from "./notifications.js";
-import type { DepositPaymentContext, ManualPaymentMethod, PaymentRepository } from "../repositories/types.js";
+import type { DepositPayment, DepositPaymentContext, ManualPaymentMethod, PaymentRepository } from "../repositories/types.js";
 
-export const paymentPagePath = (token: string) => `/proposal/payment/${token}`;
+export const offerPagePath = (token: string) => `/proposal/${token}`;
+export const legacyPaymentPath = (token: string) => `/proposal/payment/${token}`;
+export const offerPaymentPath = (token: string) => `${offerPagePath(token)}/payment`;
+export type PaymentLinkOrigin = "offer" | "legacy";
 export type PayPalOutcome = "paid" | "pending" | "cancelled" | "unavailable";
 
 const paypalEvent = z.object({
@@ -31,29 +34,38 @@ export class DepositPaymentsService {
   ) {}
 
   async sendLink(userId: string, inquiryId: string) {
-    const token = createPublicToken();
-    return this.repository.queuePaymentLink({
-      userId, inquiryId, paymentId: randomUUID(), tokenHash: hashPublicToken(token), now: new Date(),
-      urlCiphertext: sealPrivateValue(this.url(token), this.authSecret),
-    });
+    return this.repository.queuePaymentLink({ userId, inquiryId, paymentId: randomUUID(), now: new Date() });
   }
 
-  async page(token: string) {
-    const context = await this.context(token);
-    const { payment } = context;
+  offerOptions(payment: DepositPayment, hotelId: string) {
     return {
-      ...context,
       expired: !payment.paidAt && paymentLinkExpired(payment, new Date()),
-      paypalAvailable: this.paypal.has(context.hotel.id) && paypalAmount(payment.amountCents, payment.currency) !== null,
+      paypalAvailable: this.paypal.has(hotelId) && paypalAmount(payment.amountCents, payment.currency) !== null,
     };
   }
 
-  async requestMethod(token: string, method: ManualPaymentMethod) {
+  async legacyPage(token: string) {
+    const context = await this.context(token, "legacy");
+    const { payment, hotel } = context;
+    let offerPath: string | undefined;
+    const ciphertext = await this.repository.findPaymentOfferUrl(payment.offerVersionId);
+    if (ciphertext) {
+      try {
+        const path = new URL(unsealPrivateValue(ciphertext, this.authSecret)).pathname;
+        if (/^\/proposal\/[A-Za-z0-9_-]+$/.test(path)) offerPath = path;
+      } catch {
+        // The original private payment URL can still show the deposit if the offer URL is unavailable.
+      }
+    }
+    return { ...context, ...this.offerOptions(payment, hotel.id), offerPath };
+  }
+
+  async requestMethod(token: string, method: ManualPaymentMethod, origin: PaymentLinkOrigin) {
     const now = new Date();
-    const { payment, inquiry, hotel } = await this.openContext(token, now);
-    if (!await this.repository.requestManualPaymentMethod({
-      paymentId: payment.id, method, paymentUrlCiphertext: sealPrivateValue(this.url(token), this.authSecret), now,
-    })) return;
+    const { payment, inquiry, hotel } = await this.openContext(token, origin, now);
+    const page = origin === "offer" ? offerPagePath(token) : legacyPaymentPath(token);
+    const paymentUrlCiphertext = sealPrivateValue(new URL(page, this.publicBaseUrl).href, this.authSecret);
+    if (!await this.repository.requestManualPaymentMethod({ paymentId: payment.id, method, paymentUrlCiphertext, now })) return;
     try {
       await this.notifications?.notify({
         type: "payment_method", hotelId: hotel.id, inquiryId: inquiry.id, guestName: inquiry.guestName, mealPlan: inquiry.mealPlan, method,
@@ -63,8 +75,8 @@ export class DepositPaymentsService {
     }
   }
 
-  async startPaypal(token: string, language?: TemplateLanguage): Promise<{ outcome: PayPalOutcome } | { approvalUrl: string }> {
-    const context = await this.openContext(token, new Date());
+  async startPaypal(token: string, origin: PaymentLinkOrigin, language?: TemplateLanguage): Promise<{ outcome: PayPalOutcome } | { approvalUrl: string }> {
+    const context = await this.openContext(token, origin, new Date());
     const { payment, hotel } = context;
     if (payment.paidAt) return { outcome: "paid" };
     const provider = this.paypal.get(hotel.id);
@@ -85,25 +97,27 @@ export class DepositPaymentsService {
         return payment.paypalApprovalUrl ? { approvalUrl: payment.paypalApprovalUrl } : { outcome: "pending" };
       }
       if (!await this.repository.resetPaypalOrder(payment.id, payment.paypalOrderId, new Date())) return { outcome: "pending" };
-      return this.startPaypal(token, language);
+      return this.startPaypal(token, origin, language);
     }
 
     const languageQuery = language ? `?${new URLSearchParams({ lang: language })}` : "";
+    const path = origin === "offer" ? offerPaymentPath(token) : legacyPaymentPath(token);
+    const callback = new URL(path, this.publicBaseUrl).href;
     const order = await provider.createOrder({
       paymentId: payment.id, attempt: payment.paypalAttempt, amount, currency: payment.currency,
-      returnUrl: `${this.url(token)}/paypal/return${languageQuery}`, cancelUrl: `${this.url(token)}/paypal/cancel${languageQuery}`,
+      returnUrl: `${callback}/paypal/return${languageQuery}`, cancelUrl: `${callback}/paypal/cancel${languageQuery}`,
     });
     if (await this.repository.savePaypalOrder(payment.id, payment.paypalAttempt, order.id, order.approvalUrl, new Date())) {
       return { approvalUrl: order.approvalUrl };
     }
-    const current = (await this.openContext(token, new Date())).payment;
+    const current = (await this.openContext(token, origin, new Date())).payment;
     if (current.paidAt) return { outcome: "paid" };
     return current.paypalOrderId === order.id && current.paypalApprovalUrl
       ? { approvalUrl: current.paypalApprovalUrl } : { outcome: "pending" };
   }
 
-  async returnFromPaypal(token: string, candidate: unknown): Promise<PayPalOutcome> {
-    const context = await this.context(token);
+  async returnFromPaypal(token: string, candidate: unknown, origin: PaymentLinkOrigin): Promise<PayPalOutcome> {
+    const context = await this.context(token, origin);
     const { payment, hotel } = context;
     if (payment.paidAt) return "paid";
     const key = paypalId.safeParse(candidate);
@@ -178,18 +192,16 @@ export class DepositPaymentsService {
     return unit;
   }
 
-  private url(token: string) {
-    return new URL(paymentPagePath(token), this.publicBaseUrl).href;
-  }
-
-  private async context(token: string) {
-    const context = await this.repository.findDepositPaymentByToken(hashPublicToken(token));
+  private async context(token: string, origin: PaymentLinkOrigin) {
+    const hash = hashPublicToken(token);
+    const context = origin === "offer" ? await this.repository.findDepositPaymentByOfferToken(hash)
+      : await this.repository.findDepositPaymentByToken(hash);
     if (!context) throw new AppError(404, "PAYMENT_LINK_NOT_FOUND", "This payment link is unavailable.");
     return context;
   }
 
-  private async openContext(token: string, now: Date) {
-    const context = await this.context(token);
+  private async openContext(token: string, origin: PaymentLinkOrigin, now: Date) {
+    const context = await this.context(token, origin);
     if (!context.payment.paidAt && paymentLinkExpired(context.payment, now)) {
       throw new AppError(410, "PAYMENT_LINK_EXPIRED", "This payment link has expired.");
     }

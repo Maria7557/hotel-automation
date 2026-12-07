@@ -35,8 +35,18 @@ const copy: Record<TemplateLanguage, Copy> = {
   tr: ["Banka havalesi", "Otel ödeme talimatları için sizinle iletişime geçecek.", "Talep otele gönderildi.", "Depozito ödendi", "PayPal ödemenizi onaylıyor. Biraz sonra tekrar kontrol edin.", "PayPal kullanılamıyor. Tekrar deneyin veya başka bir yöntem seçin."],
 };
 
+const payDeposit: Record<TemplateLanguage, string> = {
+  en: "Pay deposit", it: "Paga la caparra", fr: "Payer l’acompte", de: "Anzahlung leisten",
+  es: "Pagar el depósito", pt: "Pagar o depósito", nl: "Aanbetaling betalen", pl: "Opłać zaliczkę",
+  uk: "Сплатити завдаток", ru: "Внести предоплату", ro: "Plătește avansul", cs: "Zaplatit zálohu",
+  el: "Πληρώστε την προκαταβολή", hu: "Előleg befizetése", sv: "Betala handpenningen", da: "Betal depositum",
+  no: "Betal depositum", fi: "Maksa ennakkomaksu", bg: "Платете депозита", hr: "Plati predujam",
+  sr: "Uplati avans", sk: "Zaplatiť zálohu", sl: "Plačaj polog", et: "Tasu ettemaks",
+  lv: "Samaksāt depozītu", lt: "Sumokėti avansą", be: "Унесці перадаплату", tr: "Depozitoyu öde",
+};
+
 export function guestPaymentCopy(locale?: string) {
   const language = guestEmailLanguageFor(locale);
   const [bank, followUp, requested, paid, pending, paypalUnavailable] = copy[language];
-  return { language, bank, followUp, requested, paid, pending, paypalUnavailable };
+  return { language, bank, followUp, requested, paid, pending, paypalUnavailable, payDeposit: payDeposit[language] };
 }

@@ -39,6 +39,7 @@ const offerChoiceSchema = z.object({
   extraIds: z.array(z.uuid()).max(50).refine((ids) => new Set(ids).size === ids.length, "Select each extra only once.").optional(),
   discountPercent: z.number().min(0).max(100).optional(),
   depositPercent: z.number().min(0).max(100).optional(),
+  attachPayment: z.boolean().optional(),
   // Accept the field from older clients and discard it before pricing the offer.
   cancellationPolicy: cancellationPolicySchema.optional(),
   note: z.string().trim().max(2_000).default(""),
@@ -100,6 +101,7 @@ export type OfferQuote = {
   accommodationCents: number; extras: OfferExtraLine[]; discountPercent: number;
   discountCents: number; totalCents: number; depositPercent: number; depositCents: number;
   cancellationPolicy: string;
+  attachPayment?: boolean;
 };
 export type OfferEditorData = {
   settings: OfferSettings;

@@ -141,7 +141,7 @@ describe("public intake and proposal automation", () => {
         expect(message.text).toContain(message.proposalUrl);
         if (channel === "email") {
           expect(message.subject).toBe("Proposta di soggiorno — Hotel share-owner@example.com");
-          expect(message.text).toMatch(/Casa Blu\nVia Roma 30\nTelefono: \+39 06 1234567\nSito web: https:\/\/hotel\.example\nEmail: hello@hotel\.example\nWhatsApp: https:\/\/wa\.me\/39061234567$/);
+          expect(message.text).toMatch(/Casa Blu\nVia Roma 30\nTelefono \/ WhatsApp: \+39 06 1234567\nSito web: https:\/\/hotel\.example\nEmail: hello@hotel\.example$/);
         } else {
           expect(message.text).not.toContain("hello@hotel.example");
         }

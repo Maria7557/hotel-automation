@@ -2,11 +2,13 @@ import { createHash } from "node:crypto";
 import { supportedLanguage } from "@hotel/i18n";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { DEMO_OFFER_PATH, demoOfferSnapshot, renderDemoOfferPage, renderPublicOfferPage, type OfferSnapshot } from "@hotel/templates";
+import { paymentAvailabilitySettingsSchema } from "@hotel/contracts";
 import { z } from "zod";
 import { dashboardQuerySchema, expirationSettingsSchema, inquiryFormInputSchema, manualInquiryInputSchema, offerSettingsUpdateSchema, reactivateReservationOfferSchema, reservationOfferInputSchema, sendReservationOffersSchema, templateLanguageFor, templateLanguages } from "@hotel/contracts";
 
 import { AppError, errors } from "../../lib/errors.js";
 import type { AuthService } from "../../services/auth.js";
+import { offerPaymentPath, type DepositPaymentsService } from "../../services/deposit-payments.js";
 import type { AutomationService } from "../../services/automation.js";
 import { requireAuthentication } from "../authenticate.js";
 import { quotoConfirmation, quotoReturnUrl, readQuotoForm } from "../quoto-form.js";
@@ -25,6 +27,7 @@ export async function registerAutomationRoutes(
   app: FastifyInstance,
   authService: AuthService,
   automationService: AutomationService,
+  payments: DepositPaymentsService,
   mediaBaseUrl: string,
 ): Promise<void> {
   await app.register(async (intake) => {
@@ -143,9 +146,11 @@ export async function registerAutomationRoutes(
 
   const renderProposal = (previewMode: boolean) => async (request: FastifyRequest, reply: FastifyReply) => {
     const { token } = publicOfferParamsSchema.parse(request.params);
-    const { offer, state, websiteUrl, hotel, guestLanguage, bookingFinalised } = await automationService.proposalPage(token);
+    const { offer, state, websiteUrl, hotel, guestLanguage, bookingFinalised, payment } = await automationService.proposalPage(token);
     const snapshot = offer.snapshot as unknown as OfferSnapshot;
-    const { lang } = request.query as { lang?: unknown };
+    const { lang, paypal, payment: expandPayment } = request.query as { lang?: unknown; paypal?: unknown; payment?: unknown };
+    const requestedLanguage = typeof lang === "string" ? templateLanguageFor(lang) : undefined;
+    const outcome = paypal === "pending" || paypal === "unavailable" ? paypal : null;
     const html = renderPublicOfferPage(snapshot, {
       ...(app.signalPageContext ? { monitoring: app.signalPageContext } : {}),
       state,
@@ -155,13 +160,21 @@ export async function registerAutomationRoutes(
       hotel,
       bookingFinalised,
       previewMode,
-      locale: (typeof lang === "string" ? templateLanguageFor(lang) : undefined) ?? snapshot.guestSnapshot.language ?? guestLanguage,
+      locale: requestedLanguage ?? snapshot.guestSnapshot.language ?? guestLanguage,
+      ...(!previewMode && state === "accepted" && payment ? { payment: {
+        ...payments.offerOptions(payment, offer.hotelId),
+        actionPath: offerPaymentPath(token), amountCents: payment.amountCents, currency: payment.currency,
+        paid: Boolean(payment.paidAt), bankRequested: Boolean(payment.bankRequestedAt), nexiRequested: Boolean(payment.nexiRequestedAt),
+        open: expandPayment === "1" || outcome !== null || Boolean(payment.bankRequestedAt || payment.nexiRequestedAt),
+        outcome,
+      } } : {}),
       acceptActionPath: `/proposal/${token}/accept`,
       offerId: offer.id,
       ...(offer.selectedOptionIndex === null ? {} : { selectedOptionIndex: offer.selectedOptionIndex }),
     });
     return reply
       .header("Cache-Control", "private, no-store")
+      .header("Referrer-Policy", "no-referrer")
       .header("X-Robots-Tag", "noindex, nofollow, noarchive, nosnippet")
       .type("text/html; charset=utf-8")
       .send(html);
@@ -184,6 +197,15 @@ export async function registerAutomationRoutes(
   });
 
   const authenticate = requireAuthentication(authService);
+  app.get("/v1/payment-availability-settings", { preHandler: authenticate }, async (request, reply) => {
+    reply.header("Cache-Control", "private, no-store");
+    return { data: await automationService.paymentAvailability(request.currentUser!.id) };
+  });
+  app.put("/v1/payment-availability-settings", { preHandler: authenticate }, async (request, reply) => {
+    reply.header("Cache-Control", "private, no-store");
+    const rule = paymentAvailabilitySettingsSchema.parse(request.body);
+    return { data: await automationService.savePaymentAvailability(request.currentUser!.id, rule) };
+  });
   app.get("/v1/expiration-settings", { preHandler: authenticate }, async (request, reply) => {
     reply.header("Cache-Control", "private, no-store");
     return { data: { settings: await automationService.expirationSettings(request.currentUser!.id) } };

@@ -1,7 +1,7 @@
 import type { OfferSettings, SendReservationOffersInput } from "@hotel/contracts";
 import { buildOfferDraft, calculateOfferTotal, roomFitsOccupancy } from "@hotel/domain";
 import { toDomainHotel, toDomainInquiry, toDomainRatePeriod, toDomainRoom } from "../adapters/domain.js";
-import { errors } from "../lib/errors.js";
+import { AppError, errors } from "../lib/errors.js";
 import type { AutomationRepository, HotelProfile, InquiryRecord } from "../repositories/types.js";
 
 export function quoteReservationOffer(
@@ -36,6 +36,9 @@ export function quoteReservationOffer(
   const pricing = calculateOfferTotal({ accommodationCents: calculated?.totalCents ?? choice.totalCents!,
     nights: nightsCount, guests: stay.occupancy.adults + stay.occupancy.childAges.length, extras,
     discountPercent: choice.discountPercent ?? 0, depositPercent: choice.depositPercent ?? settings.defaultDepositPercent });
+  if (choice.attachPayment && pricing.depositCents <= 0) {
+    throw new AppError(409, "PAYMENT_DEPOSIT_MISSING", "Set a positive deposit before attaching payment.");
+  }
   if (choice.quotedTotalCents !== undefined && pricing.totalCents !== choice.quotedTotalCents) throw errors.offerPriceChanged();
   return {
     roomId: room.id, roomName: room.name,
@@ -46,6 +49,7 @@ export function quoteReservationOffer(
     currency: hotel.currency, description: choice.description ?? "", note: choice.note,
     pricingSource: calculated ? "rates" as const : "staff" as const, nights: calculated?.nights ?? [],
     cancellationPolicy: settings.cancellationPolicy,
+    ...(choice.attachPayment ? { attachPayment: true } : {}),
     ...pricing,
   };
 }

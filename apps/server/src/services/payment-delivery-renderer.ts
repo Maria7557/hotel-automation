@@ -36,8 +36,8 @@ export function renderBankTransferDelivery(hotel: HotelProfile, inquiry: Inquiry
     channel: "email" as const,
     ...renderBankTransferConfirmation({
       hotel, guestName: inquiry.guestName, reservationNumber: inquiry.reservationNumber, locale: inquiry.locale, ...deposit,
-      paymentUrl: unsealPrivateValue(paymentUrlCiphertext, secret),
-      offerUrl: offerUrlCiphertext ? unsealPrivateValue(offerUrlCiphertext, secret) : undefined,
+      ...(offerUrlCiphertext ? { offerUrl: unsealPrivateValue(offerUrlCiphertext, secret) }
+        : { paymentUrl: unsealPrivateValue(paymentUrlCiphertext, secret) }),
     }),
   };
 }

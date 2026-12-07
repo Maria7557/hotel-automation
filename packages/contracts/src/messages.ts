@@ -9,7 +9,6 @@ export const hotelEmailTemplateKinds = [
   "bank_transfer_confirmation",
   "hotel_payment_request",
   "new_request_notification",
-  "mail_connection_confirmation",
 ] as const;
 
 export type HotelEmailTemplateKind = typeof hotelEmailTemplateKinds[number];

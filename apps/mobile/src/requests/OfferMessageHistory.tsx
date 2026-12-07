@@ -18,7 +18,6 @@ const templateNames: Record<HotelEmailTemplateKind, string> = {
   hotel_payment_request: "Payment request",
   inquiry_confirmation: "Inquiry confirmation",
   new_request_notification: "New request",
-  mail_connection_confirmation: "Your hotel mail connection is ready",
 };
 
 export function OfferMessageHistory({ history, onOpenTemplate }: {

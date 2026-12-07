@@ -10,13 +10,18 @@ const hotel = {
   email: "hello+stay@hotel.example", website: "https://hotel.example", logoUrl: "https://hotel.example/current-logo.png",
 };
 const context = { hotel, locale: "it", publicOfferUrl: "https://offers.example/proposal/token" };
+const cancellationClauses = [
+  "Cancellation within 15 days of the arrival date: the deposit will be fully refunded, withholding €50 as administrative costs",
+  "Cancellation from 14 to 1 day before arrival: a non-nominal voucher will be issued valid until September 2024",
+  "Early departure by the customer: no refund will be issued",
+] as const;
 
 describe("proposal structure and shared hotel footer", () => {
-  it("groups the same details in the website proposal and both email variants", () => {
+  it("groups room details and pricing separately from the proposal's offer terms", () => {
     const snapshot = offerSnapshot();
     const option = { ...snapshot.options[0]!, depositPercent: 20, depositCents: 4_400,
       cancellationPolicy: "Rimborso fino a 15 giorni prima dell’arrivo.\nNessun rimborso dopo tale termine." };
-    const offered = { ...snapshot, options: [option] };
+    const offered = { ...snapshot, hotelSnapshot: { ...snapshot.hotelSnapshot, termsText: "Arrivo dopo le 15:00.", bookingMethod: "Risponda all’offerta." }, options: [option] };
     const page = renderPublicOfferPage(offered, { ...context, state: "active", acceptActionPath: "/proposal/token/accept" });
     const email = renderEmailHtml(offered, context);
     const custom = renderEmailHtml(offered, context, { subject: "Offerta per Anna", body: "Gentile Anna,\n\nGrazie per averci contattato." });
@@ -26,27 +31,34 @@ describe("proposal structure and shared hotel footer", () => {
     expect(custom).toContain("Grazie per averci contattato.");
     for (const html of [page, email, custom]) {
       const sections = [...html.matchAll(/<section class="offer-section ([^"]+)"[^>]*>([\s\S]*?)<\/section>/g)];
-      expect(sections.map((match) => match[1])).toEqual(["room-details", "pricing-section", "cancellation-section"]);
+      expect(sections.map((match) => match[1])).toEqual(html === page
+        ? ["room-details", "pricing-section"]
+        : ["room-details", "pricing-section", "cancellation-section"]);
       expect(sections[0]![2]).toContain(option.roomSnapshot!.description);
       for (const label of ["Dettaglio del prezzo", "Totale soggiorno", "Caparra (20%)", "Da pagare il giorno del check-in"]) {
         expect(sections[1]![2]).toContain(label);
       }
-      expect(sections[2]![2]).toContain("Nessun rimborso dopo tale termine.");
-      expect(sections[2]![2]).not.toContain("<ul");
+      if (html !== page) {
+        expect(sections[2]![2]).toContain("Nessun rimborso dopo tale termine.");
+        expect(sections[2]![2]).not.toContain("<ul");
+      }
       expect(html).toContain("Camera e colazione");
     }
+    const terms = page.match(/<section class="offer-terms"[^>]*>(.*?)<\/section>/s)?.[1];
+    expect(terms).toContain("Condizioni dell’offerta");
+    expect([...terms!.matchAll(/<dt>(.*?)<\/dt>/g)].map(([, heading]) => heading)).toEqual([
+      "Modalità di prenotazione", "Condizioni di cancellazione",
+    ]);
+    expect(terms).toContain("Nessun rimborso dopo tale termine.");
+    expect(page).toMatch(/<\/section>\s+<details class="guest-terms"><summary>Condizioni per l’ospite<\/summary><div class="guest-terms-content">Arrivo dopo le 15:00\.<\/div><\/details>/);
     expect(page).toContain(renderHotelEmailFooter(hotel, context.locale, { guestPage: true }).html);
     for (const html of [email, custom]) expect(html).toContain(renderHotelEmailFooter(hotel, context.locale).html);
   });
 
   it.each(["active", "accepted"] as const)("lists blank-line-separated cancellation policy entries on the %s proposal", (state) => {
     const snapshot = offerSnapshot();
-    const entries = [
-      "Cancellation within 15 days of the arrival date: the deposit will be fully refunded, withholding €50 as administrative costs",
-      "Cancellation from 14 to 1 day before arrival: a non-nominal voucher will be issued valid until September 2024",
-      "Early departure by the customer: no refund will be issued",
-    ];
-    const cancellationPolicy = `${entries[0]}\r\n\r\n${entries[1]}\n \n\n${entries[2]}\n<Hotel policy>`;
+    const [refund, voucher, departure] = cancellationClauses;
+    const cancellationPolicy = `${refund}\r\n\r\n${voucher}\n \n\n${departure}\n<Hotel policy>`;
     const option = { ...snapshot.options[0]!, cancellationPolicy };
     const page = renderPublicOfferPage({ ...snapshot, options: [option] }, {
       ...context, locale: "en", state, acceptActionPath: "/proposal/token/accept",
@@ -54,8 +66,42 @@ describe("proposal structure and shared hotel footer", () => {
     const list = page.match(/<ul class="cancellation-list"[^>]*>(.*?)<\/ul>/s)?.[1];
     expect(list).toBeDefined();
     expect([...list!.matchAll(/<li[^>]*>(.*?)<\/li>/gs)].map((match) => match[1])).toEqual([
-      entries[0], entries[1], `${entries[2]}<br>&lt;Hotel policy&gt;`,
+      refund, voucher, `${departure}<br>&lt;Hotel policy&gt;`,
     ]);
+  });
+
+  it.each([["a single line", " "], ["separate lines", "\n"], ["separate paragraphs", "\r\n\r\n"]])(
+    "lists the guest terms clauses saved as %s",
+    (_, separator) => {
+      const snapshot = offerSnapshot();
+      const termsText = cancellationClauses.join(separator);
+      const page = renderPublicOfferPage({ ...snapshot, hotelSnapshot: { ...snapshot.hotelSnapshot, termsText } }, {
+        ...context, locale: "en", state: "active", acceptActionPath: "/proposal/token/accept",
+      });
+      expect(page).toContain(`<ul class="guest-terms-list">${cancellationClauses.map((entry) => `<li>${entry}</li>`).join("")}</ul>`);
+    },
+  );
+
+  it("shows a shared cancellation policy once and identifies options with different policies", () => {
+    const snapshot = offerSnapshot();
+    const [double, suite] = snapshot.options;
+    const first = { ...double!, cancellationPolicy: "Cancel up to 48 hours before arrival." };
+    const second = { ...suite!, cancellationPolicy: "Cancel up to 24 hours before arrival." };
+    const pageContext = { ...context, locale: "en", acceptActionPath: "/proposal/token/accept" };
+    const shared = renderPublicOfferPage({ ...snapshot, options: [first, { ...second, cancellationPolicy: first.cancellationPolicy }] }, {
+      ...pageContext, state: "active",
+    });
+    expect(shared.match(/Cancel up to 48 hours before arrival\./g)).toHaveLength(1);
+    expect(shared).toContain("<dt>Cancellation policies</dt>");
+    expect(shared).not.toContain('<ol class="offer-option-policies">');
+
+    const offered = { ...snapshot, options: [first, second] };
+    const active = renderPublicOfferPage(offered, { ...pageContext, state: "active" });
+    expect(active).toMatch(/<li value="1"><a href="#option-0">Camera Doppia[^<]*<\/a>.*?48 hours/s);
+    expect(active).toMatch(/<li value="2"><a href="#option-1">Junior Suite[^<]*<\/a>.*?24 hours/s);
+    const accepted = renderPublicOfferPage(offered, { ...pageContext, state: "accepted", selectedOptionIndex: 1 });
+    expect(accepted).toContain(second.cancellationPolicy);
+    expect(accepted).not.toContain(first.cancellationPolicy);
   });
 
   it.each<OfferPageState>(["active", "accepted", "expired", "revoked"])("uses the current profile at the top and bottom of the %s proposal", (state) => {
@@ -66,10 +112,15 @@ describe("proposal structure and shared hotel footer", () => {
     expect(html).toContain('<nav id="guest-page-language-choices" popover="auto" aria-label="Cambia lingua">');
     expect(html).toContain('href="?lang=en" lang="en"');
     expect(html).not.toContain('src="https://cdn.example.com/logo.png"');
-    expect(html).toContain(renderHotelEmailFooter(hotel, context.locale, { guestPage: true }).html);
+    const footer = renderHotelEmailFooter(hotel, context.locale, { guestPage: true }).html;
+    expect(html).toContain(footer);
     expect(html.match(/<footer\b/g)).toHaveLength(1);
-    expect(html).toContain('href="https://wa.me/39061234567"');
-    expect(html).toContain('href="mailto:hello%2Bstay@hotel.example"');
+    expect(footer).toContain('<h2 class="hotel-contact-name"><a class="hotel-website-link" href="https://hotel.example/" rel="noreferrer">Current Hotel</a></h2>');
+    expect(footer).toMatch(/<a class="hotel-contact-action" href="tel:\+39061234567">.*?Chiama<\/span><\/a>/);
+    expect(footer).toMatch(/<a class="hotel-contact-action" href="https:\/\/wa\.me\/39061234567"[^>]*>.*?WhatsApp<\/span><\/a>/);
+    expect(footer).toContain('href="mailto:hello%2Bstay@hotel.example"');
+    expect(footer).not.toContain(hotel.phone);
+    expect(footer).not.toContain(`>${hotel.website}`);
   });
 
   it("keeps the hotel name visible when the current profile has no safe website or logo", () => {
@@ -82,7 +133,7 @@ describe("proposal structure and shared hotel footer", () => {
 
   it("localizes the new room and price labels in a regional guest language", () => {
     const html = renderEmailHtml(offerSnapshot(), { ...context, locale: "fr-CA" });
-    for (const label of ["Proposition de séjour", "Détails de la chambre", "Capacité maximale", "Lit queen size", "Détail du prix", 'Téléphone: <a']) {
+    for (const label of ["Proposition de séjour", "Détails de la chambre", "Capacité maximale", "Lit queen size", "Détail du prix", 'Téléphone / WhatsApp:']) {
       expect(html).toContain(label);
     }
   });
@@ -102,6 +153,7 @@ describe("proposal structure and shared hotel footer", () => {
     expect(page).toContain(proposal.match(/<header class="guest-page-header">[\s\S]*?<\/header>/)![0]);
     for (const html of [inquiry.html, message.html]) expect(html).toContain(footer.html);
     expect(page).toContain(renderHotelEmailFooter(hotel, locale, { guestPage: true }).html);
+    expect(footer.html).not.toContain("href=");
     for (const text of [message.text, renderPaymentLinkEmailDraft(hotel, locale).text]) expect(text.endsWith(footer.text)).toBe(true);
   });
 });

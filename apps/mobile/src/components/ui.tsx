@@ -1,6 +1,6 @@
 import { TextInput } from "../monitoring/controls";
 import { t, translateLabel } from "../i18n";
-import type { ReactNode } from "react";
+import type { ComponentRef, ReactNode, Ref } from "react";
 import { ActivityIndicator, StyleSheet, Text, type TextInputProps, View, type ViewStyle } from "react-native";
 import { Pressable } from "@/monitoring/Pressable";
 import { AlertCircle, CheckCircle2, Clock3, Info, type LucideIcon } from "lucide-react-native";
@@ -12,6 +12,7 @@ type ButtonProps = {
   children: ReactNode;
   onPress: () => void;
   variant?: "primary" | "secondary" | "tertiary" | "create" | "danger";
+  size?: "default" | "compact";
   disabled?: boolean;
   loading?: boolean;
   icon?: LucideIcon;
@@ -24,6 +25,7 @@ export function Button({
   children,
   onPress,
   variant = "primary",
+  size = "default",
   disabled = false,
   loading = false,
   icon: Icon,
@@ -47,6 +49,7 @@ export function Button({
         variant === "tertiary" && styles.buttonTertiary,
         variant === "create" && styles.buttonCreate,
         variant === "danger" && styles.buttonDanger,
+        size === "compact" && styles.buttonCompact,
         pressed && !blocked && (variant === "create" ? styles.createPressed : styles.buttonPressed),
         blocked && styles.buttonDisabled,
       ]}
@@ -57,7 +60,7 @@ export function Button({
         <View style={styles.buttonContent}>
           {Icon ? (
             <Icon
-              size={theme.controls.actionIconSize}
+              size={size === "compact" ? theme.controls.helperIconSize : theme.controls.actionIconSize}
               strokeWidth={2}
               color={filled ? theme.colors.onAction : theme.colors.action}
             />
@@ -82,9 +85,11 @@ type FieldProps = TextInputProps & {
   error?: string | undefined;
   helper?: string | undefined;
   tooltip?: string | undefined;
+  toolbar?: ReactNode;
+  ref?: Ref<ComponentRef<typeof TextInput>>;
 };
 
-export function Field({ label, error, helper, tooltip, style, ...inputProps }: FieldProps) {
+export function Field({ label, error, helper, tooltip, toolbar, style, ...inputProps }: FieldProps) {
   const contactType = inputProps.keyboardType === "email-address" ? "email" : inputProps.keyboardType === "phone-pad" ? "tel" : undefined;
   const fieldLabel = <Text style={styles.fieldLabel}>{translateLabel(label)}</Text>;
   return (
@@ -105,6 +110,7 @@ export function Field({ label, error, helper, tooltip, style, ...inputProps }: F
           <Info size={theme.controls.helperIconSize} color={theme.colors.helperIcon} />
         </Pressable>}</Tooltip>
       </View> : fieldLabel}
+      {toolbar}
       <TextInput signalPlacement="ui"
         {...(contactType ? { autoComplete: contactType, textContentType: contactType === "email" ? "emailAddress" : "telephoneNumber", autoCorrect: false, autoCapitalize: "none", inputMode: contactType } as const : {})}
         {...inputProps}
@@ -211,6 +217,7 @@ const styles = StyleSheet.create({
     borderColor: theme.colors.action,
   },
   buttonTertiary: { backgroundColor: "transparent", minHeight: theme.controls.minTarget },
+  buttonCompact: { minHeight: theme.controls.minTarget, paddingHorizontal: theme.spacing[3] },
   buttonPressed: { opacity: 0.78, transform: [{ scale: 0.99 }] },
   buttonDisabled: { opacity: 0.48 },
   buttonContent: { flexDirection: "row", alignItems: "center", gap: theme.controls.helperGap },

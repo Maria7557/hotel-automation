@@ -67,6 +67,7 @@ export type OfferSnapshot = Readonly<{
     discountCents?: number;
     depositPercent?: number;
     depositCents?: number;
+    attachPayment?: boolean;
     cancellationPolicy?: string;
   }>[];
 }>;
@@ -90,5 +91,6 @@ export type PageRenderContext = Readonly<{
   websiteUrl?: string | null;
   hotel?: (GuestPageHotel & { timezone?: string }) | null;
   bookingFinalised?: boolean;
+  payment?: import("./payment-page.js").OfferPaymentControls;
   monitoring?: { collectorOrigin: string };
 }>;

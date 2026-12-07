@@ -1,6 +1,5 @@
 import { File as LocalFile, FileMode } from "expo-file-system";
 import { launchImageLibraryAsync, UIImagePickerPreferredAssetRepresentationMode, type ImagePickerAsset } from "expo-image-picker";
-import { Platform } from "react-native";
 
 const MAX_IMAGE_BYTES = 5 * 1_024 * 1_024;
 
@@ -21,43 +20,51 @@ export async function pickProfileImages(multiple: boolean, limit: number) {
     preferredAssetRepresentationMode: UIImagePickerPreferredAssetRepresentationMode.Compatible,
   });
   if (result.canceled) return null;
-
-  const images: ProfileImage[] = [];
-  let skipped = 0;
-  let overLimit = false;
-  try {
-    for (const asset of result.assets) {
-      if (images.length === limit) {
-        overLimit = true;
-        break;
-      }
-      const image = await prepareImage(asset);
-      if (image) images.push(image);
-      else skipped++;
-    }
-  } finally {
-    if (Platform.OS === "web") {
-      for (const asset of result.assets) URL.revokeObjectURL(asset.uri);
-    }
-  }
-  return { images, skipped, overLimit };
+  return prepareImages(result.assets, limit, prepareNativeImage);
 }
 
-async function prepareImage(asset: ImagePickerAsset): Promise<ProfileImage | null> {
-  if (Platform.OS === "web") {
-    const file = asset.file;
-    if (!file || file.size === 0 || file.size > MAX_IMAGE_BYTES || !asset.width || !asset.height) return null;
-    const mimeType = imageMimeType(new Uint8Array(await file.slice(0, 12).arrayBuffer()));
-    if (!mimeType) return null;
-    const dataUrl = await readDataUrl(file.slice(0, file.size, mimeType));
+export function readProfileImageFiles(files: File[], limit: number) {
+  return prepareImages(files, limit, prepareWebImage);
+}
+
+async function prepareImages<T>(items: T[], limit: number, prepareImage: (item: T) => Promise<ProfileImage | null>) {
+  const images: ProfileImage[] = [];
+  let skipped = 0;
+  for (const item of items) {
+    if (images.length === limit) return { images, skipped, overLimit: true };
+    const image = await prepareImage(item);
+    if (image) images.push(image);
+    else skipped++;
+  }
+  return { images, skipped, overLimit: false };
+}
+
+async function prepareWebImage(file: File): Promise<ProfileImage | null> {
+  if (file.size === 0 || file.size > MAX_IMAGE_BYTES) return null;
+  const mimeType = imageMimeType(new Uint8Array(await file.slice(0, 12).arrayBuffer()));
+  if (!mimeType) return null;
+
+  const imageFile = file.slice(0, file.size, mimeType);
+  const objectUrl = URL.createObjectURL(imageFile);
+  try {
+    const preview = new Image();
+    preview.src = objectUrl;
+    const canDecode = await preview.decode().then(() => true, () => false);
+    if (!canDecode) return null;
+
+    const dataUrl = await readDataUrl(imageFile);
     const base64Start = dataUrl.indexOf(",") + 1;
     return {
-      id: asset.uri,
+      id: objectUrl,
       uri: dataUrl,
       readUpload: async () => ({ base64: dataUrl.slice(base64Start), mimeType }),
     };
+  } finally {
+    URL.revokeObjectURL(objectUrl);
   }
+}
 
+async function prepareNativeImage(asset: ImagePickerAsset): Promise<ProfileImage | null> {
   const file = new LocalFile(asset.uri);
   if (file.size === 0 || file.size > MAX_IMAGE_BYTES) return null;
   // The picker can convert a file, so use the cached bytes to identify its format.

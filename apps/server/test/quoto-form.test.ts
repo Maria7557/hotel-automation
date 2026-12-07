@@ -86,11 +86,12 @@ describe("website multipart enquiries", () => {
     for (const fragment of [
       "Thank you for your request!", `href="mailto:${profile.email}" style="display:inline-block`, ">Click here to answer</a>",
       profile.logoUrl, "Hotel &amp; Spa", profile.address, profile.phone, profile.website,
-      'scope="row" width="36%"', ">Sample</td>", ">Guest</td>", `href="mailto:${fields.email}"`, fields.telefono,
+      'scope="row" width="36%"', ">Sample</td>", ">Guest</td>", `>${fields.email}</td>`, fields.telefono,
       "13 June 2027", "20 June 2027", "Total Adults</th><td", ">5</td>", "Total Children</th><td", ">1</td>",
       "All Inclusive", "<strong>Treatment</strong><br>Half Board", "<strong>Age</strong><br>0",
       "&lt;script&gt;guest note&lt;/script&gt;<br>", "é".repeat(900),
     ]) expect(html).toContain(fragment);
+    expect(html.match(/href="[^"]*"/g)).toEqual([`href="mailto:${profile.email}"`]);
     expect(html).not.toContain("<script>");
 
     expect((await submit(fields)).json().data).toMatchObject({ replayed: true, inquiryId });

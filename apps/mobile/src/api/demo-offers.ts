@@ -1,4 +1,4 @@
-import { DEFAULT_PROPOSAL_DEADLINE_HOURS, expirationSettingsSchema, guestEmailLanguageFor, hotelSchema, inquirySchema, offerSettingsSchema, proposalExpiresAt, ratePeriodSchema, roomSchema, type ExpirationSettings, type OfferEditorData, type OfferMessageHistoryEntry, type OfferQuote, type OfferSettings, type OfferSettingsUpdate, type SendReservationOffersInput } from "@hotel/contracts";
+import { DEFAULT_PROPOSAL_DEADLINE_HOURS, expirationSettingsSchema, guestEmailLanguageFor, hotelSchema, inquirySchema, offerSettingsSchema, paymentAvailabilitySettingsSchema, proposalExpiresAt, ratePeriodSchema, roomSchema, type ExpirationSettings, type OfferEditorData, type OfferMessageHistoryEntry, type OfferQuote, type OfferSettings, type OfferSettingsUpdate, type PaymentAvailabilitySettings, type SendReservationOffersInput } from "@hotel/contracts";
 import { buildOfferDraft, calculateOfferTotal } from "@hotel/domain";
 import { demoOfferSnapshot } from "@hotel/templates";
 import { hasAcceptedOffer } from "../requests/status";
@@ -9,6 +9,7 @@ let settings: OfferSettings = offerSettingsSchema.parse({ extras: [
   { id: "10000000-0000-4000-8000-000000000002", name: "Station transfer", description: "Return transfer to the train station", unitPriceCents: 2500, chargeMode: "per_stay" },
 ], cancellationPolicy: "Free cancellation up to 7 days before arrival. Later cancellations are charged the deposit." });
 let expirations = expirationSettingsSchema.parse({});
+let paymentAvailability = paymentAvailabilitySettingsSchema.parse({});
 const timestamp = "2026-01-01T00:00:00Z";
 const hotel = hotelSchema.parse({ id: "demo", ownerUserId: "demo", name: "Casa Aurelia", currency: "EUR", createdAt: timestamp, updatedAt: timestamp });
 const rooms = ["Deluxe Room", "Junior Suite", "Family Room", "Classic Double"].map((name, index) => roomSchema.parse({
@@ -33,6 +34,15 @@ export function findDemoRoom(roomId: string): Room | undefined {
   if (!room) return undefined;
   const photo = (sample ?? demoOfferSnapshot.options.find((item) => item.roomName === room.name))?.roomSnapshot;
   return { ...room, photoUrls: (photo?.photos ?? room.photos).map(({ url }) => url) };
+}
+
+export function getDemoPaymentAvailability() {
+  return { rule: paymentAvailability, rooms: rooms.map(({ id, name }) => ({ id, name })) };
+}
+
+export function saveDemoPaymentAvailability(rule: PaymentAvailabilitySettings) {
+  paymentAvailability = paymentAvailabilitySettingsSchema.parse(rule);
+  return getDemoPaymentAvailability();
 }
 
 export function getDemoExpirationSettings() { return { ...expirations }; }
@@ -73,9 +83,11 @@ export function quoteDemoOffer(request: RequestStay, choice: SendReservationOffe
   });
   const pricing = calculateOfferTotal({ accommodationCents: option.totalCents, nights: (Date.parse(checkOut) - Date.parse(checkIn)) / 86400000,
     guests: occupancy.adults + occupancy.childAges.length, extras, discountPercent: choice.discountPercent ?? 0, depositPercent: choice.depositPercent ?? settings.defaultDepositPercent });
+  if (choice.attachPayment && pricing.depositCents <= 0) throw new Error("Set a positive deposit before attaching payment.");
   return { roomId: option.roomId, roomName: option.roomName, planCode: option.planCode, planName: choice.planName ?? option.planName,
     checkIn, checkOut, occupancy, mealPlan: option.mealPlan, currency: "EUR", description: choice.description ?? "", note: choice.note,
-    pricingSource: "rates", nights: option.nights, cancellationPolicy: settings.cancellationPolicy, ...pricing };
+    pricingSource: "rates", nights: option.nights, cancellationPolicy: settings.cancellationPolicy,
+    ...(choice.attachPayment ? { attachPayment: true } : {}), ...pricing };
 }
 export function demoOfferEditor(request: RequestStay): OfferEditorData {
   const result = draftFor(request);

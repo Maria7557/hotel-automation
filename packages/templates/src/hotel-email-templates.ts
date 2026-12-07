@@ -75,7 +75,6 @@ const renderTemplate: Record<HotelEmailTemplateKind, (context: TemplateContext) 
   bank_transfer_confirmation: ({ hotel, language }) => renderBankTransferConfirmation({ hotel, locale: language }),
   hotel_payment_request: ({ hotel }) => renderHotelPaymentRequest(hotel),
   new_request_notification: ({ hotel, staffLanguage }) => renderNewRequestNotification(hotel, staffLanguage),
-  mail_connection_confirmation: ({ hotel }) => renderMailConnectionConfirmation(hotel),
 };
 
 export function renderHotelEmailTemplate(kind: HotelEmailTemplateKind, context: TemplateContext): HotelEmailTemplate {

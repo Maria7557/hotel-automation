@@ -19,15 +19,18 @@ current hotel profile so one profile edit updates all future renders.
 
 - Organization name (`name`)
 - Mailing address (`address`), with `city` and `countryCode` as the fallback
-- Telephone number (`phone`), with a `tel:` link when dialable
-- Website (`website`), linked to the configured URL
-- Contact email address (`email`), with a `mailto:` link
-- WhatsApp, linked to the profile phone in international format (`+` or `00`)
+- Telephone number (`phone`)
+- Website (`website`)
+- Contact email address (`email`)
+- WhatsApp, using the profile phone in international format (`+` or `00`)
 
 Render the HTML and plain-text versions with
 `packages/templates/src/hotel-email-footer.ts`. Make all footer wording and
-layout changes there. For plain-text drafts, include the full WhatsApp URL and
-the email address for link detection by the mail client.
+layout changes there. Use clear icons alongside the HTML contact details.
+On guest pages, link the website, email and dialable number, and show Call and
+WhatsApp buttons when their numbers support those actions. In emails, previews
+and drafts, show contact details as text and label the shared phone and WhatsApp
+number together.
 
 # Guest page header
 
@@ -61,8 +64,10 @@ the codes for staff workflows, pricing, storage, and form submissions.
 
 # Email action buttons
 
-Place every email action button directly after the heading and short
-introduction, before summaries, prices, tables, and other details. Use the
+Limit each email to one or two links for the main actions the recipient needs.
+Informational emails can have zero links. This limit also applies to email
+previews and drafts. Place every email action button directly after the heading
+and short introduction, before summaries, prices, tables, and other details. Use the
 action slot in `packages/templates/src/guest-email-layout.ts` for HTML emails.
 Keep the same order for action links in plain-text previews and drafts. Saved
 templates use the first line of copy as the introduction, with additional copy

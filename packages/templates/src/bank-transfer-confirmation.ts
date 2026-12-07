@@ -58,10 +58,12 @@ export function renderBankTransferConfirmation(input: {
   const introduction = `${greeting(input.guestName ?? "")}\n${method}: ${methodName}\n\n${voucher}`;
   const greetingHtml = escapeHtml(greeting(namePlaceholder)).replace(namePlaceholder, () => `<strong>${escapeHtml(input.guestName ?? "")}</strong>`);
   const introductionHtml = `${greetingHtml}<br>${escapeHtml(method)}: <strong>${methodName}</strong><br><br>${escapeHtml(voucher)}`;
+  const offerUrl = input.offerUrl === undefined ? undefined : requirePublicOfferUrl(input.offerUrl);
+  const paymentUrl = offerUrl ?? (input.paymentUrl === undefined ? undefined : requirePublicOfferUrl(input.paymentUrl));
   const actions = [
-    ...(input.offerUrl ? [{ label: offerAction, url: requirePublicOfferUrl(input.offerUrl) }]
+    ...(offerUrl ? [{ label: offerAction, url: offerUrl }]
       : input.paymentUrl === undefined ? [{ label: offerAction }] : []),
-    { label: paymentAction, url: input.paymentUrl === undefined ? undefined : requirePublicOfferUrl(input.paymentUrl) },
+    { label: paymentAction, url: paymentUrl },
   ];
   const deposit = input.amountCents === undefined ? "" : formatMoney(input.amountCents, language, input.currency);
   const details = `${copy.deposit}: ${deposit}${input.reservationNumber ? ` · #${input.reservationNumber}` : ""}`.trimEnd();

@@ -1,4 +1,4 @@
-import { hotelEmailTemplateKinds, hotelWhatsAppTemplateKinds, type HotelEmailTemplate, type HotelWhatsAppTemplate, type MessageTemplateSettings } from "@hotel/contracts";
+import { hotelWhatsAppTemplateKinds, type HotelEmailTemplate, type HotelWhatsAppTemplate, type MessageTemplateSettings } from "@hotel/contracts";
 import { sealPrivateValue } from "../src/lib/public-token.js";
 import { SmtpProvider } from "../src/providers/smtp.js";
 import type { FastifyInstance } from "fastify";
@@ -75,11 +75,16 @@ describe("message settings and channel connections", () => {
   });
 
   it("lists the real hotel email subjects and blank structures without exposing template edits", async () => {
+    const hotel = {
+      name: "Hotel Mizar Gargano", address: "Via Ippocampi 1 71012 Rodi Garganico (FG), Italia",
+      phone: "+375255482447", website: "https://www.garganomizarhotel.com", email: "c.kse.seliverstava@gmail.com",
+    };
     const owner = await onboard(app, "owner@example.com", "Casa Blu");
-    await app.inject({
+    const saved = await app.inject({
       method: "PATCH", url: "/v1/hotel", headers: auth(owner.token),
-      payload: { phone: "+39 06 1234567", website: "https://hotel.example", email: "hello@hotel.example" },
+      payload: hotel,
     });
+    expect(saved.statusCode, saved.body).toBe(200);
     saveLegacySettings(repositories, owner.hotelId, {
       emailSubjectTemplate: "Offre {{hotel_name}}",
       emailBodyTemplate: "Bonjour {{guest_name}}\nMontant: {{total}}\n{{offer_url}}",
@@ -90,21 +95,36 @@ describe("message settings and channel connections", () => {
     expect(listing.statusCode, listing.body).toBe(200);
     const templates: HotelEmailTemplate[] = listing.json().data.templates;
     const whatsappTemplates: HotelWhatsAppTemplate[] = listing.json().data.whatsappTemplates;
-    expect(templates.map(({ kind }) => kind)).toEqual(hotelEmailTemplateKinds);
+    expect(templates.map(({ kind }) => kind)).toEqual([
+      "inquiry_confirmation",
+      "stay_proposal",
+      "offer_review_reminder",
+      "payment_link",
+      "payment_reminder",
+      "bank_transfer_confirmation",
+      "hotel_payment_request",
+      "new_request_notification",
+    ]);
     expect(whatsappTemplates.map(({ kind }) => kind)).toEqual(hotelWhatsAppTemplateKinds);
-    expect(whatsappTemplates.find(({ kind }) => kind === "payment_reminder")?.name).toBe("Rappel de paiement — Casa Blu");
+    expect(whatsappTemplates.find(({ kind }) => kind === "payment_reminder")?.name).toBe(`Rappel de paiement — ${hotel.name}`);
     for (const { text } of whatsappTemplates) expect(text).not.toMatch(/Mario Rossi|\{\{|\/proposal\/|\/payment\//);
     expect(templates.find(({ kind }) => kind === "stay_proposal")).toMatchObject({
-      subject: "Offre Casa Blu",
+      subject: `Offre ${hotel.name}`,
       text: expect.stringContaining("Montant:"),
       html: expect.stringContaining('<html lang="fr">'),
     });
-    expect(templates.find(({ kind }) => kind === "offer_review_reminder")?.subject).toBe("Rappel concernant votre offre — Casa Blu");
-    expect(templates.find(({ kind }) => kind === "payment_reminder")?.subject).toBe("Rappel de paiement — Casa Blu");
-    for (const { html, text } of templates) {
-      expect(html).toContain('class="hotel-contact-footer"');
-      expect(html).toContain('href="mailto:hello@hotel.example"');
-      expect(text).toContain("https://wa.me/39061234567");
+    expect(templates.find(({ kind }) => kind === "offer_review_reminder")?.subject).toBe(`Rappel concernant votre offre — ${hotel.name}`);
+    expect(templates.find(({ kind }) => kind === "payment_reminder")?.subject).toBe(`Rappel de paiement — ${hotel.name}`);
+    for (const { kind, html, text } of templates) {
+      const footer = html.match(/<footer class="hotel-contact-footer"[^>]*>.*?<\/footer>/s)?.[0];
+      for (const value of Object.values(hotel)) {
+        expect(footer).toContain(value);
+        expect(text).toContain(value);
+      }
+      expect(footer).not.toContain('href=');
+      expect(text).toContain(`WhatsApp: ${hotel.phone}`);
+      expect(text).not.toContain("https://wa.me/");
+      expect(html.match(/<a\b/g) ?? []).toHaveLength(kind === "inquiry_confirmation" ? 1 : 0);
       expect(html).not.toContain("{{");
       expect(html).not.toContain("Mario Rossi");
       expect(html).not.toContain("/proposal/");
@@ -128,6 +148,7 @@ describe("message settings and channel connections", () => {
     });
     expect((await send({ ...payload, recipient: "not-an-email" })).statusCode).toBe(400);
     expect((await send({ ...payload, kind: "whatsapp" })).statusCode).toBe(400);
+    expect((await send({ ...payload, kind: "mail_connection_confirmation" })).statusCode).toBe(400);
     expect((await send({ ...payload, sample: { guestName: "Injected sample" } })).statusCode).toBe(400);
     const disconnected = await send(payload);
     expect(disconnected.statusCode).toBe(409);
@@ -203,12 +224,10 @@ describe("message settings and channel connections", () => {
     expect(rendered.html).not.toContain("<img src=x");
     expect(rendered.html).toContain("&lt;script&gt;");
     expect(rendered.html).not.toContain("Anna%20");
-    expect(rendered.text).toMatch(/Casa <Blu>\nVia Roma 30\nTelefono: \+39 06 1234567\nSito web: https:\/\/hotel\.example\nEmail: hello\+stay@hotel\.example\nWhatsApp: https:\/\/wa\.me\/39061234567$/);
-    expect(rendered.html).toContain("<strong>Casa &lt;Blu&gt;</strong>");
-    expect(rendered.html).toContain("Via Roma 30");
-    expect(rendered.html).toContain('Telefono: <a href="tel:+39061234567"');
-    expect(rendered.html).toContain('href="https://hotel.example/"');
-    expect(rendered.html).toContain('href="mailto:hello%2Bstay@hotel.example"');
+    expect(rendered.text).toMatch(/Casa <Blu>\nVia Roma 30\nTelefono \/ WhatsApp: \+39 06 1234567\nSito web: https:\/\/hotel\.example\nEmail: hello\+stay@hotel\.example$/);
+    expect(rendered.html).toContain('<strong>Casa &lt;Blu&gt;</strong>');
+    expect(rendered.html).toContain('Telefono / WhatsApp: +39 06 1234567');
+    expect(rendered.html.match(/href="[^"]*"/g)).toEqual([`href="${rendered.offer.url}"`]);
   });
 
   it("builds a working test offer from the hotel's real rooms and rates", async () => {
@@ -897,6 +916,7 @@ describe("mail OAuth provider switches", () => {
       const testEmail = JSON.parse(String(fetcher.mock.calls[1]?.[1]?.body)).message.body.content;
       expect(testEmail).toContain("<strong>Mail Hotel</strong>");
       expect(testEmail).toContain("Firenze, IT");
+      expect(testEmail).not.toContain("href=");
       expect(testEmail).not.toContain("Other Hotel");
       expect(repositories.channels.connections.get(`${owner.hotelId}:microsoft`)?.state).toBe("connected");
       expect(repositories.channels.connections.get(`${owner.hotelId}:google`)).toMatchObject({ state: "disconnected", encryptedCredentials: null });

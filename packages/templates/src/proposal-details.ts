@@ -63,12 +63,10 @@ export function proposalStayFacts(snapshot: OfferSnapshot, locale?: string) {
   };
 }
 
-const sectionStyle = "margin-top:16px;padding-top:16px;border-top:1px solid #dfe5ec;overflow-wrap:anywhere";
 const chipStyle = "display:inline-block;margin:4px 6px 0 0;padding:4px 8px;border-radius:999px;background:#edf3fc;color:#24518b;font-size:12px";
-const priceTableStyle = "width:100%;border-collapse:collapse;font-size:14px;line-height:20px";
 const detailStyle = "margin:0 0 8px;color:#4a4a4a;font-size:14px;line-height:21px";
 
-function renderCancellationPolicy(policy: string, asList: boolean): string {
+export function renderCancellationPolicy(policy: string, asList = false): string {
   const text = policy.replace(/\r\n?/g, "\n");
   const entries = text.split(/\n(?:[^\S\n]*\n)+/);
   if (asList && entries.length > 1) {
@@ -80,17 +78,28 @@ function renderCancellationPolicy(policy: string, asList: boolean): string {
 }
 
 export function offerSections(option: Option | undefined, locale?: string, {
-  heading = "h4", cancellationList = false,
-}: { heading?: "h3" | "h4"; cancellationList?: boolean } = {}): string {
+  email = false, includeCancellation = true,
+}: { email?: boolean; includeCancellation?: boolean } = {}): string {
   const copy = copyFor(locale);
   const pricing = option ? offerPricing(option, locale) : { accommodation: [], extras: [], adjustments: [], total: "", payments: [] };
   const descriptions = option ? roomDescriptions(option) : [];
   const facts = option ? roomDetails(option, locale) : "";
-  const cancellationPolicy = option?.cancellationPolicy?.trim();
+  const cancellationPolicy = includeCancellation ? option?.cancellationPolicy?.trim() : undefined;
+  const heading = email ? "h3" : "h4";
+  const sectionSpacing = email ? 20 : 16;
+  const sectionStyle = `margin-top:${sectionSpacing}px;padding-top:${sectionSpacing}px;border-top:1px solid #dfe5ec;overflow-wrap:anywhere`;
+  const priceTableStyle = `width:100%;${email ? "border-collapse:separate;border-spacing:0" : "border-collapse:collapse"};font-size:14px;line-height:20px`;
   const row = ({ label, amount, calculation, description }: { label: string; amount: string; calculation?: string | undefined; description?: string }, total = false) => {
-    const border = total ? "border-top:1px solid #ccd9ec;background:#edf3fc;" : "border-bottom:1px solid #edf0f4;";
     const subline = (value: string) => `<small style="display:block;color:#4a4a4a;font-size:13px;font-weight:400">${escapeHtml(value)}</small>`;
-    return `<tr><th scope="row" style="${border}padding:8px 8px 8px ${total ? 8 : 0}px;text-align:left;vertical-align:${total ? "middle" : "top"};font-weight:600">${escapeHtml(label)}${calculation ? subline(calculation) : ""}${description ? subline(description) : ""}</th><td style="${border}padding:8px ${total ? 8 : 0}px;text-align:right;vertical-align:top;white-space:nowrap;font-weight:700${total ? ";font-size:22px;font-size:clamp(18px,5vw,24px);line-height:28px" : ""}">${escapeHtml(amount)}</td></tr>`;
+    const border = total ? "border-top:1px solid #ccd9ec;background:#edf3fc;" : "border-bottom:1px solid #edf0f4;";
+    const rowPadding = email ? 10 : 8;
+    const labelStyle = email && total
+      ? "padding:12px 8px 12px 14px;background:#edf3fc;border-radius:12px 0 0 12px;color:#17233b;text-align:left;vertical-align:middle;font-weight:700"
+      : `${border}padding:${rowPadding}px 8px ${rowPadding}px ${total ? 8 : 0}px;text-align:left;vertical-align:${total ? "middle" : "top"};font-weight:600`;
+    const amountStyle = email && total
+      ? "padding:12px 14px 12px 0;background:#edf3fc;border-radius:0 12px 12px 0;color:#17233b;text-align:right;vertical-align:middle;white-space:nowrap;font-weight:700;font-size:20px;line-height:26px"
+      : `${border}padding:${rowPadding}px ${total ? 8 : 0}px;text-align:right;vertical-align:top;white-space:nowrap;font-weight:700${total ? ";font-size:22px;font-size:clamp(18px,5vw,24px);line-height:28px" : ""}`;
+    return `<tr><th scope="row" style="${labelStyle}">${escapeHtml(label)}${calculation ? subline(calculation) : ""}${description ? subline(description) : ""}</th><td style="${amountStyle}">${escapeHtml(amount)}</td></tr>`;
   };
   const charges = [
     ...pricing.accommodation,
@@ -98,7 +107,7 @@ export function offerSections(option: Option | undefined, locale?: string, {
     ...pricing.adjustments,
   ];
   return `<div class="offer-sections">
-    ${option?.note?.trim() ? `<p class="offer-note detail-copy" style="${detailStyle};white-space:pre-line">${escapeHtml(option.note).replace(/\r\n?|\n/g, "<br>")}</p>` : ""}
+    ${option?.note?.trim() ? `<p class="offer-note detail-copy" style="${detailStyle};${email ? "margin-top:16px;" : ""}white-space:pre-line">${escapeHtml(option.note).replace(/\r\n?|\n/g, "<br>")}</p>` : ""}
     ${descriptions.length || facts ? `<section class="offer-section room-details" style="${sectionStyle}">
       ${detailHeading(heading, "🛏︎", roomDetailsLabels[guestEmailLanguageFor(locale)])}
       ${descriptions.map((description) => `<p class="detail-copy" style="${detailStyle}">${escapeHtml(description).replace(/\r\n?|\n/g, "<br>")}</p>`).join("")}
@@ -106,7 +115,7 @@ export function offerSections(option: Option | undefined, locale?: string, {
     </section>` : ""}
     <section class="offer-section pricing-section" style="${sectionStyle}">
       ${detailHeading(heading, "▤", copy.priceBreakdown)}
-      <table class="price-breakdown" width="100%" style="${priceTableStyle}">
+      <table class="price-breakdown" width="100%"${email ? ' cellspacing="0" cellpadding="0"' : ""} style="${priceTableStyle}">
         ${charges.length ? `<tbody>${charges.map((charge) => row(charge)).join("")}</tbody>` : ""}
         <tbody class="price-total">${row({ label: copy.perStay, amount: pricing.total }, true)}</tbody>
         ${pricing.payments.length ? `<tbody class="payment-rows">${pricing.payments.map((payment) => row(payment)).join("")}</tbody>` : ""}
@@ -115,7 +124,7 @@ export function offerSections(option: Option | undefined, locale?: string, {
     ${cancellationPolicy ? `<section class="offer-section cancellation-section" style="${sectionStyle}">
       ${detailHeading(heading, "ⓘ", copy.cancellationPolicy)}
       <div style="padding:12px 14px 4px;background:#f3f5f7;border-radius:10px">
-        ${renderCancellationPolicy(cancellationPolicy, cancellationList)}
+        ${renderCancellationPolicy(cancellationPolicy)}
       </div>
     </section>` : ""}
   </div>`;

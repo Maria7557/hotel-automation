@@ -4,7 +4,7 @@ import { formatDate } from "./content.js";
 import { guestEmailStyles, renderGuestEmailLayout } from "./guest-email-layout.js";
 import { renderHotelEmailFooter, type HotelEmailProfile } from "./hotel-email-footer.js";
 import { confirmationCopyFor } from "./inquiry-confirmation-copy.js";
-import { emailLink, escapeHtml, safeHeaderText, safeWebsiteUrl } from "./security.js";
+import { escapeHtml, safeHeaderText } from "./security.js";
 
 type ConfirmationHotel = HotelEmailProfile & Pick<HotelProfileApi, "logoUrl">;
 type ConfirmationInquiry = Pick<Inquiry, "guest" | "checkIn" | "checkOut" | "occupancy" | "note"> & {
@@ -22,10 +22,7 @@ function summaryRow(label: string, value: string, fallback: string): string {
 export function renderInquiryConfirmation(hotel: ConfirmationHotel, inquiry: ConfirmationInquiry | null, language = guestEmailLanguageFor(inquiry?.guest.language)) {
   const { guest, details } = inquiry ?? {};
   const copy = confirmationCopyFor(language);
-  const websiteUrl = safeWebsiteUrl(hotel.website);
   const replyTo = hotelProfileFields.email.safeParse(hotel.email).data ?? undefined;
-  const websiteLink = (label: string) => websiteUrl
-    ? `<a href="${escapeHtml(websiteUrl)}">${escapeHtml(label)}</a>` : escapeHtml(label);
   const rooms = inquiry ? [
     { occupancy: inquiry.occupancy, mealPlan: inquiry.mealPlan, requestedMealPlan: details?.requestedMealPlan },
     ...(details?.additionalRooms ?? []),
@@ -37,7 +34,7 @@ export function renderInquiryConfirmation(hotel: ConfirmationHotel, inquiry: Con
   const rows = [
     { label: copy.name, text: details?.firstName ?? guest?.name ?? "" },
     { label: copy.surname, text: details?.lastName ?? "" },
-    { label: copy.email, text: guest?.email ?? "", html: guest?.email ? emailLink(guest.email) : "" },
+    { label: copy.email, text: guest?.email ?? "" },
     { label: copy.phone, text: guest?.phone ?? details?.phoneWithoutCountryCode ?? "" },
     { label: copy.arrival, text: date(inquiry?.checkIn) },
     { label: copy.departure, text: date(inquiry?.checkOut) },
@@ -67,7 +64,7 @@ export function renderInquiryConfirmation(hotel: ConfirmationHotel, inquiry: Con
     replyTo,
     text: [
       copy.title,
-      `${copy.offer}\n${copy.inspiration.replace("{website}", () => copy.ourWebsite)}`,
+      copy.offer,
       replyTo && `${copy.reply}: ${replyTo}`,
       [copy.summary, ...rows.map(({ label, text }) => `${label}: ${text}`.trimEnd()),
         ...(!inquiry ? [copy.treatment, copy.adults, copy.children, copy.age].map((label) => `${label}:`) : []),
@@ -78,7 +75,7 @@ export function renderInquiryConfirmation(hotel: ConfirmationHotel, inquiry: Con
       language,
       title: copy.title,
       hotel,
-      introductionHtml: `${escapeHtml(copy.offer)}<br>${escapeHtml(copy.inspiration).replace("{website}", () => websiteLink(copy.ourWebsite))}`,
+      introductionHtml: escapeHtml(copy.offer),
       actions: replyTo ? [{ email: replyTo, label: copy.reply }] : [],
       detailsHtml: `        <div style="${guestEmailStyles.summary}">
           <p style="margin:0 0 12px"><strong>${escapeHtml(copy.summary)}</strong></p>

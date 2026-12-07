@@ -8,8 +8,8 @@ import { identifyMonitoringUser, identifyMonitoringHotel, clearMonitoringUser, m
 import { locale as uiLocale, getLanguage, t } from "../i18n";
 import { hasAcceptedOffer, requestLabel } from "../requests/status";
 import { AUTOMATIC_SENDING_TIMEOUT_MS, AUTOMATIC_SENDING_TIMEOUT_REASON, DEFAULT_PROPOSAL_DEADLINE_HOURS, guestEmailLanguageFor, proposalExpiresAt, type HotelEmailTemplate, type HotelEmailTemplateKind, type HotelWhatsAppTemplate, type ReactivateReservationOfferInput, type TemplateLanguage } from "@hotel/contracts";
-import { DASHBOARD_PAGE_SIZE, MAX_RESERVATION_OFFERS, dashboardQuerySchema, dashboardIncludesRequest, type DashboardQuery, type ExpirationSettings, type OfferEditorData, type OfferQuote, type OfferSettings, type OfferSettingsUpdate, type ReservationOffer, type ReservationProposal, type SendReservationOffersInput } from "@hotel/contracts";
-import { demoOfferEditor, findDemoRoom, getDemoExpirationSettings, getDemoOfferSettings, newDemoProposalExpiry, prefillDemoOffers, quoteDemoOffer, saveDemoExpirationSettings, saveDemoOfferSettings } from "./demo-offers";
+import { DASHBOARD_PAGE_SIZE, MAX_RESERVATION_OFFERS, dashboardQuerySchema, dashboardIncludesRequest, type DashboardQuery, type ExpirationSettings, type OfferEditorData, type OfferQuote, type OfferSettings, type OfferSettingsUpdate, type PaymentAvailabilityData, type PaymentAvailabilitySettings, type ReservationOffer, type ReservationProposal, type SendReservationOffersInput } from "@hotel/contracts";
+import { demoOfferEditor, findDemoRoom, getDemoExpirationSettings, getDemoOfferSettings, getDemoPaymentAvailability, newDemoProposalExpiry, prefillDemoOffers, quoteDemoOffer, saveDemoExpirationSettings, saveDemoOfferSettings, saveDemoPaymentAvailability } from "./demo-offers";
 import { demoOfferSnapshot } from "@hotel/templates";
 import { demoMessageSettings, renderDemoMessagePreview } from "./demo-message-preview";
 import type { ClientFilters, ClientFilterOptions, ClientPage, ClientHistory, ClientInput, ClientProfile, OfferShareMessage, RequestClientStatus } from "./types";
@@ -986,6 +986,17 @@ return {
       token,
     );
     return { inquiry: mapRequest(response.data.inquiry), expiresAt: response.data.expiresAt };
+  },
+  async getPaymentAvailability(options: { demo?: boolean } = {}): Promise<PaymentAvailabilityData> {
+    if (options.demo) return getDemoPaymentAvailability();
+    const response = await apiRequest<{ data: PaymentAvailabilityData }>("/v1/payment-availability-settings", {}, await requireToken());
+    return response.data;
+  },
+  async savePaymentAvailability(rule: PaymentAvailabilitySettings, options: { demo?: boolean } = {}): Promise<PaymentAvailabilityData> {
+    if (options.demo) return saveDemoPaymentAvailability(rule);
+    const response = await apiRequest<{ data: PaymentAvailabilityData }>("/v1/payment-availability-settings",
+      { method: "PUT", body: JSON.stringify(rule) }, await requireToken());
+    return response.data;
   },
   async getExpirationSettings(options: { demo?: boolean } = {}): Promise<ExpirationSettings> {
     if (options.demo) return getDemoExpirationSettings();

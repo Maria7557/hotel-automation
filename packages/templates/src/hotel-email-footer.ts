@@ -13,27 +13,66 @@ const callLabels: Record<TemplateLanguage, string> = {
   lv: "Zvanīt", lt: "Skambinti", be: "Патэлефанаваць", tr: "Ara",
 };
 
+export const guestPageFooterStyles = `
+.hotel-contact-footer{
+  margin:24px 0 0;padding:clamp(16px,4vw,20px);border:1px solid var(--line,#dfe5ec);
+  border-radius:var(--radius,16px);background:var(--surface,#fff);color:var(--muted,#445471);
+  font-size:14px;line-height:1.5;overflow-wrap:anywhere;
+}
+.hotel-contact-content{display:flex;flex-wrap:wrap;align-items:center;gap:14px 24px}
+.hotel-contact-details{flex:1 1 16rem;min-width:0}
+.hotel-contact-name{margin:0;color:var(--text,#17233b);font-size:16px;line-height:1.35;font-weight:650}
+.hotel-contact-rows{display:grid;gap:6px;margin-top:8px}
+.hotel-contact-row{display:flex;align-items:baseline;gap:8px}
+.hotel-contact-row>[aria-hidden]{flex:0 0 18px;text-align:center}
+.hotel-contact-row a{color:#1758ad;text-underline-offset:2px}
+.hotel-website-link{color:inherit;text-decoration:underline;text-decoration-color:#aebdd4;text-underline-offset:3px}
+.hotel-website-link:hover{color:#1758ad;text-decoration-color:currentColor}
+.hotel-contact-actions{display:flex;flex-wrap:wrap;gap:8px;min-width:0}
+.hotel-contact-action{
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;
+  padding:8px 12px;border:1px solid var(--line,#dfe5ec);border-radius:10px;
+  color:var(--text,#17233b);text-decoration:none;font-weight:600;
+}
+.hotel-contact-action:hover{border-color:#aebdd4;background:var(--primary-tint,#edf3fc)}
+.hotel-contact-footer a:focus-visible,.hotel-website-link:focus-visible{outline:2px solid #1758ad;outline-offset:3px}
+.proposal-expiry{
+  display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:2px 12px;
+  margin:14px 0 0;padding-top:12px;border-top:1px solid var(--line,#dfe5ec);font-size:13px;
+}
+.proposal-expiry time{color:var(--text,#17233b);font-weight:600}
+`;
+
+export function renderGuestHotelName(hotel: HotelEmailProfile): string {
+  const name = escapeHtml(hotel.name);
+  const website = safeWebsiteUrl(hotel.website);
+  return website ? `<a class="hotel-website-link" href="${escapeHtml(website)}" rel="noreferrer">${name}</a>` : name;
+}
+
 function hotelMailingAddress(hotel: HotelEmailProfile): string {
   return hotel.address?.trim() || [hotel.city, hotel.countryCode].filter(Boolean).join(", ");
 }
 
 function contactIcon(symbol: string): string {
-  return `<span aria-hidden="true">${symbol}</span>&nbsp; `;
+  return `<span aria-hidden="true">${symbol}</span>`;
 }
 
 function contactRow(symbol: string, content: string): string {
-  return `<div style="margin:0 0 4px">${contactIcon(symbol)}${content}</div>`;
+  return `<div style="margin:0 0 4px">${contactIcon(symbol)}&nbsp; ${content}</div>`;
 }
 
-function contactAction(url: string, label: string, symbol: string, background: string, external = false): string {
-  const style = `display:inline-block;margin:4px 8px 0 0;padding:12px 16px;border-radius:8px;background-color:${background};color:#ffffff;text-decoration:none;font-weight:600;line-height:20px`;
-  return `<a href="${escapeHtml(url)}"${external ? ' rel="noreferrer"' : ""} style="${style}">${contactIcon(symbol)}${escapeHtml(label)}</a>`;
+function guestContactRow(symbol: string, content: string): string {
+  return `<div class="hotel-contact-row">${contactIcon(symbol)}<span>${content}</span></div>`;
+}
+
+function contactAction(url: string, label: string, symbol: string, external = false): string {
+  return `<a class="hotel-contact-action" href="${escapeHtml(url)}"${external ? ' rel="noreferrer"' : ""}>${contactIcon(symbol)}<span>${escapeHtml(label)}</span></a>`;
 }
 
 export function renderHotelEmailFooter(hotel: HotelEmailProfile, locale?: string, {
-  afterContactHtml = "",
   guestPage = false,
-}: { afterContactHtml?: string; guestPage?: boolean } = {}) {
+  afterContactHtml = "",
+}: { guestPage?: boolean; afterContactHtml?: string } = {}) {
   const address = hotelMailingAddress(hotel);
   const phone = hotel.phone?.trim();
   const dialNumber = phone?.replace(/[\s().-]/g, "").replace(/^00/, "+") ?? "";
@@ -43,31 +82,43 @@ export function renderHotelEmailFooter(hotel: HotelEmailProfile, locale?: string
   const email = hotelProfileFields.email.safeParse(hotel.email).data;
   const language = guestEmailLanguageFor(locale);
   const labels = confirmationCopyFor(language);
-  const linkStyle = "color:#1758ad;text-decoration:underline";
+  const phoneLabel = whatsapp ? `${labels.phone} / WhatsApp` : labels.phone;
   const text = [
     hotel.name,
     address,
-    phone && `${labels.phone}: ${phone}`,
+    phone && `${phoneLabel}: ${phone}`,
     website && `${labels.website}: ${hotel.website}`,
     email && `${labels.email}: ${email}`,
-    whatsapp && `WhatsApp: ${whatsapp}`,
   ].filter(Boolean).join("\n");
+
+  const addressHtml = escapeHtml(address).replace(/\r\n?|\n/g, "<br>");
+  if (guestPage) {
+    const rows = [
+      address && guestContactRow("📍", addressHtml),
+      email && guestContactRow("✉︎", `${labels.email}: ${emailLink(email)}`),
+    ].filter(Boolean).join("");
+    const actions = [
+      telephone && contactAction(telephone, callLabels[language], "☎︎"),
+      whatsapp && contactAction(whatsapp, "WhatsApp", "💬", true),
+    ].filter(Boolean).join("");
+    const details = `<div class="hotel-contact-details"><h2 class="hotel-contact-name">${renderGuestHotelName(hotel)}</h2>${rows ? `<div class="hotel-contact-rows">${rows}</div>` : ""}</div>`;
+    const buttons = actions ? `<div class="hotel-contact-actions">${actions}</div>` : "";
+    return {
+      text,
+      html: `<footer class="hotel-contact-footer"><div class="hotel-contact-content">${details}${buttons}</div>${afterContactHtml}</footer>`,
+    };
+  }
 
   const details = [
     `<div style="margin:0 0 8px;color:#202020;font-size:16px"><strong>${escapeHtml(hotel.name)}</strong></div>`,
-    address && contactRow("📍", escapeHtml(address).replace(/\r\n?|\n/g, "<br>")),
-    phone && contactRow("☎︎", `${labels.phone}: ${telephone ? `<a href="${telephone}" style="${linkStyle}">${escapeHtml(phone)}</a>` : escapeHtml(phone)}`),
-    website && contactRow("🌐", `${labels.website}: <a href="${escapeHtml(website)}" rel="noreferrer" style="${linkStyle}">${escapeHtml(hotel.website)}</a>`),
-    email && contactRow("✉︎", `${labels.email}: ${emailLink(email, email, linkStyle)}`),
-    !guestPage && whatsapp && contactRow("💬", `<a href="${whatsapp}" rel="noreferrer" style="${linkStyle}">WhatsApp</a>`),
+    address && contactRow("📍", addressHtml),
+    phone && contactRow("☎︎", `${phoneLabel}: ${escapeHtml(phone)}`),
+    website && contactRow("🌐", `${labels.website}: ${escapeHtml(hotel.website)}`),
+    email && contactRow("✉︎", `${labels.email}: ${escapeHtml(email)}`),
   ].filter(Boolean).join("");
-  const actions = guestPage ? [
-    telephone && contactAction(telephone, callLabels[language], "☎︎", "#1758ad"),
-    whatsapp && contactAction(whatsapp, "WhatsApp", "💬", "#166044", true),
-  ].filter(Boolean).join("") : "";
 
   return {
     text,
-    html: `<footer class="hotel-contact-footer" style="margin:24px 0 0;padding-top:16px;border-top:1px solid #dfe5ec;color:#4a4a4a;font-size:14px;line-height:1.55;overflow-wrap:anywhere">${details}${actions ? `<div style="margin-top:8px">${actions}</div>` : ""}${afterContactHtml}</footer>`,
+    html: `<footer class="hotel-contact-footer" style="margin:24px 0 0;padding-top:16px;border-top:1px solid #dfe5ec;color:#4a4a4a;font-size:14px;line-height:1.55;overflow-wrap:anywhere">${details}${afterContactHtml}</footer>`,
   };
 }

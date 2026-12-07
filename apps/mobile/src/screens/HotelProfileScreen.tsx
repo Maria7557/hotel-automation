@@ -16,14 +16,16 @@ import {
   View,
 } from "react-native";
 import { Pressable } from "@/monitoring/Pressable";
-import { ArrowLeft, Building2, Check, ChevronDown, ChevronLeft, ChevronRight, Globe2, ImageIcon, ImagePlus, Languages, MapPin, Trash2, X } from "lucide-react-native";
+import { ArrowLeft, Building2, Check, ChevronDown, ChevronLeft, ChevronRight, Globe2, ImageIcon, Languages, MapPin, Trash2, X } from "lucide-react-native";
 import { theme } from "@hotel/design";
 import { ApiError, authErrorMessage } from "@/api/client";
 import { getDemoOfferSettings, saveDemoOfferSettings } from "@/api/demo-offers";
 import type { HotelProfile, HotelProfileInput } from "@/api/types";
 import { Button, Field, InlineState, SectionTitle, uiStyles } from "@/components/ui";
+import { GuestTermsField } from "@/components/GuestTermsField";
 import { italianMunicipalities } from "@/data/italian-municipalities";
-import { pickProfileImages, type ProfileImage } from "./hotel-profile-images";
+import { pickProfileImages, readProfileImageFiles, type ProfileImage } from "./hotel-profile-images";
+import { ProfileImageInput } from "./ProfileImageInput";
 
 const MAX_HOTEL_PHOTOS = 20;
 
@@ -77,7 +79,7 @@ export function HotelProfileScreen({
     setDescription(next.description);
     setLogo(next.logoUrl ? { id: "saved-logo", uri: next.logoUrl } : null);
     setPhotos(next.photoUrls.map((uri, index) => ({ id: `saved-${index}`, uri })));
-    setTermsText(next.termsText);
+    setTermsText(next.termsText.replace(/\r\n?/g, "\n"));
     setBookingMethod(next.bookingMethod);
     setCancellationPolicy(next.cancellationPolicy);
   };
@@ -109,7 +111,7 @@ export function HotelProfileScreen({
     locale.trim().length >= 2 && (!email.trim() || email.includes("@")) && !invalidWebsite && photos.length <= MAX_HOTEL_PHOTOS;
   const mediaDisabled = saving || picking;
 
-  const pickImages = monitoredAction("action.HotelProfileScreen.pickImages", "HotelProfileScreen.pickImages", async (signalScope, target: "logo" | "photos") => {
+  const pickImages = monitoredAction("action.HotelProfileScreen.pickImages", "HotelProfileScreen.pickImages", async (signalScope, target: "logo" | "photos", files?: File[]) => {
     const multiple = target === "photos";
     const limit = multiple ? MAX_HOTEL_PHOTOS - photos.length : 1;
     if (mediaBusy.current || limit <= 0) return;
@@ -117,7 +119,7 @@ export function HotelProfileScreen({
     setPicking(true);
     setMediaError(null);
     try {
-      const selected = await pickProfileImages(multiple, limit);
+      const selected = files ? await readProfileImageFiles(files, limit) : await pickProfileImages(multiple, limit);
       if (!selected) return;
       if (multiple) {
         setPhotos((current) => [...current, ...selected.images]);
@@ -307,9 +309,7 @@ export function HotelProfileScreen({
                 <View style={styles.logoEditor}>
                   <ImagePreview image={logo} demo={demo} variant="logo" fallback={<ImageIcon size={23} color={theme.colors.textMuted} />} />
                   <View style={styles.mediaActions}>
-                    <Button signalAction="ui.HotelProfileScreen.pickLogo.press" signalPlacement="HotelProfileScreen.pickLogo" variant="secondary" icon={ImagePlus} disabled={mediaDisabled} onPress={() => void pickImages("logo")}>
-                      {logo ? t("Change logo") : t("Add logo")}
-                    </Button>
+                    <ProfileImageInput label={logo ? t("Replace logo") : t("Upload logo")} disabled={mediaDisabled} onSelect={(files) => pickImages("logo", files)} />
                     {logo ? <Button signalAction="ui.HotelProfileScreen.removeLogo.press" signalPlacement="HotelProfileScreen.removeLogo" variant="tertiary" icon={Trash2} disabled={mediaDisabled} onPress={() => setLogo(null)}>{t("Remove logo")}</Button> : null}
                   </View>
                 </View>
@@ -320,9 +320,7 @@ export function HotelProfileScreen({
                     <Text style={styles.selectLabel}>{t("Hotel photos")}</Text>
                     <Text style={styles.mediaHelper}>{t("{{v0}} of {{v1}} photos", { v0: photos.length, v1: MAX_HOTEL_PHOTOS })}</Text>
                   </View>
-                  <Button signalAction="ui.HotelProfileScreen.pickPhotos.press" signalPlacement="HotelProfileScreen.pickPhotos" variant="secondary" icon={ImagePlus} disabled={mediaDisabled || photos.length >= MAX_HOTEL_PHOTOS} onPress={() => void pickImages("photos")}>
-                    {t("Add photos")}
-                  </Button>
+                  <ProfileImageInput label={t("Upload photos")} multiple disabled={mediaDisabled || photos.length >= MAX_HOTEL_PHOTOS} onSelect={(files) => pickImages("photos", files)} />
                 </View>
                 {mediaError ? <InlineState tone="danger">{mediaError}</InlineState> : null}
                 {photos.length ? (
@@ -352,7 +350,7 @@ export function HotelProfileScreen({
 
             <View style={styles.section}>
               <SectionTitle>{t("Offer terms")}</SectionTitle>
-              <Field label={t("Guest terms")} value={termsText} onChangeText={setTermsText} multiline numberOfLines={6} maxLength={5000} editable={!saving} style={styles.textArea} placeholder={t("Availability is confirmed by the hotel…")} />
+              <GuestTermsField value={termsText} onChangeText={setTermsText} disabled={saving} />
               <Field label={t("Booking method")} value={bookingMethod} onChangeText={setBookingMethod} multiline numberOfLines={6} maxLength={5000} editable={!saving} style={styles.textArea} />
               <Field label={t("Cancellation policies")} value={cancellationPolicy} onChangeText={setCancellationPolicy} multiline numberOfLines={6} maxLength={4000} editable={!saving} style={styles.textArea} />
             </View>
