@@ -5,7 +5,7 @@ export * from "./messages.js";
 export { renderHotelEmailFooter, type HotelEmailProfile } from "./hotel-email-footer.js";
 export * from "./hotel-email-templates.js";
 export { renderInquiryConfirmation } from "./inquiry-confirmation.js";
-export { paymentLinkSubjects, renderPaymentLinkEmailDraft, renderPaymentLinkMessage } from "./payment-link-email.js";
+export { renderPaymentLinkEmailDraft, renderPaymentLinkMessage } from "./payment-link-email.js";
 export { renderGuestReminder } from "./guest-reminder.js";
 export { offerAccommodationLines } from "./offer-details.js";
 export { editGuestTerms, parseGuestTerms, type GuestTermsFormat, type GuestTermsRun, type GuestTermsSelection } from "./guest-terms-format.js";

@@ -254,7 +254,7 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
     expect(proposal.statusCode, proposal.body).toBe(200);
     expect(proposal.body).toContain('<details class="guest-terms"><summary>Guest terms</summary><div class="guest-terms-content"><strong>Quiet hours</strong> start at 22:00.<ul class="guest-terms-list"><li>Keep noise down</li><li>Use the side entrance</li></ul></div></details>');
     expect(proposal.body).toContain("<dt>Booking method</dt><dd>Reply to the hotel.\nMention the &lt;proposal&gt; number.</dd>");
-    expect(proposal.body).toContain("<dt>Cancellation policies</dt>");
+    expect(proposal.body).toMatch(/<article class="option-card"[^>]*>.*?<section class="offer-section cancellation-section".*?Cancellation policy<\/h4>.*?<\/article>/s);
     expect(proposal.body).toContain(cancellationPolicy);
   });
 
@@ -406,8 +406,8 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
     expect(pending.body).toContain("1 February 2027");
     expect(pending.body).toContain("4 February 2027");
     expect(pending.body).toContain("€492.00");
-    expect(pending.body).toContain("Warning!");
-    expect(pending.body).toContain("Your booking is still pending. Please wait for the hotel’s confirmation email.");
+    expect(pending.body).toContain("Booking awaiting confirmation");
+    expect(pending.body).toContain("Please look out for the hotel’s confirmation email.");
 
     const finalised = await app.inject({ method: "POST", url: `/v1/inquiries/${context.inquiryId}/finalise-booking`, headers: context.headers });
     expect(finalised.statusCode, finalised.body).toBe(200);
@@ -415,7 +415,7 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
     expect(confirmed.statusCode, confirmed.body).toBe(200);
     expect(confirmed.body).toContain('<html lang="it">');
     expect(confirmed.body).toContain("Prenotazione confermata");
-    expect(confirmed.body).not.toContain('class="booking-status booking-warning"');
+    expect(confirmed.body).not.toContain('class="booking-status booking-pending"');
   });
 
   it("defaults the proposal deadline for stored legacy settings and preserves it when older clients save", async () => {
@@ -630,7 +630,7 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
   it("queues a single deposit link per channel and settles both under concurrent workers", async () => {
     const context = await setup();
     const settings = await app.inject({ method: "PUT", url: "/v1/offer-settings", headers: context.headers,
-      payload: { defaultDepositPercent: 30, proposalDeadlineHours: 48, cancellationPolicy: "" } });
+      payload: { defaultDepositPercent: 30, proposalDeadlineHours: 48, cancellationPolicy: "Cancel at least 48 hours before arrival." } });
     expect(settings.statusCode, settings.body).toBe(200);
     const expirations = await app.inject({ method: "PUT", url: "/v1/expiration-settings", headers: context.headers,
       payload: { offerLinkHours: 48, paymentLinkHours: 72, paymentReminderHours: 4 } });
@@ -664,7 +664,12 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
     const bankPath = new URL(paymentUrl).pathname + "/payment/bank";
     // A legacy offer stores its guest URL only in the original proposal delivery.
     await core.client`update offer_versions set proposal_url_ciphertext = null where id = ${offerId}`;
-    const choices = await Promise.all([bankPath, bankPath].map((url) => app.inject({ method: "POST", url })));
+    const unaccepted = await app.inject({ method: "POST", url: bankPath });
+    expect(unaccepted.statusCode, unaccepted.body).toBe(400);
+    expect(unaccepted.json().error.code).toBe("CANCELLATION_POLICY_NOT_ACCEPTED");
+    const choices = await Promise.all([bankPath, bankPath].map((url) => app.inject({
+      method: "POST", url, headers: { "content-type": "application/x-www-form-urlencoded" }, payload: "cancellationPolicyAccepted=1",
+    })));
     expect(choices.map(({ statusCode }) => statusCode)).toEqual([303, 303]);
     const confirmations = await core.client`select recipient, payload from deliveries
       where inquiry_id = ${context.inquiryId} and kind = 'bank_transfer_confirmation'`;

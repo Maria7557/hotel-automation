@@ -526,7 +526,7 @@ describe("public intake and proposal automation", () => {
 
     const proposal = await app.inject({ method: "GET", url: `/proposal/${token}?lang=en` });
     expect(proposal.statusCode, proposal.body).toBe(200);
-    expect(proposal.body).toMatch(/<\/form>\s*<footer class="hotel-contact-footer"[^>]*>.+<p class="proposal-expiry">Proposal expires <time datetime="2026-06-02T10:00:00\.000Z">2 June 2026 at 12:00<\/time><\/p><\/footer>\s*<\/main>/);
+    expect(proposal.body).toMatch(/<\/form>\s*<p class="proposal-expiry">Proposal expires <time datetime="2026-06-02T10:00:00\.000Z">2 June 2026 at 12:00 CEST<\/time><\/p>\s*<footer class="hotel-contact-footer"[^>]*>.+<\/footer>\s*<\/main>/);
 
     vi.setSystemTime(expiresAt.getTime() - 1);
     expect((await app.inject({ method: "GET", url: publicUrl })).statusCode).toBe(200);
@@ -1220,8 +1220,8 @@ describe("public intake and proposal automation", () => {
     expect(acceptedPage.body).toContain('class="confirmation"');
     expect(acceptedPage.body).toContain('<h1 id="confirmation-title">Gentile Mario Rossi,</h1>');
     expect(acceptedPage.body).toContain("Firenze, IT");
-    expect(acceptedPage.body).toContain("Attenzione!");
-    expect(acceptedPage.body).toContain("La prenotazione è ancora in attesa di conferma. Attenda l’e-mail di conferma dell’hotel.");
+    expect(acceptedPage.body).toContain("Prenotazione in attesa di conferma");
+    expect(acceptedPage.body).toContain("Le invieremo un’e-mail quando la prenotazione sarà confermata.");
     expect(acceptedPage.body).not.toContain("payment link");
 
     const noGetAccept = await app.inject({ method: "GET", url: `/v1/public/offers/${rawToken}/accept` });

@@ -8,6 +8,7 @@ import { createMemoryRepositories, type MemoryRepositories } from "./helpers/mem
 
 const env = { AUTH_SECRET: "proposal-language-test-secret-at-least-32-characters", SESSION_TTL_DAYS: 30, corsOrigins: [] };
 const photoPath = "/media/1812011e-ffdc-4974-b8bc-edd19c753848.jpg";
+const logoPath = "/media/a84bbc20-57b3-4106-a841-59989571e9ce.png";
 
 function languageUrl(html: string, path: string, language: "en" | "it" | "fr"): string {
   const href = html.match(new RegExp(`<a href="([^"]+)" lang="${language}"`))?.[1];
@@ -32,7 +33,8 @@ describe("proposal language selection routes", () => {
     app = await createApp({ env, repositories, providerFetch, logger: false });
     const hotel = await repositories.hotels.createForUser("synthetic-owner", {
       name: "Synthetic Hotel", city: "Rome", countryCode: "IT", locale: "it", currency: "EUR", timezone: "Europe/Rome",
-      description: null, email: null, phone: null, website: null, logoUrl: null, photoUrls: [], termsText: null,
+      description: null, email: null, phone: null, website: "https://hotel.example",
+      logoUrl: `http://localhost:4000${logoPath}`, photoUrls: [], termsText: null,
     });
     hotelId = hotel.id;
     for (const [index, option] of demoOfferSnapshot.options.entries()) {
@@ -88,7 +90,7 @@ describe("proposal language selection routes", () => {
         const roomNames = [language === "it" ? "Camera Deluxe" : "Deluxe Room", "Junior Suite"];
         expect(page.body).toContain(roomNames[option]);
         expect(page.body).not.toContain(roomNames[1 - option]);
-        expect(page.body).toContain(language === "it" ? "Attenzione!" : "Warning!");
+        expect(page.body).toContain(language === "it" ? "Prenotazione in attesa di conferma" : "Booking awaiting confirmation");
         expect(page.body).toContain(formatMoney(demoOfferSnapshot.options[option]!.totalCents, language));
         expect(page.body).not.toContain("<form");
         expect(page.headers["cache-control"]).toBe("private, no-store");
@@ -150,6 +152,10 @@ describe("proposal language selection routes", () => {
     expect(page.statusCode).toBe(200);
     expect(page.body).toContain(`datetime="${signedExpiry.toISOString()}"`);
     expect(page.body).toContain("img-src 'self' https:");
+    const header = page.body.match(/<body><main>\s*(<header\b.*?<\/header>)/s)?.[1];
+    expect(header).toContain('<a class="guest-page-brand" href="https://hotel.example/"');
+    expect(header).toContain(`<img class="guest-page-logo" src="${logoPath}"`);
+    expect(header).toContain('<span class="guest-page-name">Synthetic Hotel</span>');
     expect(page.body).toContain(`src="${photoPath}"`);
     expect(page.body).not.toContain("http://untrusted.example");
   });
@@ -197,6 +203,7 @@ describe("proposal language selection routes", () => {
     expect(french.body).toContain('<html lang="fr">');
     expect(french.body).toContain('<h1 id="confirmation-title">Bonjour Mario Rossi,</h1>');
     expect(french.body).toContain("Merci d’avoir accepté notre proposition de séjour.");
+    expect(french.body).not.toContain("Cordialement,");
     expect(french.body).toContain("Veuillez attendre l’e-mail de confirmation de l’hôtel.");
     expect(french.body).toContain("Date d’arrivée");
     expect(french.body).toContain("10 juin 2027");

@@ -246,7 +246,7 @@ export type DepositPayment = {
   nexiRequestedAt: Date | null;
 };
 
-export type DepositPaymentContext = { payment: DepositPayment; inquiry: InquiryRecord; hotel: HotelProfile };
+export type DepositPaymentContext = { payment: DepositPayment; inquiry: InquiryRecord; hotel: HotelProfile; cancellationPolicy: string };
 export type QueuePaymentLink = {
   userId: string;
   inquiryId: string;

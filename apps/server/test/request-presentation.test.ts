@@ -33,15 +33,22 @@ describe("reservation summary formatting", () => {
   });
 
   it.each([
-    ["it-IT", "Link per il pagamento"],
-    ["en-GB", "Payment link"],
-    ["fr-CA", "Lien de paiement"],
-    [undefined, "Link per il pagamento"],
+    ["it-IT", "Caparra per il suo soggiorno"],
+    ["en-GB", "Deposit for your stay"],
+    ["fr-CA", "Acompte pour votre séjour"],
+    [undefined, "Caparra per il suo soggiorno"],
   ])("prepares a payment email in the guest language %s", (language, subject) => {
-    const draft = renderPaymentLinkEmailDraft({ name: "Hotel Sole", address: "Via Roma 1" }, language);
+    const draft = renderPaymentLinkEmailDraft({ name: "Hotel Sole", address: "Via Roma 1" }, language, {
+      guestName: "Anna", checkIn: "2027-01-10", checkOut: "2027-01-12", amountCents: 7200,
+      url: "https://offers.example/proposal/private-token",
+    });
     const url = new URL(contactUrl("email", "guest@example.com", draft)!);
     expect(url.searchParams.get("subject")).toBe(`${subject} — Hotel Sole`);
-    expect(url.searchParams.get("body")).toBe("\n\nHotel Sole\nVia Roma 1");
+    expect(url.searchParams.get("body")).toContain("Anna");
+    expect(url.searchParams.get("body")).toContain("2027");
+    expect(url.searchParams.get("body")).toContain("72");
+    expect(url.searchParams.get("body")).toContain("https://offers.example/proposal/private-token?payment=1#payment-methods");
+    expect(url.searchParams.get("body")?.endsWith("\n\nHotel Sole\nVia Roma 1")).toBe(true);
   });
 });
 

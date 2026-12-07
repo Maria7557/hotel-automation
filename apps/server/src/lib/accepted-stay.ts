@@ -25,3 +25,13 @@ export function acceptedDeposit(snapshot: Record<string, unknown>, index: number
   return parsed.success && (!attachedOnly || parsed.data.attachPayment)
     ? { amountCents: parsed.data.depositCents, currency: parsed.data.currency } : null;
 }
+
+const cancellationSchema = z.object({ cancellationPolicy: z.string().trim().optional() });
+const guestTermsSchema = z.object({ termsText: z.string().trim().optional() });
+
+export function acceptedCancellationPolicy(snapshot: Record<string, unknown>, index: number | null) {
+  const option: unknown = Array.isArray(snapshot.options) ? snapshot.options[index ?? 0] : null;
+  return cancellationSchema.safeParse(option).data?.cancellationPolicy
+    || guestTermsSchema.safeParse(snapshot.hotelSnapshot).data?.termsText
+    || "";
+}

@@ -1,6 +1,6 @@
 import { templateLanguages } from "@hotel/contracts";
 import { describe, expect, it } from "vitest";
-import { renderEmailHtml, renderEmailSubject, renderEmailText, renderInquiryConfirmation, renderPaymentLinkEmailDraft, renderPaymentLinkMessage, renderProposalSubjectTemplate } from "../src/index.js";
+import { renderEmailHtml, renderEmailSubject, renderEmailText, renderGuestReminder, renderInquiryConfirmation, renderPaymentLinkEmailDraft, renderPaymentLinkMessage, renderProposalSubjectTemplate } from "../src/index.js";
 import { offerSnapshot } from "./fixtures.js";
 
 const snapshot = offerSnapshot();
@@ -18,7 +18,7 @@ describe("guest email language", () => {
     const proposal = renderEmailHtml({
       ...snapshot, hotelSnapshot: brandedHotel, guestSnapshot: { ...snapshot.guestSnapshot, mealPlan: "HB" },
     }, { publicOfferUrl: "https://offers.example/proposal/token", locale: "it-IT", hotel: brandedHotel });
-    expect(confirmation.subject).toBe("Grazie per la tua richiesta! · Hotel Sole");
+    expect(confirmation.subject).toBe("Grazie per la tua richiesta! — Hotel Sole");
     expect(proposal).toContain('data-board="HB"');
     expect(proposal).toContain(">Mezza pensione</strong>");
     expect(confirmation.html).toContain("<strong>Trattamento</strong><br>Mezza pensione");
@@ -59,19 +59,41 @@ describe("guest email language", () => {
 
   it.each([
     undefined,
-    "Gentile {{guest_name}},\n\nPrenotazione #{{reservation_number}}\n{{payment_url}}",
+    "Gentile {{guest_name}},\n\nPrenotazione #{{reservation_number}}\nLink per il pagamento: {{payment_url}}",
     "{{deposit}} per la prenotazione #{{reservation_number}}.\n{{payment_url}}",
-  ])("puts the payment button before deposit and reservation details", (emailBodyTemplate) => {
+  ])("puts the payment button before the stay and deposit, including in older templates", (emailBodyTemplate) => {
     const url = "https://offers.example/payment/token";
-    const { html, text } = renderPaymentLinkMessage({
-      hotel, guestName: "Anna", reservationNumber: "R123", amountCents: 5000, currency: "EUR", url,
-      templates: { emailBodyTemplate },
+    const { subject, html, text, whatsapp } = renderPaymentLinkMessage({
+      hotel, guestName: "Anna", checkIn, checkOut, amountCents: 7200, currency: "EUR", url,
+      expiresAt: new Date("2026-12-10T12:30:00Z"), timeZone: "Europe/Rome",
+      templates: { emailBodyTemplate, whatsappBodyTemplate: emailBodyTemplate },
     });
-    expect(html).toMatch(/>Link per il pagamento<\/h1>\s*<p[^>]*>Gentile Anna,<\/p>\s*<p[^>]*><a [^>]*>Link per il pagamento<\/a><\/p>[^]*?#R123/);
-    expect(text).toContain(`Gentile Anna,\n\nLink per il pagamento: ${url}\n\n`);
-    expect(text.indexOf(url)).toBeLessThan(text.indexOf("50,00"));
-    expect(html.split(url)).toHaveLength(2);
-    expect(text.split(url)).toHaveLength(2);
+    expect(subject).toBe("Caparra per il suo soggiorno — Hotel Sole");
+    expect(html).toMatch(/>Caparra per il suo soggiorno<\/h1>\s*<p[^>]*>Gentile Anna,<br>Grazie[^<]*<\/p>\s*<p[^>]*><a [^>]*>Vedi le opzioni di pagamento<\/a>/);
+    expect(text).toContain(`Vedi le opzioni di pagamento: ${url}`);
+    for (const message of [html, text, whatsapp]) {
+      expect(message.split(url)).toHaveLength(2);
+      expect(message.indexOf(url)).toBeLessThan(message.indexOf("72,00"));
+      expect(message).toContain("10 gennaio 2027 – 12 gennaio 2027");
+      expect(message).toContain("Link di pagamento valido fino al: 10 dicembre 2026");
+      expect(message).toContain("13:30");
+      expect(message).toContain("Per qualsiasi domanda, siamo a sua disposizione.");
+      expect(message).not.toMatch(/reservation_number|Prenotazione #|Link per il pagamento:/);
+    }
+  });
+
+  it("uses the same payment details in reminders and keeps hotel-written subjects", () => {
+    const url = "https://offers.example/proposal/private-token";
+    const input = { hotel, guestName: "Anna", checkIn, checkOut, locale: "en-GB", amountCents: 7200, url };
+    const reminder = renderGuestReminder({ ...input, payment: true });
+    expect(reminder.subject).toBe("A reminder about your stay deposit — Hotel Sole");
+    expect(reminder.text).toContain(`${url}?payment=1#payment-methods`);
+    expect(reminder.text).toContain("If you haven’t arranged your deposit yet");
+    expect(reminder.text).toContain("Deposit: €72.00");
+    const custom = renderPaymentLinkMessage({ ...input, templates: { emailSubjectTemplate: "Your deposit #{{reservation_number}} — {{hotel_name}}" } });
+    expect(custom.subject).toBe("Your deposit — Hotel Sole");
+    expect(custom.html).toContain(">Your deposit — Hotel Sole</h1>");
+    expect(custom.whatsappTitle).toBe("Deposit for your stay — Hotel Sole");
   });
 
   it.each(templateLanguages)("localizes the confirmation and offer for %s", (language) => {
@@ -87,6 +109,10 @@ describe("guest email language", () => {
     expect(renderEmailHtml(snapshot, context)).toContain(`<html lang="${language}">`);
     expect(renderEmailSubject(snapshot, context)).toContain(hotel.name);
     expect(renderPaymentLinkEmailDraft(hotel, locale).subject).toMatch(/\S+ — Hotel Sole$/);
+    const payment = renderPaymentLinkMessage({ hotel, locale, url: context.publicOfferUrl, checkIn, checkOut, amountCents: 7200 });
+    expect(payment.html).toContain(`<html lang="${language}">`);
+    expect(payment.whatsapp).toContain(context.publicOfferUrl);
+    expect(payment.text).not.toContain("{{");
     const dateLocale = language === "en" ? "en-GB" : language === "it" ? "it-IT" : language;
     const arrival = new Intl.DateTimeFormat(dateLocale, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })
       .format(new Date(checkIn));
@@ -110,7 +136,7 @@ describe("guest email language", () => {
       checkIn: "2027-06-10", checkOut: "2027-06-12", occupancy, mealPlan: "HB",
       details: { requestedMealPlan: "Half Board" }, note: "Quiet room, please.",
     });
-    expect(subject).toBe("Merci pour votre demande ! · Hotel Sole");
+    expect(subject).toBe("Merci pour votre demande ! — Hotel Sole");
     for (const fragment of ["Date d’arrivée", "10 juin 2027", "Demi-pension", 'Téléphone / WhatsApp: +39', "Site web:", "Quiet room, please."]) {
       expect(html).toContain(fragment);
     }

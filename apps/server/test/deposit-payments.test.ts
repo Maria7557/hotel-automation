@@ -19,7 +19,7 @@ describe("deposit payment links", () => {
   let app: FastifyInstance;
   afterEach(async () => { await app?.close(); vi.useRealTimers(); });
 
-  async function setup(attachPayment = false) {
+  async function setup(attachPayment = false, cancellationPolicy = "", termsText?: string) {
     const repositories = createMemoryRepositories();
     app = await createApp({ env, repositories });
     const registration = await app.inject({
@@ -29,7 +29,7 @@ describe("deposit payment links", () => {
     const headers = { authorization: `Bearer ${registration.json().data.accessToken}` };
     const hotel = await app.inject({
       method: "POST", url: "/v1/hotel", headers, payload: { name: "Hotel Payment", city: "Firenze", email: "team@hotel.example", phone: "+39055123456",
-        website: "https://hotel.example/stay", logoUrl: "https://hotel.example/logo.png" },
+        website: "https://hotel.example/stay", logoUrl: "https://hotel.example/logo.png", cancellationPolicy, termsText },
     });
     expect(hotel.statusCode, hotel.body).toBe(201);
     const hotelId: string = hotel.json().data.hotel.id;
@@ -78,11 +78,65 @@ describe("deposit payment links", () => {
     expect(payment.amountCents).toBe(7_200);
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(payment.expiresAt!);
-    expect((await app.inject(path)).body).not.toContain('class="payment-toggle"');
+    expect((await app.inject(path)).body).not.toContain('class="payment-form"');
     expect((await queue()).statusCode).toBe(202);
     const renewed = [...repositories.automation.deliveries.values()].filter(({ kind }) => kind === "payment_link");
     expect(renewed.map(({ payload }) => unsealPrivateValue(String(payload.urlCiphertext), env.AUTH_SECRET))).toEqual([offerUrl, offerUrl]);
     expect((await app.inject(path)).body).toContain("Payer l’acompte");
+  });
+
+  it("requires the accepted offer's cancellation policy before selecting any payment method", async () => {
+    const policy = "Refunds for cancellations made < 48 hours before arrival are subject to a fee.";
+    const { repositories, headers, offerUrl, queue } = await setup(false, policy);
+    expect((await queue()).statusCode).toBe(202);
+    const updated = await app.inject({
+      method: "PUT", url: "/v1/offer-settings", headers, payload: { cancellationPolicy: "Updated policy for future offers." },
+    });
+    expect(updated.statusCode, updated.body).toBe(200);
+    const path = new URL(offerUrl).pathname;
+    const page = await app.inject(`${path}?payment=1&lang=en`);
+    expect(page.body).toContain('<script defer src="/proposal/guest-payment.js"></script>');
+    const script = await app.inject("/proposal/guest-payment.js");
+    expect(script.statusCode).toBe(200);
+    expect(script.headers["content-type"]).toMatch(/^application\/javascript/);
+    const form = page.body.match(/<form class="payment-form" method="post">([\s\S]*?)<\/form>/)?.[1];
+    expect(form).toContain('role="switch" name="cancellationPolicyAccepted" value="1" autocomplete="off" required> I accept the cancellation policy');
+    expect(form).toContain("<summary>Read the policies</summary>");
+    expect(form).toContain(policy.replace("<", "&lt;"));
+    expect(page.body).not.toContain("Updated policy for future offers.");
+
+    const buttons = form?.match(/<button\b[^>]*>[\s\S]*?<\/button>/g);
+    for (const method of ["bank", "nexi", "paypal"]) {
+      const button = buttons?.find((html) => html.includes(`formaction="${path}/payment/${method}?lang=en"`));
+      expect(button).toContain(`<svg class="payment-logo-${method}"`);
+      const rejected = await app.inject({ method: "POST", url: `${path}/payment/${method}` });
+      expect(rejected.statusCode, rejected.body).toBe(400);
+      expect(rejected.json().error.code).toBe("CANCELLATION_POLICY_NOT_ACCEPTED");
+    }
+    expect([...repositories.automation.payments.values()][0]).toMatchObject({
+      bankRequestedAt: null, nexiRequestedAt: null, paypalOrderId: null,
+    });
+    for (const method of ["bank", "nexi"]) {
+      const sent = await app.inject({
+        method: "POST", url: `${path}/payment/${method}?lang=en`,
+        headers: { "content-type": "application/x-www-form-urlencoded" }, payload: "cancellationPolicyAccepted=1",
+      });
+      expect(sent.statusCode, sent.body).toBe(303);
+      expect(sent.headers.location).toBe(`${path}?lang=en&payment=1#payment-methods`);
+    }
+    expect((await app.inject(`${path}?lang=en`)).body).toContain("We’ve received your request.");
+  });
+
+  it("requires consent when the accepted proposal stores cancellation terms under Guest terms", async () => {
+    const policy = "Cancellation within 15 days of the arrival date: the deposit is refundable.";
+    const { offerUrl } = await setup(true, "", policy);
+    const path = new URL(offerUrl).pathname;
+    const page = await app.inject(`${path}?payment=1&lang=en`);
+    expect(page.body).toContain(`<div class="payment-policy-content">${policy}</div>`);
+    expect(page.body).toContain('role="switch" name="cancellationPolicyAccepted"');
+    const rejected = await app.inject({ method: "POST", url: `${path}/payment/bank` });
+    expect(rejected.statusCode, rejected.body).toBe(400);
+    expect(rejected.json().error.code).toBe("CANCELLATION_POLICY_NOT_ACCEPTED");
   });
 
   it("attaches payment to generated offers only when the room and request match the hotel's rule", async () => {
@@ -157,20 +211,17 @@ describe("deposit payment links", () => {
     expect(guestPage.body).toContain('<html lang="fr">');
     expect(guestPage.body).toContain("Virement bancaire");
     expect(guestPage.body).toContain("Nexi");
-    const paymentForms = guestPage.body.match(/<form\b[^>]*>[\s\S]*?<\/form>/g);
-    for (const method of ["paypal", "bank", "nexi"]) {
-      const form = paymentForms?.find((html) => html.includes(`action="${path}/payment/${method}?lang=fr"`));
-      expect(form).toContain(`<svg class="payment-logo-${method}"`);
-    }
     expect(guestPage.body).toContain("72,00");
     expect(guestPage.body).toContain('<a class="guest-page-brand" href="https://hotel.example/stay"');
     expect(guestPage.body).toContain('<img class="guest-page-logo" src="https://hotel.example/logo.png"');
     expect(guestPage.body).toContain("img-src 'self' https:");
-    expect(guestPage.body).toContain('<details>');
-    expect(guestPage.body).toContain("Payer l’acompte");
+    expect(guestPage.body).toMatch(/<section class="accepted-stay"[\s\S]*?<\/section>\s*<section class="payment-controls"/);
+    expect(guestPage.body).toContain('<h2 id="payment-title">Payer l’acompte</h2>');
+    expect(guestPage.body).toMatch(/<fieldset class="payment-methods"[^>]*>\s*<button[^>]+\/paypal[\s\S]*?\/bank[\s\S]*?\/nexi[\s\S]*?<\/fieldset>/);
     expect(guestPage.body).toContain("Offer one");
     expect(guestPage.body).not.toContain("Offer two");
     expect(guestPage.body).toContain('href="?lang=fr" lang="fr" hreflang="fr" aria-current="true"');
+    expect((await app.inject(`${path}?payment=1`)).body).toContain('tabindex="-1" data-focus-payment>');
 
     const translated = await app.inject(`${path}?lang=it-IT&paypal=pending`);
     expect(translated.body).toContain('<html lang="it">');
@@ -219,7 +270,7 @@ describe("deposit payment links", () => {
       .sort((a: unknown[], b: unknown[]) => b.length - a.length);
     expect(empty).toEqual([]);
     expect(history).toEqual(expect.arrayContaining([
-      expect.objectContaining({ subject: "Lien de paiement — Hotel Payment", recipient: "guest@example.com",
+      expect.objectContaining({ subject: "Acompte pour votre séjour — Hotel Payment", recipient: "guest@example.com",
         template: { channel: "email", kind: "payment_link", language: "fr" } }),
       expect.objectContaining({ recipient: "+33612345678", template: { channel: "whatsapp", kind: "payment_link", language: "fr" } }),
       expect.objectContaining({ template: { channel: "email", kind: "bank_transfer_confirmation", language: "fr" } }),
@@ -227,16 +278,22 @@ describe("deposit payment links", () => {
     const emailBodies = transport.mock.calls
       .filter(([url]) => String(url).includes("gmail"))
       .map(([, request]) => decodeGmailMessage(JSON.parse(String(request?.body)).raw).html);
-    const email = emailBodies.find((message) => message.includes("Lien de paiement") && message.includes(paymentUrl));
+    const email = emailBodies.find((message) => message.includes("Acompte pour votre séjour") && message.includes(paymentUrl));
+    const checkoutUrl = `${paymentUrl}?payment=1#payment-methods`;
     expect(email).toContain("team@hotel.example");
-    expect(email?.match(/href="[^"]*"/g)).toEqual([`href="${paymentUrl}"`]);
-    const confirmation = emailBodies.find((message) => message.includes("Mode de paiement sélectionné avec succès !"));
+    expect(email).toContain("10 janvier 2027 – 12 janvier 2027");
+    expect(email).toContain("Lien de paiement valable jusqu’au");
+    expect(email).toContain("72,00");
+    expect(email?.replace(/<[^>]*>/g, "")).not.toContain(`#${delivered.reservationNumber}`);
+    expect(email?.match(/href="[^"]*"/g)).toEqual([`href="${checkoutUrl}"`]);
+    const confirmation = emailBodies.find((message) => message.includes("Demande de virement reçue"));
     expect(confirmation).toContain('<html lang="fr">');
-    expect(confirmation).toContain("Mode de paiement choisi: <strong>Bonifico</strong>");
-    expect(confirmation?.match(/href="[^"]*"/g)).toEqual([`href="${offerUrl}"`, `href="${paymentUrl}"`]);
+    expect(confirmation).toContain("Nous vous enverrons les coordonnées bancaires.");
+    expect(confirmation?.match(/href="[^"]*"/g)).toEqual([`href="${checkoutUrl}"`]);
+    expect(confirmation?.replace(/<[^>]*>/g, "")).not.toContain(`#${delivered.reservationNumber}`);
     expect(confirmation).toContain("team@hotel.example");
     const whatsapp = transport.mock.calls.find(([url]) => String(url).endsWith("/api/sendText"));
-    expect(JSON.parse(String(whatsapp?.[1]?.body)).text).toContain(paymentUrl);
+    expect(JSON.parse(String(whatsapp?.[1]?.body)).text).toContain(checkoutUrl);
   });
 
   it("expires payment links, renders their contact details and renews them with the current hotel duration", async () => {
@@ -278,8 +335,9 @@ describe("deposit payment links", () => {
     }
   });
 
-  it("redirects previously issued payment URLs to the accepted offer", async () => {
-    const { repositories, queue, offerUrl } = await setup();
+  it("redirects previously issued payment URLs to the accepted offer and requires consent on the standalone page", async () => {
+    const policy = "Cancellations made on arrival are non-refundable.";
+    const { repositories, queue, offerUrl } = await setup(false, policy);
     expect((await queue()).statusCode).toBe(202);
     const payment = [...repositories.automation.payments.values()][0]!;
     const legacy = createPublicToken();
@@ -292,6 +350,20 @@ describe("deposit payment links", () => {
     const cancel = await app.inject(`${oldPath}/paypal/cancel?lang=fr`);
     expect(cancel.headers.location).toBe(`${offerPath}?lang=fr&payment=1#payment-methods`);
     expect((await app.inject(offerPath)).body).toContain("Payer l’acompte");
+
+    const accepted = repositories.automation.offers.get(payment.offerVersionId)!;
+    repositories.automation.offers.set(accepted.id, { ...accepted, proposalUrlCiphertext: null });
+    for (const [id, delivery] of repositories.automation.deliveries) {
+      if (delivery.kind === "offer" && delivery.offerVersionId === accepted.id) repositories.automation.deliveries.delete(id);
+    }
+    const standalone = await app.inject(`${oldPath}?lang=it`);
+    expect(standalone.statusCode, standalone.body).toBe(200);
+    expect(standalone.body).toContain("Accetto le condizioni di cancellazione");
+    expect(standalone.body).toContain(policy);
+    expect((await app.inject({ method: "POST", url: `${oldPath}/nexi` })).statusCode).toBe(400);
+    expect((await app.inject({ method: "POST", url: `${oldPath}/nexi`,
+      headers: { "content-type": "application/x-www-form-urlencoded" }, payload: "cancellationPolicyAccepted=1",
+    })).headers.location).toBe(oldPath);
   });
 
   it("keeps the existing mark-as-sent action manual", async () => {
@@ -304,7 +376,7 @@ describe("deposit payment links", () => {
   });
 
   it("captures from a verified PayPal webhook and records payment only for the matching completed capture", async () => {
-    const { repositories, hotelId, inquiryId, headers, queue } = await setup();
+    const { repositories, hotelId, inquiryId, headers, queue } = await setup(false, "Cancellations on arrival are non-refundable.");
     const queued = await queue();
     expect(queued.statusCode, queued.body).toBe(202);
     const payment = [...repositories.automation.payments.values()][0]!;
@@ -353,7 +425,13 @@ describe("deposit payment links", () => {
         environment: "sandbox", merchantId: "MERCHANT", clientId: "client", clientSecret: "secret", webhookId: "WEBHOOK1",
       } } }, repositories, providerFetch,
     });
-    const start = await app.inject({ method: "POST", url: `${path}/payment/paypal?lang=it` });
+    expect((await app.inject({ method: "POST", url: `${path}/payment/paypal?lang=it`,
+      payload: { cancellationPolicyAccepted: "0" },
+    })).statusCode).toBe(400);
+    expect(providerFetch).not.toHaveBeenCalled();
+    const start = await app.inject({ method: "POST", url: `${path}/payment/paypal?lang=it`,
+      headers: { "content-type": "application/x-www-form-urlencoded" }, payload: "cancellationPolicyAccepted=1",
+    });
     expect(start.headers.location).toBe("https://www.sandbox.paypal.com/checkoutnow?token=ORDER111");
     const incorrectReturn = await app.inject(`${path}/payment/paypal/return?lang=it&token=WRONG`);
     expect(incorrectReturn.headers.location).toBe(`${path}?paypal=cancelled&lang=it&payment=1#payment-methods`);

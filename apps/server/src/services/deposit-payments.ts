@@ -60,9 +60,9 @@ export class DepositPaymentsService {
     return { ...context, ...this.offerOptions(payment, hotel.id), offerPath };
   }
 
-  async requestMethod(token: string, method: ManualPaymentMethod, origin: PaymentLinkOrigin) {
+  async requestMethod(token: string, method: ManualPaymentMethod, origin: PaymentLinkOrigin, cancellationPolicyAccepted: boolean) {
     const now = new Date();
-    const { payment, inquiry, hotel } = await this.openContext(token, origin, now);
+    const { payment, inquiry, hotel } = await this.openContext(token, origin, now, cancellationPolicyAccepted);
     const page = origin === "offer" ? offerPagePath(token) : legacyPaymentPath(token);
     const paymentUrlCiphertext = sealPrivateValue(new URL(page, this.publicBaseUrl).href, this.authSecret);
     if (!await this.repository.requestManualPaymentMethod({ paymentId: payment.id, method, paymentUrlCiphertext, now })) return;
@@ -75,8 +75,8 @@ export class DepositPaymentsService {
     }
   }
 
-  async startPaypal(token: string, origin: PaymentLinkOrigin, language?: TemplateLanguage): Promise<{ outcome: PayPalOutcome } | { approvalUrl: string }> {
-    const context = await this.openContext(token, origin, new Date());
+  async startPaypal(token: string, origin: PaymentLinkOrigin, cancellationPolicyAccepted: boolean, language?: TemplateLanguage): Promise<{ outcome: PayPalOutcome } | { approvalUrl: string }> {
+    const context = await this.openContext(token, origin, new Date(), cancellationPolicyAccepted);
     const { payment, hotel } = context;
     if (payment.paidAt) return { outcome: "paid" };
     const provider = this.paypal.get(hotel.id);
@@ -97,7 +97,7 @@ export class DepositPaymentsService {
         return payment.paypalApprovalUrl ? { approvalUrl: payment.paypalApprovalUrl } : { outcome: "pending" };
       }
       if (!await this.repository.resetPaypalOrder(payment.id, payment.paypalOrderId, new Date())) return { outcome: "pending" };
-      return this.startPaypal(token, origin, language);
+      return this.startPaypal(token, origin, cancellationPolicyAccepted, language);
     }
 
     const languageQuery = language ? `?${new URLSearchParams({ lang: language })}` : "";
@@ -110,7 +110,7 @@ export class DepositPaymentsService {
     if (await this.repository.savePaypalOrder(payment.id, payment.paypalAttempt, order.id, order.approvalUrl, new Date())) {
       return { approvalUrl: order.approvalUrl };
     }
-    const current = (await this.openContext(token, origin, new Date())).payment;
+    const current = (await this.openContext(token, origin, new Date(), cancellationPolicyAccepted)).payment;
     if (current.paidAt) return { outcome: "paid" };
     return current.paypalOrderId === order.id && current.paypalApprovalUrl
       ? { approvalUrl: current.paypalApprovalUrl } : { outcome: "pending" };
@@ -200,10 +200,14 @@ export class DepositPaymentsService {
     return context;
   }
 
-  private async openContext(token: string, origin: PaymentLinkOrigin, now: Date) {
+  private async openContext(token: string, origin: PaymentLinkOrigin, now: Date, cancellationPolicyAccepted: boolean) {
     const context = await this.context(token, origin);
-    if (!context.payment.paidAt && paymentLinkExpired(context.payment, now)) {
+    if (context.payment.paidAt) return context;
+    if (paymentLinkExpired(context.payment, now)) {
       throw new AppError(410, "PAYMENT_LINK_EXPIRED", "This payment link has expired.");
+    }
+    if (context.cancellationPolicy && !cancellationPolicyAccepted) {
+      throw new AppError(400, "CANCELLATION_POLICY_NOT_ACCEPTED", "Accept the cancellation policy before choosing a payment method.");
     }
     return context;
   }

@@ -6,6 +6,7 @@ import { paymentAvailabilitySettingsSchema } from "@hotel/contracts";
 import { z } from "zod";
 import { dashboardQuerySchema, expirationSettingsSchema, inquiryFormInputSchema, manualInquiryInputSchema, offerSettingsUpdateSchema, reactivateReservationOfferSchema, reservationOfferInputSchema, sendReservationOffersSchema, templateLanguageFor, templateLanguages } from "@hotel/contracts";
 
+import { acceptedCancellationPolicy } from "../../lib/accepted-stay.js";
 import { AppError, errors } from "../../lib/errors.js";
 import type { AuthService } from "../../services/auth.js";
 import { offerPaymentPath, type DepositPaymentsService } from "../../services/deposit-payments.js";
@@ -148,7 +149,7 @@ export async function registerAutomationRoutes(
     const { token } = publicOfferParamsSchema.parse(request.params);
     const { offer, state, websiteUrl, hotel, guestLanguage, bookingFinalised, payment } = await automationService.proposalPage(token);
     const snapshot = offer.snapshot as unknown as OfferSnapshot;
-    const { lang, paypal, payment: expandPayment } = request.query as { lang?: unknown; paypal?: unknown; payment?: unknown };
+    const { lang, paypal, payment: focusPayment } = request.query as { lang?: unknown; paypal?: unknown; payment?: unknown };
     const requestedLanguage = typeof lang === "string" ? templateLanguageFor(lang) : undefined;
     const outcome = paypal === "pending" || paypal === "unavailable" ? paypal : null;
     const html = renderPublicOfferPage(snapshot, {
@@ -164,8 +165,10 @@ export async function registerAutomationRoutes(
       ...(!previewMode && state === "accepted" && payment ? { payment: {
         ...payments.offerOptions(payment, offer.hotelId),
         actionPath: offerPaymentPath(token), amountCents: payment.amountCents, currency: payment.currency,
+        cancellationPolicy: acceptedCancellationPolicy(offer.snapshot, offer.selectedOptionIndex),
+        expiresAt: payment.expiresAt, ...(hotel?.timezone ? { timeZone: hotel.timezone } : {}),
         paid: Boolean(payment.paidAt), bankRequested: Boolean(payment.bankRequestedAt), nexiRequested: Boolean(payment.nexiRequestedAt),
-        open: expandPayment === "1" || outcome !== null || Boolean(payment.bankRequestedAt || payment.nexiRequestedAt),
+        focus: focusPayment === "1" || outcome !== null,
         outcome,
       } } : {}),
       acceptActionPath: `/proposal/${token}/accept`,

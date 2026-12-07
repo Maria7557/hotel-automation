@@ -63,9 +63,9 @@ describe("message renderers", () => {
     const pageSnapshot = { ...snapshot, options: [{ ...snapshot.options[0]!, planName: label }] };
     for (const state of ["active", "accepted"] as const) {
       const page = renderPublicOfferPage(pageSnapshot, { state, acceptActionPath: "/o/token/accept", locale: "en-GB" });
-      expect(page.split(`>${escapedLabel}<`)).toHaveLength(2);
+      expect(page.split(`>${escapedLabel}<`)).toHaveLength(state === "active" ? 3 : 2);
       expect(page.indexOf('class="room-gallery"')).toBeGreaterThan(-1);
-      expect(page.indexOf(`>${escapedLabel}<`)).toBeGreaterThan(page.indexOf('class="room-thumbnails"'));
+      expect(page.lastIndexOf(`>${escapedLabel}<`)).toBeGreaterThan(page.indexOf('class="room-thumbnails"'));
       expect(page).not.toContain(`${board} ·`);
     }
     expect(renderWhatsAppText(snapshot, messageContext)).toContain(`${board} ·`);
@@ -229,7 +229,7 @@ describe("public offer page", () => {
     },
   );
 
-  it("shows the Italian pending warning, selected stay and hotel contacts after acceptance", () => {
+  it("shows the Italian pending booking status, selected stay and hotel contacts after acceptance", () => {
     const snapshot = offerSnapshot();
     const selected = {
       ...snapshot.options[1]!,
@@ -247,9 +247,11 @@ describe("public offer page", () => {
         email: "hello+stay@hotel.example", website: "https://hotel.example" },
     });
     expect(html).toContain('class="confirmation"');
+    expect(html).toContain('<img class="guest-page-logo" src="https://cdn.example.com/logo.png"');
     expect(html).toContain('<h1 id="confirmation-title">Gentile Anna,</h1>');
     expect(html).toContain("Grazie per aver accettato la nostra proposta di soggiorno.");
-    expect(html).toContain('Cordiali saluti,<br><strong><a class="hotel-website-link" href="https://hotel.example/" rel="noreferrer">Hotel Sole &amp; Spa</a></strong>');
+    expect(html).not.toContain("Cordiali saluti,");
+    expect(html).not.toContain('<strong><a class="hotel-website-link"');
     expect(html).toContain("Junior Suite");
     expect(html).toContain('id="option-1"');
     expect(html).toContain('class="room-hero" href="#photo-1-0"');
@@ -262,9 +264,9 @@ describe("public offer page", () => {
     expect(html).toContain("<dt>Adulti</dt><dd>3</dd>");
     expect(html).toContain("<dt>Bambini</dt><dd>0</dd>");
     expect(html).toContain(formatMoney(28_000, "it"));
-    expect(html).toContain('class="booking-status booking-warning"');
-    expect(html).toContain("Attenzione!");
-    expect(html).toContain("La prenotazione è ancora in attesa di conferma. Attenda l’e-mail di conferma dell’hotel.");
+    expect(html).toContain('class="booking-status booking-pending"');
+    expect(html).toContain("Prenotazione in attesa di conferma");
+    expect(html).toContain("Le invieremo un’e-mail quando la prenotazione sarà confermata.");
     expect(html).toContain('<footer class="hotel-contact-footer"');
     expect(html).toContain('Portofino, IT');
     expect(html).toContain('class="hotel-contact-action" href="tel:+375255482447"');

@@ -66,25 +66,17 @@ export function proposalStayFacts(snapshot: OfferSnapshot, locale?: string) {
 const chipStyle = "display:inline-block;margin:4px 6px 0 0;padding:4px 8px;border-radius:999px;background:#edf3fc;color:#24518b;font-size:12px";
 const detailStyle = "margin:0 0 8px;color:#4a4a4a;font-size:14px;line-height:21px";
 
-export function renderCancellationPolicy(policy: string, asList = false): string {
-  const text = policy.replace(/\r\n?/g, "\n");
-  const entries = text.split(/\n(?:[^\S\n]*\n)+/);
-  if (asList && entries.length > 1) {
-    return `<ul class="cancellation-list" style="margin:0;padding-inline-start:20px">${entries.map((entry) =>
-      `<li class="detail-copy" style="${detailStyle}">${escapeHtml(entry.trim()).replaceAll("\n", "<br>")}</li>`).join("")}</ul>`;
-  }
-  return text.split("\n").filter((line) => line.trim()).map((line) =>
+function renderCancellationPolicy(policy: string): string {
+  return policy.split(/\r\n?|\n/).filter((line) => line.trim()).map((line) =>
     `<p class="detail-copy" style="${detailStyle}">${escapeHtml(line)}</p>`).join("");
 }
 
-export function offerSections(option: Option | undefined, locale?: string, {
-  email = false, includeCancellation = true,
-}: { email?: boolean; includeCancellation?: boolean } = {}): string {
+export function offerSections(option: Option | undefined, locale?: string, { email = false }: { email?: boolean } = {}): string {
   const copy = copyFor(locale);
   const pricing = option ? offerPricing(option, locale) : { accommodation: [], extras: [], adjustments: [], total: "", payments: [] };
   const descriptions = option ? roomDescriptions(option) : [];
   const facts = option ? roomDetails(option, locale) : "";
-  const cancellationPolicy = includeCancellation ? option?.cancellationPolicy?.trim() : undefined;
+  const cancellationPolicy = option?.cancellationPolicy?.trim();
   const heading = email ? "h3" : "h4";
   const sectionSpacing = email ? 20 : 16;
   const sectionStyle = `margin-top:${sectionSpacing}px;padding-top:${sectionSpacing}px;border-top:1px solid #dfe5ec;overflow-wrap:anywhere`;

@@ -106,7 +106,7 @@ describe("message settings and channel connections", () => {
       "new_request_notification",
     ]);
     expect(whatsappTemplates.map(({ kind }) => kind)).toEqual(hotelWhatsAppTemplateKinds);
-    expect(whatsappTemplates.find(({ kind }) => kind === "payment_reminder")?.name).toBe(`Rappel de paiement — ${hotel.name}`);
+    expect(whatsappTemplates.find(({ kind }) => kind === "payment_reminder")?.name).toBe(`Rappel concernant l’acompte de votre séjour — ${hotel.name}`);
     for (const { text } of whatsappTemplates) expect(text).not.toMatch(/Mario Rossi|\{\{|\/proposal\/|\/payment\//);
     expect(templates.find(({ kind }) => kind === "stay_proposal")).toMatchObject({
       subject: `Offre ${hotel.name}`,
@@ -114,7 +114,7 @@ describe("message settings and channel connections", () => {
       html: expect.stringContaining('<html lang="fr">'),
     });
     expect(templates.find(({ kind }) => kind === "offer_review_reminder")?.subject).toBe(`Rappel concernant votre offre — ${hotel.name}`);
-    expect(templates.find(({ kind }) => kind === "payment_reminder")?.subject).toBe(`Rappel de paiement — ${hotel.name}`);
+    expect(templates.find(({ kind }) => kind === "payment_reminder")?.subject).toBe(`Rappel concernant l’acompte de votre séjour — ${hotel.name}`);
     for (const { kind, html, text } of templates) {
       const footer = html.match(/<footer class="hotel-contact-footer"[^>]*>.*?<\/footer>/s)?.[0];
       for (const value of Object.values(hotel)) {
@@ -834,7 +834,7 @@ describe("mail test-send provider dispatch", () => {
     await connect(owner.hotelId, "microsoft");
     const listing = await app.inject({ method: "GET", url: "/v1/hotel/email-templates?language=de", headers: auth(owner.token) });
     const template = (listing.json().data.templates as HotelEmailTemplate[]).find(({ kind }) => kind === "payment_link")!;
-    expect(template.subject).toBe("Zahlungslink — Mail Hotel");
+    expect(template.subject).toBe("Anzahlung für Ihren Aufenthalt — Mail Hotel");
     expect(template.html).toContain('<span style="display:inline-block');
     expect(template.html).not.toContain('href=');
     const response = await app.inject({

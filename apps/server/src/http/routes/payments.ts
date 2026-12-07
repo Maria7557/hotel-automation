@@ -13,7 +13,28 @@ const offerMethodParams = publicOfferParamsSchema.extend({ method: z.enum(["bank
 const legacyMethodParams = tokenParams.extend(offerMethodParams.pick({ method: true }).shape);
 const webhookHeaderNames = ["auth-algo", "cert-url", "transmission-id", "transmission-sig", "transmission-time"] as const;
 
+const guestPaymentScript = `
+const consent = document.getElementById("payment-policy-accepted");
+const methods = consent?.form.querySelector(".payment-methods");
+if (methods) {
+  const updateMethods = () => { methods.disabled = !consent.checked; };
+  consent.addEventListener("change", updateMethods);
+  window.addEventListener("pageshow", updateMethods);
+  updateMethods();
+}
+const payment = document.querySelector("[data-focus-payment]");
+if (payment && !window.location.hash) {
+  payment.focus({ preventScroll: true });
+  payment.scrollIntoView();
+}
+`;
+
 export async function registerPaymentRoutes(app: FastifyInstance, auth: AuthService, payments: DepositPaymentsService, mediaBaseUrl: string) {
+  app.get("/proposal/guest-payment.js", async (_request, reply) => reply
+    .header("Cache-Control", "no-cache")
+    .type("application/javascript; charset=utf-8")
+    .send(guestPaymentScript));
+
   app.post("/v1/inquiries/:inquiryId/payment-link", { preHandler: requireAuthentication(auth) }, async (request, reply) => {
     const { inquiryId } = z.object({ inquiryId: z.uuid() }).parse(request.params);
     const result = await payments.sendLink(request.currentUser!.id, inquiryId);
@@ -22,14 +43,16 @@ export async function registerPaymentRoutes(app: FastifyInstance, auth: AuthServ
 
   app.get("/proposal/payment/:token", async (request, reply) => {
     const { token } = tokenParams.parse(request.params);
-    const { hotel, inquiry, payment, paypalAvailable, expired, offerPath } = await payments.legacyPage(token);
+    const { hotel, inquiry, payment, paypalAvailable, expired, offerPath, cancellationPolicy } = await payments.legacyPage(token);
     const language = paymentLanguage(request);
     if (offerPath) return privatePage(reply).redirect(paymentLocation(offerPath, language, paymentOutcome(request), true), 303);
     const outcome = paymentOutcome(request);
     return privatePage(reply).code(expired ? 410 : 200).type("text/html; charset=utf-8").send(renderPaymentPage({
       hotel, locale: inquiry.locale, requestedLanguage: language, mediaBaseUrl,
-      reservationNumber: inquiry.reservationNumber, amountCents: payment.amountCents,
+      checkIn: inquiry.checkIn, checkOut: inquiry.checkOut, amountCents: payment.amountCents,
+      expiresAt: payment.expiresAt, timeZone: hotel.timezone,
       currency: payment.currency, actionPath: legacyPaymentPath(token), paypalAvailable, paid: Boolean(payment.paidAt),
+      cancellationPolicy,
       bankRequested: Boolean(payment.bankRequestedAt), nexiRequested: Boolean(payment.nexiRequestedAt), outcome, expired,
     }));
   });
@@ -43,12 +66,13 @@ export async function registerPaymentRoutes(app: FastifyInstance, auth: AuthServ
   const selectMethod = (origin: PaymentLinkOrigin) => async (request: FastifyRequest, reply: FastifyReply) => {
     const { token, method } = (origin === "offer" ? offerMethodParams : legacyMethodParams).parse(request.params);
     const language = paymentLanguage(request);
+    const cancellationPolicyAccepted = (request.body as { cancellationPolicyAccepted?: unknown } | undefined)?.cancellationPolicyAccepted === "1";
     try {
       if (method !== "paypal") {
-        await payments.requestMethod(token, method, origin);
+        await payments.requestMethod(token, method, origin, cancellationPolicyAccepted);
         return privatePage(reply).redirect(await returnLocation(token, origin, language), 303);
       }
-      const result = await paypalGuestAction(request, () => payments.startPaypal(token, origin, language));
+      const result = await paypalGuestAction(request, () => payments.startPaypal(token, origin, cancellationPolicyAccepted, language));
       const location = "approvalUrl" in result ? result.approvalUrl : await returnLocation(token, origin, language, result.outcome);
       return privatePage(reply).redirect(location, 303);
     } catch (error) {
@@ -110,7 +134,7 @@ function privatePage(reply: FastifyReply) {
   return reply.header("Cache-Control", "private, no-store")
     .header("X-Robots-Tag", "noindex, nofollow, noarchive, nosnippet")
     .header("Referrer-Policy", "no-referrer")
-    .header("Content-Security-Policy", "default-src 'none'; img-src 'self' https:; style-src 'unsafe-inline'; form-action 'self' https://www.paypal.com https://www.sandbox.paypal.com; base-uri 'none'; frame-ancestors 'none'");
+    .header("Content-Security-Policy", "default-src 'none'; img-src 'self' https:; script-src 'self'; style-src 'unsafe-inline'; form-action 'self' https://www.paypal.com https://www.sandbox.paypal.com; base-uri 'none'; frame-ancestors 'none'");
 }
 
 async function paypalGuestAction<T>(request: FastifyRequest, action: () => Promise<T>): Promise<T | { outcome: "unavailable" }> {

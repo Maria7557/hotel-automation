@@ -58,7 +58,7 @@ import { AppError, errors } from "../../src/lib/errors.js";
 import { proposalUrlCiphertext } from "../../src/lib/offer-proposal-url.js";
 import { manualPaymentDeliveries, paymentDelivery, paymentLinkDeliveries, paymentLinkExpired, paymentLinkRecipients } from "../../src/lib/payment-delivery.js";
 import { offerIsActive, primaryProposal, proposalHeads, validateOfferWrite } from "../../src/lib/reservation-proposals.js";
-import { acceptedDeposit, acceptedStay } from "../../src/lib/accepted-stay.js";
+import { acceptedCancellationPolicy, acceptedDeposit, acceptedStay } from "../../src/lib/accepted-stay.js";
 import { expirationSettingsFromStorage, offerSettingsFromStorage } from "../../src/lib/expiration-settings.js";
 import { paymentAvailabilityFromStorage } from "../../src/lib/payment-availability.js";
 import { guestReminderDelivery, isGuestReminder, paymentAwaitingGuest, reminderSuppressed } from "../../src/lib/guest-reminder.js";
@@ -582,8 +582,10 @@ class MemoryAutomationRepository implements AutomationRepository {
   private paymentContext(payment: DepositPayment | undefined) {
     const inquiry = payment ? this.inquiries.get(payment.inquiryId) : null;
     const hotel = inquiry ? this.hotels.hotels.get(inquiry.hotelId) : null;
-    return payment && inquiry?.currentOfferId === payment.offerVersionId && hotel &&
-      this.offers.get(payment.offerVersionId)?.state === "accepted" ? { payment, inquiry, hotel } : null;
+    const offer = payment ? this.offers.get(payment.offerVersionId) : null;
+    return payment && inquiry?.currentOfferId === payment.offerVersionId && hotel && offer?.state === "accepted"
+      ? { payment, inquiry, hotel, cancellationPolicy: acceptedCancellationPolicy(offer.snapshot, offer.selectedOptionIndex) }
+      : null;
   }
 
   async findDepositPaymentByToken(tokenHash: string) {

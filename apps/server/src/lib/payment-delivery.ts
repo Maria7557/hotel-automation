@@ -38,7 +38,7 @@ export function paymentLinkDeliveries(
 }
 
 export function manualPaymentDeliveries(
-  { hotel, inquiry, payment }: DepositPaymentContext,
+  { hotel, inquiry, payment }: Pick<DepositPaymentContext, "hotel" | "inquiry" | "payment">,
   { method, paymentUrlCiphertext, now }: ManualPaymentRequest,
   offerUrlCiphertext?: string,
 ) {
