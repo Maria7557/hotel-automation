@@ -399,7 +399,7 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
     expect(pending.body).toContain("Via Roma 30");
     expect(pending.body).toContain('<a class="guest-page-brand" href="https://hotel.example/contact"');
     expect(pending.body).toContain('<img class="guest-page-logo" src="https://hotel.example/new-logo.png"');
-    expect(pending.body).toMatch(/href="tel:\+39061234567"[^>]*>\+39 06 1234567<\/a>/);
+    expect(pending.body).toMatch(/<a class="hotel-contact-action" href="tel:\+39061234567">.*?<span>Call<\/span><\/a>/);
     expect(pending.body).toContain('href="https://wa.me/39061234567"');
     expect(pending.body).toContain('href="mailto:hello@hotel.example"');
     expect(pending.body).toContain('href="https://hotel.example/contact"');
