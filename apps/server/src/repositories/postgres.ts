@@ -2060,8 +2060,12 @@ class PostgresSystemRepository implements SystemRepository {
 
   async checkDatabase(): Promise<boolean> {
     try {
-      await this.db.execute(sql`select 1`);
-      return true;
+      const [row] = await this.db.execute<{ ready: boolean }>(sql`
+        select has_table_privilege('public.deposit_payments', 'SELECT')
+          and has_table_privilege('public.deposit_payments', 'INSERT')
+          and has_table_privilege('public.deposit_payments', 'UPDATE') as ready
+      `);
+      return row?.ready === true;
     } catch {
       return false;
     }
