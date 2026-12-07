@@ -34,8 +34,9 @@ describe("proposal structure and shared hotel footer", () => {
       expect(sections[2]![2]).toContain("Nessun rimborso dopo tale termine.");
       expect(sections[2]![2]).not.toContain("<ul");
       expect(html).toContain("Camera e colazione");
-      expect(html).toContain(renderHotelEmailFooter(hotel, context.locale).html);
     }
+    expect(page).toContain(renderHotelEmailFooter(hotel, context.locale, { guestPage: true }).html);
+    for (const html of [email, custom]) expect(html).toContain(renderHotelEmailFooter(hotel, context.locale).html);
   });
 
   it.each(["active", "accepted"] as const)("lists blank-line-separated cancellation policy entries on the %s proposal", (state) => {
@@ -65,7 +66,7 @@ describe("proposal structure and shared hotel footer", () => {
     expect(html).toContain('<nav id="guest-page-language-choices" popover="auto" aria-label="Cambia lingua">');
     expect(html).toContain('href="?lang=en" lang="en"');
     expect(html).not.toContain('src="https://cdn.example.com/logo.png"');
-    expect(html).toContain(renderHotelEmailFooter(hotel, context.locale).html);
+    expect(html).toContain(renderHotelEmailFooter(hotel, context.locale, { guestPage: true }).html);
     expect(html.match(/<footer\b/g)).toHaveLength(1);
     expect(html).toContain('href="https://wa.me/39061234567"');
     expect(html).toContain('href="mailto:hello%2Bstay@hotel.example"');
@@ -99,7 +100,8 @@ describe("proposal structure and shared hotel footer", () => {
     const page = renderPaymentPage({ ...payment, actionPath: "/proposal/payment/token", paypalAvailable: false, paid: false, bankRequested: false, nexiRequested: false, outcome: null });
     const proposal = renderPublicOfferPage(offerSnapshot(), { ...context, state: "active", acceptActionPath: "/proposal/token/accept" });
     expect(page).toContain(proposal.match(/<header class="guest-page-header">[\s\S]*?<\/header>/)![0]);
-    for (const html of [inquiry.html, message.html, page]) expect(html).toContain(footer.html);
+    for (const html of [inquiry.html, message.html]) expect(html).toContain(footer.html);
+    expect(page).toContain(renderHotelEmailFooter(hotel, locale, { guestPage: true }).html);
     for (const text of [message.text, renderPaymentLinkEmailDraft(hotel, locale).text]) expect(text.endsWith(footer.text)).toBe(true);
   });
 });

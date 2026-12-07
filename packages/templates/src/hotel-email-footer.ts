@@ -30,7 +30,10 @@ function contactAction(url: string, label: string, symbol: string, background: s
   return `<a href="${escapeHtml(url)}"${external ? ' rel="noreferrer"' : ""} style="${style}">${contactIcon(symbol)}${escapeHtml(label)}</a>`;
 }
 
-export function renderHotelEmailFooter(hotel: HotelEmailProfile, locale?: string, afterContactHtml = "") {
+export function renderHotelEmailFooter(hotel: HotelEmailProfile, locale?: string, {
+  afterContactHtml = "",
+  guestPage = false,
+}: { afterContactHtml?: string; guestPage?: boolean } = {}) {
   const address = hotelMailingAddress(hotel);
   const phone = hotel.phone?.trim();
   const dialNumber = phone?.replace(/[\s().-]/g, "").replace(/^00/, "+") ?? "";
@@ -53,14 +56,15 @@ export function renderHotelEmailFooter(hotel: HotelEmailProfile, locale?: string
   const details = [
     `<div style="margin:0 0 8px;color:#202020;font-size:16px"><strong>${escapeHtml(hotel.name)}</strong></div>`,
     address && contactRow("📍", escapeHtml(address).replace(/\r\n?|\n/g, "<br>")),
-    phone && contactRow("☎︎", `${labels.phone}: ${escapeHtml(phone)}`),
+    phone && contactRow("☎︎", `${labels.phone}: ${telephone ? `<a href="${telephone}" style="${linkStyle}">${escapeHtml(phone)}</a>` : escapeHtml(phone)}`),
     website && contactRow("🌐", `${labels.website}: <a href="${escapeHtml(website)}" rel="noreferrer" style="${linkStyle}">${escapeHtml(hotel.website)}</a>`),
     email && contactRow("✉︎", `${labels.email}: ${emailLink(email, email, linkStyle)}`),
+    !guestPage && whatsapp && contactRow("💬", `<a href="${whatsapp}" rel="noreferrer" style="${linkStyle}">WhatsApp</a>`),
   ].filter(Boolean).join("");
-  const actions = [
+  const actions = guestPage ? [
     telephone && contactAction(telephone, callLabels[language], "☎︎", "#1758ad"),
     whatsapp && contactAction(whatsapp, "WhatsApp", "💬", "#166044", true),
-  ].filter(Boolean).join("");
+  ].filter(Boolean).join("") : "";
 
   return {
     text,

@@ -62,7 +62,7 @@ exports[`message renderers > renders stable Italian email and WhatsApp output 1`
   </div>
   </div>
         <p style="margin:0;color:#4a4a4a;font-size:14px;line-height:20px">Saremo lieti di accoglierla.</p>
-        <footer class="hotel-contact-footer" style="margin:24px 0 0;padding-top:16px;border-top:1px solid #dfe5ec;color:#4a4a4a;font-size:14px;line-height:1.55;overflow-wrap:anywhere"><strong>Hotel Sole</strong></footer>
+        <footer class="hotel-contact-footer" style="margin:24px 0 0;padding-top:16px;border-top:1px solid #dfe5ec;color:#4a4a4a;font-size:14px;line-height:1.55;overflow-wrap:anywhere"><div style="margin:0 0 8px;color:#202020;font-size:16px"><strong>Hotel Sole</strong></div></footer>
       </td></tr>
     </table>
   </td></tr></table>
@@ -362,7 +362,7 @@ a.guest-page-brand:hover .guest-page-name{text-decoration:underline;text-underli
   </div>
         </div>
       </article><div class="offer-actions"><button type="submit">Accetta la proposta</button></div></form>
-  <footer class="hotel-contact-footer" style="margin:24px 0 0;padding-top:16px;border-top:1px solid #dfe5ec;color:#4a4a4a;font-size:14px;line-height:1.55;overflow-wrap:anywhere"><strong>Hotel Sole</strong><p class="proposal-expiry">Scadenza della proposta <time datetime="2027-01-08T23:30:00.000Z">9 gennaio 2027 alle ore 00:30</time></p></footer>
+  <footer class="hotel-contact-footer" style="margin:24px 0 0;padding-top:16px;border-top:1px solid #dfe5ec;color:#4a4a4a;font-size:14px;line-height:1.55;overflow-wrap:anywhere"><div style="margin:0 0 8px;color:#202020;font-size:16px"><strong>Hotel Sole</strong></div><p class="proposal-expiry">Scadenza della proposta <time datetime="2027-01-08T23:30:00.000Z">9 gennaio 2027 alle ore 00:30</time></p></footer>
 </main></body>
 </html>"
 `;

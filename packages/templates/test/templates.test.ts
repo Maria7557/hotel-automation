@@ -266,7 +266,8 @@ describe("public offer page", () => {
     expect(html).toContain("Attenzione!");
     expect(html).toContain("La prenotazione è ancora in attesa di conferma. Attenda l’e-mail di conferma dell’hotel.");
     expect(html).toContain('<footer class="hotel-contact-footer"');
-    expect(html).toContain('Portofino, IT<br>Telefono: <a href="tel:+375255482447"');
+    expect(html).toContain("Portofino, IT");
+    expect(html).toContain('Telefono: <a href="tel:+375255482447"');
     expect(html).toContain('<a href="https://wa.me/375255482447"');
     expect(html).toContain('Email: <a href="mailto:hello%2Bstay@hotel.example"');
     expect(html).toContain('href="https://hotel.example/"');

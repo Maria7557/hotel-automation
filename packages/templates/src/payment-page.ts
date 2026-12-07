@@ -60,6 +60,6 @@ ${paid ? `<p class="notice paid" role="status">${escapeHtml(copy.paid)}</p>` : i
   ${method("bank", copy.bank, bankRequested, bankRequested ? `${copy.requested} ${copy.followUp}` : copy.followUp)}
   ${method("nexi", "Nexi", nexiRequested, nexiRequested ? `${copy.requested} ${copy.followUp}` : copy.followUp)}
 `}
-${renderHotelEmailFooter(hotel, copy.language).html}
+${renderHotelEmailFooter(hotel, copy.language, { guestPage: true }).html}
 </main></body></html>`;
 }

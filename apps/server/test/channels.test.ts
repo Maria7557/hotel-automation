@@ -204,7 +204,9 @@ describe("message settings and channel connections", () => {
     expect(rendered.html).toContain("&lt;script&gt;");
     expect(rendered.html).not.toContain("Anna%20");
     expect(rendered.text).toMatch(/Casa <Blu>\nVia Roma 30\nTelefono: \+39 06 1234567\nSito web: https:\/\/hotel\.example\nEmail: hello\+stay@hotel\.example\nWhatsApp: https:\/\/wa\.me\/39061234567$/);
-    expect(rendered.html).toContain('<strong>Casa &lt;Blu&gt;</strong><br>Via Roma 30<br>Telefono: <a href="tel:+39061234567"');
+    expect(rendered.html).toContain("<strong>Casa &lt;Blu&gt;</strong>");
+    expect(rendered.html).toContain("Via Roma 30");
+    expect(rendered.html).toContain('Telefono: <a href="tel:+39061234567"');
     expect(rendered.html).toContain('href="https://hotel.example/"');
     expect(rendered.html).toContain('href="mailto:hello%2Bstay@hotel.example"');
   });
@@ -893,7 +895,8 @@ describe("mail OAuth provider switches", () => {
       const callback = await app.inject({ method: "GET", url: `/v1/connections/mail/microsoft/oauth/callback?state=${encodeURIComponent(state)}&code=synthetic` });
       expect(callback.statusCode).toBe(200);
       const testEmail = JSON.parse(String(fetcher.mock.calls[1]?.[1]?.body)).message.body.content;
-      expect(testEmail).toContain("<strong>Mail Hotel</strong><br>Firenze, IT");
+      expect(testEmail).toContain("<strong>Mail Hotel</strong>");
+      expect(testEmail).toContain("Firenze, IT");
       expect(testEmail).not.toContain("Other Hotel");
       expect(repositories.channels.connections.get(`${owner.hotelId}:microsoft`)?.state).toBe("connected");
       expect(repositories.channels.connections.get(`${owner.hotelId}:google`)).toMatchObject({ state: "disconnected", encryptedCredentials: null });

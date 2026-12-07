@@ -289,7 +289,7 @@ ${context.previewMode ? `    button:disabled,.booking-link:disabled{background:v
 <body><main>
   ${renderGuestPageHeader({ hotel, language: lang, guestLanguage: context.state === "accepted" ? guestLanguage : undefined, languageHref, mediaBaseUrl: context.mediaBaseUrl })}
   ${context.previewMode || context.testMode ? `<p class="test-banner">${escapeHtml(context.previewMode ? copy.previewMode : copy.testMode)}</p>\n  ` : ""}${context.state === "accepted" ? acceptedProposal(snapshot, context) : context.state === "expired" || context.state === "revoked" ? expiredContent : standardContent()}
-  ${renderHotelEmailFooter(hotel, lang, renderProposalExpiry(snapshot, context)).html}
+  ${renderHotelEmailFooter(hotel, lang, { guestPage: true, afterContactHtml: renderProposalExpiry(snapshot, context) }).html}
 </main></body>
 </html>`;
 }
