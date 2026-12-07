@@ -163,7 +163,8 @@ export function renderPublicOfferPage(snapshot: OfferSnapshot, context: PageRend
     const url = new URL(context.monitoring?.collectorOrigin ?? "");
     if (["http:", "https:"].includes(url.protocol) && url.origin === context.monitoring?.collectorOrigin) collectorOrigin = url.origin;
   } catch { /* Invalid optional telemetry must not change page rendering. */ }
-  const scriptPolicy = collectorOrigin || context.payment ? "; script-src 'self'" : "";
+  const paymentScript = context.payment && !context.readOnly;
+  const scriptPolicy = collectorOrigin || paymentScript ? "; script-src 'self'" : "";
   const monitoringPolicy = collectorOrigin ? `; connect-src ${collectorOrigin}` : "";
   const languageHref = (language: TemplateLanguage): string => {
     const query = new URLSearchParams();
@@ -195,7 +196,7 @@ export function renderPublicOfferPage(snapshot: OfferSnapshot, context: PageRend
     ...context.hotel,
     logoUrl: context.hotel?.logoUrl === undefined ? snapshot.hotelSnapshot.logoUrl : context.hotel.logoUrl,
   };
-  const formSources = context.previewMode ? "'none'" : context.payment ? "'self' https://www.paypal.com https://www.sandbox.paypal.com" : "'self'";
+  const formSources = context.previewMode || context.readOnly ? "'none'" : context.payment ? "'self' https://www.paypal.com https://www.sandbox.paypal.com" : "'self'";
   const showAcceptAction = context.state === "active" && snapshot.options.length > 0;
   const payment = context.payment;
   const showPaymentAction = context.state === "accepted" && payment && !payment.paid && !payment.expired;
@@ -210,7 +211,7 @@ export function renderPublicOfferPage(snapshot: OfferSnapshot, context: PageRend
   const expiry = renderProposalExpiry(snapshot, context);
   const bookingAction = context.previewMode
     ? `<button class="booking-link" type="button" disabled>${escapeHtml(copy.newBooking)}</button>`
-    : `<a class="booking-link" href="${escapeHtml(websiteUrl)}" rel="noreferrer">${escapeHtml(copy.newBooking)}</a>`;
+    : `<a class="booking-link"${context.readOnly ? ' aria-disabled="true"' : ` href="${escapeHtml(websiteUrl)}" rel="noreferrer"`}>${escapeHtml(copy.newBooking)}</a>`;
   const expiredContent = `<section class="confirmation" aria-labelledby="expired-title">
     ${context.state === "revoked"
       ? `<h1 id="expired-title" class="status revoked">${escapeHtml(copy.revoked)}</h1>`
@@ -221,8 +222,10 @@ export function renderPublicOfferPage(snapshot: OfferSnapshot, context: PageRend
   const standardContent = () => {
     const cards = optionCards(snapshot, context);
     const offerId = context.offerId ? `<input type="hidden" name="offerId" value="${escapeHtml(context.offerId)}">` : "";
-    const acceptAction = `<div class="offer-actions"><button ${context.previewMode ? 'type="button" disabled' : 'type="submit"'}>${escapeHtml(copy.accept)}</button></div>`;
-    const formOrCards = showAcceptAction && !context.previewMode
+    const acceptButton = context.previewMode ? 'type="button" disabled'
+      : context.readOnly ? 'type="button" aria-disabled="true"' : 'type="submit"';
+    const acceptAction = `<div class="offer-actions"><button ${acceptButton}>${escapeHtml(copy.accept)}</button></div>`;
+    const formOrCards = showAcceptAction && !context.previewMode && !context.readOnly
       ? `<form method="post" action="${escapeHtml(action)}" class="offer-form"><input type="hidden" name="lang" value="${acceptanceLanguage}">${offerId}${cards}${acceptAction}</form>`
       : `<div class="offer-list">${cards}${showAcceptAction ? acceptAction : ""}</div>`;
     const staySummary = `<dl class="summary">${Object.entries(proposalStayFacts(snapshot, context.locale)).map(([key, { label, value }]) =>
@@ -242,7 +245,7 @@ export function renderPublicOfferPage(snapshot: OfferSnapshot, context: PageRend
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' https:; style-src 'unsafe-inline'; form-action ${formSources}; base-uri 'none'; frame-ancestors 'none'${scriptPolicy}${monitoringPolicy}">
-  ${context.payment ? '<script defer src="/proposal/guest-payment.js"></script>\n  ' : ""}${collectorOrigin ? '<script defer src="/signal.js" data-signal-screen="Offer"></script>\n  ' : ""}<title>${escapeHtml(copy.title(snapshot.hotelSnapshot.name))}</title>
+  ${paymentScript ? '<script defer src="/proposal/guest-payment.js"></script>\n  ' : ""}${collectorOrigin ? '<script defer src="/signal.js" data-signal-screen="Offer"></script>\n  ' : ""}<title>${escapeHtml(copy.title(snapshot.hotelSnapshot.name))}</title>
   <style>
     ${guestPageHeaderStyles}
     ${guestPageFooterStyles}

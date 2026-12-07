@@ -1,6 +1,4 @@
 import { hotelWhatsAppTemplateKinds, type HotelEmailTemplate, type HotelWhatsAppTemplate, type MessageTemplateSettings } from "@hotel/contracts";
-import { sealPrivateValue } from "../src/lib/public-token.js";
-import { SmtpProvider } from "../src/providers/smtp.js";
 import type { FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -34,21 +32,8 @@ describe("message settings and channel connections", () => {
     repositories = createMemoryRepositories();
     providerFetchMock = vi.fn(async (input: string | URL) => {
       const url = String(input);
-      if (url.includes("/api/contacts/check-exists")) {
-        return new Response(JSON.stringify({
-          numberExists: true,
-          chatId: "89902624575692@lid",
-          pn: "393331234567@c.us",
-        }), { status: 200, headers: { "Content-Type": "application/json" } });
-      }
       if (url.includes("/api/sessions/")) {
         return new Response(JSON.stringify({ name: "hotel-main", status: "WORKING", me: { id: "971505554801@c.us" } }), {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        });
-      }
-      if (url.endsWith("/api/sendText")) {
-        return new Response(JSON.stringify({ id: "waha-message-1" }), {
           status: 200,
           headers: { "Content-Type": "application/json" },
         });
@@ -63,7 +48,6 @@ describe("message settings and channel connections", () => {
 
   it("requires authentication and an onboarded hotel", async () => {
     expect((await app.inject({ method: "GET", url: "/v1/hotel/email-templates" })).statusCode).toBe(401);
-    expect((await app.inject({ method: "POST", url: "/v1/hotel/email-templates/test-send" })).statusCode).toBe(401);
     const token = await register(app, "owner@example.com");
     const missing = await app.inject({
       method: "GET",
@@ -140,171 +124,55 @@ describe("message settings and channel connections", () => {
     expect(providerFetchMock).not.toHaveBeenCalled();
   });
 
-  it("requires a connected email account and rejects test content supplied by the caller", async () => {
+  it.each([
+    "/v1/hotel/email-templates/test-send",
+    "/v1/hotel/message-settings/test-send",
+    "/v1/hotel/message-settings/preview",
+  ])("has retired the test workflow at %s", async (url) => {
     const owner = await onboard(app, "owner@example.com", "Casa Blu");
-    const payload = { kind: "stay_proposal", recipient: "recipient@example.com", language: "en" };
-    const send = (body: object) => app.inject({
-      method: "POST", url: "/v1/hotel/email-templates/test-send", headers: auth(owner.token), payload: body,
+    const response = await app.inject({
+      method: "POST", url, headers: auth(owner.token),
+      payload: { kind: "stay_proposal", channel: "email", language: "en", recipient: "recipient@example.com" },
     });
-    expect((await send({ ...payload, recipient: "not-an-email" })).statusCode).toBe(400);
-    expect((await send({ ...payload, kind: "whatsapp" })).statusCode).toBe(400);
-    expect((await send({ ...payload, kind: "mail_connection_confirmation" })).statusCode).toBe(400);
-    expect((await send({ ...payload, sample: { guestName: "Injected sample" } })).statusCode).toBe(400);
-    const disconnected = await send(payload);
-    expect(disconnected.statusCode).toBe(409);
-    expect(disconnected.json().error.code).toBe("EMAIL_CONNECTION_NOT_READY");
+    expect(response.statusCode).toBe(404);
     expect(repositories.automation.deliveries.size).toBe(0);
     expect(providerFetchMock).not.toHaveBeenCalled();
   });
 
-  it("uses saved translations and each channel's fallback in previews and test sends", async () => {
+  it("uses saved guest translations and built-in email fallbacks in previews", async () => {
     const owner = await onboard(app, "owner@example.com", "Casa Blu");
-    const legacy = {
+    saveLegacySettings(repositories, owner.hotelId, {
       emailSubjectTemplate: "Offerta {{hotel_name}}",
       emailBodyTemplate: "Corpo italiano per {{guest_name}} {{offer_url}}",
       whatsappBodyTemplate: "Messaggio italiano per {{guest_name}} {{offer_url}}",
-    };
-    const french = {
-      emailSubjectTemplate: "Offre {{hotel_name}}",
-      emailBodyTemplate: "Bonjour {{guest_name}}, votre offre {{offer_url}}",
-      whatsappBodyTemplate: "Bonjour {{guest_name}}, votre offre {{offer_url}}",
-    };
-    saveLegacySettings(repositories, owner.hotelId, { ...legacy, templateLanguage: "it", translations: { fr: french } });
-    const loaded = await app.inject({ method: "GET", url: "/v1/hotel/message-settings", headers: auth(owner.token) });
-    expect(loaded.json().data.settings).toMatchObject({ ...legacy, templateLanguage: "it", translations: { fr: french } });
-
-    for (const channel of ["email", "whatsapp"] as const) {
-      const preview = await app.inject({ method: "POST", url: "/v1/hotel/message-settings/preview", headers: auth(owner.token),
-        payload: { channel, sample: { language: "fr" } } });
-      expect(preview.statusCode, preview.body).toBe(200);
-      expect(preview.json().data.preview.text).toContain("Bonjour Mario Rossi");
-      const fallback = await app.inject({ method: "POST", url: "/v1/hotel/message-settings/preview", headers: auth(owner.token),
-        payload: { channel, sample: { language: "de" } } });
-      expect(fallback.statusCode, fallback.body).toBe(200);
-      expect(fallback.json().data.preview.text).toContain(channel === "email" ? "Guten Tag Mario Rossi" : "italiano per Mario Rossi");
-      const test = await app.inject({ method: "POST", url: "/v1/hotel/message-settings/test-send", headers: auth(owner.token),
-        payload: { channel, recipient: channel === "email" ? "guest@example.com" : "+393331234567", sample: { language: "fr" } } });
-      expect(test.statusCode, test.body).toBe(202);
-      expect(test.json().data.rendered.text).toContain("Bonjour Mario Rossi");
-    }
-    expect(providerFetchMock).not.toHaveBeenCalled();
-  });
-
-  it("renders safe preview HTML and never appends PII to the offer URL", async () => {
-    const owner = await onboard(app, "owner@example.com", "Casa <Blu>");
-    const profile = await app.inject({ method: "PATCH", url: "/v1/hotel", headers: auth(owner.token),
-      payload: { address: "Via Roma 30", phone: "+39 06 1234567", website: "https://hotel.example", email: "hello+stay@hotel.example" } });
-    expect(profile.statusCode, profile.body).toBe(200);
-    saveLegacySettings(repositories, owner.hotelId, {
-      emailSubjectTemplate: "{{meal_plan}} · Proposta {{hotel_name}} per {{guest_name}}",
-      emailBodyTemplate: "<script>alert(1)</script> Ciao {{guest_name}} {{offer_url}}",
-      whatsappBodyTemplate: "Ciao {{guest_name}} {{offer_url}}",
-    });
-    const preview = await app.inject({
-      method: "POST",
-      url: "/v1/hotel/message-settings/preview",
-      headers: auth(owner.token),
-      payload: {
-        channel: "email",
-        sample: {
-          guestName: "Anna <img src=x onerror=alert(1)>",
-          checkIn: "2027-01-01",
-          checkOut: "2027-01-02",
-          guestCount: 1,
-          totalCents: 12_345,
+      templateLanguage: "it",
+      translations: {
+        fr: {
+          emailSubjectTemplate: "Offre {{hotel_name}}",
+          emailBodyTemplate: "Bonjour {{guest_name}}, votre offre {{offer_url}}",
+          whatsappBodyTemplate: "Votre offre {{offer_url}}",
         },
       },
     });
-    expect(preview.statusCode).toBe(200);
-    const rendered = preview.json().data.preview;
-    expect(rendered.subject).toBe("Proposta Casa <Blu> per Anna <img src=x onerror=alert(1)>");
-    expect(rendered.text).toContain("https://offers.example/proposal/test/");
-    expect(rendered.offer).toMatchObject({ hotelName: "Casa <Blu>", checkIn: "2027-01-01", checkOut: "2027-01-02" });
-    expect(rendered.html).not.toContain("<script>alert");
-    expect(rendered.html).not.toContain("<img src=x");
-    expect(rendered.html).toContain("&lt;script&gt;");
-    expect(rendered.html).not.toContain("Anna%20");
-    expect(rendered.text).toMatch(/Casa <Blu>\nVia Roma 30\nTelefono \/ WhatsApp: \+39 06 1234567\nSito web: https:\/\/hotel\.example\nEmail: hello\+stay@hotel\.example$/);
-    expect(rendered.html).toContain('<strong>Casa &lt;Blu&gt;</strong>');
-    expect(rendered.html).toContain('Telefono / WhatsApp: +39 06 1234567');
-    expect(rendered.html.match(/href="[^"]*"/g)).toEqual([`href="${rendered.offer.url}"`]);
+    const listing = (language: string) => app.inject({
+      method: "GET", url: `/v1/hotel/email-templates?language=${language}`, headers: auth(owner.token),
+    });
+    const french = await listing("fr");
+    expect(french.statusCode, french.body).toBe(200);
+    expect(french.json().data.templates.find(({ kind }: HotelEmailTemplate) => kind === "stay_proposal"))
+      .toMatchObject({ subject: "Offre Casa Blu", text: expect.stringContaining("Bonjour") });
+    expect(french.json().data.whatsappTemplates.find(({ kind }: HotelWhatsAppTemplate) => kind === "stay_proposal"))
+      .toMatchObject({ text: expect.stringContaining("Votre offre") });
+    const german = await listing("de");
+    expect(german.statusCode, german.body).toBe(200);
+    expect(german.json().data.templates.find(({ kind }: HotelEmailTemplate) => kind === "stay_proposal"))
+      .toMatchObject({ html: expect.stringContaining('<html lang="de">'), text: expect.stringContaining("Guten Tag") });
+    expect(german.json().data.whatsappTemplates.find(({ kind }: HotelWhatsAppTemplate) => kind === "stay_proposal"))
+      .toMatchObject({ text: expect.stringContaining("Messaggio italiano") });
+    expect(providerFetchMock).not.toHaveBeenCalled();
   });
 
-  it("builds a working test offer from the hotel's real rooms and rates", async () => {
-    const owner = await onboard(app, "preview@example.com", "Casa Blu");
-    const room = await app.inject({
-      method: "POST", url: "/v1/rooms", headers: auth(owner.token), payload: {
-        name: "Camera Deluxe", description: "Camera matrimoniale", maxAdults: 2, maxChildren: 1, maxGuests: 3,
-        beds: [{ type: "king", count: 1 }], amenities: ["wifi"], photoUrls: ["https://images.example/room.jpg"],
-      },
-    });
-    const roomId = room.json().data.room.id as string;
-    await app.inject({
-      method: "POST", url: `/v1/rooms/${roomId}/rates`, headers: auth(owner.token), payload: {
-        planCode: "BB", planName: "Breakfast included", mealPlan: "BB",
-        start: "2026-11-01", endInclusive: "2026-12-31", nightlyBaseCents: 10_000,
-        includedAdults: 2, includedChildren: 0, extraAdultCents: 3_000, extraChildCents: 1_500,
-        boardAdultCents: 1_200, boardChildCents: 600, maxChildAge: 12, minNights: 1,
-      },
-    });
-    saveLegacySettings(repositories, owner.hotelId, {
-      emailSubjectTemplate: "Test {{hotel_name}}", emailBodyTemplate: "Test body without a link",
-      whatsappBodyTemplate: "WhatsApp body without a link",
-    });
-
-    const preview = await app.inject({
-      method: "POST", url: "/v1/hotel/message-settings/preview", headers: auth(owner.token), payload: { channel: "email" },
-    });
-    expect(preview.statusCode).toBe(200);
-    const rendered = preview.json().data.preview;
-    expect(rendered.offer).toMatchObject({
-      hotelName: "Casa Blu", checkIn: "2026-11-01", checkOut: "2026-11-02", roomNames: ["Camera Deluxe"],
-      rooms: [{ roomId, roomName: "Camera Deluxe" }],
-    });
-    expect(rendered.text).toContain(rendered.offer.url);
-    const offerUrl = new URL(rendered.offer.url);
-    const page = await app.inject({ method: "GET", url: `${offerUrl.pathname}${offerUrl.search}` });
-    expect(page.statusCode).toBe(200);
-    expect(page.body).toContain("Casa Blu");
-    expect(page.body).toContain("Camera Deluxe");
-    expect(page.body).toContain("https://images.example/room.jpg");
-    expect(repositories.automation.inquiries.size).toBe(0);
-  });
-
-  it("creates a transparent fake Delivery through the preview path without claiming sent", async () => {
-    const owner = await onboard(app, "owner@example.com", "Casa Blu");
-    const response = await app.inject({
-      method: "POST",
-      url: "/v1/hotel/message-settings/test-send",
-      headers: auth(owner.token),
-      payload: { channel: "email", recipient: "owner@example.com" },
-    });
-    expect(response.statusCode).toBe(202);
-    expect(response.json().data).toMatchObject({
-      provider: "fake",
-      accepted: false,
-      delivery: {
-        channel: "email",
-        state: "unknown",
-        recipient: "owner@example.com",
-        lastErrorCode: "FAKE_PROVIDER",
-      },
-      rendered: { channel: "email" },
-    });
-    const [delivery] = repositories.automation.deliveries.values();
-    expect(delivery).toMatchObject({
-      hotelId: owner.hotelId,
-      kind: "test",
-      state: "unknown",
-      providerMessageId: null,
-      lastErrorMessage: "No external provider call was made.",
-    });
-    expect(delivery?.payload.rendered).toEqual(response.json().data.rendered);
-    expect(JSON.stringify(delivery)).not.toContain('"delivered"');
-    expect(JSON.stringify(delivery)).not.toContain('"provider_accepted"');
-  });
-
-  it("isolates settings, connections and test deliveries by hotel", async () => {
+  it("isolates settings and connections by hotel", async () => {
     const owner = await onboard(app, "owner@example.com", "Owner Hotel");
     const other = await onboard(app, "other@example.com", "Other Hotel");
     saveLegacySettings(repositories, owner.hotelId, {
@@ -365,7 +233,7 @@ describe("message settings and channel connections", () => {
     expect(status.json().data.connection.configured).toBe(true);
   });
 
-  it("checks a WAHA session and performs a real test send only after it is connected", async () => {
+  it("checks the connected WhatsApp session", async () => {
     const owner = await onboard(app, "owner@example.com", "Casa Blu");
     await app.inject({
       method: "POST",
@@ -380,55 +248,6 @@ describe("message settings and channel connections", () => {
     });
     expect(checked.statusCode).toBe(200);
     expect(checked.json().data.connection).toMatchObject({ state: "connected", lastErrorCode: null });
-
-    const sent = await app.inject({
-      method: "POST",
-      url: "/v1/hotel/message-settings/test-send",
-      headers: auth(owner.token),
-      payload: { channel: "whatsapp", recipient: "+393331234567" },
-    });
-    expect(sent.statusCode).toBe(202);
-    expect(sent.json().data).toMatchObject({
-      provider: "waha",
-      accepted: true,
-      delivery: { state: "provider_accepted", lastErrorCode: null },
-    });
-    const sendCall = providerFetchMock.mock.calls.find(([url]) => String(url).endsWith("/api/sendText"));
-    expect(sendCall?.[1]?.headers).toMatchObject({ "X-Api-Key": baseEnv.WAHA_API_KEY });
-    expect(JSON.parse(String(sendCall?.[1]?.body))).toMatchObject({
-      session: expect.stringMatching(/^hotel-/),
-      chatId: "89902624575692@lid",
-    });
-    expect(JSON.stringify(sent.json())).not.toContain(baseEnv.WAHA_API_KEY);
-  });
-
-  it("blocks a WhatsApp test sent to the connected sender number", async () => {
-    const owner = await onboard(app, "self-send@example.com", "Casa Blu");
-    await app.inject({
-      method: "POST",
-      url: "/v1/connections/waha/connect",
-      headers: auth(owner.token),
-    });
-
-    const sent = await app.inject({
-      method: "POST",
-      url: "/v1/hotel/message-settings/test-send",
-      headers: auth(owner.token),
-      payload: { channel: "whatsapp", recipient: "+971505554801" },
-    });
-
-    expect(sent.statusCode).toBe(202);
-    expect(sent.json().data).toMatchObject({
-      provider: "waha",
-      accepted: false,
-      delivery: { state: "failed", lastErrorCode: "WAHA_RECIPIENT_IS_SENDER" },
-    });
-    expect(providerFetchMock.mock.calls.some(([url]) => String(url).endsWith("/api/sendText"))).toBe(false);
-    expect(repositories.channels.connections.get(`${owner.hotelId}:waha`)).toMatchObject({
-      state: "connected",
-      metadata: { phoneNumber: "971505554801" },
-      lastErrorCode: null,
-    });
   });
 
   it("refreshes WhatsApp status on page load and can disconnect the linked phone", async () => {
@@ -696,36 +515,6 @@ describe("Google OAuth state architecture", () => {
     expect(repositories.channels.connections.get(`${owner.hotelId}:google`)?.encryptedCredentials).toBeNull();
   });
 
-  it("uses Gmail for test-send after a successful OAuth connection", async () => {
-    const owner = await onboard(app, "owner@example.com", "Casa Blu");
-    const start = await app.inject({
-      method: "GET",
-      url: "/v1/connections/google/oauth/start",
-      headers: auth(owner.token),
-    });
-    const state = new URL(start.json().data.authorizationUrl).searchParams.get("state")!;
-    await app.inject({
-      method: "GET",
-      url: `/v1/connections/google/oauth/callback?state=${encodeURIComponent(state)}&code=code`,
-    });
-    const sent = await app.inject({
-      method: "POST",
-      url: "/v1/hotel/message-settings/test-send",
-      headers: auth(owner.token),
-      payload: { channel: "email", recipient: "owner@example.com" },
-    });
-    expect(sent.statusCode).toBe(202);
-    expect(sent.json().data).toMatchObject({
-      provider: "gmail",
-      accepted: true,
-      delivery: { state: "provider_accepted", lastErrorCode: null },
-    });
-    const gmailCall = providerFetchMock.mock.calls.find(([url]) => String(url).includes("gmail.googleapis.com"));
-    expect(gmailCall?.[1]?.headers).toMatchObject({ Authorization: "Bearer google-access-token" });
-    const raw = JSON.parse(String(gmailCall?.[1]?.body)).raw as string;
-    expect(Buffer.from(raw, "base64url").toString("utf8")).toContain("To: owner@example.com\r\n");
-  });
-
   it("rejects a tampered signed state", async () => {
     const owner = await onboard(app, "owner@example.com", "Casa Blu");
     const start = await app.inject({
@@ -807,95 +596,26 @@ function auth(token: string): Record<string, string> {
   return { authorization: `Bearer ${token}` };
 }
 
-describe("mail test-send provider dispatch", () => {
-  let app: FastifyInstance;
-  let repositories: MemoryRepositories;
-  let fetcher: ReturnType<typeof vi.fn>;
-  beforeEach(async () => {
-    repositories = createMemoryRepositories();
-    fetcher = vi.fn(async (_url: string | URL, _init?: RequestInit) => new Response(null, { status: 202, headers: { "request-id": "ms-test-1" } }));
-    app = await createApp({ env: {
-      ...googleEnv, MICROSOFT_CLIENT_ID: "id", MICROSOFT_CLIENT_SECRET: "secret", MICROSOFT_REDIRECT_URI: "https://api.example/microsoft",
-    }, repositories, providerFetch: fetcher as ProviderFetch, logger: false });
-  });
-  afterEach(async () => { await app.close(); vi.restoreAllMocks(); });
-
-  async function connect(hotelId: string, kind: "google" | "microsoft" | "smtp") {
-    return repositories.channels.activateMailConnectionForHotel({
-      hotelId, kind, encryptedCredentials: sealPrivateValue(JSON.stringify(kind === "smtp" ? {
-        email: "sender@example.com", hostname: "smtp.example.com", username: "sender", appPassword: "synthetic-password", port: 465, encryption: "tls",
-      } : { accessToken: "synthetic-access", refreshToken: "synthetic-refresh", accessTokenExpiresAt: "2099-01-01T00:00:00.000Z", scope: null }), baseEnv.AUTH_SECRET),
-      metadata: {}, lastCheckedAt: new Date(), lastErrorCode: null,
-    });
-  }
-
-  it("sends exactly the selected email preview without creating workflow records", async () => {
-    const owner = await onboard(app, "blank@example.com", "Mail Hotel");
-    await connect(owner.hotelId, "microsoft");
-    const listing = await app.inject({ method: "GET", url: "/v1/hotel/email-templates?language=de", headers: auth(owner.token) });
-    const template = (listing.json().data.templates as HotelEmailTemplate[]).find(({ kind }) => kind === "payment_link")!;
-    expect(template.subject).toBe("Anzahlung für Ihren Aufenthalt — Mail Hotel");
-    expect(template.html).toContain('<span style="display:inline-block');
-    expect(template.html).not.toContain('href=');
-    const response = await app.inject({
-      method: "POST", url: "/v1/hotel/email-templates/test-send", headers: auth(owner.token),
-      payload: { kind: template.kind, language: "de", recipient: "staff@example.com" },
-    });
-    expect(response.statusCode, response.body).toBe(202);
-    expect(response.json().data).toEqual({ accepted: true });
-    expect(fetcher).toHaveBeenCalledTimes(1);
-    expect(fetcher.mock.calls[0]?.[0]).toBe("https://graph.microsoft.com/v1.0/me/sendMail");
-    expect(JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body)).message).toMatchObject({
-      subject: template.subject,
-      body: { contentType: "HTML", content: template.html },
-      toRecipients: [{ emailAddress: { address: "staff@example.com" } }],
-    });
-    expect(JSON.stringify(fetcher.mock.calls[0]?.[1]?.body)).not.toContain("Mario Rossi");
-    expect(repositories.automation.inquiries.size).toBe(0);
-    expect(repositories.automation.offers.size).toBe(0);
-    expect(repositories.automation.payments.size).toBe(0);
-    expect(repositories.automation.deliveries.size).toBe(0);
-  });
-
-  it("sends an email test via Microsoft and records acceptance", async () => {
-    const owner = await onboard(app, "ms@example.com", "Mail Hotel");
-    await connect(owner.hotelId, "google");
-    await connect(owner.hotelId, "microsoft");
-    const response = await app.inject({ method: "POST", url: "/v1/hotel/message-settings/test-send", headers: auth(owner.token), payload: { channel: "email", recipient: "owner@example.com" } });
-    expect(response.json().data).toMatchObject({ provider: "microsoft", accepted: true, delivery: { state: "provider_accepted" } });
-    expect(fetcher).toHaveBeenCalledTimes(1);
-    expect(fetcher.mock.calls[0]?.[0]).toBe("https://graph.microsoft.com/v1.0/me/sendMail");
-    expect(repositories.channels.connections.get(`${owner.hotelId}:google`)).toMatchObject({ state: "disconnected", encryptedCredentials: null });
-  });
-
-  it("sends an email test via SMTP without calling an OAuth provider", async () => {
-    const smtp = vi.spyOn(SmtpProvider.prototype, "send").mockResolvedValue({ providerMessageId: "smtp-test-1" });
-    const owner = await onboard(app, "smtp@example.com", "Mail Hotel");
-    await connect(owner.hotelId, "smtp");
-    const response = await app.inject({ method: "POST", url: "/v1/hotel/message-settings/test-send", headers: auth(owner.token), payload: { channel: "email", recipient: "owner@example.com" } });
-    expect(response.json().data).toMatchObject({ provider: "smtp", accepted: true, delivery: { state: "provider_accepted" } });
-    expect(smtp).toHaveBeenCalledWith(expect.objectContaining({ username: "sender" }), expect.objectContaining({ to: "owner@example.com" }), undefined);
-    expect(fetcher).not.toHaveBeenCalled();
-  });
-
-  it("does not choose between legacy connected accounts, including in the status response", async () => {
-    const owner = await onboard(app, "ambiguous@example.com", "Mail Hotel");
-    const google = await connect(owner.hotelId, "google");
-    await connect(owner.hotelId, "microsoft");
-    repositories.channels.connections.set(`${owner.hotelId}:google`, google!);
-    const response = await app.inject({ method: "POST", url: "/v1/hotel/message-settings/test-send", headers: auth(owner.token), payload: { channel: "email", recipient: "owner@example.com" } });
-    expect(response.json().data).toMatchObject({ accepted: false, delivery: { lastErrorCode: "MAIL_CONNECTION_AMBIGUOUS" } });
-    expect(fetcher).not.toHaveBeenCalled();
-    const status = await app.inject({ method: "GET", url: "/v1/connections", headers: auth(owner.token) });
-    expect(status.json().data.connections).toContainEqual(expect.objectContaining({ kind: "mail", state: "attention", provider: null, lastErrorCode: "MAIL_CONNECTION_AMBIGUOUS" }));
-  });
-
-  it("reports Microsoft failures against Microsoft, not a fake or Google delivery", async () => {
-    const owner = await onboard(app, "ms-failure@example.com", "Mail Hotel");
-    await connect(owner.hotelId, "microsoft");
-    fetcher.mockResolvedValueOnce(new Response(null, { status: 403 }));
-    const response = await app.inject({ method: "POST", url: "/v1/hotel/message-settings/test-send", headers: auth(owner.token), payload: { channel: "email", recipient: "owner@example.com" } });
-    expect(response.json().data).toMatchObject({ provider: "microsoft", accepted: false, delivery: { state: "failed", lastErrorCode: "MICROSOFT_SEND_HTTP_403" } });
+describe("mail connection status", () => {
+  it("reports attention when legacy accounts leave the selected mail provider ambiguous", async () => {
+    const repositories = createMemoryRepositories();
+    const app = await createApp({ env: baseEnv, repositories, logger: false });
+    try {
+      const owner = await onboard(app, "ambiguous@example.com", "Mail Hotel");
+      const google = await repositories.channels.activateMailConnectionForHotel({
+        hotelId: owner.hotelId, kind: "google", encryptedCredentials: "legacy-google",
+        metadata: {}, lastCheckedAt: new Date(), lastErrorCode: null,
+      });
+      await repositories.channels.activateMailConnectionForHotel({
+        hotelId: owner.hotelId, kind: "microsoft", encryptedCredentials: "legacy-microsoft",
+        metadata: {}, lastCheckedAt: new Date(), lastErrorCode: null,
+      });
+      repositories.channels.connections.set(`${owner.hotelId}:google`, google!);
+      const status = await app.inject({ method: "GET", url: "/v1/connections", headers: auth(owner.token) });
+      expect(status.json().data.connections).toContainEqual(expect.objectContaining({
+        kind: "mail", state: "attention", provider: null, lastErrorCode: "MAIL_CONNECTION_AMBIGUOUS",
+      }));
+    } finally { await app.close(); }
   });
 });
 

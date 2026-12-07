@@ -19,7 +19,7 @@ import { proposalUrlCiphertext as recoverProposalUrl } from "../lib/offer-propos
 import { primaryProposal, proposalHeads } from "../lib/reservation-proposals.js";
 import { offerMessageHistory } from "../lib/offer-message-history.js";
 import type { ReservationProposal } from "@hotel/contracts";
-import { createTestOfferToken, verifyTestOfferToken } from "../lib/test-offer-token.js";
+import { verifyTestOfferToken } from "../lib/test-offer-token.js";
 import { INQUIRY_CONFIRMATION_KIND, PAYMENT_LINK_KIND } from "../repositories/types.js";
 import type {
   AutomationRepository,
@@ -46,7 +46,7 @@ export type PublicInquiryInput = {
   details?: ReceivedEnquiryDetails | undefined;
 };
 
-export type TestOfferSample = {
+type TestOfferSample = {
   guestName?: string;
   checkIn?: string;
   checkOut?: string;
@@ -427,24 +427,6 @@ export class AutomationService {
     if (!offer) throw errors.offerNotFound();
     this.ensurePublicOfferAvailable(offer, new Date());
     return this.publicOffer(offer);
-  }
-
-  async createTestProposal(userId: string, sample: TestOfferSample = {}) {
-    const facts = await this.repository.dashboardFactsForUser(userId);
-    if (!facts) throw errors.hotelNotFound();
-    const [catalog, settings] = await Promise.all([this.repository.listCatalogForHotel(facts.hotel.id), this.settingsForHotel(facts.hotel)]);
-    const snapshot = this.testOfferSnapshot(facts.hotel, catalog, sample, settings.cancellationPolicy);
-    const token = createTestOfferToken({
-      publicKey: facts.hotel.publicKey,
-      checkIn: snapshot.guestSnapshot.checkIn,
-      checkOut: snapshot.guestSnapshot.checkOut,
-      adults: snapshot.guestSnapshot.occupancy.adults,
-      mealPlan: snapshot.guestSnapshot.mealPlan,
-    }, proposalExpiresAt(new Date(), settings.proposalDeadlineHours), this.authSecret);
-    return {
-      proposalUrl: `${this.publicBaseUrl}/proposal/test/${token}`,
-      snapshot: JSON.parse(JSON.stringify(snapshot)) as Record<string, unknown>,
-    };
   }
 
   async testProposalPage(rawToken: string) {

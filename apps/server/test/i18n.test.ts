@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { hotelEmailTemplateKinds } from "@hotel/contracts";
 import { runInNewContext } from "node:vm";
 import { createApp } from "../src/app.js";
 import { createMemoryRepositories } from "./helpers/memory-repositories.js";
 import { renderOfferDelivery } from "../src/services/offer-delivery-renderer.js";
 import { demoOfferSnapshot, renderPublicOfferPage } from "@hotel/templates";
 import { i18n } from "../../mobile/src/i18n/index";
+import { messageTemplateTitle } from "../../mobile/src/i18n/message-template-titles";
 import { formatOccupancy, formatStay } from "../../mobile/src/requests/presentation";
 import { detailHref } from "../../mobile/src/navigation/detail-href";
 import { NotificationService } from "../src/services/notifications.js";
@@ -46,6 +48,17 @@ describe("full app language behavior", () => {
     expect(help).toContain("In coda");
     await i18n.changeLanguage("en");
     expect(formatOccupancy(request)).toContain("2 nights");
+  });
+  it("gives each live message template a distinct title in both staff languages", async () => {
+    expect(hotelEmailTemplateKinds.map(messageTemplateTitle)).toEqual([
+      "Inquiry confirmation", "Stay proposal", "Proposal reminder", "Payment link",
+      "Payment reminder", "Bank transfer selection", "Payment request", "New request notification",
+    ]);
+    await i18n.changeLanguage("it");
+    expect(hotelEmailTemplateKinds.map(messageTemplateTitle)).toEqual([
+      "Conferma della richiesta", "Proposta di soggiorno", "Promemoria per la proposta", "Link per il pagamento",
+      "Promemoria di pagamento", "Scelta del bonifico", "Richiesta di pagamento", "Notifica di nuova richiesta",
+    ]);
   });
   it("uses the staff recipient’s language for background notifications", async () => {
     const repositories = createMemoryRepositories();

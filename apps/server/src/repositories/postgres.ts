@@ -1855,16 +1855,6 @@ class PostgresChannelRepository implements ChannelRepository {
     return rows[0] ? mapConnection(rows[0]) : null;
   }
 
-  async createTestDeliveryForUser(
-    userId: string,
-    input: Omit<DeliveryRecord, "hotelId" | "createdAt" | "updatedAt">,
-  ): Promise<DeliveryRecord | null> {
-    const hotelId = await this.findActiveHotelId(userId);
-    if (!hotelId) return null;
-    const rows = await this.db.insert(deliveries).values({ hotelId, ...input }).returning();
-    return rows[0] ? mapDelivery(rows[0]) : null;
-  }
-
   private async findActiveHotelId(userId: string): Promise<string | null> {
     const [row] = await this.db
       .select({ id: hotels.id })

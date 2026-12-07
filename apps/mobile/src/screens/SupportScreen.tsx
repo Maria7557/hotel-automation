@@ -4,9 +4,10 @@ import { t, translateLabel } from "../i18n";
 import { Linking, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Alert } from "../monitoring/dialogs";
 import { Pressable } from "@/monitoring/Pressable";
-import { ArrowUpRight, Clock3, Mail, MessageCircle, Phone, Send, type LucideIcon } from "lucide-react-native";
+import { ArrowLeft, ArrowUpRight, Clock3, Mail, MessageCircle, Phone, Send, type LucideIcon } from "lucide-react-native";
 import { theme } from "@hotel/design";
 
+import { actionStyles } from "@/components/actionStyles";
 import { uiStyles } from "@/components/ui";
 
 const supportEmail = process.env.EXPO_PUBLIC_SUPPORT_EMAIL?.trim() || "support@chatsocials.app";
@@ -30,7 +31,7 @@ const methods: ContactMethod[] = [
   { id: "email", title: "Email", icon: Mail, color: "#7C3AED", background: "#F3E8FF", url: `mailto:${supportEmail}?subject=${encodeURIComponent("Hotel Automation support")}` },
 ];
 
-export function SupportScreen() {
+export function SupportScreen({ onBack }: { onBack: () => void }) {
   const open = monitoredAction("action.SupportScreen.open", "SupportScreen.open", async (signalScope, method: ContactMethod) => {
     const apiClient = scopedApiClient(signalScope);
     if (!method.url) {
@@ -50,7 +51,13 @@ export function SupportScreen() {
   return <View style={uiStyles.screen}>
     <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
       <View style={styles.header}>
-        <Text style={uiStyles.h1}>{t("Support")}</Text>
+        <View style={styles.heading}>
+          <Pressable signalAction="ui.SupportScreen.onBack.press" signalPlacement="SupportScreen.onBack" accessibilityRole="button"
+            accessibilityLabel={t("Back to Settings")} onPress={onBack} style={actionStyles.iconButton}>
+            <ArrowLeft size={20} color={theme.colors.text} />
+          </Pressable>
+          <Text accessibilityRole="header" style={uiStyles.h1}>{t("Support")}</Text>
+        </View>
         <View style={styles.replyPill}><Clock3 size={15} color={theme.colors.success} /><Text style={styles.replyText}>{t("~5 min")}</Text></View>
       </View>
       <View style={styles.grid}>
@@ -84,6 +91,7 @@ function telegramUrl(value: string): string | null {
 const styles = StyleSheet.create({
   content: { width: "100%", maxWidth: 920, alignSelf: "center", paddingHorizontal: theme.controls.contentInset, paddingTop: theme.spacing[6], paddingBottom: theme.spacing[10], gap: theme.spacing[6] },
   header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: theme.spacing[4] },
+  heading: { flexDirection: "row", alignItems: "center", gap: theme.spacing[3] },
   replyPill: { flexDirection: "row", alignItems: "center", gap: theme.spacing[2], paddingHorizontal: theme.spacing[3], paddingVertical: theme.spacing[2], borderRadius: theme.radii.pill, backgroundColor: theme.colors.successTint },
   replyText: { ...theme.typography.captionMedium, color: theme.colors.success },
   grid: { flexDirection: "row", flexWrap: "wrap", gap: theme.spacing[3] },

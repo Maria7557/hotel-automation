@@ -1009,7 +1009,6 @@ class MemoryChannelRepository implements ChannelRepository {
 
   constructor(
     private readonly hotels: MemoryHotelRepository,
-    private readonly automation: MemoryAutomationRepository,
     shared?: MemoryChannelRepository,
     private readonly mailLockHotelId?: string,
   ) {
@@ -1033,7 +1032,7 @@ class MemoryChannelRepository implements ChannelRepository {
     const tail = previous.then(() => held);
     this.mailLocks.set(hotelId, tail);
     await previous;
-    try { return await work(new MemoryChannelRepository(this.hotels, this.automation, this, hotelId)); }
+    try { return await work(new MemoryChannelRepository(this.hotels, this, hotelId)); }
     finally {
       release();
       if (this.mailLocks.get(hotelId) === tail) this.mailLocks.delete(hotelId);
@@ -1224,19 +1223,6 @@ class MemoryChannelRepository implements ChannelRepository {
     });
   }
 
-  async createTestDeliveryForUser(
-    userId: string,
-    input: Omit<DeliveryRecord, "hotelId" | "createdAt" | "updatedAt">,
-  ): Promise<DeliveryRecord | null> {
-    const hotelId = this.hotels.memberships.get(userId);
-    if (hotelId) this.assertMailScope(hotelId);
-    if (!hotelId) return null;
-    const now = new Date();
-    const delivery = { hotelId, ...input, createdAt: now, updatedAt: now };
-    this.automation.deliveries.set(delivery.id, delivery);
-    return delivery;
-  }
-
   private saveConnection(
     hotelId: string,
     kind: ConnectionKind,
@@ -1423,7 +1409,7 @@ export function createMemoryRepositories(): MemoryRepositories {
   const hotels = new MemoryHotelRepository();
   const inventory = new MemoryInventoryRepository(hotels);
   const automation = new MemoryAutomationRepository(hotels, inventory, auth);
-  const channels = new MemoryChannelRepository(hotels, automation);
+  const channels = new MemoryChannelRepository(hotels);
   return {
     auth,
     hotels,

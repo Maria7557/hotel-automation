@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { templateLanguages, type MessageTemplateSettings } from "@hotel/contracts";
 import { demoOfferSnapshot } from "@hotel/templates";
-import { hotelEmailTemplatesQuerySchema, previewSampleSchema, testHotelEmailTemplateSchema } from "../src/http/channel-schemas.js";
+import { hotelEmailTemplatesQuerySchema } from "../src/http/channel-schemas.js";
 import { renderOfferDelivery } from "../src/services/offer-delivery-renderer.js";
 import { renderDemoMessagePreview } from "../../mobile/src/api/demo-message-preview";
 
@@ -27,11 +27,8 @@ function render(language: string, channel: "email" | "whatsapp", settings: Messa
 }
 
 describe("European message templates", () => {
-  it.each(templateLanguages)("accepts %s for email previews and test sends", (language) => {
-    const input = { kind: "stay_proposal", language, recipient: "owner@example.com" };
+  it.each(templateLanguages)("accepts %s for message template previews", (language) => {
     expect(hotelEmailTemplatesQuerySchema.parse({ language }).language).toBe(language);
-    expect(testHotelEmailTemplateSchema.parse(input)).toEqual(input);
-    expect(previewSampleSchema.parse({ language }).language).toBe(language);
   });
 
   it.each(["fr", "fr-FR", "FR_ca"])("selects French copy for %s without changing Legacy copy", (language) => {
@@ -82,8 +79,7 @@ describe("European message templates", () => {
     expect(fallback.text).toContain(channel === "email" ? "Guten Tag Mario Rossi" : "italiano per Mario Rossi");
   });
 
-  it("rejects unsupported preview and test languages", () => {
+  it("rejects unsupported preview languages", () => {
     expect(hotelEmailTemplatesQuerySchema.safeParse({ language: "xx" }).success).toBe(false);
-    expect(testHotelEmailTemplateSchema.safeParse({ kind: "stay_proposal", language: "xx", recipient: "owner@example.com" }).success).toBe(false);
   });
 });

@@ -88,6 +88,7 @@ export type PageRenderContext = Readonly<{
   selectedOptionIndex?: number;
   testMode?: boolean;
   previewMode?: boolean;
+  readOnly?: boolean;
   websiteUrl?: string | null;
   hotel?: (GuestPageHotel & { timezone?: string }) | null;
   bookingFinalised?: boolean;

@@ -10,6 +10,7 @@ export { renderGuestReminder } from "./guest-reminder.js";
 export { offerAccommodationLines } from "./offer-details.js";
 export { editGuestTerms, parseGuestTerms, type GuestTermsFormat, type GuestTermsRun, type GuestTermsSelection } from "./guest-terms-format.js";
 export * from "./page.js";
+export * from "./public-offer-previews.js";
 export * from "./security.js";
 export * from "./types.js";
 

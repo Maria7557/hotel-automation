@@ -1,0 +1,119 @@
+import { PUBLIC_OFFER_PREVIEW_PATH, type PublicOfferPreviewPage, type PublicOfferPreviewPaymentState } from "@hotel/templates";
+import type { FastifyInstance } from "fastify";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createApp } from "../src/app.js";
+import { createMemoryRepositories, type MemoryRepositories } from "./helpers/memory-repositories.js";
+
+const linkPath = "/v1/hotel/public-offer-preview-link";
+const demoPath = `${PUBLIC_OFFER_PREVIEW_PATH}/demo`;
+const previewUrl = (page: PublicOfferPreviewPage, payment: PublicOfferPreviewPaymentState = "awaiting-payment", booking = "pending") =>
+  `${demoPath}/${page}/${payment}/${booking}?lang=en`;
+
+describe("public offer previews", () => {
+  let app: FastifyInstance;
+  let repositories: MemoryRepositories;
+  const providerFetch = vi.fn<typeof fetch>();
+
+  beforeEach(async () => {
+    repositories = createMemoryRepositories();
+    app = await createApp({
+      env: { AUTH_SECRET: "public-offer-preview-test-secret-at-least-32-characters", SESSION_TTL_DAYS: 30, corsOrigins: [], PUBLIC_BASE_URL: "https://offers.example" },
+      repositories, providerFetch, logger: false,
+    });
+  });
+  afterEach(async () => {
+    await app.close();
+    expect(providerFetch).not.toHaveBeenCalled();
+    expect(repositories.automation.inquiries.size).toBe(0);
+    expect(repositories.automation.offers.size).toBe(0);
+    expect(repositories.automation.deliveries.size).toBe(0);
+  });
+
+  it("uses the current profile on an authenticated, read-only browser link", async () => {
+    expect((await app.inject(linkPath)).statusCode).toBe(401);
+    const registered = await app.inject({
+      method: "POST", url: "/v1/auth/register",
+      payload: { email: "owner@example.com", password: "a-strong-password", displayName: "Owner" },
+    });
+    expect(registered.statusCode).toBe(201);
+    const headers = { authorization: `Bearer ${registered.json().data.accessToken}` };
+    expect((await app.inject({
+      method: "POST", url: "/v1/hotel", headers, payload: { name: "Original Hotel", city: "Firenze" },
+    })).statusCode).toBe(201);
+    const link = await app.inject({ url: linkPath, headers });
+    expect(link.statusCode).toBe(200);
+    expect(link.headers["cache-control"]).toBe("private, no-store");
+    const previewPath = new URL(link.json().data.url).pathname;
+
+    expect((await app.inject({
+      method: "PATCH", url: "/v1/hotel", headers,
+      payload: { name: "Updated Hotel", logoUrl: "https://hotel.example/logo.png", website: "https://hotel.example", phone: "+39 055 1234567", email: "stay@hotel.example", address: "Via Roma 1" },
+    })).statusCode).toBe(200);
+    const path = `${previewPath}/approved-offer-with-payment/paid/confirmed`;
+    const page = await app.inject(`${path}?lang=fr`);
+    expect(page.statusCode).toBe(200);
+    expect(page.headers["content-security-policy"]).toContain("form-action 'none'");
+    expect(page.headers["cache-control"]).toBe("private, no-store");
+    expect(page.body).toContain('<html lang="fr">');
+    expect(page.body).toContain('class="guest-page-logo" src="https://hotel.example/logo.png"');
+    for (const value of ["Updated Hotel", "https://hotel.example/", "Via Roma 1", "stay@hotel.example", "https://wa.me/390551234567", "booking-confirmed", "payment-notice paid"]) {
+      expect(page.body).toContain(value);
+    }
+    const italianHref = page.body.match(/href="([^"]+)" lang="it"/)?.[1]?.replaceAll("&amp;", "&");
+    expect(italianHref).toBeDefined();
+    const italianUrl = new URL(italianHref!, `https://offers.example${path}`);
+    const italian = await app.inject(italianUrl.pathname + italianUrl.search);
+    expect(italian.body).toContain('<html lang="it">');
+    expect(italian.body).toContain('class="payment-notice paid"');
+    expect((await app.inject(path.replace(previewPath, `${previewPath}invalid`))).statusCode).toBe(404);
+    expect((await app.inject({ method: "POST", url: path })).statusCode).toBe(404);
+  });
+
+  it("renders each guest page with sample data, shared contact details and inactive actions", async () => {
+    const pages = {
+      offer: 'class="offer-list"',
+      "offer-with-payment": 'class="payment-rows"',
+      "approved-offer": 'id="booking-status-title"',
+      "approved-offer-with-payment": 'id="payment-methods"',
+      expired: 'class="status expired"',
+      revoked: 'class="status revoked"',
+      "test-offer": 'class="test-banner"',
+      "approved-test-offer": 'id="confirmation-title"',
+      "staff-preview": 'class="test-banner preview-banner"',
+      "payment-page": 'class="payment-page-card"',
+    } satisfies Record<PublicOfferPreviewPage, string>;
+    for (const [state, expected] of Object.entries(pages)) {
+      const response = await app.inject(previewUrl(state as PublicOfferPreviewPage));
+      expect(response.statusCode).toBe(200);
+      expect(response.body).toContain(expected);
+      expect(response.body).toContain('class="guest-page-header"');
+      expect(response.body).toContain("booking@casaaurelia.it");
+      expect(response.body).not.toMatch(/<form\b|formaction=|type="submit"/);
+    }
+  });
+
+  it("shows each payment outcome both on approved offers and standalone payment pages", async () => {
+    const paymentStates = {
+      "awaiting-payment": "payment-deadline",
+      "paypal-disabled": "payment-method-note",
+      "bank-requested": "Bank transfer",
+      "nexi-requested": "Nexi",
+      "bank-and-nexi-requested": "Nexi",
+      "paypal-pending": "PayPal is still confirming your payment",
+      "paypal-unavailable": "PayPal is currently unavailable",
+      paid: 'class="payment-notice paid"',
+      expired: "This payment link has expired",
+    } satisfies Record<PublicOfferPreviewPaymentState, string>;
+    for (const page of ["approved-offer-with-payment", "payment-page"] as const) {
+      for (const [state, expected] of Object.entries(paymentStates)) {
+        const response = await app.inject(previewUrl(page, state as PublicOfferPreviewPaymentState));
+        expect(response.statusCode).toBe(200);
+        const body = response.body.split("<body>")[1]!;
+        expect(body, `${page}/${state}`).toContain(expected);
+        if (state.includes("requested")) {
+          expect(body.match(/class="payment-notice"/g)).toHaveLength(state === "bank-and-nexi-requested" ? 2 : 1);
+        }
+      }
+    }
+  });
+});
