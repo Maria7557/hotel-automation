@@ -254,7 +254,7 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
     expect(proposal.statusCode, proposal.body).toBe(200);
     expect(proposal.body).toContain('<details class="guest-terms"><summary>Guest terms</summary><div class="guest-terms-content"><strong>Quiet hours</strong> start at 22:00.<ul class="guest-terms-list"><li>Keep noise down</li><li>Use the side entrance</li></ul></div></details>');
     expect(proposal.body).toContain("<dt>Booking method</dt><dd>Reply to the hotel.\nMention the &lt;proposal&gt; number.</dd>");
-    expect(proposal.body).toContain("<dt>Cancellation policies</dt>");
+    expect(proposal.body).toMatch(/<article class="option-card"[^>]*>.*?<section class="offer-section cancellation-section".*?Cancellation policy<\/h4>.*?<\/article>/s);
     expect(proposal.body).toContain(cancellationPolicy);
   });
 
