@@ -817,6 +817,14 @@ return {
       if (request.offers?.some(({ status }) => status === "revoked")) throw new ApiError("OFFER_REVOKED", "This offer has been revoked.");
       const sentAt = new Date().toISOString();
       request[channel] = { status: "sent", state: "provider_accepted", attemptCount: 0, recipient, lastErrorCode: null, processedAt: sentAt };
+      request.proposals = demoProposals(request).map((proposal) => {
+        const history = proposal.messageHistory ?? [];
+        if (proposal.id !== offerId || history.some(({ id: messageId }) => messageId === idempotencyKey)) return proposal;
+        return { ...proposal, messageHistory: [
+          { id: idempotencyKey, template: { channel, kind: "stay_proposal", language }, sentAt, recipient },
+          ...history,
+        ] };
+      });
       Object.assign(request, { status: "waiting", statusLabel: requestLabel("waiting"), offerSentAt: sentAt, processingDeadlineAt: null, attentionReason: null, nextAction: undefined });
       return { ...request };
     }
@@ -843,8 +851,10 @@ return {
       if (previous.length - base.length + input.offers.length > MAX_RESERVATION_OFFERS) {
         throw new ApiError("OFFER_LIMIT", "A reservation can have up to 10 offers.");
       }
-      const proposals = demoProposals(request).filter(({ id }) => id !== input.baseOfferId);
-      const baseValidity = demoProposals(request).find(({ id }) => id === input.baseOfferId)?.validityHours;
+      const currentProposals = demoProposals(request);
+      const proposals = currentProposals.filter(({ id }) => id !== input.baseOfferId);
+      const baseProposal = currentProposals.find(({ id }) => id === input.baseOfferId);
+      const baseValidity = baseProposal?.validityHours;
       const defaultValidity = getDemoOfferSettings().proposalDeadlineHours;
       const now = new Date();
       const offers: ReservationOffer[] = input.offers.map((offer, index) => {
@@ -852,7 +862,7 @@ return {
         const validityHours = !sendNotifications ? baseValidity ?? defaultValidity : defaultValidity;
         const expiresAt = !sendNotifications && base[0] ? base[0].expiresAt : proposalExpiresAt(now, validityHours).toISOString();
         if (!proposals.some(({ id }) => id === proposalVersionId)) {
-          proposals.push({ id: proposalVersionId, validityHours, reactivation: null, links: null });
+          proposals.push({ id: proposalVersionId, validityHours, reactivation: null, links: null, messageHistory: baseProposal?.messageHistory ?? [] });
         }
         return { ...quoteDemoOffer(request, offer), id: `${proposalVersionId}:${index}`, proposalVersionId,
           status: Date.parse(expiresAt) > now.getTime() ? "available" : "expired", expiresAt };

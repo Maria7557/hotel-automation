@@ -523,10 +523,11 @@ export class AutomationService {
     const facts = await this.repository.dashboardFactsForUser(userId, [inquiryId]);
     if (!facts) throw errors.hotelNotFound();
     const [inquiry] = this.requestSummaries(facts);
-    if (!inquiry) throw errors.inquiryNotFound();
+    const [record] = facts.inquiries;
+    if (!inquiry || !record) throw errors.inquiryNotFound();
     const offerDeadlineHours = (await this.settingsForHotel(facts.hotel)).proposalDeadlineHours;
     const offers = facts.offers.filter(({ inquiryId: id }) => id === inquiryId);
-    const history = offerMessageHistory(facts.hotel, facts.inquiries[0]!, offers, facts.deliveries);
+    const history = offerMessageHistory(facts.hotel, record, offers, facts.deliveries, this.authSecret);
     const proposals = proposalHeads(offers).map((offer) => ({
       ...this.reservationProposal(offer, facts, offerDeadlineHours),
       messageHistory: history.get(offer.proposalId ?? offer.id) ?? [],

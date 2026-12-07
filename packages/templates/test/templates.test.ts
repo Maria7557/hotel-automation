@@ -60,9 +60,12 @@ describe("message renderers", () => {
     expect(renderEmailText(snapshot, context)).toContain(`Board: ${label}`);
     expect(renderEmailText(snapshot, context)).not.toContain(`${board} ·`);
     expect(renderEmailHtml(snapshot, context)).toContain(`>${escapedLabel}</strong>`);
+    const pageSnapshot = { ...snapshot, options: [{ ...snapshot.options[0]!, planName: label }] };
     for (const state of ["active", "accepted"] as const) {
-      const page = renderPublicOfferPage(snapshot, { state, acceptActionPath: "/o/token/accept", locale: "en-GB" });
-      expect(page).toContain(`>${escapedLabel}<`);
+      const page = renderPublicOfferPage(pageSnapshot, { state, acceptActionPath: "/o/token/accept", locale: "en-GB" });
+      expect(page.split(`>${escapedLabel}<`)).toHaveLength(2);
+      expect(page.indexOf('class="room-gallery"')).toBeGreaterThan(-1);
+      expect(page.indexOf(`>${escapedLabel}<`)).toBeGreaterThan(page.indexOf('class="room-thumbnails"'));
       expect(page).not.toContain(`${board} ·`);
     }
     expect(renderWhatsAppText(snapshot, messageContext)).toContain(`${board} ·`);

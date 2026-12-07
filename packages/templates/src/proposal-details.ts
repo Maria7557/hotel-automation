@@ -1,6 +1,5 @@
 import { guestEmailLanguageFor, type TemplateLanguage } from "@hotel/contracts";
 import { translate } from "@hotel/i18n";
-import { renderOfferBoardBadge } from "./board.js";
 import { copyFor, formatGuests, formatStay } from "./content.js";
 import { offerPricing, roomDescriptions } from "./offer-details.js";
 import { guestRoomFactLabels, roomDetailsLabels } from "./guest-offer-copy.js";
@@ -61,7 +60,6 @@ export function proposalStayFacts(snapshot: OfferSnapshot, locale?: string) {
     stay: { label: copy.stay, value: escapeHtml(formatStay(snapshot, locale)) },
     guests: { label: copy.guests, value: escapeHtml(guests) },
     nights: { label: copy.lengthOfStay, value: escapeHtml(copy.nights(stayLength(snapshot))) },
-    board: { label: copy.board, value: renderOfferBoardBadge(snapshot, locale) },
   };
 }
 
@@ -70,11 +68,25 @@ const chipStyle = "display:inline-block;margin:4px 6px 0 0;padding:4px 8px;borde
 const priceTableStyle = "width:100%;border-collapse:collapse;font-size:14px;line-height:20px";
 const detailStyle = "margin:0 0 8px;color:#4a4a4a;font-size:14px;line-height:21px";
 
-export function offerSections(option: Option | undefined, locale?: string, heading: "h3" | "h4" = "h4"): string {
+function renderCancellationPolicy(policy: string, asList: boolean): string {
+  const text = policy.replace(/\r\n?/g, "\n");
+  const entries = text.split(/\n(?:[^\S\n]*\n)+/);
+  if (asList && entries.length > 1) {
+    return `<ul class="cancellation-list" style="margin:0;padding-inline-start:20px">${entries.map((entry) =>
+      `<li class="detail-copy" style="${detailStyle}">${escapeHtml(entry.trim()).replaceAll("\n", "<br>")}</li>`).join("")}</ul>`;
+  }
+  return text.split("\n").filter((line) => line.trim()).map((line) =>
+    `<p class="detail-copy" style="${detailStyle}">${escapeHtml(line)}</p>`).join("");
+}
+
+export function offerSections(option: Option | undefined, locale?: string, {
+  heading = "h4", cancellationList = false,
+}: { heading?: "h3" | "h4"; cancellationList?: boolean } = {}): string {
   const copy = copyFor(locale);
   const pricing = option ? offerPricing(option, locale) : { accommodation: [], extras: [], adjustments: [], total: "", payments: [] };
   const descriptions = option ? roomDescriptions(option) : [];
   const facts = option ? roomDetails(option, locale) : "";
+  const cancellationPolicy = option?.cancellationPolicy?.trim();
   const row = ({ label, amount, calculation, description }: { label: string; amount: string; calculation?: string | undefined; description?: string }, total = false) => {
     const border = total ? "border-top:1px solid #ccd9ec;background:#edf3fc;" : "border-bottom:1px solid #edf0f4;";
     const subline = (value: string) => `<small style="display:block;color:#4a4a4a;font-size:13px;font-weight:400">${escapeHtml(value)}</small>`;
@@ -100,10 +112,10 @@ export function offerSections(option: Option | undefined, locale?: string, headi
         ${pricing.payments.length ? `<tbody class="payment-rows">${pricing.payments.map((payment) => row(payment)).join("")}</tbody>` : ""}
       </table>
     </section>
-    ${option?.cancellationPolicy?.trim() ? `<section class="offer-section cancellation-section" style="${sectionStyle}">
+    ${cancellationPolicy ? `<section class="offer-section cancellation-section" style="${sectionStyle}">
       ${detailHeading(heading, "ⓘ", copy.cancellationPolicy)}
       <div style="padding:12px 14px 4px;background:#f3f5f7;border-radius:10px">
-        ${option.cancellationPolicy.trim().split(/\r\n?|\n/).filter((line) => line.trim()).map((line) => `<p class="detail-copy" style="${detailStyle}">${escapeHtml(line)}</p>`).join("")}
+        ${renderCancellationPolicy(cancellationPolicy, cancellationList)}
       </div>
     </section>` : ""}
   </div>`;

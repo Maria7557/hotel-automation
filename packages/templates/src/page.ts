@@ -69,18 +69,19 @@ function optionCards(snapshot: OfferSnapshot, context: PageRenderContext): strin
     .map((option, index) => {
       const gallery = roomGallery(option.roomSnapshot?.photos, option.roomName, index, context);
       const meal = renderBoardBadge(option.mealPlan, context.locale);
+      const showRateName = option.planName.trim() !== guestBoardLabel(option.mealPlan, context.locale);
       const stay = snapshotForOption(snapshot, option);
       const ages = stay.guestSnapshot.occupancy.childAges;
       return `<article class="option-card" id="option-${index}">
         ${gallery}
         <div class="option-content">
+          <div class="option-board" id="option-board-${index}">${meal}</div>
           <div class="option-header">
-            <div><h3 class="room-name" id="option-name-${index}">${escapeHtml(option.roomName)}</h3><p class="rate-name" id="option-rate-${index}">${escapeHtml(option.planName)}</p></div>
-            <label class="option-select"><input type="radio" name="option" value="${index}"${index === selectedIndex ? " checked" : ""}${context.state === "active" && !context.previewMode ? "" : " disabled"} aria-labelledby="option-select-${index} option-name-${index} option-rate-${index}"><span id="option-select-${index}">${escapeHtml(copy.select)}</span></label>
+            <div><h3 class="room-name" id="option-name-${index}">${escapeHtml(option.roomName)}</h3>${showRateName ? `<p class="rate-name" id="option-rate-${index}">${escapeHtml(option.planName)}</p>` : ""}</div>
+            <label class="option-select"><input type="radio" name="option" value="${index}"${index === selectedIndex ? " checked" : ""}${context.state === "active" && !context.previewMode ? "" : " disabled"} aria-labelledby="option-select-${index} option-name-${index}${showRateName ? ` option-rate-${index}` : ""} option-board-${index}"><span id="option-select-${index}">${escapeHtml(copy.select)}</span></label>
           </div>
-          ${meal}
           ${hasAlternativeStay(snapshot, option) ? `<dl class="option-stay"><div><dt>${escapeHtml(copy.stay)}</dt><dd>${escapeHtml(formatStay(stay, context.locale))}</dd></div><div><dt>${escapeHtml(copy.lengthOfStay)}</dt><dd>${escapeHtml(copy.nights(stayLength(stay)))}</dd></div><div><dt>${escapeHtml(copy.guests)}</dt><dd>${escapeHtml(formatGuests(stay, context.locale))}${ages.length ? ` (${escapeHtml(copy.ages(ages.join(", ")))})` : ""}</dd></div></dl>` : ""}
-          ${offerSections(option, context.locale)}
+          ${offerSections(option, context.locale, { cancellationList: true })}
         </div>
       </article>`;
     })
@@ -99,11 +100,13 @@ function acceptedProposal(snapshot: OfferSnapshot, context: PageRenderContext): 
   const { checkIn, checkOut, mealPlan, occupancy } = stay.guestSnapshot;
   const guestName = snapshot.guestSnapshot.name;
   const language = languageFor(locale);
+  const board = guestBoardLabel(mealPlan, locale);
+  const rateName = option ? translate(language, option.planName) : "";
   const stayRows = [
     [copy.arrival, formatDate(checkIn, locale)],
     [copy.departure, formatDate(checkOut, locale)],
     [additionalLanguage ? copy.stay : copy.lengthOfStay, copy.nights(stayLength(stay))],
-    [copy.board, guestBoardLabel(mealPlan, locale)],
+    [copy.board, board],
     [copy.adultCount, occupancy.adults],
     [copy.childCount, occupancy.childAges.length > 0
       ? `${occupancy.childAges.length} (${copy.ages(occupancy.childAges.join(", "))})`
@@ -123,10 +126,10 @@ function acceptedProposal(snapshot: OfferSnapshot, context: PageRenderContext): 
 
     <section class="accepted-stay" aria-labelledby="selected-stay-title">
       <h2 id="selected-stay-title"><span aria-hidden="true">✓</span> ${escapeHtml(additionalLanguage ? copy.stay : copy.selectedStay)}</h2>
-      ${option ? `<div class="accepted-room" id="option-${selectedIndex}"><h3 class="room-name">${escapeHtml(translate(language, option.roomName))}</h3><p class="rate-name">${escapeHtml(translate(language, option.planName))}</p></div>` : ""}
+      ${option ? `<div class="accepted-room" id="option-${selectedIndex}"><h3 class="room-name">${escapeHtml(translate(language, option.roomName))}</h3>${rateName.trim() !== board ? `<p class="rate-name">${escapeHtml(rateName)}</p>` : ""}</div>` : ""}
       ${option ? roomGallery(option.roomSnapshot?.photos, option.roomName, selectedIndex, context) : ""}
       <dl class="accepted-facts">${stayRows.map(([label, value]) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`).join("")}</dl>
-      ${option ? offerSections(option, locale) : ""}
+      ${option ? offerSections(option, locale, { cancellationList: true }) : ""}
     </section>
     ${terms}
   </section>`;
@@ -217,10 +220,9 @@ export function renderPublicOfferPage(snapshot: OfferSnapshot, context: PageRend
     ${guestPageHeaderStyles}
     .proposal-intro{margin:12px 0 0;color:var(--muted);overflow-wrap:anywhere}
     .proposal-intro strong{color:var(--text)}
-    .summary .summary-stay,.summary .summary-board{grid-column:1/-1}
-    .summary>.summary-board{padding-top:12px;border-top:1px solid var(--line)}
+    .summary .summary-stay{grid-column:1/-1}
     .option-content{display:grid;gap:12px;min-width:0;padding:clamp(16px,4vw,24px);overflow-wrap:anywhere}
-    .option-content>.board-badge{justify-self:start;max-width:100%}
+    .option-board>.board-badge{max-width:100%}
     .option-header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:4px 12px}
     .option-select{display:flex;min-height:44px;align-items:center;gap:8px;color:#1758ad;font-size:14px;font-weight:600;cursor:pointer}
     .option-select input{width:20px;height:20px;margin:0;accent-color:var(--primary);cursor:pointer}

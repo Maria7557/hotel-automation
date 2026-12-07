@@ -1,4 +1,4 @@
-import { unsealPrivateValue } from "../lib/public-token.js";
+import { sealPrivateValue, unsealPrivateValue } from "../lib/public-token.js";
 import { renderGuestReminder } from "@hotel/templates";
 import { GoogleProvider } from "../providers/google.js";
 import { MicrosoftProvider } from "../providers/microsoft.js";
@@ -167,7 +167,7 @@ export class DeliveryWorker {
 
       sentMessage = {
         language: deliveryTemplateLanguage(delivery, hotel, inquiry, offer),
-        ...(rendered.channel === "email" ? { subject: rendered.subject } : {}),
+        ...(rendered.channel === "email" ? { subjectCiphertext: sealPrivateValue(rendered.subject, this.authSecret) } : {}),
       };
       if (rendered.channel === "email") {
         const { subject, html } = rendered;

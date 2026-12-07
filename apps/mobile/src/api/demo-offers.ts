@@ -1,4 +1,4 @@
-import { expirationSettingsSchema, hotelSchema, inquirySchema, offerSettingsSchema, proposalExpiresAt, ratePeriodSchema, roomSchema, type ExpirationSettings, type OfferEditorData, type OfferQuote, type OfferSettings, type OfferSettingsUpdate, type SendReservationOffersInput } from "@hotel/contracts";
+import { DEFAULT_PROPOSAL_DEADLINE_HOURS, expirationSettingsSchema, guestEmailLanguageFor, hotelSchema, inquirySchema, offerSettingsSchema, proposalExpiresAt, ratePeriodSchema, roomSchema, type ExpirationSettings, type OfferEditorData, type OfferMessageHistoryEntry, type OfferQuote, type OfferSettings, type OfferSettingsUpdate, type SendReservationOffersInput } from "@hotel/contracts";
 import { buildOfferDraft, calculateOfferTotal } from "@hotel/domain";
 import { demoOfferSnapshot } from "@hotel/templates";
 import { hasAcceptedOffer } from "../requests/status";
@@ -94,5 +94,16 @@ export function prefillDemoOffers(request: HotelRequest): HotelRequest {
     accommodationCents: request.totalCents, totalCents: request.totalCents, extras: [], discountPercent: 0, discountCents: 0,
     depositPercent: 30, depositCents: Math.round(request.totalCents * 0.3), cancellationPolicy: settings.cancellationPolicy,
     note: "", description: "", pricingSource: "rates", expiresAt, status: hasAcceptedOffer(request) ? "accepted" : "available" }];
+  const messageHistory = (["email", "whatsapp"] as const).flatMap((channel): OfferMessageHistoryEntry[] => {
+    const delivery = request[channel];
+    if (delivery.status !== "sent" || !delivery.recipient) return [];
+    return [{
+      id: `${offerId}:${channel}`,
+      template: { channel, kind: "stay_proposal", language: guestEmailLanguageFor(request.locale) },
+      sentAt: delivery.processedAt ?? request.offerSentAt ?? request.receivedAt,
+      recipient: delivery.recipient,
+    }];
+  }).sort((a, b) => b.sentAt.localeCompare(a.sentAt));
+  request.proposals = [{ id: offerId, links: null, reactivation: null, validityHours: DEFAULT_PROPOSAL_DEADLINE_HOURS, messageHistory }];
   return request;
 }

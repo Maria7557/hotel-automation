@@ -24,6 +24,7 @@ import { RoomGuestFields } from "./EnquiryFields";
 import { Button, Field, InlineState } from "../components/ui";
 import { actionStyles } from "../components/actionStyles";
 import { OfferDetails } from "./OfferDetails";
+import { OfferMessageHistory } from "./OfferMessageHistory";
 import { DraftOfferActionDialog, OfferActionDialog, OfferDialog } from "./OfferActionDialog";
 import { extraChargeLabels, newOfferKey, offerMoney } from "./offer-format";
 import { hasDuplicateOfferChoices, nextOfferAlternative } from "./offer-alternatives";
@@ -43,7 +44,7 @@ const offerActionErrors = {
 } as const;
 const offerStatusLabels = { available: "Active", expired: "Expired", accepted: "Accepted", revoked: "Deactivated" } as const;
 
-export function ReservationOffers({ request, demo, createSignal = 0, onChanged }: { request: HotelRequest; demo: boolean; createSignal?: number; onChanged: (request: HotelRequest) => void }) {
+export function ReservationOffers({ request, demo, createSignal = 0, onOpenMessageTemplate, onChanged }: { request: HotelRequest; demo: boolean; createSignal?: number; onOpenMessageTemplate: (id: string) => void; onChanged: (request: HotelRequest) => void }) {
   const [editor, setEditor] = useState<{ baseOfferId: string | null } | null>(null);
   const [now, setNow] = useState(Date.now());
   const [saved, setSaved] = useState<"save" | "send" | null>(null);
@@ -56,7 +57,7 @@ export function ReservationOffers({ request, demo, createSignal = 0, onChanged }
   const accepted = hasAcceptedOffer(request);
   const atLimit = offers.length >= MAX_RESERVATION_OFFERS;
   const proposalFor = (id: string) => request.proposals?.find((proposal) => proposal.id === id)
-    ?? (id === request.currentOfferId ? { id, links: request.proposalLinks ?? null, reactivation: request.offerReactivation ?? null } : undefined);
+    ?? (id === request.currentOfferId ? { id, links: request.proposalLinks ?? null, reactivation: request.offerReactivation ?? null, messageHistory: [] } : undefined);
   const updateAvailability = monitoredAction("action.ReservationOffers.updateAvailability", "ReservationOffers.updateAvailability", async (signalScope, change: AvailabilityConfirmation | { action: "delete"; offerId: string }, action: OfferAction) => {
     if (availabilityPending.current) return;
     const apiClient = scopedApiClient(signalScope);
@@ -120,7 +121,8 @@ export function ReservationOffers({ request, demo, createSignal = 0, onChanged }
     {offers.map((offer, index) => {
       const status = offer.status === "available" && Date.parse(offer.expiresAt) <= now ? "expired" : offer.status;
       const proposalId = offerProposalId(offer);
-      const proposal = offers.find((choice) => offerProposalId(choice) === proposalId)?.id === offer.id ? proposalFor(proposalId) : undefined;
+      const offerProposal = proposalFor(proposalId);
+      const proposal = offers.find((choice) => offerProposalId(choice) === proposalId)?.id === offer.id ? offerProposal : undefined;
       return <View key={offer.id} style={styles.offer}>
         <View style={styles.heading}>
           <View style={styles.offerName}><Text style={styles.offerTitle}>{t("Offer")} {index + 1} ·</Text><RoomLink roomId={offer.roomId} name={offer.roomName} style={styles.offerTitle} /></View>
@@ -137,6 +139,7 @@ export function ReservationOffers({ request, demo, createSignal = 0, onChanged }
           }}>{t("Deactivate")}</Button> : null}
           {!accepted && proposal.reactivation ? <Button signalAction="ui.ReservationOffers.reactivate.press" signalPlacement="ReservationOffers.reactivate" variant="secondary" disabled={updatingAvailability !== null} icon={RotateCcw} onPress={() => confirmReactivation(proposal, offer.expiresAt)}>{t("Re-activate offer")}</Button> : null}
         </View> : null}
+        <OfferMessageHistory history={offerProposal?.messageHistory ?? []} onOpenTemplate={onOpenMessageTemplate} />
       </View>;
     })}
     {saved ? <InlineState tone="success">{demo ? t("Offers saved in this demo. No messages were sent.") : saved === "send" ? t("Offers queued for request #{{v0}}.", { v0: request.reservationNumber }) : t("Offers saved without resending.")}</InlineState> : null}

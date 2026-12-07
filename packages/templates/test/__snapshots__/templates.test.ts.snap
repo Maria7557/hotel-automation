@@ -171,10 +171,9 @@ a.guest-page-brand:hover .guest-page-name{text-decoration:underline;text-underli
 
     .proposal-intro{margin:12px 0 0;color:var(--muted);overflow-wrap:anywhere}
     .proposal-intro strong{color:var(--text)}
-    .summary .summary-stay,.summary .summary-board{grid-column:1/-1}
-    .summary>.summary-board{padding-top:12px;border-top:1px solid var(--line)}
+    .summary .summary-stay{grid-column:1/-1}
     .option-content{display:grid;gap:12px;min-width:0;padding:clamp(16px,4vw,24px);overflow-wrap:anywhere}
-    .option-content>.board-badge{justify-self:start;max-width:100%}
+    .option-board>.board-badge{max-width:100%}
     .option-header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:4px 12px}
     .option-select{display:flex;min-height:44px;align-items:center;gap:8px;color:#1758ad;font-size:14px;font-weight:600;cursor:pointer}
     .option-select input{width:20px;height:20px;margin:0;accent-color:var(--primary);cursor:pointer}
@@ -226,7 +225,7 @@ a.guest-page-brand:hover .guest-page-name{text-decoration:underline;text-underli
 </header>
   <h1>La sua proposta di soggiorno</h1>
   <p class="proposal-intro"><strong>Gentile Anna,</strong><br>abbiamo preparato la sua proposta di soggiorno personalizzata.</p>
-  <dl class="summary"><div class="summary-stay"><dt>Soggiorno</dt><dd>10 gennaio 2027 – 12 gennaio 2027</dd></div><div class="summary-guests"><dt>Ospiti</dt><dd>2 adulti, 1 bambino (età 8)</dd></div><div class="summary-nights"><dt>Durata del soggiorno</dt><dd>2 notti</dd></div><div class="summary-board"><dt>Trattamento</dt><dd><span class="board-badge" data-board="BB" style="display:inline-block;vertical-align:middle;background:#F0F1F2;color:#343A37"><strong style="display:block;padding:0 8px;font-size:14px;line-height:23px">Camera e colazione</strong><span aria-hidden="true" data-coverage="1/3" style="display:block;height:3px;line-height:0;font-size:0;background:#96989A"><span style="display:block;width:33.33333333333333%;height:3px;background:#BDD2C3"></span></span></span></dd></div></dl>
+  <dl class="summary"><div class="summary-stay"><dt>Soggiorno</dt><dd>10 gennaio 2027 – 12 gennaio 2027</dd></div><div class="summary-guests"><dt>Ospiti</dt><dd>2 adulti, 1 bambino (età 8)</dd></div><div class="summary-nights"><dt>Durata del soggiorno</dt><dd>2 notti</dd></div></dl>
   <h2>Opzioni di soggiorno</h2>
   <form method="post" action="/o/opaque-token/accept" class="offer-form"><input type="hidden" name="lang" value="it"><article class="option-card" id="option-0">
         <span class="room-gallery">
@@ -274,11 +273,11 @@ a.guest-page-brand:hover .guest-page-name{text-decoration:underline;text-underli
           </span>
         </span>
         <div class="option-content">
+          <div class="option-board" id="option-board-0"><span class="board-badge" data-board="BB" style="display:inline-block;vertical-align:middle;background:#F0F1F2;color:#343A37"><strong style="display:block;padding:0 8px;font-size:14px;line-height:23px">Camera e colazione</strong><span aria-hidden="true" data-coverage="1/3" style="display:block;height:3px;line-height:0;font-size:0;background:#96989A"><span style="display:block;width:33.33333333333333%;height:3px;background:#BDD2C3"></span></span></span></div>
           <div class="option-header">
             <div><h3 class="room-name" id="option-name-0">Camera Doppia</h3><p class="rate-name" id="option-rate-0">Tariffa flessibile</p></div>
-            <label class="option-select"><input type="radio" name="option" value="0" checked aria-labelledby="option-select-0 option-name-0 option-rate-0"><span id="option-select-0">Seleziona questa opzione</span></label>
+            <label class="option-select"><input type="radio" name="option" value="0" checked aria-labelledby="option-select-0 option-name-0 option-rate-0 option-board-0"><span id="option-select-0">Seleziona questa opzione</span></label>
           </div>
-          <span class="board-badge" data-board="BB" style="display:inline-block;vertical-align:middle;background:#F0F1F2;color:#343A37"><strong style="display:block;padding:0 8px;font-size:14px;line-height:23px">Camera e colazione</strong><span aria-hidden="true" data-coverage="1/3" style="display:block;height:3px;line-height:0;font-size:0;background:#96989A"><span style="display:block;width:33.33333333333333%;height:3px;background:#BDD2C3"></span></span></span>
 
           <div class="offer-sections">
 
@@ -337,11 +336,11 @@ a.guest-page-brand:hover .guest-page-name{text-decoration:underline;text-underli
           </span>
         </span>
         <div class="option-content">
+          <div class="option-board" id="option-board-1"><span class="board-badge" data-board="BB" style="display:inline-block;vertical-align:middle;background:#F0F1F2;color:#343A37"><strong style="display:block;padding:0 8px;font-size:14px;line-height:23px">Camera e colazione</strong><span aria-hidden="true" data-coverage="1/3" style="display:block;height:3px;line-height:0;font-size:0;background:#96989A"><span style="display:block;width:33.33333333333333%;height:3px;background:#BDD2C3"></span></span></span></div>
           <div class="option-header">
-            <div><h3 class="room-name" id="option-name-1">Junior Suite</h3><p class="rate-name" id="option-rate-1">Camera e colazione</p></div>
-            <label class="option-select"><input type="radio" name="option" value="1" aria-labelledby="option-select-1 option-name-1 option-rate-1"><span id="option-select-1">Seleziona questa opzione</span></label>
+            <div><h3 class="room-name" id="option-name-1">Junior Suite</h3></div>
+            <label class="option-select"><input type="radio" name="option" value="1" aria-labelledby="option-select-1 option-name-1 option-board-1"><span id="option-select-1">Seleziona questa opzione</span></label>
           </div>
-          <span class="board-badge" data-board="BB" style="display:inline-block;vertical-align:middle;background:#F0F1F2;color:#343A37"><strong style="display:block;padding:0 8px;font-size:14px;line-height:23px">Camera e colazione</strong><span aria-hidden="true" data-coverage="1/3" style="display:block;height:3px;line-height:0;font-size:0;background:#96989A"><span style="display:block;width:33.33333333333333%;height:3px;background:#BDD2C3"></span></span></span>
 
           <div class="offer-sections">
 

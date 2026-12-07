@@ -2,7 +2,7 @@ import { guestEmailLanguageFor, resolveGuestEmailTemplates, resolveMessageTempla
 import { copyFor, formatGuests, formatMoney, formatStay, languageFor } from "./content.js";
 import { escapeHtml, requirePublicOfferUrl, safeHeaderText } from "./security.js";
 import type { MessageRenderContext, OfferSnapshot } from "./types.js";
-import { boardLabel, guestBoardLabel, guestOfferBoardLabel, offerBoardLabel, renderBoardBadge } from "./board.js";
+import { boardLabel, guestBoardLabel, guestOfferBoardLabel, offerBoardLabel, renderBoardBadge, renderOfferBoardBadge } from "./board.js";
 import { hasAlternativeStay, offerDetailsText, snapshotForOption } from "./offer-details.js";
 import { guestEmailStyles, renderGuestEmailLayout, renderGuestEmailText, splitTemplatedEmailBody, type WebAction } from "./guest-email-layout.js";
 import type { HotelEmailProfile } from "./hotel-email-footer.js";
@@ -124,12 +124,13 @@ export function renderOfferWhatsAppTemplate(hotel: HotelEmailProfile, language: 
 
 function emailStaySummary(stay: OfferSnapshot | undefined, language: TemplateLanguage, includeBoard = true): string {
   const copy = copyFor(language);
-  const { stay: dates, guests, nights, board } = stay ? proposalStayFacts(stay, language) : {
+  const { stay: dates, guests, nights } = stay ? proposalStayFacts(stay, language) : {
     stay: { label: copy.stay, value: "" }, guests: { label: copy.guests, value: "" },
-    nights: { label: copy.lengthOfStay, value: "" }, board: { label: copy.board, value: "" },
+    nights: { label: copy.lengthOfStay, value: "" },
   };
   const row = ({ label, value }: typeof dates) => `<tr><th scope="row" style="padding:4px 12px 4px 0;text-align:left;vertical-align:middle;font-weight:400;color:#4a4a4a">${escapeHtml(label)}</th><td style="padding:4px 0;vertical-align:middle;font-weight:600">${value}</td></tr>`;
-  const facts = [dates, guests, nights, ...(includeBoard ? [board] : [])];
+  const facts = [dates, guests, nights];
+  if (includeBoard) facts.push({ label: copy.board, value: stay ? renderOfferBoardBadge(stay, language) : "" });
   return `<table width="100%" style="width:100%;border-collapse:collapse;font-size:14px;line-height:20px">${facts.map(row).join("")}</table>`;
 }
 
@@ -151,7 +152,7 @@ function offerEmailHtml(hotel: HotelEmailProfile & { logoUrl?: string | null | u
     <p style="margin:4px 0 8px;color:#4a4a4a;font-size:14px">${escapeHtml(option?.planName ?? "")}</p>
     ${option ? renderBoardBadge(option.mealPlan, language) : ""}
     ${snapshot && option && hasAlternativeStay(snapshot, option) ? `<div style="padding-top:8px">${emailStaySummary(snapshotForOption(snapshot, option), language, false)}</div>` : ""}
-    ${offerSections(option, language, "h3")}
+    ${offerSections(option, language, { heading: "h3" })}
   </div>`).join("");
   return renderGuestEmailLayout({
     language,
