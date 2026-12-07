@@ -591,10 +591,13 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
     expect(reminders[0]?.channel).toBe(first?.delivery.channel);
     const due = new Date(now.getTime() + 2 * 3_600_000);
     expect(Number(reminders[0]?.due_ms)).toBe(due.getTime());
+    await core.client`update deliveries set next_attempt_at = ${new Date(due.getTime() + 1).toISOString()}
+      where inquiry_id = ${context.inquiryId} and id <> ${reminders[0]!.id} and state = 'scheduled'`;
+    const pending = await worker.claimNextDelivery(due);
+    expect(pending).toMatchObject({ delivery: { id: reminders[0]?.id, kind: "offer_review_reminder" }, suppressReminder: false });
+    expect(await worker.settleClaimedDelivery({ ...settled, deliveryId: pending!.delivery.id, state: "scheduled", nextAttemptAt: due })).toBe(true);
     expect((await app.inject({ method: "POST", url: `/v1/public/offers/${token}/accept`, payload: { option: 0 } })).statusCode).toBe(200);
-    let reminder;
-    while ((reminder = await worker.claimNextDelivery(due)) && reminder.delivery.id !== reminders[0]?.id) { /* Skip unrelated delivery kinds. */ }
-    expect(reminder?.suppressReminder).toBe(true);
+    expect(await worker.claimNextDelivery(due)).toMatchObject({ delivery: { id: pending!.delivery.id }, suppressReminder: true });
   });
 
   it("queues a single deposit link per channel and settles both under concurrent workers", async () => {

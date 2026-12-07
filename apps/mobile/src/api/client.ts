@@ -7,7 +7,7 @@ import { monitor } from "../monitoring";
 import { identifyMonitoringUser, identifyMonitoringHotel, clearMonitoringUser, monitoringIdentity as captureMonitoringIdentity } from "../monitoring/identity";
 import { locale as uiLocale, getLanguage, t } from "../i18n";
 import { hasAcceptedOffer, requestLabel } from "../requests/status";
-import { AUTOMATIC_SENDING_TIMEOUT_MS, AUTOMATIC_SENDING_TIMEOUT_REASON, DEFAULT_PROPOSAL_DEADLINE_HOURS, guestEmailLanguageFor, proposalExpiresAt, type HotelEmailTemplate, type HotelEmailTemplateKind, type ReactivateReservationOfferInput, type TemplateLanguage } from "@hotel/contracts";
+import { AUTOMATIC_SENDING_TIMEOUT_MS, AUTOMATIC_SENDING_TIMEOUT_REASON, DEFAULT_PROPOSAL_DEADLINE_HOURS, guestEmailLanguageFor, proposalExpiresAt, type HotelEmailTemplate, type HotelEmailTemplateKind, type HotelWhatsAppTemplate, type ReactivateReservationOfferInput, type TemplateLanguage } from "@hotel/contracts";
 import { DASHBOARD_PAGE_SIZE, MAX_RESERVATION_OFFERS, dashboardQuerySchema, dashboardIncludesRequest, type DashboardQuery, type ExpirationSettings, type OfferEditorData, type OfferQuote, type OfferSettings, type OfferSettingsUpdate, type ReservationOffer, type ReservationProposal, type SendReservationOffersInput } from "@hotel/contracts";
 import { demoOfferEditor, findDemoRoom, getDemoExpirationSettings, getDemoOfferSettings, newDemoProposalExpiry, prefillDemoOffers, quoteDemoOffer, saveDemoExpirationSettings, saveDemoOfferSettings } from "./demo-offers";
 import { demoOfferSnapshot } from "@hotel/templates";
@@ -549,14 +549,14 @@ return {
     return response.data.preview;
   },
 
-  async listEmailTemplates(language: TemplateLanguage): Promise<HotelEmailTemplate[]> {
+  async listMessageTemplates(language: TemplateLanguage) {
     const token = await requireToken();
-    const response = await apiRequest<{ data: { templates: HotelEmailTemplate[] } }>(
+    const response = await apiRequest<{ data: { templates: HotelEmailTemplate[]; whatsappTemplates: HotelWhatsAppTemplate[] } }>(
       `/v1/hotel/email-templates?language=${encodeURIComponent(language)}`,
       {},
       token,
     );
-    return response.data.templates;
+    return response.data;
   },
 
   async sendTestEmail(kind: HotelEmailTemplateKind, language: TemplateLanguage, recipient: string): Promise<{ accepted: true }> {
