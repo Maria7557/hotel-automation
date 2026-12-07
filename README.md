@@ -183,7 +183,6 @@ curl --request POST "$api_url" \
 
 - Google: задайте `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` и точный `GOOGLE_REDIRECT_URI`, затем запустите OAuth из приложения. Используется только scope отправки Gmail.
 - WAHA: оператор платформы задаёт `WAHA_BASE_URL` и `WAHA_API_KEY` на сервере один раз. Отель нажимает `Connect WhatsApp`, сканирует QR-код и не видит технические параметры шлюза.
-- Отправка пробного письма из раздела **Message templates** требует подключённой почты отеля.
 
 Подробности worker и его гарантий: [apps/server/docs/delivery-worker.md](apps/server/docs/delivery-worker.md).
 
@@ -215,7 +214,9 @@ The shared `@hotel/i18n` package contains the Italian message catalog, English s
 
 Guest offers and email/WhatsApp messages use the guest language saved with the offer. Public offer pages have an English/Italian selector; choosing a display language does not modify the accepted offer. The website widget supports `data-lang="en"` or `data-lang="it"`; absent that attribute it uses the website's supported HTML language for the widget UI. Existing `data-language` and guest-language field mappings continue to work, and the default guest communication language remains Italian.
 
-Under **Settings → Message templates**, expand an email or WhatsApp template to see its structure. Use the guest email language picker to preview a translation. **Send test email** sends the selected email through the hotel's connected account, with guest details, dates, prices and workflow links left blank. Guest emails continue to use any previously saved variant for the guest's language, falling back to the built-in copy for that language.
+Under **Settings → Message templates**, expand a template to preview the email subject and body or the WhatsApp message. Template titles use the staff app language and match across channels. Use **Guest message language** to preview guest-facing copy in another language. Guest emails use the hotel's saved variant for the guest's language when available and otherwise use the built-in copy for that language.
+
+In **Public offers**, choose the guest page, language, and any applicable payment and booking status. The previews use sample stay details with the hotel’s current branding and contact information.
 
 Expand **History** on an offer to see its recorded email and WhatsApp sends across revisions. **View template** opens the corresponding preview in Settings.
 

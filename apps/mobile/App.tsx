@@ -11,7 +11,7 @@ import { Inter_400Regular } from "@expo-google-fonts/inter/400Regular";
 import { Inter_500Medium } from "@expo-google-fonts/inter/500Medium";
 import { Inter_600SemiBold } from "@expo-google-fonts/inter/600SemiBold";
 import { Inter_700Bold } from "@expo-google-fonts/inter/700Bold";
-import { ClipboardList, Headphones, Settings, Users, type LucideIcon } from "lucide-react-native";
+import { ClipboardList, Settings, Users, type LucideIcon } from "lucide-react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import { theme } from "@hotel/design";
@@ -45,7 +45,7 @@ import { observe } from "@hotel/monitoring";
 import { installMonitoring, monitor, screenViewed } from "./src/monitoring";
 import { MonitoringErrorBoundary } from "./src/monitoring/ErrorBoundary";
 
-type Tab = "requests" | "clients" | "settings" | "support";
+type Tab = "requests" | "clients" | "settings";
 type AppState =
   | { status: "booting" }
   | { status: "signedOut"; error: string | null }
@@ -110,6 +110,7 @@ function HotelApp({ startWithLogin = false }: { startWithLogin?: boolean }) {
   const [expirationSettingsOpen, setExpirationSettingsOpen] = useState(false);
   const [paymentAvailabilityOpen, setPaymentAvailabilityOpen] = useState(false);
   const [offerSettingsOpen, setOfferSettingsOpen] = useState(false);
+  const [supportOpen, setSupportOpen] = useState(false);
   const details = useDetailPages();
   const [requestRevision, setRequestRevision] = useState(0);
   const openRequest = (id: string) => details.open({ kind: "reservation", id });
@@ -123,8 +124,8 @@ function HotelApp({ startWithLogin = false }: { startWithLogin?: boolean }) {
     : details.page ? ({ client: "Client", reservation: "Reservation", room: "Room", messageTemplate: "MessageSettings" } as const)[details.page.kind]
     : profileOpen ? "HotelProfile" : inventoryOpen ? "Inventory" : offerSettingsOpen ? "OfferSettings"
     : paymentAvailabilityOpen ? "PaymentAvailability" : expirationSettingsOpen ? "ExpirationSettings" : messagesOpen ? "MessageSettings" : connectionsOpen ? "Connections" : siteIntegrationOpen ? "SiteIntegration"
-    : notificationsOpen ? "Notifications"
-    : ({ requests: "Requests", clients: "Clients", settings: "Settings", support: "Support" } as const)[tab];
+    : notificationsOpen ? "Notifications" : supportOpen ? "Support"
+    : ({ requests: "Requests", clients: "Clients", settings: "Settings" } as const)[tab];
   useEffect(() => {
     if (currentScreen !== "Authentication" && currentScreen !== "Inventory") screenViewed(currentScreen);
   }, [currentScreen, details.page]);
@@ -227,6 +228,7 @@ function HotelApp({ startWithLogin = false }: { startWithLogin?: boolean }) {
     setOfferSettingsOpen(false);
     setExpirationSettingsOpen(false);
     setPaymentAvailabilityOpen(false);
+    setSupportOpen(false);
     setTab(nextTab);
   };
 
@@ -292,7 +294,7 @@ function HotelApp({ startWithLogin = false }: { startWithLogin?: boolean }) {
               ) : expirationSettingsOpen ? (
                 <ExpirationSettingsScreen demo={appState.status === "demo"} onBack={() => setExpirationSettingsOpen(false)} />
               ) : messagesOpen ? (
-                <MessageSettingsScreen onBack={() => setMessagesOpen(false)} demo={appState.status === "demo"} />
+                <MessageSettingsScreen hotel={profile} onBack={() => setMessagesOpen(false)} demo={appState.status === "demo"} />
               ) : connectionsOpen ? (
                 <ConnectionsScreen onBack={() => setConnectionsOpen(false)} demo={appState.status === "demo"} />
               ) : siteIntegrationOpen ? (
@@ -310,6 +312,8 @@ function HotelApp({ startWithLogin = false }: { startWithLogin?: boolean }) {
                 />
               ) : notificationsOpen ? (
                 <NotificationSettingsScreen onBack={() => setNotificationsOpen(false)} demo={appState.status === "demo"} />
+              ) : supportOpen ? (
+                <SupportScreen onBack={() => setSupportOpen(false)} />
               ) : tab === "requests" ? (
                 <RequestsScreen
                   reloadVersion={requestRevision}
@@ -324,8 +328,6 @@ function HotelApp({ startWithLogin = false }: { startWithLogin?: boolean }) {
                 />
               ) : tab === "clients" ? (
                 <ClientsScreen reloadVersion={requestRevision} demo={appState.status === "demo"} onOpenClient={openClient} />
-              ) : tab === "support" ? (
-                <SupportScreen />
               ) : (
                 <SettingsScreen
                   profile={profile}
@@ -342,6 +344,7 @@ function HotelApp({ startWithLogin = false }: { startWithLogin?: boolean }) {
                   onOpenOfferSettings={() => setOfferSettingsOpen(true)}
                   onOpenExpirationSettings={() => setExpirationSettingsOpen(true)}
                   onOpenPaymentAvailability={() => setPaymentAvailabilityOpen(true)}
+                  onOpenSupport={() => setSupportOpen(true)}
                 />
               )}
             </View>
@@ -351,13 +354,12 @@ function HotelApp({ startWithLogin = false }: { startWithLogin?: boolean }) {
                 : <ClientScreen key={`client:${sourceDetail.id}`} id={sourceDetail.id} hotel={profile} demo={appState.status === "demo"} onBack={details.back} onOpenRequest={openRequest} onOpenClient={openClient} />}
             </View> : null}
             {roomPage ? <View style={styles.route}><LinkedRoomScreen key={roomPage.id} id={roomPage.id} demo={appState.status === "demo"} onBack={details.back} /></View> : null}
-            {templatePage ? <View style={styles.route}><MessageSettingsScreen key={details.page?.id} initialTemplate={templatePage} demo={appState.status === "demo"} onBack={details.back} /></View> : null}
+            {templatePage ? <View style={styles.route}><MessageSettingsScreen key={details.page?.id} hotel={profile} initialTemplate={templatePage} demo={appState.status === "demo"} onBack={details.back} /></View> : null}
             <SafeAreaView edges={["bottom"]} style={styles.navSafeArea}>
               <View style={styles.nav} accessibilityRole="tablist">
                 <NavItem label={t("Requests")} icon={ClipboardList} selected={tab === "requests"} onPress={() => openTab("requests")} />
                 <NavItem label={t("Clients")} icon={Users} selected={tab === "clients"} onPress={() => openTab("clients")} />
                 <NavItem label={t("Settings")} icon={Settings} selected={tab === "settings"} onPress={() => openTab("settings")} />
-                <NavItem label={t("Support")} icon={Headphones} selected={tab === "support"} onPress={() => openTab("support")} />
               </View>
             </SafeAreaView>
           </View></RoomNavigation.Provider></RequestClientStatusProvider>

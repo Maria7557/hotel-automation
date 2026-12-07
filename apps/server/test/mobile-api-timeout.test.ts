@@ -162,14 +162,12 @@ describe("mobile API timeout handling", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it.each(["upload", "test-send", "smtp"])("bounds slow %s operations at ninety seconds without retrying writes", async (operation) => {
+  it.each(["upload", "smtp"])("bounds slow %s operations at ninety seconds without retrying writes", async (operation) => {
     const { apiClient, authErrorMessage } = await signedInClient();
     fetchMock.mockImplementation(pending);
     const result = operation === "upload"
       ? apiClient.uploadImage({ base64: "synthetic", mimeType: "image/png" })
-      : operation === "test-send"
-        ? apiClient.sendTestEmail("stay_proposal", "en", "guest@example.com")
-        : apiClient.connectSmtp({});
+      : apiClient.connectSmtp({});
     const failed = result.catch((error: unknown) => error);
     await vi.advanceTimersByTimeAsync(30_000);
     expect(fetchMock.mock.calls[1]![1]!.signal!.aborted).toBe(false);

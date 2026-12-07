@@ -18,6 +18,7 @@ import { registerPaymentRoutes } from "./http/routes/payments.js";
 import { registerAutomationRoutes } from "./http/routes/automation.js";
 import { registerEmbedRoutes } from "./http/routes/embed.js";
 import { registerHotelRoutes } from "./http/routes/hotels.js";
+import { registerPublicOfferPreviewRoutes } from "./http/routes/public-offer-previews.js";
 import { registerInventoryRoutes } from "./http/routes/inventory.js";
 import { registerMediaRoutes } from "./http/routes/media.js";
 import { registerPlatformWhatsAppAdminRoutes } from "./http/routes/platform-whatsapp-admin.js";
@@ -74,6 +75,7 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
   const app = Fastify({
     // The deployed nginx proxy is local; remote clients cannot supply a trusted IP chain.
     trustProxy: ["127.0.0.1", "::1"],
+    routerOptions: { maxParamLength: 256 },
     logger: options.logger
       ? {
           hooks: {
@@ -173,7 +175,6 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
     options.repositories.channels,
     options.repositories.hotels,
     options.env.AUTH_SECRET,
-    automationService,
     {
       ...(options.env.GOOGLE_CLIENT_ID ? { GOOGLE_CLIENT_ID: options.env.GOOGLE_CLIENT_ID } : {}),
       ...(options.env.GOOGLE_CLIENT_SECRET
@@ -189,9 +190,6 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
       ...(options.env.WAHA_BASE_URL ? { baseUrl: options.env.WAHA_BASE_URL } : {}),
       ...(options.env.WAHA_API_KEY ? { apiKey: options.env.WAHA_API_KEY } : {}),
     },
-    options.env,
-    new MicrosoftProvider(monitoredProviderFetch(signalMonitor, options.providerFetch ?? fetch, "microsoft")),
-    monitoredService(signalMonitor, new SmtpProvider(), { send: "provider.smtp.send" }, "smtpProvider"),
   );
   const mailService = new MailConnectionService(
     options.repositories.channels, options.repositories.hotels, options.env.AUTH_SECRET, options.env,
@@ -234,6 +232,7 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
   await registerNotificationRoutes(app, authService, notificationService);
   await registerUiDiagnostics(app, authService, options.env);
   await registerHotelRoutes(app, authService, hotelService);
+  await registerPublicOfferPreviewRoutes(app, authService, hotelService, options.env.AUTH_SECRET, publicBaseUrl);
   await registerInventoryRoutes(app, authService, inventoryService);
   await registerMediaRoutes(app, authService, options.env.PUBLIC_BASE_URL);
   await registerAutomationRoutes(app, authService, automationService, payments, publicBaseUrl);

@@ -525,10 +525,6 @@ export interface ChannelRepository {
     lastCheckedAt: Date;
     lastErrorCode: string | null;
   }): Promise<ConnectionRecord | null>;
-  createTestDeliveryForUser(
-    userId: string,
-    input: Omit<DeliveryRecord, "hotelId" | "createdAt" | "updatedAt">,
-  ): Promise<DeliveryRecord | null>;
 }
 
 export type WhatsAppSupportRecord = {

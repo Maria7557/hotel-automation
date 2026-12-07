@@ -24,6 +24,7 @@ export type OfferPaymentControls = {
   focus?: boolean;
   expiresAt?: Date | null;
   timeZone?: string;
+  readOnly?: boolean;
 };
 
 export const offerPaymentStyles = `
@@ -69,18 +70,21 @@ function renderPaymentMethods(input: OfferPaymentControls, language: TemplateLan
   const details = guestPaymentMessageCopy(language);
   const { deadline } = guestPaymentDetails({ expiresAt: input.expiresAt ?? null, ...(input.timeZone ? { timeZone: input.timeZone } : {}) }, language);
   const languageQuery = requestedLanguage ? `?${new URLSearchParams({ lang: requestedLanguage })}` : "";
-  const method = (key: keyof typeof paymentMethodLogos, label: string, disabled: boolean) =>
-    `<button type="submit" formaction="${escapeHtml(`${path}/${key}${languageQuery}`)}"${disabled ? " disabled" : ""}><span class="payment-method-icon">${paymentMethodLogos[key]}</span><span>${escapeHtml(label)}</span></button>`;
+  const method = (key: keyof typeof paymentMethodLogos, label: string, disabled: boolean) => {
+    const action = input.readOnly ? 'type="button" aria-disabled="true"' : `type="submit" formaction="${escapeHtml(`${path}/${key}${languageQuery}`)}"`;
+    return `<button ${action}${disabled ? " disabled" : ""}><span class="payment-method-icon">${paymentMethodLogos[key]}</span><span>${escapeHtml(label)}</span></button>`;
+  };
   if (paid) return `<p class="payment-notice paid" role="status">${escapeHtml(copy.paid)}</p>`;
   if (expired) return `<p class="payment-notice" role="status">${escapeHtml(expiredPaymentNotice(language))}</p>`;
   const notice = (message: string) => `<p class="payment-notice" role="status">${escapeHtml(message)}</p>`;
   const followUpMethods = [!bankRequested && copy.bank, !nexiRequested && "Nexi"].filter(Boolean).join(" · ");
+  const openControls = input.readOnly ? '<div class="payment-form">' : '<form class="payment-form" method="post">';
   return `${deadline && !bankRequested && !nexiRequested ? `<p class="payment-deadline">${escapeHtml(details.linkExpiry)}: ${escapeHtml(deadline)}</p>` : ""}
   ${outcome === "pending" ? notice(copy.pending) : ""}
   ${outcome === "unavailable" ? notice(copy.paypalUnavailable) : ""}
   ${bankRequested ? notice(`${copy.bank} · ${copy.requested} ${copy.followUp}`) : ""}
   ${nexiRequested ? notice(`Nexi · ${copy.requested} ${copy.followUp}`) : ""}
-  <form class="payment-form" method="post">
+  ${openControls}
     ${cancellationPolicy ? `<div class="payment-policy">
       <details><summary>${escapeHtml(copy.readPolicies)}</summary><div class="payment-policy-content">${renderGuestTermsContent(cancellationPolicy)}</div></details>
       <label><input id="payment-policy-accepted" type="checkbox" role="switch" name="cancellationPolicyAccepted" value="1" autocomplete="off" required> ${escapeHtml(copy.acceptCancellation)}</label>
@@ -90,7 +94,7 @@ function renderPaymentMethods(input: OfferPaymentControls, language: TemplateLan
       ${method("bank", copy.bank, bankRequested)}
       ${method("nexi", "Nexi", nexiRequested)}
     </fieldset>
-  </form>
+  ${input.readOnly ? "</div>" : "</form>"}
   ${!paypalAvailable && outcome !== "unavailable" ? `<p class="payment-method-note">${escapeHtml(copy.paypalUnavailable)}</p>` : ""}
   ${followUpMethods ? `<p class="payment-method-note"><strong>${escapeHtml(followUpMethods)}</strong> · ${escapeHtml(copy.followUp)}</p>` : ""}`;
 }
@@ -125,7 +129,7 @@ export function renderPaymentPage(input: OfferPaymentControls & GuestPaymentDeta
   return `<!doctype html>
 <html lang="${copy.language}">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>${escapeHtml(message.title)} — ${escapeHtml(hotel.name)}</title>
-<script defer src="/proposal/guest-payment.js"></script>
+${input.readOnly ? "" : '<script defer src="/proposal/guest-payment.js"></script>'}
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f1f1f1;color:#17233b;font:16px/1.5 system-ui,sans-serif}
 main{width:min(100% - 32px,560px);margin:clamp(24px,8vh,80px) auto}

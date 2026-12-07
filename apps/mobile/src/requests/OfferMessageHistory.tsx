@@ -2,25 +2,15 @@ import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { ChevronDown, ChevronUp, Mail } from "lucide-react-native";
 import Svg, { Path } from "react-native-svg";
-import type { HotelEmailTemplateKind, MessageTemplateReference, OfferMessageHistoryEntry } from "@hotel/contracts";
+import type { MessageTemplateReference, OfferMessageHistoryEntry } from "@hotel/contracts";
 import { theme } from "@hotel/design";
 import { DetailLink } from "../components/DetailLink";
 import { t } from "../i18n";
+import { messageTemplateTitle } from "../i18n/message-template-titles";
 import { Pressable } from "../monitoring/Pressable";
 import { messageTemplateId } from "../navigation/detail-href";
 import { offerMessageHistoryEvents } from "./offer-message-history-events";
 import { formatTimestamp } from "./presentation";
-
-const templateNames: Record<HotelEmailTemplateKind, string> = {
-  stay_proposal: "Stay proposal",
-  offer_review_reminder: "Reminder to review your offer",
-  payment_link: "Payment link",
-  payment_reminder: "Payment reminder",
-  bank_transfer_confirmation: "Bank transfer confirmation",
-  hotel_payment_request: "Payment request",
-  inquiry_confirmation: "Inquiry confirmation",
-  new_request_notification: "New request",
-};
 
 export function OfferMessageHistory({ history, onOpenTemplate }: {
   history: OfferMessageHistoryEntry[];
@@ -37,13 +27,15 @@ export function OfferMessageHistory({ history, onOpenTemplate }: {
     </Pressable>
     {expanded ? <View style={styles.messages}>
       {events.length ? events.map(({ latest, email, whatsapp }) => {
-        const name = email?.subject ?? t(templateNames[latest.template.kind]);
+        const name = messageTemplateTitle(latest.template.kind);
+        const subject = email?.subject;
         const templates = [email?.template, whatsapp?.template].filter((template) => template !== undefined);
         return <View key={latest.id} style={styles.message}>
           <View style={styles.title}>
             {templates.map(({ channel }) => <ChannelIcon key={channel} channel={channel} size={16} />)}
             <Text style={styles.name}>{name}</Text>
           </View>
+          {subject && subject !== name ? <Text style={styles.meta}>{subject}</Text> : null}
           <Text style={styles.meta}>{formatTimestamp(latest.sentAt)}</Text>
           <View style={styles.links}>
             {templates.map((template) => {

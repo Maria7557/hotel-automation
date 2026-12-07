@@ -3,7 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createApp } from "../src/app.js";
 import { sealPrivateValue, unsealPrivateValue } from "../src/lib/public-token.js";
+import { GoogleProvider } from "../src/providers/google.js";
 import type { ProviderFetch } from "../src/providers/http.js";
+import { MicrosoftProvider } from "../src/providers/microsoft.js";
+import { SmtpProvider } from "../src/providers/smtp.js";
+import { selectMailConnection } from "../src/repositories/mail-selection.js";
+import { MailSender } from "../src/services/mail-sender.js";
 import { createMemoryRepositories, type MemoryRepositories } from "./helpers/memory-repositories.js";
 
 const env = {
@@ -48,12 +53,15 @@ describe("mail connection lifecycle races", () => {
   let app: FastifyInstance;
   let repositories: MemoryRepositories;
   let fetcher: ReturnType<typeof vi.fn<ProviderFetch>>;
+  let sender: MailSender;
 
   beforeEach(async () => {
     repositories = createMemoryRepositories();
     // All provider traffic stays in this fake. Unexpected requests fail closed.
     fetcher = vi.fn<ProviderFetch>(async (input) => { throw new Error(`Unexpected provider request: ${String(input)}`); });
     app = await createApp({ env, repositories, providerFetch: fetcher, logger: false });
+    sender = new MailSender(repositories.channels, env.AUTH_SECRET, env,
+      new GoogleProvider(fetcher), new MicrosoftProvider(fetcher), new SmtpProvider());
   });
   afterEach(async () => { await app.close(); vi.restoreAllMocks(); });
 
@@ -71,10 +79,10 @@ describe("mail connection lifecycle races", () => {
     const stored = repositories.channels.connections.get(`${hotelId}:${kind}`);
     return JSON.parse(unsealPrivateValue(stored!.encryptedCredentials!, env.AUTH_SECRET));
   }
-  function sendTest(token: string) {
-    return app.inject({ method: "POST", url: "/v1/hotel/message-settings/test-send", headers: auth(token),
-      payload: { channel: "email", recipient: "recipient@example.com" },
-    }).then((response) => response);
+  async function sendMail(hotelId: string) {
+    const { connection } = selectMailConnection(await repositories.channels.listConnectionsForHotel(hotelId));
+    if (!connection) throw new Error("Expected a connected mail account");
+    return sender.send(connection, { to: "recipient@example.com", subject: "Stay proposal", html: "<p>Your proposal is ready.</p>" });
   }
   async function startOAuth(token: string, kind: MailKind) {
     const start = await app.inject({ method: "POST", url: `/v1/connections/mail/${kind}/oauth/start`,
@@ -165,20 +173,20 @@ describe("mail connection lifecycle races", () => {
         return json({ id: "synthetic-message" });
       });
       const bothSelected = deferred();
-      const list = repositories.channels.listConnectionsForUser.bind(repositories.channels);
+      const list = repositories.channels.listConnectionsForHotel.bind(repositories.channels);
       let selections = 0;
-      vi.spyOn(repositories.channels, "listConnectionsForUser").mockImplementation(async (userId) => {
-        const snapshot = await list(userId);
+      vi.spyOn(repositories.channels, "listConnectionsForHotel").mockImplementation(async (hotelId) => {
+        const snapshot = await list(hotelId);
         if (++selections === 2) bothSelected.resolve();
         return snapshot;
       });
-      const first = sendTest(owner.token);
+      const first = sendMail(owner.hotelId);
       await entered.promise;
-      const second = sendTest(owner.token);
+      const second = sendMail(owner.hotelId);
       await bothSelected.promise;
       release.resolve(tokenResponse());
       const results = await Promise.all([first, second]);
-      for (const result of results) expect(result.json().data).toMatchObject({ provider: kind === "google" ? "gmail" : kind, accepted: true });
+      for (const result of results) expect(result.connectionUpdateFailed).toBe(false);
       expect(refreshes).toBe(1);
       expect(sentTokens).toEqual(["Bearer rotated-access", "Bearer rotated-access"]);
     });
@@ -187,15 +195,13 @@ describe("mail connection lifecycle races", () => {
       const owner = await onboard(app, "release-lock@example.com");
       await connect(owner.hotelId, kind);
       fetcher.mockResolvedValueOnce(json({ error: "synthetic failure" }, 403));
-      const failed = await sendTest(owner.token);
-      expect(failed.json().data).toMatchObject({ accepted: false, delivery: { state: "failed" } });
+      await expect(sendMail(owner.hotelId)).rejects.toMatchObject({ retryable: false });
       await connect(owner.hotelId, kind, false, "reconnected-access");
       fetcher.mockImplementation(async (_input, init) => {
         expect(new Headers(init?.headers).get("Authorization")).toBe("Bearer reconnected-access");
         return json({ id: "recovered-message" });
       });
-      const recovered = await sendTest(owner.token);
-      expect(recovered.json().data).toMatchObject({ accepted: true, delivery: { state: "provider_accepted" } });
+      await expect(sendMail(owner.hotelId)).resolves.toMatchObject({ connectionUpdateFailed: false });
       expect(fetcher).toHaveBeenCalledTimes(2);
     });
 
@@ -207,8 +213,7 @@ describe("mail connection lifecycle races", () => {
         expect(credentials(owner.hotelId, kind).refreshToken).toBe("rotated-refresh");
         return json({ error: "synthetic failure" }, 403);
       });
-      const result = await sendTest(owner.token);
-      expect(result.json().data).toMatchObject({ provider: kind === "google" ? "gmail" : kind, accepted: false, delivery: { state: "failed" } });
+      await expect(sendMail(owner.hotelId)).rejects.toMatchObject({ retryable: false });
       expect(credentials(owner.hotelId, kind)).toMatchObject({ accessToken: "rotated-access", refreshToken: "rotated-refresh" });
       expect(fetcher).toHaveBeenCalledTimes(2);
     });
@@ -219,22 +224,21 @@ describe("mail connection lifecycle races", () => {
     await connect(owner.hotelId, "google", false, "original-identity");
     const captured = deferred();
     const release = deferred();
-    const list = repositories.channels.listConnectionsForUser.bind(repositories.channels);
-    vi.spyOn(repositories.channels, "listConnectionsForUser").mockImplementationOnce(async (userId) => {
-      const snapshot = await list(userId);
+    const list = repositories.channels.listConnectionsForHotel.bind(repositories.channels);
+    vi.spyOn(repositories.channels, "listConnectionsForHotel").mockImplementationOnce(async (hotelId) => {
+      const snapshot = await list(hotelId);
       captured.resolve();
       await release.promise;
       return snapshot;
     });
     fetcher.mockImplementation(async () => json({ id: "unexpected-message" }));
-    const pending = sendTest(owner.token);
+    const pending = sendMail(owner.hotelId);
     await captured.promise;
     try {
       await startOAuth(owner.token, "google");
       await connect(owner.hotelId, "google", false, "replacement-identity");
     } finally { release.resolve(); }
-    const result = await pending;
-    expect(result.json().data.accepted).toBe(false);
+    await expect(pending).rejects.toMatchObject({ code: "EMAIL_CONNECTION_NOT_READY" });
     expect(fetcher).not.toHaveBeenCalled();
     expect(credentials(owner.hotelId, "google").accessToken).toBe("replacement-identity");
     expect(repositories.channels.connections.get(`${owner.hotelId}:google`)?.state).toBe("connected");
@@ -254,12 +258,11 @@ describe("mail connection lifecycle races", () => {
       }
       return json({ id: "independent-message" });
     });
-    const first = sendTest(owner.token);
+    const first = sendMail(owner.hotelId);
     await entered.promise;
     try {
-      const result = await sendTest(other.token);
-      expect(result.json().data).toMatchObject({ provider: "gmail", accepted: true });
+      await expect(sendMail(other.hotelId)).resolves.toMatchObject({ providerMessageId: "independent-message" });
     } finally { release.resolve(json({ id: "blocked-message" })); }
-    expect((await first).json().data.accepted).toBe(true);
+    await expect(first).resolves.toMatchObject({ providerMessageId: "blocked-message" });
   });
 });

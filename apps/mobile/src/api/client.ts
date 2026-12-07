@@ -7,10 +7,10 @@ import { monitor } from "../monitoring";
 import { identifyMonitoringUser, identifyMonitoringHotel, clearMonitoringUser, monitoringIdentity as captureMonitoringIdentity } from "../monitoring/identity";
 import { locale as uiLocale, getLanguage, t } from "../i18n";
 import { hasAcceptedOffer, requestLabel } from "../requests/status";
-import { AUTOMATIC_SENDING_TIMEOUT_MS, AUTOMATIC_SENDING_TIMEOUT_REASON, DEFAULT_PROPOSAL_DEADLINE_HOURS, guestEmailLanguageFor, proposalExpiresAt, type HotelEmailTemplate, type HotelEmailTemplateKind, type HotelWhatsAppTemplate, type ReactivateReservationOfferInput, type TemplateLanguage } from "@hotel/contracts";
+import { AUTOMATIC_SENDING_TIMEOUT_MS, AUTOMATIC_SENDING_TIMEOUT_REASON, DEFAULT_PROPOSAL_DEADLINE_HOURS, guestEmailLanguageFor, proposalExpiresAt, type HotelEmailTemplate, type HotelWhatsAppTemplate, type ReactivateReservationOfferInput, type TemplateLanguage } from "@hotel/contracts";
 import { DASHBOARD_PAGE_SIZE, MAX_RESERVATION_OFFERS, dashboardQuerySchema, dashboardIncludesRequest, type DashboardQuery, type ExpirationSettings, type OfferEditorData, type OfferQuote, type OfferSettings, type OfferSettingsUpdate, type PaymentAvailabilityData, type PaymentAvailabilitySettings, type ReservationOffer, type ReservationProposal, type SendReservationOffersInput } from "@hotel/contracts";
 import { demoOfferEditor, findDemoRoom, getDemoExpirationSettings, getDemoOfferSettings, getDemoPaymentAvailability, newDemoProposalExpiry, prefillDemoOffers, quoteDemoOffer, saveDemoExpirationSettings, saveDemoOfferSettings, saveDemoPaymentAvailability } from "./demo-offers";
-import { demoOfferSnapshot } from "@hotel/templates";
+import { PUBLIC_OFFER_PREVIEW_PATH, demoOfferSnapshot, type PublicOfferPreviewSelection } from "@hotel/templates";
 import { demoMessageSettings, renderDemoMessagePreview } from "./demo-message-preview";
 import type { ClientFilters, ClientFilterOptions, ClientPage, ClientHistory, ClientInput, ClientProfile, OfferShareMessage, RequestClientStatus } from "./types";
 import { Platform } from "react-native";
@@ -549,21 +549,18 @@ return {
     return response.data.preview;
   },
 
+  async getPublicOfferPreviewUrl({ page, paymentState, bookingFinalised, language }: PublicOfferPreviewSelection, demo: boolean) {
+    const base = demo ? `${apiUrl ?? "https://ospio.online"}${PUBLIC_OFFER_PREVIEW_PATH}/demo`
+      : (await apiRequest<{ data: { url: string } }>("/v1/hotel/public-offer-preview-link", {}, await requireToken())).data.url;
+    const bookingStatus = bookingFinalised ? "confirmed" : "pending";
+    return `${base}/${page}/${paymentState}/${bookingStatus}?lang=${language}`;
+  },
+
   async listMessageTemplates(language: TemplateLanguage) {
     const token = await requireToken();
     const response = await apiRequest<{ data: { templates: HotelEmailTemplate[]; whatsappTemplates: HotelWhatsAppTemplate[] } }>(
       `/v1/hotel/email-templates?language=${encodeURIComponent(language)}`,
       {},
-      token,
-    );
-    return response.data;
-  },
-
-  async sendTestEmail(kind: HotelEmailTemplateKind, language: TemplateLanguage, recipient: string): Promise<{ accepted: true }> {
-    const token = await requireToken();
-    const response = await apiRequest<{ data: { accepted: true } }>(
-      "/v1/hotel/email-templates/test-send",
-      { method: "POST", body: JSON.stringify({ kind, language, recipient }), timeoutMs: SLOW_REQUEST_TIMEOUT_MS },
       token,
     );
     return response.data;
@@ -1262,10 +1259,6 @@ export function authErrorMessage(error: unknown): string {
     INVALID_RATE_OCCUPANCY: "Included guests cannot exceed this room's capacity.",
     ROOM_CAPACITY_EXCEEDED: "The number of guests exceeds the room capacity.",
     CONFIG_REQUIRED: "This connection is temporarily unavailable. Please try again later.",
-    EMAIL_CONNECTION_NOT_READY: "Connect an email account before sending a test.",
-    MAIL_CONNECTION_AMBIGUOUS: "Choose one connected email account before sending a test.",
-    TEST_EMAIL_UNCONFIRMED: "The email provider did not confirm the test. Check the recipient’s inbox before trying again.",
-    TEST_EMAIL_FAILED: "The test email could not be sent. Check the email connection and try again.",
     SOCIAL_AUTH_NOT_CONFIGURED: error.message,
     SOCIAL_AUTH_UNAVAILABLE: error.message,
     SOCIAL_AUTH_FAILED: error.message,

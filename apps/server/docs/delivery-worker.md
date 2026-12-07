@@ -17,9 +17,9 @@ The loop runs in the API process only when `DELIVERY_WORKER_ENABLED=true`. Shutd
 
 ## Mail account selection
 
-Email tests, queued offers and confirmations share the Google/Microsoft/SMTP dispatcher. Successful OAuth or SMTP setup activates that provider and disconnects the other mail providers for the same hotel in one transaction. Starting a new authorization does not disconnect a different working provider before authorization succeeds.
+Queued offers and confirmations use the Google/Microsoft/SMTP dispatcher. Successful OAuth or SMTP setup activates that provider and disconnects the other mail providers for the same hotel in one transaction. Starting a new authorization does not disconnect a different working provider before authorization succeeds.
 
-If older data has more than one connected mail provider, queued emails wait without consuming attempts and connection status/test-send reports `MAIL_CONNECTION_AMBIGUOUS`. Reconnect the intended provider to resolve this. There is no automatic fallback to a disconnected or different account when sending fails.
+If older data has more than one connected mail provider, queued emails wait without consuming attempts and the connection status reports `MAIL_CONNECTION_AMBIGUOUS`. Reconnect the intended provider to resolve this. There is no automatic fallback to a disconnected or different account when sending fails.
 
 Provider sends acquire a hotel-scoped PostgreSQL advisory lock, reread the selected account, and check its generation before using credentials. Successful account setup assigns a new generation. OAuth attempts retain an attempt ID after state consumption; callbacks recheck it before any connection-test email and activation. Switching, disconnecting, and beginning another OAuth attempt participate in the same lock. A request already being sent finishes before a normal switch; a waiting old snapshot never silently uses the replacement account.
 

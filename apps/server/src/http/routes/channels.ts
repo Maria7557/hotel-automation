@@ -4,13 +4,7 @@ import { errors } from "../../lib/errors.js";
 import type { AuthService } from "../../services/auth.js";
 import type { ChannelService } from "../../services/channels.js";
 import { requireAuthentication } from "../authenticate.js";
-import {
-  googleCallbackQuerySchema,
-  hotelEmailTemplatesQuerySchema,
-  previewInputSchema,
-  testHotelEmailTemplateSchema,
-  testSendInputSchema,
-} from "../channel-schemas.js";
+import { googleCallbackQuerySchema, hotelEmailTemplatesQuerySchema } from "../channel-schemas.js";
 import { oauthFailureStatus, sendOAuthResultPage } from "../oauth-result-page.js";
 
 export async function registerChannelRoutes(
@@ -33,24 +27,6 @@ export async function registerChannelRoutes(
       userId(request), hotelEmailTemplatesQuerySchema.parse(request.query).language, request.currentUser?.uiLanguage,
     ),
   }));
-
-  app.post("/v1/hotel/email-templates/test-send", { preHandler: authenticate }, async (request, reply) =>
-    reply.code(202).send({
-      data: await channelService.testEmailTemplate(
-        userId(request), testHotelEmailTemplateSchema.parse(request.body), request.currentUser?.uiLanguage,
-      ),
-    }),
-  );
-
-  app.post("/v1/hotel/message-settings/preview", { preHandler: authenticate }, async (request) => ({
-    data: { preview: await channelService.preview(userId(request), previewInputSchema.parse(request.body)) },
-  }));
-
-  app.post("/v1/hotel/message-settings/test-send", { preHandler: authenticate }, async (request, reply) =>
-    reply.code(202).send({
-      data: await channelService.testSend(userId(request), testSendInputSchema.parse(request.body)),
-    }),
-  );
 
   app.get("/v1/connections", { preHandler: authenticate }, async (request) => ({
     data: { connections: await channelService.connectionStatuses(userId(request)) },

@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from "react-native";
 import { ArrowLeft } from "lucide-react-native";
-import { expirationSettingsSchema, type ExpirationSettings } from "@hotel/contracts";
+import { expirationSettingsSchema, proposalDeadlineHoursSchema, type ExpirationSettings } from "@hotel/contracts";
 import { theme } from "@hotel/design";
 import { apiClient, scopedApiClient } from "../api/client";
 import { actionStyles } from "../components/actionStyles";
 import { Button, Field, InlineState, uiStyles } from "../components/ui";
-import { t, translateLabel } from "../i18n";
+import { locale, t, translateLabel } from "../i18n";
 import { Pressable } from "../monitoring/Pressable";
 import { monitoredAction } from "../monitoring/actions";
 
@@ -14,8 +14,8 @@ type SettingsDraft = Record<keyof ExpirationSettings, string>;
 const fields = [
   { key: "offerLinkHours", label: "Offer link expiration (hours)" },
   { key: "paymentLinkHours", label: "Payment link expiration (hours)" },
-  { key: "offerReminderHours", label: "Offer review reminder (hours, optional)", helper: "Hours after sending the offer if the guest has not accepted. Leave blank to turn off." },
-  { key: "paymentReminderHours", label: "Payment reminder (hours, optional)", helper: "Hours after sending the payment link if the guest has not chosen a payment method or paid. Leave blank to turn off." },
+  { key: "offerReminderHours", label: "Offer review reminder (hours)", helper: "Hours after sending the offer if the guest has not accepted. Leave blank to turn off." },
+  { key: "paymentReminderHours", label: "Payment reminder (hours)", helper: "Hours after sending the payment link if the guest has not chosen a payment method or paid. Leave blank to turn off." },
 ] as const;
 
 function toDraft(settings: ExpirationSettings): SettingsDraft {
@@ -84,6 +84,7 @@ export function ExpirationSettingsScreen({ demo, onBack }: { demo: boolean; onBa
     }
   });
 
+  const dayFormat = new Intl.NumberFormat(locale(), { style: "unit", unit: "day", unitDisplay: "long", maximumFractionDigits: 2 });
   return <ScrollView style={uiStyles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
     <View style={styles.heading}>
       <Pressable signalAction="ui.ExpirationSettingsScreen.onBack.press" signalPlacement="ExpirationSettingsScreen.onBack" accessibilityRole="button"
@@ -94,14 +95,24 @@ export function ExpirationSettingsScreen({ demo, onBack }: { demo: boolean; onBa
     </View>
     <Text style={styles.hint}>{t("These settings apply across the hotel. Existing links keep their current expiration dates.")}</Text>
     {loading ? <ActivityIndicator color={theme.colors.action} /> : draft ? <View style={styles.card}>
-      {fields.map((field) => <Field key={field.key} label={t(field.label)} value={draft[field.key]}
-        {...("helper" in field ? { helper: t(field.helper) } : {})}
-        {...(errors[field.key] ? { error: errors[field.key] } : {})}
-        editable={!saving} keyboardType="number-pad" maxLength={10} onChangeText={(value) => {
-          setDraft({ ...draft, [field.key]: value });
-          setErrors({});
-          setSaved(false);
-        }} />)}
+      {fields.map((field) => {
+        const value = draft[field.key];
+        const duration = proposalDeadlineHoursSchema.safeParse(hours(value));
+        const helper = [];
+        if (duration.success) {
+          const days = duration.data / 24;
+          const formattedDays = dayFormat.format(days);
+          helper.push(days === Math.round(days * 100) / 100 ? formattedDays : t("Approximately {{v0}}", { v0: formattedDays }));
+        }
+        if ("helper" in field) helper.push(t(field.helper));
+        return <Field key={field.key} label={t(field.label)} value={value}
+          helper={helper.join("\n")} error={errors[field.key]}
+          editable={!saving} keyboardType="number-pad" maxLength={10} onChangeText={(nextValue) => {
+            setDraft({ ...draft, [field.key]: nextValue });
+            setErrors({});
+            setSaved(false);
+          }} />;
+      })}
     </View> : <Button signalAction="ui.ExpirationSettingsScreen.reload.press" signalPlacement="ExpirationSettingsScreen.reload"
       variant="secondary" onPress={() => setReload((value) => value + 1)}>{t("Try again")}</Button>}
     {error ? <InlineState tone="danger">{translateLabel(error)}</InlineState> : null}

@@ -18,6 +18,7 @@ import {
   CreditCard,
   FileText,
   Globe2,
+  Headphones,
   LogOut,
   Mail,
   MessageCircle,
@@ -26,7 +27,7 @@ import {
 import { theme } from "@hotel/design";
 import { apiClient } from "@/api/client";
 import type { ConnectionStatus, HotelProfile } from "@/api/types";
-import { InlineState, SectionTitle, uiStyles } from "@/components/ui";
+import { Button, InlineState, SectionTitle, uiStyles } from "@/components/ui";
 
 export function SettingsScreen({
   profile,
@@ -43,6 +44,7 @@ export function SettingsScreen({
   onOpenOfferSettings,
   onOpenExpirationSettings,
   onOpenPaymentAvailability,
+  onOpenSupport,
 }: {
   profile: HotelProfile;
   demo: boolean;
@@ -58,6 +60,7 @@ export function SettingsScreen({
   onOpenOfferSettings: () => void;
   onOpenExpirationSettings: () => void;
   onOpenPaymentAvailability: () => void;
+  onOpenSupport: () => void;
 }) {
   const notReady = (title: string) => Alert.alert(title, t("This section will be connected to the API in the next iteration."));
   const [connections, setConnections] = useState<ConnectionStatus[]>([]);
@@ -115,7 +118,7 @@ export function SettingsScreen({
 
       <View style={styles.section}>
         <View style={styles.sectionHeading}>
-          <SectionTitle>{t("Automation setup")}</SectionTitle>
+          <SectionTitle>{t("Hotel settings")}</SectionTitle>
           {setupLoading ? <ActivityIndicator color={theme.colors.action} /> : <Text style={styles.progressCount}>{completedSteps}/{setupSteps.length}</Text>}
         </View>
         <View style={styles.progressTrack}><View style={[styles.progressFill, { width: setupLoading ? "0%" : setupProgress }]} /></View>
@@ -127,11 +130,10 @@ export function SettingsScreen({
       <View style={styles.section}>
         <SectionTitle>{t("Automation settings")}</SectionTitle>
         <View style={styles.menuCard}>
-          <SettingRow icon={FileText} title={t("Message templates")} subtitle={t("Email and WhatsApp previews")} onPress={onOpenMessages} />
+          <SettingRow icon={FileText} title={t("Message templates")} subtitle={t("Email, WhatsApp and public offer previews")} onPress={onOpenMessages} />
           <SettingRow icon={BedDouble} title={t("Extras & offer defaults")} subtitle={t("Services, prices and terms")} onPress={onOpenOfferSettings} />
           <SettingRow icon={CreditCard} title={t("Payment & availability")} subtitle={t("Rules for attaching payment to offers")} onPress={onOpenPaymentAvailability} />
-          <SettingRow icon={Clock} title={t("Expirations")} subtitle={t("Offer and payment links and reminders")} onPress={onOpenExpirationSettings} />
-          <SettingRow icon={Bell} title={t("Notifications")} subtitle={t("Phone and email alerts")} onPress={onOpenNotifications} last />
+          <SettingRow icon={Clock} title={t("Expirations")} subtitle={t("Offer and payment links and reminders")} onPress={onOpenExpirationSettings} last />
         </View>
       </View>
 
@@ -139,6 +141,7 @@ export function SettingsScreen({
         <SectionTitle>{t("Platform settings")}</SectionTitle>
         <View style={styles.menuCard}>
           <View style={{ padding: 20, gap: 12 }}><Text style={uiStyles.h2}>{t("App language")}</Text><LanguageSelector authenticated={!demo} /></View>
+          <SettingRow icon={Bell} title={t("Notifications")} subtitle={t("Phone and email alerts")} onPress={onOpenNotifications} />
           <SettingRow icon={Users} title={t("Team members")} subtitle={t("Invitations will be added later")} onPress={() => notReady(t("Team members"))} last />
         </View>
       </View>
@@ -155,6 +158,12 @@ export function SettingsScreen({
       </Pressable>
       {logoutError ? <Text style={styles.logoutError} accessibilityRole="alert">{translateLabel(logoutError)}</Text> : null}
 
+      <View style={styles.section}>
+        <Button signalAction="ui.SettingsScreen.onOpenSupport.press" signalPlacement="SettingsScreen.onOpenSupport"
+          variant="secondary" icon={Headphones} onPress={onOpenSupport}>
+          {t("Support")}
+        </Button>
+      </View>
       <Text style={styles.version}>{t("Hotel Staff · V0.1")}</Text>
     </ScrollView>
   );
