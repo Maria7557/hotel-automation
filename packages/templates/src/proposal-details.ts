@@ -16,10 +16,10 @@ function titleCase(value: string): string {
     .replace(/\b\w/g, (character) => character.toUpperCase());
 }
 
-export function stayLength(snapshot: OfferSnapshot): number {
-  const checkIn = new Date(`${snapshot.guestSnapshot.checkIn}T00:00:00.000Z`).getTime();
-  const checkOut = new Date(`${snapshot.guestSnapshot.checkOut}T00:00:00.000Z`).getTime();
-  const nights = (checkOut - checkIn) / 86_400_000;
+export function stayLength({ checkIn, checkOut }: Pick<OfferSnapshot["guestSnapshot"], "checkIn" | "checkOut">): number {
+  const arrival = new Date(`${checkIn}T00:00:00.000Z`).getTime();
+  const departure = new Date(`${checkOut}T00:00:00.000Z`).getTime();
+  const nights = (departure - arrival) / 86_400_000;
   if (!Number.isSafeInteger(nights) || nights < 1) throw new Error("Stay must contain at least one night");
   return nights;
 }
@@ -60,7 +60,7 @@ export function proposalStayFacts(snapshot: OfferSnapshot, locale?: string) {
   return {
     stay: { label: copy.stay, value: escapeHtml(formatStay(snapshot, locale)) },
     guests: { label: copy.guests, value: escapeHtml(guests) },
-    nights: { label: copy.lengthOfStay, value: escapeHtml(copy.nights(stayLength(snapshot))) },
+    nights: { label: copy.lengthOfStay, value: escapeHtml(copy.nights(stayLength(snapshot.guestSnapshot))) },
   };
 }
 

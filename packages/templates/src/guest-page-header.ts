@@ -19,6 +19,7 @@ export const guestPageHeaderStyles = `
 .guest-page-brand{display:flex;align-items:center;gap:10px;min-width:0;min-height:44px;color:inherit;text-decoration:none;font-size:17px;font-weight:650;line-height:1.25;overflow-wrap:anywhere}
 a.guest-page-brand:hover .guest-page-name{text-decoration:underline;text-underline-offset:3px}
 .guest-page-logo{display:block;flex:none;width:auto;height:56px;max-width:min(112px,30vw);object-fit:contain;object-position:left center}
+.guest-page-monogram{display:grid;place-items:center;flex:none;width:56px;height:56px;border-radius:12px;background:#edf3fc;color:#24518b;font-size:20px}
 .guest-page-language{position:relative;flex:none;color:#4a4a4a}
 .guest-page-language summary{display:grid;place-items:center;width:44px;height:44px;border:0;background:transparent;list-style:none;cursor:pointer}
 .guest-page-language summary::-webkit-details-marker{display:none}
@@ -43,7 +44,9 @@ export function renderGuestPageHeader({ hotel, language, guestLanguage, language
 }): string {
   const logo = safeImageUrl(hotel.logoUrl, mediaBaseUrl);
   const website = safeWebsiteUrl(hotel.website);
-  const brand = `${logo ? `<img class="guest-page-logo" src="${escapeHtml(logo)}" alt="" width="56" height="56">` : ""}<span class="guest-page-name">${escapeHtml(hotel.name)}</span>`;
+  const mark = logo ? `<img class="guest-page-logo" src="${escapeHtml(logo)}" alt="" width="56" height="56">`
+    : `<span class="guest-page-monogram" aria-hidden="true">${escapeHtml(hotel.name.trim().split(/\s+/, 2).map((word) => [...word][0] ?? "").join("").toLocaleUpperCase(language))}</span>`;
+  const brand = `${mark}<span class="guest-page-name">${escapeHtml(hotel.name)}</span>`;
   const languages = new Set(["en", "it", guestLanguage, language] as const);
   const choices = [...languages].filter((choice) => choice !== undefined).map((choice) => {
     const name = new Intl.DisplayNames([choice], { type: "language" }).of(choice) ?? choice;
