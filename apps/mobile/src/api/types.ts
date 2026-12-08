@@ -1,8 +1,7 @@
-export type RequestStatus = "payment" | "completed" | "booked" | "attention" | "waiting" | "new";
-export type { DashboardQuery, DashboardPagination } from "@hotel/contracts";
+export type { DashboardQuery, DashboardPagination, RequestStatus } from "@hotel/contracts";
 export type { ClientFilters, ClientFilterOptions } from "@hotel/contracts";
 export type { ManualInquiryInput, ManualInquiryResult, ManualRequestSource } from "@hotel/contracts";
-import type { ReceivedEnquiryDetails, ManualRequestSource, MessageTemplateSettings, OfferReactivationDetails, ProposalLinks, ReservationOffer, ReservationProposal, TemplateLanguage } from "@hotel/contracts";
+import type { ReceivedEnquiryDetails, ManualRequestSource, MessageTemplateSettings, OfferReactivationDetails, ProposalLinks, RequestStatus, ReservationOffer, ReservationProposal, TemplateLanguage } from "@hotel/contracts";
 export type { MessageTemplates } from "@hotel/contracts";
 
 export type DeliverySummary = {
@@ -66,12 +65,7 @@ export type HotelRequest = {
 
 export type DashboardSnapshot = {
   hasRequests: boolean;
-  totalCount: number;
-  newCount: number;
-  waitingCount: number;
-  paymentPendingCount: number;
-  paymentPendingTotalCents: number;
-  attentionCount: number;
+  statusCounts: Record<RequestStatus, number>;
   pagination: import("@hotel/contracts").DashboardPagination;
   nextProcessingDeadlineAt?: string | null;
   requests: HotelRequest[];
@@ -129,6 +123,7 @@ export type Room = {
   id: string;
   name: string;
   description: string | null;
+  roomCount: number;
   maxAdults: number;
   maxChildren: number;
   maxGuests: number;

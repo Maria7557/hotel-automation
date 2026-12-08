@@ -95,7 +95,7 @@ describe("deposit payment links", () => {
     });
     expect(updated.statusCode, updated.body).toBe(200);
     const path = new URL(offerUrl).pathname;
-    const page = await app.inject(`${path}?payment=1&lang=en`);
+    const page = await app.inject(`${path}?lang=en`);
     expect(page.body).toContain('<script defer src="/proposal/guest-payment.js"></script>');
     const script = await app.inject("/proposal/guest-payment.js");
     expect(script.statusCode).toBe(200);
@@ -108,6 +108,8 @@ describe("deposit payment links", () => {
     expect(page.body).not.toContain("Updated policy for future offers.");
 
     const buttons = form?.match(/<button\b[^>]*>[\s\S]*?<\/button>/g);
+    expect(buttons?.[0]).toContain('class="payment-method-primary"');
+    expect(buttons?.map((button) => button.match(/class="payment-logo-(\w+)"/)?.[1])).toEqual(["bank", "paypal", "nexi"]);
     for (const method of ["bank", "nexi", "paypal"]) {
       const button = buttons?.find((html) => html.includes(`formaction="${path}/payment/${method}?lang=en"`));
       expect(button).toContain(`<svg class="payment-logo-${method}"`);
@@ -129,6 +131,10 @@ describe("deposit payment links", () => {
     }
     const pending = (await app.inject(`${path}?lang=en`)).body;
     expect(pending).toContain("We’ve received your request.");
+    expect(pending).toMatch(/<strong class="payment-amount">€72\.00<\/strong>\s*<\/div>\s*<div class="payment-options" id="payment-options">/);
+    expect(pending).toContain(`formaction="${path}/payment/bank?lang=en" disabled`);
+    expect(pending).toContain(`formaction="${path}/payment/nexi?lang=en" disabled`);
+    expect(pending).not.toContain('class="payment-notice paid"');
     expect(pending).toMatch(/<div class="offer-actions payment-actions-pending">\s*<a[^>]+>See other payment options<\/a>\s*<p[^>]+>We are processing your payment request<\/p>/);
     expect(pending).not.toContain('tabindex="-1" data-focus-payment');
   });
@@ -255,7 +261,7 @@ describe("deposit payment links", () => {
     expect(guestPage.body).toContain("img-src 'self' https:");
     expect(guestPage.body).toMatch(/<section class="option-card accepted-stay"[\s\S]*?<\/section>\s*<section class="payment-controls"/);
     expect(guestPage.body).toContain('<a class="payment-action" href="#payment-methods" aria-controls="payment-options">Payer l’acompte</a>');
-    expect(guestPage.body).toMatch(/<fieldset class="payment-methods"[^>]*>\s*<button[^>]+\/paypal[\s\S]*?\/bank[\s\S]*?\/nexi[\s\S]*?<\/fieldset>/);
+    expect(guestPage.body).toMatch(/<fieldset class="payment-methods"[^>]*>\s*<button[^>]+\/bank[\s\S]*?\/paypal[\s\S]*?\/nexi[\s\S]*?<\/fieldset>/);
     expect(guestPage.body).toContain("Offer one");
     expect(guestPage.body).not.toContain("Offer two");
     expect(guestPage.body).toContain('href="?lang=fr" lang="fr" hreflang="fr" aria-current="true"');
@@ -298,11 +304,26 @@ describe("deposit payment links", () => {
       { GOOGLE_CLIENT_ID: "id", GOOGLE_CLIENT_SECRET: "secret", GOOGLE_REDIRECT_URI: "https://offers.example/oauth" },
       new GoogleProvider(transport), new WahaProvider(transport));
     const status = async () => (await app.inject({ method: "GET", url: `/v1/inquiries/${inquiryId}`, headers })).json().data.inquiry;
-    expect((await status()).paymentLinkSentAt).toBeNull();
-    while (await worker.processNext(new Date(now.getTime() + 1_000))) { /* Drain test outbox. */ }
+    expect(await status()).toMatchObject({
+      workflowState: "requires_confirmation", paymentLinkSentAt: null,
+      paymentLinkChannels: { email: "scheduled", whatsapp: "scheduled" },
+    });
+    const firstSendAt = new Date(now.getTime() + 1_000);
+    const emailJob = jobs.find(({ channel }) => channel === "email")!;
+    const whatsappJob = jobs.find(({ channel }) => channel === "whatsapp")!;
+    repositories.automation.deliveries.set(whatsappJob.id, {
+      ...whatsappJob, nextAttemptAt: new Date(firstSendAt.getTime() + 60_000),
+    });
+    while (repositories.automation.deliveries.get(emailJob.id)?.state === "scheduled" && await worker.processNext(firstSendAt)) { /* Process the first channel. */ }
+    expect(await status()).toMatchObject({
+      workflowState: "payment_link_sent", paymentLinkSentAt: firstSendAt.toISOString(),
+      paymentLinkChannels: { email: "provider_accepted", whatsapp: "scheduled" },
+    });
+    while (await worker.processNext(new Date(firstSendAt.getTime() + 60_000))) { /* Drain test outbox. */ }
     const delivered = await status();
     expect(delivered).toMatchObject({
       workflowState: "payment_link_sent", paymentLinkChannels: { email: "provider_accepted", whatsapp: "provider_accepted" },
+      paymentLinkSentAt: firstSendAt.toISOString(),
       bankTransferRequestedAt: expect.any(String), nexiRequestedAt: expect.any(String), depositPaidAt: null,
     });
     const [history, empty] = delivered.proposals.map(({ messageHistory }: { messageHistory: unknown[] }) => messageHistory)
@@ -354,6 +375,7 @@ describe("deposit payment links", () => {
       const expired = await app.inject(`${path}?lang=en`);
       expect(expired.statusCode).toBe(200);
       expect(expired.body).toContain("This payment link has expired.");
+      expect(expired.body).toContain('<strong class="payment-amount">€72.00</strong>');
       expect(expired.body).toContain("team@hotel.example");
       expect(expired.body).not.toContain('method="post"');
       expect((await app.inject({ method: "POST", url: `${path}/payment/nexi` })).headers.location).toBe(`${path}?payment=1#payment-methods`);
@@ -497,6 +519,11 @@ describe("deposit payment links", () => {
     expect(repositories.automation.payments.get(payment.id)?.paidAt).toEqual(paid);
     expect(providerFetch.mock.calls.filter(([url]) => String(url).endsWith("/capture"))).toHaveLength(1);
     expect((await app.inject(path)).body).toContain("Acompte payé");
+    const italian = (await app.inject(`${path}?lang=it`)).body;
+    expect(italian).toMatch(/<h2 id="payment-title">Pagamento riuscito<\/h2><strong class="payment-amount">72,00\s€<\/strong>/);
+    expect(italian).toMatch(/<p class="payment-balance"><strong>Da pagare il giorno del check-in<\/strong><strong class="payment-amount">168,00\s€<\/strong><\/p>/);
+    expect(italian).not.toMatch(/class="payment-(form|rows|action)"/);
+    expect((await app.inject(`${path}?lang=en`)).body).toContain('<h2 id="payment-title">Paid successfully</h2>');
     const staffView = await app.inject({ method: "GET", url: `/v1/inquiries/${inquiryId}`, headers });
     expect(staffView.json().data.inquiry).toMatchObject({ depositPaidAt: paid!.toISOString(), bookingFinalisedAt: null });
   });

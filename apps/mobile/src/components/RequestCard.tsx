@@ -8,7 +8,7 @@ import * as Clipboard from "expo-clipboard";
 import { ArrowRight, ArrowUpRight, Baby, BedDouble, Check, ChevronDown, ChevronUp, CircleAlert, Clock, Copy, CreditCard, Inbox, Info, Languages, Mail, MessageCircle, Minus, UserRound, Users, X, type LucideIcon } from "lucide-react-native";
 import { theme, type StatusColors } from "@hotel/design";
 import { renderHotelEmailFooter, renderPaymentLinkEmailDraft, type HotelEmailProfile } from "@hotel/templates";
-import { guestEmailLanguageFor, type TemplateLanguage } from "@hotel/contracts";
+import { guestEmailLanguageFor, requestStatusLabels, type TemplateLanguage } from "@hotel/contracts";
 import { apiClient } from "@/api/client";
 import type { DeliverySummary, HotelRequest, OfferShareMessage } from "@/api/types";
 import { DetailLink } from "./DetailLink";
@@ -46,9 +46,8 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
   const rooms = demoRoom ? [demoRoom] : linkedRooms;
   const wait = requestWait(request);
   const paymentPending = request.status === "payment";
-  const paymentLinkStates = [request.paymentLinkChannels?.email, request.paymentLinkChannels?.whatsapp].filter(Boolean);
-  const paymentLinkDelivered = request.depositPaidAt || (paymentLinkStates.length > 0
-    && paymentLinkStates.every((state) => state === "provider_accepted" || state === "delivered"));
+  const paymentLinkDelivered = request.depositPaidAt || [request.paymentLinkChannels?.email, request.paymentLinkChannels?.whatsapp]
+    .some((state) => state === "provider_accepted" || state === "delivered");
   const primaryOfferRevoked = request.offers?.some(({ id, proposalVersionId, status }) =>
     (proposalVersionId ?? id.split(":")[0]) === request.currentOfferId && status === "revoked");
   const offerContext: OfferContext | undefined = request.currentOfferId && !primaryOfferRevoked ? {
@@ -78,10 +77,10 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
       {request.depositPaidAt ? <AdditionalDetail icon={Check}><Text selectable={selectable} style={styles.caption}>{t("PayPal deposit paid")}{" · "}{formatTimestamp(request.depositPaidAt)}</Text></AdditionalDetail> : null}
       {request.bankTransferRequestedAt ? <AdditionalDetail icon={CreditCard}><Text selectable={selectable} style={styles.caption}>{t("Bank transfer requested")}{" · "}{formatTimestamp(request.bankTransferRequestedAt)}</Text></AdditionalDetail> : null}
       {request.nexiRequestedAt ? <AdditionalDetail icon={CreditCard}><Text selectable={selectable} style={styles.caption}>{t("Nexi payment requested")}{" · "}{formatTimestamp(request.nexiRequestedAt)}</Text></AdditionalDetail> : null}
-      {request.bookingFinalisedAt ? <AdditionalDetail icon={Check}><Text selectable={selectable} style={styles.caption}>{t("Booking finalised")}{" · "}{formatTimestamp(request.bookingFinalisedAt)}</Text></AdditionalDetail> : null}
+      {request.bookingFinalisedAt ? <AdditionalDetail icon={Check}><Text selectable={selectable} style={styles.caption}>{t(requestStatusLabels.booked)}{" · "}{formatTimestamp(request.bookingFinalisedAt)}</Text></AdditionalDetail> : null}
       {request.attentionReason ? <AdditionalDetail icon={CircleAlert}><Text selectable={selectable} style={styles.error}>{t("Issue:")}{" "}{request.attentionReason.replace(/_/g, " ").toLowerCase()}</Text></AdditionalDetail> : null}
       {([request.email, request.whatsapp]).map((delivery, index) => delivery.lastErrorCode ? <AdditionalDetail key={index} icon={CircleAlert}><Text selectable={selectable} style={styles.error}>{index ? "WhatsApp" : t("Email")}: {delivery.lastErrorCode.replace(/_/g, " ").toLowerCase()}</Text></AdditionalDetail> : null)}
-      {request.nextAction ? <AdditionalDetail icon={ArrowRight} tooltip={request.nextAction === "Review availability" ? t("Check room availability for these dates before sending a payment link.") : undefined}><Text selectable={selectable} style={styles.nextAction}>{t("Next:")}{" "}{translateLabel(request.nextAction)}</Text></AdditionalDetail> : null}
+      {request.nextAction ? <AdditionalDetail icon={ArrowRight}><Text selectable={selectable} style={styles.nextAction}>{t("Next:")}{" "}{translateLabel(request.nextAction)}</Text></AdditionalDetail> : null}
     </View>
   </View> : null;
   return <View style={isPage ? styles.page : [styles.card, { borderLeftColor: appearance.color }]}>

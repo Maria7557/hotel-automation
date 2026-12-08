@@ -7,7 +7,7 @@ import { createDatabase } from "../src/db/client.js";
 import { createPostgresRepositories } from "../src/repositories/postgres.js";
 import { hashPublicToken } from "../src/lib/public-token.js";
 import { PostgresClientRepository } from "../src/repositories/clients.js";
-import { AUTOMATIC_SENDING_TIMEOUT_REASON } from "@hotel/contracts";
+import { AUTOMATIC_SENDING_TIMEOUT_REASON, type DashboardCounts } from "@hotel/contracts";
 
 const databaseUrl = process.env.DASHBOARD_TEST_DATABASE_URL;
 const env = { AUTH_SECRET: "dashboard-test-secret-that-is-at-least-32-characters", SESSION_TTL_DAYS: 30, corsOrigins: [] };
@@ -15,7 +15,7 @@ const auth = (token: string) => ({ authorization: `Bearer ${token}` });
 type Owner = { token: string; id: string; userId: string; dayStart: Date };
 type Page = {
   hasRequests: boolean;
-  counts: { total: number; new: number; offerSent: number; requiresConfirmation: number; requiresConfirmationTotalCents: number; needsAttention: number };
+  counts: DashboardCounts;
   pagination: { page: number; limit: number; total: number };
   inquiries: Array<{ id: string; reservationNumber: string; guestName: string; workflowState: string; offerSentAt: string | null; acceptedAt: string | null }>;
 };
@@ -188,6 +188,9 @@ describe.skipIf(!databaseUrl)("dashboard PostgreSQL pagination", () => {
     expect(sent.statusCode, sent.body).toBe(200);
     const paymentLinkSentAt = sent.json().data.paymentLinkSentAt;
     expect((await page(hotel, { status: "completed" })).inquiries).toMatchObject([{ id: withLink!.id, workflowState: "payment_link_sent", bookingFinalisedAt: null }]);
+    for (const search of ["Waiting for payment", "In attesa di pagamento"]) {
+      expect((await page(hotel, { search })).inquiries.map(({ id }) => id)).toEqual([withLink!.id]);
+    }
     expect((await page(hotel, { status: "booked" })).inquiries).toEqual([]);
     expect((await finalise(other, withLink!.id)).statusCode).toBe(404);
     expect((await finalise(hotel, unaccepted!.id)).statusCode).toBe(404);
@@ -203,16 +206,55 @@ describe.skipIf(!databaseUrl)("dashboard PostgreSQL pagination", () => {
     expect(attempts[1]!.json().data.inquiry).toMatchObject(expected);
     const detail = await app.inject({ method: "GET", url: `/v1/inquiries/${withLink!.id}`, headers: auth(hotel.token) });
     expect(detail.json().data.inquiry).toMatchObject(expected);
-    expect((await page(hotel, { status: "booked", search: "Booking finalised" })).inquiries).toMatchObject([expected]);
+    for (const search of ["Full confirmed", "Prenotazione confermata"]) {
+      expect((await page(hotel, { search })).inquiries).toMatchObject([expected]);
+    }
     expect((await page(hotel, { status: "completed" })).inquiries).toEqual([]);
 
     const direct = await finalise(hotel, withoutLink!.id);
     expect(direct.statusCode, direct.body).toBe(200);
     expect(direct.json().data.inquiry).toMatchObject({ workflowState: "booking_finalised", paymentLinkSentAt: null });
+    expect(await page(hotel, { scope: "all", status: "booked" })).toMatchObject({
+      counts: { booked: 2, waitingForPayment: 0 }, pagination: { total: 2 },
+    });
     expect((await page(hotel, { scope: "actions" })).inquiries).toEqual([]);
     const clients = await app.inject({ method: "GET", url: "/v1/clients?status=booked", headers: auth(hotel.token) });
     expect(clients.statusCode, clients.body).toBe(200);
     expect(clients.json().data.clients.map(({ id }: { id: string }) => id)).toEqual([clientId]);
+  });
+
+  it("uses the first successful payment delivery in request details, dashboard and client filters", async () => {
+    const hotel = await owner();
+    const [request] = await seed(hotel, 1, "payment");
+    const inquiryId = request!.id;
+    const headers = auth(hotel.token);
+    const added = await app.inject({ method: "POST", url: `/v1/inquiries/${inquiryId}/client`, headers });
+    expect(added.statusCode, added.body).toBe(201);
+    const emailId = randomUUID();
+    const sentAt = new Date().toISOString();
+    await core.client`insert into deliveries (id, hotel_id, inquiry_id, kind, channel, state, idempotency_key, recipient, payload, processed_at)
+      values (${emailId}, ${hotel.id}, ${inquiryId}, 'payment_link', 'email', 'provider_accepted', ${randomUUID()}, ${request!.guest_email}, '{}'::jsonb, ${sentAt}),
+        (${randomUUID()}, ${hotel.id}, ${inquiryId}, 'payment_link', 'whatsapp', 'failed', ${randomUUID()}, '+393331234567', '{}'::jsonb, null)`;
+    const assertWaitingForPayment = async (email: string) => {
+      const expected = { id: inquiryId, workflowState: "payment_link_sent", paymentLinkSentAt: sentAt,
+        paymentLinkChannels: { email, whatsapp: "failed" } };
+      const detail = await app.inject({ url: `/v1/inquiries/${inquiryId}`, headers });
+      expect(detail.statusCode, detail.body).toBe(200);
+      expect(detail.json().data.inquiry).toMatchObject(expected);
+      expect(await page(hotel, { scope: "all", status: "completed" })).toMatchObject({
+        counts: { waitingForPayment: 1, requiresConfirmation: 0 }, inquiries: [expected],
+      });
+      expect((await page(hotel, { scope: "actions" })).inquiries).toEqual([]);
+      const clients = await app.inject({ url: "/v1/clients?status=completed", headers });
+      expect(clients.statusCode, clients.body).toBe(200);
+      expect(clients.json().data.clients).toMatchObject([{ id: added.json().data.client.id }]);
+    };
+    await assertWaitingForPayment("provider_accepted");
+
+    // Renewals schedule the delivery row again and keep the first send in its history.
+    await core.client`update deliveries set state = 'scheduled', processed_at = null,
+      payload = ${JSON.stringify({ sentMessages: [{ sentAt }] })}::jsonb where id = ${emailId}`;
+    await assertWaitingForPayment("scheduled");
   });
 
   it("finds prior-day reservations by exact number and text without changing today's incoming total", async () => {
@@ -235,7 +277,7 @@ describe.skipIf(!databaseUrl)("dashboard PostgreSQL pagination", () => {
     expect((await page(hotel)).pagination.total).toBe(2);
   });
 
-  it("retains prior-day actionable work and counts across midnight, separately from today's list", async () => {
+  it("includes prior-day requests and exact status counts in All and excludes automatic work from To do", async () => {
     const hotel = await owner(), other = await owner();
     const [today] = await seed(hotel, 1);
     const prior = [
@@ -249,11 +291,21 @@ describe.skipIf(!databaseUrl)("dashboard PostgreSQL pagination", () => {
     const incoming = await page(hotel);
     expect(incoming.inquiries.map(({ id }) => id)).toEqual([today!.id]);
     expect(incoming.counts).toMatchObject({ total: 1, new: 1, offerSent: 0, requiresConfirmation: 2, requiresConfirmationTotalCents: 84000, needsAttention: 2 });
+    const all = await page(hotel, { scope: "all" });
+    expect(all.pagination.total).toBe(7);
+    expect(all.inquiries.map(({ id }) => id).sort()).toEqual([today!, ...prior].map(({ id }) => id).sort());
+    expect(all.counts).toMatchObject({ new: 1, requiresConfirmation: 2, needsAttention: 2, waitingForReply: 1, waitingForPayment: 1, booked: 0 });
+    for (const [status, count] of [["new", 1], ["payment", 2], ["attention", 2], ["waiting", 1], ["completed", 1], ["booked", 0]] as const) {
+      const filtered = await page(hotel, { scope: "all", status, limit: "1" });
+      expect(filtered.pagination.total).toBe(count);
+      expect(filtered.counts).toEqual(all.counts);
+    }
     const actions = await page(hotel, { scope: "actions" });
-    expect(actions.pagination.total).toBe(5);
-    expect(actions.counts).toEqual(incoming.counts);
+    expect(actions.pagination.total).toBe(4);
+    expect(actions.counts).toEqual(all.counts);
     expect((await page(hotel, { scope: "actions", status: "payment" })).pagination.total).toBe(2);
     expect((await page(hotel, { scope: "actions", status: "attention" })).pagination.total).toBe(2);
+    expect((await page(hotel, { scope: "actions", status: "new" })).pagination.total).toBe(0);
     expect((await page(hotel, { status: "payment" })).pagination.total).toBe(0);
     expect((await page(hotel, { scope: "actions", status: "waiting" })).pagination.total).toBe(0);
     expect((await page(other, { scope: "actions" })).pagination.total).toBe(3);
@@ -320,7 +372,7 @@ describe.skipIf(!databaseUrl)("dashboard PostgreSQL pagination", () => {
     await core.client`update inquiries set created_at = ${new Date(hotel.dayStart.getTime() - 1).toISOString()} where id = ${inquiry!.id}`;
     await core.client`insert into offer_versions (hotel_id, inquiry_id, version, state, public_token_hash, snapshot, expires_at)
       values (${hotel.id}, ${inquiry!.id}, 1, 'active', ${randomUUID()}, '{"options":[]}'::jsonb, now() + interval '7 days')`;
-    const response = await app.inject({ method: "GET", url: "/v1/dashboard?scope=actions&status=new", headers: auth(hotel.token) });
+    const response = await app.inject({ method: "GET", url: "/v1/dashboard?scope=all&status=new", headers: auth(hotel.token) });
     expect(response.statusCode, response.body).toBe(200);
     expect(response.json().data.inquiries.map(({ id }: { id: string }) => id)).toEqual([inquiry!.id]);
     expect(response.json().data.counts).toMatchObject({ total: 0, new: 1, needsAttention: 0 });

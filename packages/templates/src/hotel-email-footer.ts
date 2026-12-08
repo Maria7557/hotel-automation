@@ -25,11 +25,11 @@ export const guestPageFooterStyles = `
 }
 .hotel-contact-name{margin:0;color:var(--text,#17233b);font-size:14px;line-height:1.5;font-weight:700}
 .hotel-contact-description{max-width:60ch;margin:4px 0 0;white-space:pre-line}
-.hotel-contact-rows{display:grid;gap:3px;margin-top:8px}
+.hotel-contact-rows{display:grid;gap:3px;margin-top:14px}
 .hotel-contact-row a{color:#1758ad;text-underline-offset:2px}
 .hotel-website-link{color:inherit;text-decoration:none;text-underline-offset:3px}
 .hotel-website-link:hover{color:#1758ad;text-decoration:underline}
-.hotel-contact-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.hotel-contact-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px}
 .hotel-contact-action{
   display:inline-flex;align-items:center;gap:6px;min-height:36px;
   padding:5px 9px;border:1px solid #d5d9de;border-radius:8px;

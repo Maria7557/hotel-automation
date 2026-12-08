@@ -6,6 +6,7 @@ import type { AuthService } from "../../services/auth.js";
 import type { InventoryService } from "../../services/inventory.js";
 import { requireAuthentication } from "../authenticate.js";
 import {
+  copyRoomSchema,
   createRatePeriodSchema,
   createRoomSchema,
   exclusiveToInclusive,
@@ -29,6 +30,13 @@ export async function registerInventoryRoutes(
   app.post("/v1/rooms", { preHandler: authenticate }, async (request, reply) => {
     const userId = authenticatedUserId(request.currentUser?.id);
     const room = await inventoryService.createRoom(userId, createRoomSchema.parse(request.body));
+    return reply.code(201).send({ data: { room: serializeRoom(room) } });
+  });
+
+  app.post("/v1/rooms/:roomId/copy", { preHandler: authenticate }, async (request, reply) => {
+    const { roomId } = roomParamsSchema.parse(request.params);
+    const { name } = copyRoomSchema.parse(request.body);
+    const room = await inventoryService.copyRoom(authenticatedUserId(request.currentUser?.id), roomId, name);
     return reply.code(201).send({ data: { room: serializeRoom(room) } });
   });
 

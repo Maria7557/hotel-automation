@@ -1,9 +1,10 @@
 import { isMailConnection, selectMailConnection } from "../../src/repositories/mail-selection.js";
 import { randomUUID } from "node:crypto";
 import { sentMessagesForDelivery } from "../../src/lib/offer-message-history.js";
-import { dashboardIncludesRequest } from "@hotel/contracts";
-import type { DashboardQuery, OfferSettings } from "@hotel/contracts";
+import { dashboardIncludesRequest, requestStatusLabels } from "@hotel/contracts";
+import type { DashboardQuery, OfferSettings, RequestStatus } from "@hotel/contracts";
 import { AUTOMATIC_SENDING_TIMEOUT_MS, proposalExpiresAt } from "@hotel/contracts";
+import { translate } from "@hotel/i18n";
 import { BANK_TRANSFER_CONFIRMATION_KIND, CONFIRMATION_SUPPRESSED_BY_PROPOSAL_STATES, HOTEL_PAYMENT_NOTICE_KIND, INQUIRY_CONFIRMATION_KIND, PAYMENT_LINK_KIND, PAYMENT_REMINDER_KIND, PENDING_PROPOSAL_DELIVERY_STATES } from "../../src/repositories/types.js";
 
 import type {
@@ -56,7 +57,7 @@ import type {
 } from "../../src/repositories/types.js";
 import { AppError, errors } from "../../src/lib/errors.js";
 import { proposalUrlCiphertext } from "../../src/lib/offer-proposal-url.js";
-import { manualPaymentDeliveries, paymentDelivery, paymentLinkDeliveries, paymentLinkExpired, paymentLinkRecipients } from "../../src/lib/payment-delivery.js";
+import { firstPaymentLinkSentAt, manualPaymentDeliveries, paymentDelivery, paymentLinkDeliveries, paymentLinkExpired, paymentLinkRecipients } from "../../src/lib/payment-delivery.js";
 import { offerIsActive, primaryProposal, proposalHeads, validateOfferWrite } from "../../src/lib/reservation-proposals.js";
 import { acceptedCancellationPolicy, acceptedDeposit, acceptedStay } from "../../src/lib/accepted-stay.js";
 import { expirationSettingsFromStorage, offerSettingsFromStorage } from "../../src/lib/expiration-settings.js";
@@ -745,7 +746,8 @@ class MemoryAutomationRepository implements AutomationRepository {
       const currentDeliveries = facts.deliveries.filter((delivery) => delivery.inquiryId === inquiry.id && delivery.kind === "offer"
         && (!deliveryVersion || delivery.offerVersionId === deliveryVersion.id));
       const processingDeadlineAt = new Date((deliveryVersion?.createdAt ?? inquiry.createdAt).getTime() + AUTOMATIC_SENDING_TIMEOUT_MS);
-      const status = inquiry.bookingFinalisedAt ? "booked" : inquiry.closedAt ? "completed" : latest?.acceptedAt ? "payment" : inquiry.attentionReason ? "attention"
+      const paymentLinks = facts.deliveries.filter((delivery) => delivery.inquiryId === inquiry.id && delivery.kind === PAYMENT_LINK_KIND);
+      const status: RequestStatus = inquiry.bookingFinalisedAt ? "booked" : firstPaymentLinkSentAt(inquiry.closedAt, paymentLinks) ? "completed" : latest?.acceptedAt ? "payment" : inquiry.attentionReason ? "attention"
         : latest && (latest.state === "expired" || latest.state === "revoked" || latest.expiresAt <= now) ? "attention"
         : latest && currentDeliveries.some(({ state }) => state === "provider_accepted" || state === "delivered") ? "waiting"
         : processingDeadlineAt <= now ? "attention" : "new";
@@ -754,10 +756,10 @@ class MemoryAutomationRepository implements AutomationRepository {
       return { inquiry, status, option, processingDeadlineAt };
     });
     const reservationNumber = /^#?\s*(\d+)$/.exec(query.search)?.[1];
-    const labels: Record<string, string> = { new: "New", waiting: "Waiting for reply", payment: "Payment link needed", completed: "Waiting for client", booked: "Booking finalised Prenotazione confermata", attention: "Not delivered" };
     const filtered = items.filter(({ inquiry, status, option }) => dashboardIncludesRequest(query, status, receivedToday(inquiry)) && (query.status === "all" || query.status === status) && (!query.search ||
       (reservationNumber !== undefined ? inquiry.reservationNumber === reservationNumber :
-        [inquiry.guestName, inquiry.guestEmail, inquiry.guestPhone, inquiry.mealPlan, option?.roomName, inquiry.checkIn, inquiry.checkOut, labels[status]]
+        [inquiry.guestName, inquiry.guestEmail, inquiry.guestPhone, inquiry.mealPlan, option?.roomName, inquiry.checkIn, inquiry.checkOut,
+          requestStatusLabels[status], translate("it", requestStatusLabels[status]), status === "attention" ? "Not delivered" : ""]
           .some((value) => typeof value === "string" && value.toLocaleLowerCase().includes(query.search.toLocaleLowerCase())))));
     const direction = query.sort === "asc" ? 1 : -1;
     filtered.sort((a, b) => direction * (a.inquiry.createdAt.getTime() - b.inquiry.createdAt.getTime() || a.inquiry.id.localeCompare(b.inquiry.id)));
@@ -767,7 +769,10 @@ class MemoryAutomationRepository implements AutomationRepository {
         offerSent: items.filter(({ inquiry, status }) => receivedToday(inquiry) && status === "waiting").length,
         requiresConfirmation: items.filter(({ status }) => status === "payment").length,
         requiresConfirmationTotalCents: items.filter(({ status }) => status === "payment").reduce((total, { option }) => total + (typeof option?.totalCents === "number" ? option.totalCents : 0), 0),
-        needsAttention: items.filter(({ status }) => status === "attention").length },
+        needsAttention: items.filter(({ status }) => status === "attention").length,
+        waitingForReply: items.filter(({ status }) => status === "waiting").length,
+        waitingForPayment: items.filter(({ status }) => status === "completed").length,
+        booked: items.filter(({ status }) => status === "booked").length },
       pagination: { page, limit: query.limit, total: filtered.length },
       evaluatedAt: now, nextProcessingDeadlineAt: items.filter(({ status }) => status === "new").map(({ processingDeadlineAt }) => processingDeadlineAt)
         .sort((a, b) => a.getTime() - b.getTime())[0] ?? null };
@@ -799,6 +804,19 @@ class MemoryInventoryRepository implements InventoryRepository {
     const now = new Date();
     const room = { id: randomUUID(), hotelId, ...input, createdAt: now, updatedAt: now };
     this.rooms.set(room.id, room);
+    return room;
+  }
+
+  async copyRoomForUser(userId: string, roomId: string, name: string): Promise<RoomProfile | null> {
+    const source = await this.findRoomForUser(userId, roomId);
+    if (!source) return null;
+    const now = new Date();
+    const room = { ...structuredClone(source), id: randomUUID(), name, createdAt: now, updatedAt: now };
+    const rates = [...this.rates.values()].filter((rate) => rate.roomId === roomId).map((rate) => ({
+      ...rate, id: randomUUID(), roomId: room.id, createdAt: now, updatedAt: now,
+    }));
+    this.rooms.set(room.id, room);
+    for (const rate of rates) this.rates.set(rate.id, rate);
     return room;
   }
 

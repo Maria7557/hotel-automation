@@ -3,7 +3,7 @@ import { scopedApiClient } from "src/api/client";
 import { t, translateLabel, getLanguage } from "./src/i18n";
 import { useTranslation } from "react-i18next";
 import { TranslationProvider, setLanguage } from "./src/i18n/Provider";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Platform, StyleSheet, Text, View } from "react-native";
 import { Pressable } from "./src/monitoring/Pressable";
 import { FontDisplay, useFonts } from "expo-font";
@@ -113,6 +113,7 @@ function HotelApp({ startWithLogin = false }: { startWithLogin?: boolean }) {
   const [supportOpen, setSupportOpen] = useState(false);
   const details = useDetailPages();
   const [requestRevision, setRequestRevision] = useState(0);
+  const refreshRequests = useCallback(() => setRequestRevision((value) => value + 1), []);
   const openRequest = (id: string) => details.open({ kind: "reservation", id });
   const openClient = (id: string) => details.open({ kind: "client", id });
   const roomPage = details.page?.kind === "room" ? details.page : undefined;
@@ -350,7 +351,7 @@ function HotelApp({ startWithLogin = false }: { startWithLogin?: boolean }) {
             </View>
             {sourceDetail ? <View style={[styles.route, (roomPage || templatePage) && styles.hiddenRoute]}>
               {sourceDetail.kind === "reservation" ? <ReservationScreen key={`reservation:${sourceDetail.id}`} id={sourceDetail.id} hotel={profile} demo={appState.status === "demo"} onBack={details.back} onOpenClient={openClient} onOpenRequest={openRequest}
-                onOpenMessageTemplate={(id) => details.open({ kind: "messageTemplate", id })} onChanged={() => setRequestRevision((value) => value + 1)} />
+                onOpenMessageTemplate={(id) => details.open({ kind: "messageTemplate", id })} onChanged={refreshRequests} />
                 : <ClientScreen key={`client:${sourceDetail.id}`} id={sourceDetail.id} hotel={profile} demo={appState.status === "demo"} onBack={details.back} onOpenRequest={openRequest} onOpenClient={openClient} />}
             </View> : null}
             {roomPage ? <View style={styles.route}><LinkedRoomScreen key={roomPage.id} id={roomPage.id} demo={appState.status === "demo"} onBack={details.back} /></View> : null}

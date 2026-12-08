@@ -4,8 +4,7 @@ export const DASHBOARD_PAGE_SIZE = 30;
 export const AUTOMATIC_SENDING_TIMEOUT_MS = 15 * 60_000;
 export const AUTOMATIC_SENDING_TIMEOUT_REASON = "automatic_sending_timeout";
 export const dashboardQuerySchema = z.object({
-  // Incoming stays daily; To do includes unfinished work from any date.
-  scope: z.enum(["today", "actions"]).default("today"),
+  scope: z.enum(["today", "all", "actions"]).default("today"),
   status: z.enum(["all", "new", "waiting", "payment", "completed", "booked", "attention"]).default("all"),
   search: z.string().trim().max(160).default(""),
   sort: z.enum(["asc", "desc"]).default("desc"),
@@ -15,10 +14,33 @@ export const dashboardQuerySchema = z.object({
 
 export type DashboardQuery = z.infer<typeof dashboardQuerySchema>;
 export type DashboardPagination = { page: number; limit: number; total: number };
+export type RequestStatus = Exclude<DashboardQuery["status"], "all">;
+export const dashboardActionStatuses = ["payment", "attention"] as const satisfies readonly RequestStatus[];
+export type DashboardActionStatus = typeof dashboardActionStatuses[number];
 
-/** Search spans all dates. The action view includes requests awaiting hotel action. */
-export function dashboardIncludesRequest(query: Pick<DashboardQuery, "scope" | "search">, status: string, receivedToday: boolean): boolean {
+export type DashboardCounts = {
+  total: number;
+  new: number;
+  offerSent: number;
+  requiresConfirmation: number;
+  requiresConfirmationTotalCents: number;
+  needsAttention: number;
+  waitingForReply: number;
+  waitingForPayment: number;
+  booked: number;
+};
+
+export const requestStatusLabels = {
+  new: "New request",
+  waiting: "Waiting for reply",
+  payment: "Payment link needed",
+  completed: "Waiting for payment",
+  booked: "Full confirmed",
+  attention: "Review needed",
+} as const satisfies Record<RequestStatus, string>;
+
+export function dashboardIncludesRequest(query: Pick<DashboardQuery, "scope" | "search">, status: RequestStatus, receivedToday: boolean): boolean {
   return query.scope === "actions"
-    ? status === "new" || status === "payment" || status === "attention"
-    : Boolean(query.search) || receivedToday;
+    ? dashboardActionStatuses.some((action) => action === status)
+    : query.scope === "all" || Boolean(query.search) || receivedToday;
 }

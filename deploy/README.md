@@ -23,6 +23,14 @@ The nginx host serves the Expo export and proxies `/health`, `/v1/*`,
 `/proposal/*`, `/media/*`, and `/embed.js` to the API. The existing website and its API
 are not modified.
 
+Copy the `location = /v1/media/images` block from the
+[nginx template](hotel.chatsocials.app.nginx.conf) into the live Ospio HTTPS
+server block in `/etc/nginx/conf.d/ospio.online.conf`. Its `8m` request limit
+allows the base64 JSON for a 5 MiB image to reach the API. Run `nginx -t`, reload
+nginx, then upload and save a logo larger than 1 MiB from Hotel Profile. Refresh
+the page to verify the saved logo loads. The GitHub release workflow preserves
+the live nginx configuration, so this block is applied through host administration.
+
 Required production values are kept only in `/etc/hotel-automation/server.env`
 and must never be committed. Delivery must be configured explicitly for the installation. Do not copy
 example environment files over the live environment.

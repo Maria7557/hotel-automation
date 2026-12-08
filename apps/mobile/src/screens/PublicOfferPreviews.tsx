@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
-import type { TemplateLanguage } from "@hotel/contracts";
+import { requestStatusLabels, type TemplateLanguage } from "@hotel/contracts";
 import { theme } from "@hotel/design";
 import { publicOfferPreviewPages, publicOfferPreviewPaymentStates, type PublicOfferPreviewPage, type PublicOfferPreviewPaymentState, type PublicOfferPreviewSelection } from "@hotel/templates";
 import type { HotelProfile } from "../api/types";
@@ -16,15 +16,12 @@ const pageLabels: Record<PublicOfferPreviewPage, string> = {
   "approved-offer-with-payment": "Approved offer with payment",
   expired: "Expired offer",
   revoked: "Revoked offer",
-  "test-offer": "Test offer",
-  "approved-test-offer": "Approved test offer",
   "staff-preview": "Offer preview link",
-  "payment-page": "Standalone payment page",
 };
 
 const paymentLabels: Record<PublicOfferPreviewPaymentState, string> = {
-  "awaiting-payment": "Awaiting payment",
-  "paypal-disabled": "Awaiting payment · PayPal disabled",
+  "awaiting-payment": requestStatusLabels.completed,
+  "paypal-disabled": "Waiting for payment · PayPal disabled",
   "bank-requested": "Bank transfer requested",
   "nexi-requested": "Nexi payment requested",
   "bank-and-nexi-requested": "Bank transfer and Nexi requested",
@@ -40,12 +37,10 @@ export function PublicOfferPreviews({ hotel, demo }: { hotel: HotelProfile; demo
   const [bookingFinalised, setBookingFinalised] = useState(false);
   const [chosenLanguage, setLanguage] = useState<TemplateLanguage>(getLanguage);
   const approved = page === "approved-offer" || page === "approved-offer-with-payment";
-  const hasPaymentStates = page === "approved-offer-with-payment" || page === "payment-page";
-  const allGuestLanguages = approved || page === "approved-test-offer" || page === "payment-page";
-  const language = allGuestLanguages || chosenLanguage === "it" || chosenLanguage === "en" ? chosenLanguage : getLanguage();
+  const language = approved || chosenLanguage === "it" || chosenLanguage === "en" ? chosenLanguage : getLanguage();
   const selection = useMemo<PublicOfferPreviewSelection>(() => ({ page, paymentState, language, bookingFinalised }),
     [page, paymentState, language, bookingFinalised]);
-  const languageOptions = templateLanguageOptions().filter(({ value }) => allGuestLanguages || value === "en" || value === "it");
+  const languageOptions = templateLanguageOptions().filter(({ value }) => approved || value === "en" || value === "it");
   const title = t(pageLabels[page]);
 
   return <View style={styles.section}>
@@ -60,7 +55,7 @@ export function PublicOfferPreviews({ hotel, demo }: { hotel: HotelProfile; demo
         <SelectField label={t("Guest page language")} value={language} options={languageOptions}
           onChange={(value) => setLanguage(value as TemplateLanguage)} />
       </View>
-      {hasPaymentStates ? <View style={styles.field}>
+      {page === "approved-offer-with-payment" ? <View style={styles.field}>
         <SelectField label={t("Payment status")} value={paymentState}
           options={publicOfferPreviewPaymentStates.map((value) => ({ value, label: t(paymentLabels[value]) }))}
           onChange={(value) => setPaymentState(value as PublicOfferPreviewPaymentState)} />
@@ -69,7 +64,7 @@ export function PublicOfferPreviews({ hotel, demo }: { hotel: HotelProfile; demo
         <SelectField label={t("Booking status")} value={bookingFinalised ? "confirmed" : "pending"}
           options={[
             { value: "pending", label: t("Awaiting hotel confirmation") },
-            { value: "confirmed", label: t("Booking confirmed") },
+            { value: "confirmed", label: t(requestStatusLabels.booked) },
           ]} onChange={(value) => setBookingFinalised(value === "confirmed")} />
       </View> : null}
     </View>

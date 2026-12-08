@@ -27,6 +27,12 @@ export class InventoryService {
     return room;
   }
 
+  async copyRoom(userId: string, roomId: string, name: string): Promise<RoomProfile> {
+    const room = await this.repository.copyRoomForUser(userId, roomId, name);
+    if (!room) throw errors.roomNotFound();
+    return room;
+  }
+
   listRooms(userId: string): Promise<RoomProfile[]> {
     return this.repository.listRoomsForUser(userId);
   }

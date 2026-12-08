@@ -8,7 +8,7 @@ import { identifyMonitoringUser, identifyMonitoringHotel, clearMonitoringUser, m
 import { locale as uiLocale, getLanguage, t } from "../i18n";
 import { hasAcceptedOffer, requestLabel } from "../requests/status";
 import { AUTOMATIC_SENDING_TIMEOUT_MS, AUTOMATIC_SENDING_TIMEOUT_REASON, DEFAULT_PROPOSAL_DEADLINE_HOURS, guestEmailLanguageFor, proposalExpiresAt, type HotelEmailTemplate, type HotelWhatsAppTemplate, type ReactivateReservationOfferInput, type TemplateLanguage } from "@hotel/contracts";
-import { DASHBOARD_PAGE_SIZE, MAX_RESERVATION_OFFERS, dashboardQuerySchema, dashboardIncludesRequest, type DashboardQuery, type ExpirationSettings, type OfferEditorData, type OfferQuote, type OfferSettings, type OfferSettingsUpdate, type PaymentAvailabilityData, type PaymentAvailabilitySettings, type ReservationOffer, type ReservationProposal, type SendReservationOffersInput } from "@hotel/contracts";
+import { DASHBOARD_PAGE_SIZE, MAX_RESERVATION_OFFERS, dashboardQuerySchema, dashboardIncludesRequest, type DashboardCounts, type DashboardQuery, type ExpirationSettings, type OfferEditorData, type OfferQuote, type OfferSettings, type OfferSettingsUpdate, type PaymentAvailabilityData, type PaymentAvailabilitySettings, type ReservationOffer, type ReservationProposal, type SendReservationOffersInput } from "@hotel/contracts";
 import { demoOfferEditor, findDemoRoom, getDemoExpirationSettings, getDemoOfferSettings, getDemoPaymentAvailability, newDemoProposalExpiry, prefillDemoOffers, quoteDemoOffer, saveDemoExpirationSettings, saveDemoOfferSettings, saveDemoPaymentAvailability } from "./demo-offers";
 import { PUBLIC_OFFER_PREVIEW_PATH, demoOfferSnapshot, type PublicOfferPreviewSelection } from "@hotel/templates";
 import { demoMessageSettings, renderDemoMessagePreview } from "./demo-message-preview";
@@ -83,7 +83,7 @@ type ApiDeliveryState = NonNullable<DeliverySummary["state"]>;
 type ApiDashboard = {
   hasRequests: boolean;
   nextProcessingDeadlineAt?: string | null;
-  counts: { total: number; new: number; offerSent: number; requiresConfirmation: number; requiresConfirmationTotalCents: number; needsAttention: number };
+  counts: DashboardCounts;
   pagination: DashboardSnapshot["pagination"];
   inquiries: Array<{
     id: string;
@@ -481,6 +481,16 @@ return {
     return response.data.room;
   },
 
+  async copyRoom(roomId: string, name: string): Promise<Room> {
+    const token = await requireToken();
+    const response = await apiRequest<{ data: { room: Room } }>(
+      `/v1/rooms/${encodeURIComponent(roomId)}/copy`,
+      { method: "POST", body: JSON.stringify({ name }) },
+      token,
+    );
+    return response.data.room;
+  },
+
   async updateRoom(roomId: string, input: RoomInput): Promise<Room> {
     const token = await requireToken();
     const response = await apiRequest<{ data: { room: Room } }>(
@@ -533,12 +543,19 @@ return {
 
   async uploadImage(input: { base64: string; mimeType: "image/jpeg" | "image/png" | "image/webp" }): Promise<string> {
     const token = await requireToken();
-    const response = await apiRequest<{ data: { url: string } }>(
-      "/v1/media/images",
-      { method: "POST", body: JSON.stringify(input), timeoutMs: SLOW_REQUEST_TIMEOUT_MS },
-      token,
-    );
-    return response.data.url;
+    try {
+      const response = await apiRequest<{ data: { url: string } }>(
+        "/v1/media/images",
+        { method: "POST", body: JSON.stringify(input), timeoutMs: SLOW_REQUEST_TIMEOUT_MS },
+        token,
+      );
+      return response.data.url;
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 413) {
+        throw new ApiError("IMAGE_TOO_LARGE", "This image is too large to upload. Choose a smaller file.", error.status);
+      }
+      throw error;
+    }
   },
 
   async previewRate(
@@ -757,17 +774,14 @@ return {
       const reservationNumber = /^#?\s*(\d+)$/.exec(query.search)?.[1];
       const filtered = requests.filter((request) => dashboardIncludesRequest(query, request.status, receivedToday(request)) && (query.status === "all" || request.status === query.status) && (!query.search ||
         (reservationNumber !== undefined ? request.reservationNumber === reservationNumber :
-          [request.guestName, request.mealPlan ?? "", request.email.recipient ?? "", request.whatsapp.recipient ?? "", request.stayLabel, request.roomLabel, request.guestLabel, request.statusLabel]
+          [request.guestName, request.mealPlan ?? "", request.email.recipient ?? "", request.whatsapp.recipient ?? "", request.stayLabel, request.roomLabel, request.guestLabel, request.statusLabel, t(request.statusLabel)]
             .some((value) => value.toLocaleLowerCase().includes(query.search.toLocaleLowerCase())))));
       const direction = query.sort === "asc" ? 1 : -1;
       filtered.sort((left, right) => direction * (Date.parse(left.receivedAt) - Date.parse(right.receivedAt) || left.id.localeCompare(right.id)));
       const page = Math.min(query.page, Math.max(1, Math.ceil(filtered.length / query.limit)));
-      return { hasRequests: requests.length > 0, totalCount: requests.filter(receivedToday).length,
-        newCount: requests.filter((request) => request.status === "new").length,
-        waitingCount: requests.filter((request) => receivedToday(request) && request.status === "waiting").length,
-        attentionCount: requests.filter((request) => request.status === "attention").length,
-        paymentPendingCount: requests.filter((request) => request.status === "payment").length,
-        paymentPendingTotalCents: requests.filter((request) => request.status === "payment").reduce((total, request) => total + request.totalCents, 0),
+      const statusCounts: DashboardSnapshot["statusCounts"] = { new: 0, waiting: 0, payment: 0, completed: 0, booked: 0, attention: 0 };
+      for (const request of requests) statusCounts[request.status]++;
+      return { hasRequests: requests.length > 0, statusCounts,
         pagination: { page, limit: query.limit, total: filtered.length },
         nextProcessingDeadlineAt: requests.filter((request) => request.status === "new" && request.processingDeadlineAt)
           .map((request) => request.processingDeadlineAt!).sort()[0] ?? null,
@@ -1157,12 +1171,14 @@ function mapDashboard(input: ApiDashboard): DashboardSnapshot {
   return {
     hasRequests: input.hasRequests,
     nextProcessingDeadlineAt: input.nextProcessingDeadlineAt ?? null,
-    totalCount: input.counts.total,
-    newCount: input.counts.new,
-    waitingCount: input.counts.offerSent,
-    paymentPendingCount: input.counts.requiresConfirmation,
-    paymentPendingTotalCents: input.counts.requiresConfirmationTotalCents,
-    attentionCount: input.counts.needsAttention,
+    statusCounts: {
+      new: input.counts.new,
+      waiting: input.counts.waitingForReply,
+      payment: input.counts.requiresConfirmation,
+      completed: input.counts.waitingForPayment,
+      booked: input.counts.booked,
+      attention: input.counts.needsAttention,
+    },
     pagination: input.pagination,
     requests: input.inquiries.map(mapRequest),
   };
@@ -1185,11 +1201,9 @@ function mapRequest(inquiry: ApiDashboard["inquiries"][number]): HotelRequest {
   const status = workflowStatuses[workflow] ?? "new";
   const sendingTimedOut = inquiry.attentionReason === AUTOMATIC_SENDING_TIMEOUT_REASON;
   const statusLabel = requestLabel(status, sendingTimedOut || inquiry.channelStates.email === "failed" || inquiry.channelStates.whatsapp === "failed");
-  const nextAction = workflow === "requires_confirmation"
-    ? "Review availability"
-    : workflow === "needs_attention"
-      ? sendingTimedOut ? "Check delivery and channel connections" : "Review rates and request"
-      : undefined;
+  const nextAction = workflow === "needs_attention"
+    ? sendingTimedOut ? "Check delivery and channel connections" : "Review rates and request"
+    : undefined;
   return {
     id: inquiry.id,
     reservationNumber: inquiry.reservationNumber,
@@ -1280,6 +1294,7 @@ export function authErrorMessage(error: unknown): string {
     SOCIAL_TOKEN_INVALID: "The identity provider could not verify this sign-in. Please try again.",
     SOCIAL_EMAIL_UNVERIFIED: "Use an account with a verified email address.",
     SOCIAL_ACCOUNT_CONFLICT: "This email is already linked to a different sign-in method.",
+    IMAGE_TOO_LARGE: error.message,
     INVALID_IMAGE: "Upload a valid JPEG or PNG image up to 5 MB.",
   };
   return t(messages[error.code] ?? "Could not complete the action. Please try again.");

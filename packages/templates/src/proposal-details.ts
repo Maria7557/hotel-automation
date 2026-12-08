@@ -72,7 +72,11 @@ function renderCancellationPolicy(policy: string): string {
     `<p class="detail-copy" style="${detailStyle}">${escapeHtml(line)}</p>`).join("");
 }
 
-export function offerSections(option: Option | undefined, locale?: string, { email = false, guestTerms }: { email?: boolean; guestTerms?: string | undefined } = {}): string {
+export function offerSections(
+  option: Option | undefined,
+  locale?: string,
+  { email = false, guestTerms, showPayments = true }: { email?: boolean; guestTerms?: string | undefined; showPayments?: boolean } = {},
+): string {
   const copy = copyFor(locale);
   const pricing = option ? offerPricing(option, locale) : { accommodation: [], extras: [], adjustments: [], total: "", payments: [] };
   const descriptions = option ? roomDescriptions(option) : [];
@@ -115,7 +119,7 @@ export function offerSections(option: Option | undefined, locale?: string, { ema
       <table class="price-breakdown" width="100%"${email ? ' cellspacing="0" cellpadding="0"' : ""} style="${priceTableStyle}">
         ${charges.length ? `<tbody>${charges.map((charge) => row(charge)).join("")}</tbody>` : ""}
         <tbody class="price-total">${row({ label: copy.perStay, amount: pricing.total }, true)}</tbody>
-        ${pricing.payments.length ? `<tbody class="payment-rows">${pricing.payments.map((payment) => row(payment)).join("")}</tbody>` : ""}
+        ${showPayments && pricing.payments.length ? `<tbody class="payment-rows">${pricing.payments.map((payment) => row(payment)).join("")}</tbody>` : ""}
       </table>
     </section>
     ${cancellationPolicy ? email ? `<section class="offer-section cancellation-section" style="${sectionStyle}">

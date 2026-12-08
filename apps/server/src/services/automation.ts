@@ -18,6 +18,7 @@ import type { PaymentAvailabilitySettings } from "@hotel/contracts";
 import { proposalUrlCiphertext as recoverProposalUrl } from "../lib/offer-proposal-url.js";
 import { primaryProposal, proposalHeads } from "../lib/reservation-proposals.js";
 import { offerMessageHistory } from "../lib/offer-message-history.js";
+import { firstPaymentLinkSentAt } from "../lib/payment-delivery.js";
 import type { ReservationProposal } from "@hotel/contracts";
 import { verifyTestOfferToken } from "../lib/test-offer-token.js";
 import { INQUIRY_CONFIRMATION_KIND, PAYMENT_LINK_KIND } from "../repositories/types.js";
@@ -644,20 +645,21 @@ export class AutomationService {
         ?? deliveries.find((delivery) => delivery.channel === channel);
       const depositPayment = facts.depositPayments?.find(({ inquiryId }) => inquiryId === inquiry.id);
       const paymentLink = facts.deliveries.filter((delivery) => delivery.inquiryId === inquiry.id && delivery.kind === PAYMENT_LINK_KIND);
+      const paymentLinkSentAt = firstPaymentLinkSentAt(inquiry.closedAt, paymentLink);
       const paymentLinkChannel = (channel: "email" | "whatsapp") => paymentLink.find((delivery) => delivery.channel === channel)?.state ?? null;
       const emailDelivery = channelDelivery("email");
       const whatsappDelivery = channelDelivery("whatsapp");
       const processingDeadlineAt = new Date((deliveryVersion?.createdAt ?? inquiry.createdAt).getTime() + AUTOMATIC_SENDING_TIMEOUT_MS);
       const offerUnavailable = latest && (latest.state === "expired" || latest.state === "revoked" || latest.revokedAt || latest.expiresAt <= now);
       const offerWasSent = latest && deliveries.some(({ state }) => ["provider_accepted", "delivered"].includes(state));
-      const waitingForSending = !inquiry.bookingFinalisedAt && !inquiry.closedAt && !latest?.acceptedAt && !inquiry.attentionReason && !offerUnavailable && !offerWasSent;
+      const waitingForSending = !inquiry.bookingFinalisedAt && !paymentLinkSentAt && !latest?.acceptedAt && !inquiry.attentionReason && !offerUnavailable && !offerWasSent;
       const sendingTimedOut = waitingForSending && processingDeadlineAt <= now;
       const sentAt = deliveries
         .filter(({ state }) => state === "provider_accepted" || state === "delivered")
         .map((delivery) => delivery.processedAt ?? delivery.createdAt)
         .sort((left, right) => left.getTime() - right.getTime())[0];
       const workflowState = inquiry.bookingFinalisedAt ? "booking_finalised"
-        : inquiry.closedAt ? "payment_link_sent"
+        : paymentLinkSentAt ? "payment_link_sent"
         : latest?.acceptedAt ? "requires_confirmation"
         : inquiry.attentionReason || offerUnavailable || sendingTimedOut ? "needs_attention"
         : offerWasSent ? "offer_sent" : "new";
@@ -692,7 +694,7 @@ export class AutomationService {
         offerExpiresAt: latest?.expiresAt.toISOString() ?? null,
         offerSentAt: sentAt?.toISOString() ?? null,
         acceptedAt: latest?.acceptedAt?.toISOString() ?? null,
-        paymentLinkSentAt: inquiry.closedAt?.toISOString() ?? null,
+        paymentLinkSentAt: paymentLinkSentAt?.toISOString() ?? null,
         paymentLinkExpiresAt: depositPayment?.expiresAt?.toISOString() ?? null,
         paymentLinkChannels: { email: paymentLinkChannel("email"), whatsapp: paymentLinkChannel("whatsapp") },
         depositPaidAt: depositPayment?.paidAt?.toISOString() ?? null,

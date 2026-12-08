@@ -190,6 +190,13 @@
       "when": 1796717408164,
       "tag": "0026_weekly_occupancy_prices",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1796720314678,
+      "tag": "0027_room_count",
+      "breakpoints": true
     }
   ]
 }

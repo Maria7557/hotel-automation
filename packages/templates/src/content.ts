@@ -1,5 +1,5 @@
-import { templateLanguageFor } from "@hotel/contracts";
-import { resolveLanguage, formatLocale } from "@hotel/i18n";
+import { requestStatusLabels, templateLanguageFor } from "@hotel/contracts";
+import { resolveLanguage, formatLocale, translate } from "@hotel/i18n";
 import { additionalGuestOfferCopy } from "./guest-offer-copy.js";
 import type { OfferSnapshot } from "./types.js";
 
@@ -81,7 +81,7 @@ function baseCopyFor(locale?: string) {
       childCount: "Children",
       bookingPendingTitle: "Booking awaiting confirmation",
       bookingPending: "Please look out for the hotel’s confirmation email.",
-      bookingConfirmed: "Booking confirmed",
+      bookingConfirmed: requestStatusLabels.booked,
       revoked: "This proposal is no longer available.",
       noOptions: "No options are available.",
       title: (hotel: string) => `Stay proposal — ${hotel}`,
@@ -142,7 +142,7 @@ function baseCopyFor(locale?: string) {
     childCount: "Bambini",
     bookingPendingTitle: "Prenotazione in attesa di conferma",
     bookingPending: "Le invieremo un’e-mail quando la prenotazione sarà confermata.",
-    bookingConfirmed: "Prenotazione confermata",
+    bookingConfirmed: translate("it", requestStatusLabels.booked),
     revoked: "Questa proposta non è più disponibile.",
     noOptions: "Nessuna opzione disponibile.",
     title: (hotel: string) => `Proposta di soggiorno — ${hotel}`,

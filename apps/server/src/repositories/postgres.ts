@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { MailConnectionLostError, MailConnectionBusyError, mailKinds, selectMailConnection } from "./mail-selection.js";
-import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, gt, gte, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { DashboardQuery, MealPlan, OfferSettings } from "@hotel/contracts";
-import { AUTOMATIC_SENDING_TIMEOUT_MS, proposalExpiresAt, receivedEnquiryDetailsSchema } from "@hotel/contracts";
+import { AUTOMATIC_SENDING_TIMEOUT_MS, dashboardActionStatuses, proposalExpiresAt, receivedEnquiryDetailsSchema, requestStatusLabels } from "@hotel/contracts";
+import { translate } from "@hotel/i18n";
 
 import { createMailDatabase, type Database } from "../db/client.js";
 import {
@@ -209,6 +210,7 @@ function mapRoom(row: typeof rooms.$inferSelect): RoomProfile {
     hotelId: row.hotelId,
     name: row.name,
     description: row.description,
+    roomCount: row.roomCount,
     maxAdults: row.maxAdults,
     maxChildren: row.maxChildren,
     maxGuests: row.maxGuests,
@@ -1206,7 +1208,10 @@ class PostgresAutomationRepository implements AutomationRepository {
       // This follows requestSummaries' precedence, including an accepted but expired offer.
       const status = sql<string>`case
         when ${inquiries.bookingFinalisedAt} is not null then 'booked'
-        when ${inquiries.closedAt} is not null then 'completed'
+        when ${inquiries.closedAt} is not null or exists (select 1 from ${deliveries}
+          where ${deliveries.inquiryId} = ${inquiries.id} and ${deliveries.kind} = ${PAYMENT_LINK_KIND}
+          and (${deliveries.state} in ('provider_accepted', 'delivered')
+            or ${deliveries.payload} #>> '{sentMessages,0,sentAt}' is not null)) then 'completed'
         when ${latest.acceptedAt} is not null then 'payment'
         when ${inquiries.attentionReason} is not null then 'attention'
         when ${latest.state} in ('expired', 'revoked') or ${latest.expiresAt} <= now() then 'attention'
@@ -1232,30 +1237,36 @@ class PostgresAutomationRepository implements AutomationRepository {
             case when coalesce((${inquiries.occupancies}->0->>'adults')::int, 1) = 1 then ' adult' else ' adults' end),
           concat(jsonb_array_length(coalesce(${inquiries.occupancies}->0->'childrenAges', '[]'::jsonb)),
             case when jsonb_array_length(coalesce(${inquiries.occupancies}->0->'childrenAges', '[]'::jsonb)) = 1 then ' child' else ' children' end), ${status},
-          case ${status} when 'payment' then 'Payment link needed' when 'completed' then 'Waiting for client'
-            when 'booked' then 'Booking finalised Prenotazione confermata'
-            when 'waiting' then 'Waiting for reply' when 'attention' then 'Review needed Not delivered' else 'New request' end)`.as("search_text"),
+          case ${status} when 'payment' then ${requestStatusLabels.payment}
+            when 'completed' then ${`${requestStatusLabels.completed} ${translate("it", requestStatusLabels.completed)}`}
+            when 'booked' then ${`${requestStatusLabels.booked} ${translate("it", requestStatusLabels.booked)}`}
+            when 'waiting' then ${requestStatusLabels.waiting}
+            when 'attention' then ${`${requestStatusLabels.attention} Not delivered`}
+            else ${requestStatusLabels.new} end)`.as("search_text"),
       }).from(inquiries).leftJoin(latest, eq(latest.inquiryId, inquiries.id))
         .leftJoin(deliveryVersion, eq(deliveryVersion.id, latest.deliveryVersionId))
         .where(eq(inquiries.hotelId, hotel.id)));
 
       const reservationNumber = /^#?\s*(\d+)$/.exec(query.search)?.[1];
       const escapedSearch = query.search.replace(/[\\%_]/g, "\\$&");
-      const scope = query.scope === "actions" ? inArray(rows.status, ["new", "payment", "attention"])
-        : query.search ? undefined : eq(rows.receivedToday, true);
+      const scope = query.scope === "actions" ? inArray(rows.status, [...dashboardActionStatuses])
+        : query.scope === "today" && !query.search ? eq(rows.receivedToday, true) : undefined;
       const matches = and(scope, query.status === "all" ? undefined : eq(rows.status, query.status),
         !query.search ? undefined : reservationNumber !== undefined
           ? sql`${rows.reservationNumber}::text = ${reservationNumber}`
           : sql`${rows.searchText} ilike ${`%${escapedSearch}%`}`);
       const [totals] = await db.with(rows).select({
         hasRequests: sql<boolean>`count(*) > 0`,
-        // Daily incoming metrics stay daily; outstanding actions survive midnight.
+        // Keep the daily metrics for existing clients. Status filter totals cover every date.
         total: sql<number>`count(*) filter (where ${rows.receivedToday})::int`,
         new: sql<number>`count(*) filter (where ${rows.status} = 'new')::int`,
         offerSent: sql<number>`count(*) filter (where ${rows.receivedToday} and ${rows.status} = 'waiting')::int`,
         requiresConfirmation: sql<number>`count(*) filter (where ${rows.status} = 'payment')::int`,
         requiresConfirmationTotalCents: sql<number>`coalesce(sum(${rows.totalCents}) filter (where ${rows.status} = 'payment'), 0)::float8`,
         needsAttention: sql<number>`count(*) filter (where ${rows.status} = 'attention')::int`,
+        waitingForReply: sql<number>`count(*) filter (where ${rows.status} = 'waiting')::int`,
+        waitingForPayment: sql<number>`count(*) filter (where ${rows.status} = 'completed')::int`,
+        booked: sql<number>`count(*) filter (where ${rows.status} = 'booked')::int`,
         filteredTotal: sql<number>`count(*) filter (where ${matches ?? sql`true`})::int`,
         nextProcessingDeadlineAt: sql<Date | null>`min(${rows.processingDeadlineAt}) filter (where ${rows.status} = 'new')`,
         evaluatedAt: sql<Date>`now()`,
@@ -1325,6 +1336,31 @@ class PostgresInventoryRepository implements InventoryRepository {
     return mapRoom(requireRow(rows, "create room"));
   }
 
+  async copyRoomForUser(userId: string, roomId: string, name: string): Promise<RoomProfile | null> {
+    return this.db.transaction(async (transaction) => {
+      const source = await this.findRoomRowForUser(transaction, userId, roomId);
+      if (!source) return null;
+
+      const { id, deletedAt, createdAt, updatedAt, ...fields } = source;
+      const rows = await transaction.insert(rooms).values({ ...fields, name }).returning();
+      const room = requireRow(rows, "copy room");
+
+      await transaction.insert(ratePeriods).select(
+        transaction.select({
+          ...getTableColumns(ratePeriods),
+          id: sql`gen_random_uuid()`.as("id"),
+          roomId: sql`${room.id}::uuid`.as("room_id"),
+          deletedAt: sql`null`.as("deleted_at"),
+          createdAt: sql`now()`.as("created_at"),
+          updatedAt: sql`now()`.as("updated_at"),
+        }).from(ratePeriods)
+          .where(and(eq(ratePeriods.roomId, id), isNull(ratePeriods.deletedAt))),
+      );
+
+      return mapRoom(room);
+    }, { isolationLevel: "repeatable read" });
+  }
+
   async listRoomsForUser(userId: string): Promise<RoomProfile[]> {
     const hotelId = await this.findActiveHotelId(userId);
     if (!hotelId) return [];
@@ -1337,13 +1373,7 @@ class PostgresInventoryRepository implements InventoryRepository {
   }
 
   async findRoomForUser(userId: string, roomId: string, includeArchived = false): Promise<RoomProfile | null> {
-    const hotelId = await this.findActiveHotelId(userId);
-    if (!hotelId) return null;
-    const [row] = await this.db
-      .select()
-      .from(rooms)
-      .where(and(eq(rooms.id, roomId), eq(rooms.hotelId, hotelId), includeArchived ? undefined : isNull(rooms.deletedAt)))
-      .limit(1);
+    const row = await this.findRoomRowForUser(this.db, userId, roomId, includeArchived);
     if (!row) return null;
     return { ...mapRoom(row), ...(row.deletedAt ? { archived: true } : {}) };
   }
@@ -1541,8 +1571,19 @@ class PostgresInventoryRepository implements InventoryRepository {
       .orderBy(asc(ratePeriods.startDate));
   }
 
-  private async findActiveHotelId(userId: string): Promise<string | null> {
-    const [row] = await this.db
+  private async findRoomRowForUser(db: Pick<Database, "select">, userId: string, roomId: string, includeArchived = false) {
+    const hotelId = await this.findActiveHotelId(userId, db);
+    if (!hotelId) return null;
+    const [row] = await db
+      .select()
+      .from(rooms)
+      .where(and(eq(rooms.id, roomId), eq(rooms.hotelId, hotelId), includeArchived ? undefined : isNull(rooms.deletedAt)))
+      .limit(1);
+    return row ?? null;
+  }
+
+  private async findActiveHotelId(userId: string, db: Pick<Database, "select"> = this.db): Promise<string | null> {
+    const [row] = await db
       .select({ id: hotels.id })
       .from(hotelMembers)
       .innerJoin(hotels, eq(hotels.id, hotelMembers.hotelId))

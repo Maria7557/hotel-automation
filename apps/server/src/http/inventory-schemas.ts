@@ -1,4 +1,4 @@
-import { bedTypeSchema, isoDateSchema, mealPlanSchema, occupancySchema, weeklyPricesSchema } from "@hotel/contracts";
+import { DEFAULT_ROOM_COUNT, bedTypeSchema, isoDateSchema, mealPlanSchema, occupancySchema, roomCountSchema, weeklyPricesSchema } from "@hotel/contracts";
 import { dateToEpochDay, epochDayToDate } from "@hotel/domain";
 import { z } from "zod";
 
@@ -12,6 +12,7 @@ const bedSchema = z.object({
 const roomFields = {
   name: z.string().trim().min(1).max(120),
   description: z.string().trim().max(3_000).nullable(),
+  roomCount: roomCountSchema,
   maxAdults: z.number().int().positive().max(20),
   maxChildren: z.number().int().nonnegative().max(20),
   maxGuests: z.number().int().positive().max(40),
@@ -25,6 +26,7 @@ export const createRoomSchema = z
   .object({
     name: roomFields.name,
     description: roomFields.description.default(null),
+    roomCount: roomFields.roomCount.default(DEFAULT_ROOM_COUNT),
     maxAdults: roomFields.maxAdults,
     maxChildren: roomFields.maxChildren.default(0),
     maxGuests: roomFields.maxGuests,
@@ -34,6 +36,8 @@ export const createRoomSchema = z
     active: roomFields.active.default(true),
   })
   .refine(validCapacity, { message: "maxGuests must be between maxAdults and total capacity.", path: ["maxGuests"] });
+
+export const copyRoomSchema = z.object({ name: roomFields.name }).strict();
 
 export const updateRoomSchema = z
   .object(roomFields)
