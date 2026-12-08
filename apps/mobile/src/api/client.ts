@@ -521,7 +521,7 @@ return {
     return response.data.ratePeriods;
   },
 
-  async updateRate(roomId: string, ratePeriodId: string, input: RatePeriodInput): Promise<RatePeriod> {
+  async updateRate(roomId: string, ratePeriodId: string, input: Partial<RatePeriodInput>): Promise<RatePeriod> {
     const token = await requireToken();
     const response = await apiRequest<{ data: { ratePeriod: RatePeriod } }>(
       `/v1/rooms/${encodeURIComponent(roomId)}/rates/${encodeURIComponent(ratePeriodId)}`,

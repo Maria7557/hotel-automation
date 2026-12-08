@@ -96,8 +96,11 @@ export class InventoryService {
   ): Promise<RatePeriodProfile> {
     const current = await this.getRatePeriod(userId, roomId, ratePeriodId);
     const next = { ...current, ...input };
-    const room = await this.getRoom(userId, roomId);
-    assertRateOccupancy(room, next);
+    // Staff can archive a rate even if its tiers no longer fit the room.
+    if (input.active !== false || Object.keys(input).length > 1) {
+      const room = await this.getRoom(userId, roomId);
+      assertRateOccupancy(room, next);
+    }
     if (next.start >= next.endExclusive) {
       throw errors.invalidRateRange();
     }
