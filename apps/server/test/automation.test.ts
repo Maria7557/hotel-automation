@@ -473,7 +473,7 @@ describe("public intake and proposal automation", () => {
     repositories.automation.offers.set(offerId, { ...current, expiresAt: new Date(0) });
     expect((await app.inject({ method: "POST", url: `/v1/public/offers/${token}/accept`, payload: { option: accepted.selectedOptionIndex } })).statusCode).toBe(200);
     const page = await app.inject({ method: "GET", url: `/proposal/${token}` });
-    expect(page.body).toContain('class="confirmation"');
+    expect(page.body).toContain('id="confirmation-title"');
     expect(page.body).not.toContain('id="expired-title"');
     const blocked = await app.inject({ method: "POST", url: `/v1/inquiries/${inquiryId}/offers`, headers: { ...auth(owner.token), "idempotency-key": "after-acceptance" },
       payload: { baseOfferId: offerId, offers: [{ roomId: owner.roomId, planName: "Too late", totalCents: 100 }] } });
@@ -1217,7 +1217,7 @@ describe("public intake and proposal automation", () => {
     const acceptedPage = await app.inject({ method: "GET", url: `/proposal/${rawToken}` });
     expect(acceptedPage.statusCode).toBe(200);
     expect(acceptedPage.body).not.toContain("<form");
-    expect(acceptedPage.body).toContain('class="confirmation"');
+    expect(acceptedPage.body).toContain('class="summary accepted-facts"');
     expect(acceptedPage.body).toContain('<h1 id="confirmation-title">Gentile Mario Rossi,</h1>');
     expect(acceptedPage.body).toContain("Firenze, IT");
     expect(acceptedPage.body).toContain("Prenotazione in attesa di conferma");

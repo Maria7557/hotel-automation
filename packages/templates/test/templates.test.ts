@@ -64,8 +64,11 @@ describe("message renderers", () => {
     for (const state of ["active", "accepted"] as const) {
       const page = renderPublicOfferPage(pageSnapshot, { state, acceptActionPath: "/o/token/accept", locale: "en-GB" });
       expect(page.split(`>${escapedLabel}<`)).toHaveLength(state === "active" ? 3 : 2);
-      expect(page.indexOf('class="room-gallery"')).toBeGreaterThan(-1);
-      expect(page.lastIndexOf(`>${escapedLabel}<`)).toBeGreaterThan(page.indexOf('class="room-thumbnails"'));
+      const gallery = page.indexOf('class="room-gallery"');
+      const boardLabel = page.lastIndexOf(`>${escapedLabel}<`);
+      expect(gallery).toBeGreaterThan(-1);
+      if (state === "accepted") expect(boardLabel).toBeLessThan(gallery);
+      else expect(boardLabel).toBeGreaterThan(gallery);
       expect(page).not.toContain(`${board} ·`);
     }
     expect(renderWhatsAppText(snapshot, messageContext)).toContain(`${board} ·`);
@@ -175,7 +178,40 @@ describe("public offer page", () => {
     expect(html).toContain('href="https://hotel.example/book?availability=1&amp;new=1"');
     expect(html).toContain("Make a new booking &amp; check availability");
     expect(html).not.toContain("<form");
-    expect(html).not.toContain('class="option-card"');
+    expect(html).not.toContain('class="option-select"');
+  });
+
+  it("places the selected stay summary and headings above the photo card on accepted offers with payment", () => {
+    const snapshot = offerSnapshot();
+    const selected = {
+      ...snapshot.options[1]!,
+      mealPlan: "HB" as const,
+      checkIn: "2026-12-28",
+      checkOut: "2026-12-31",
+      occupancy: { adults: 2, childAges: [] },
+    };
+    const html = renderPublicOfferPage({ ...snapshot, options: [snapshot.options[0]!, selected] }, {
+      state: "accepted", locale: "en", acceptActionPath: "/proposal/token/accept", selectedOptionIndex: 1,
+      hotel: { name: "Current Hotel", logoUrl: "https://hotel.example/current-logo.png", website: "https://hotel.example" },
+      payment: {
+        amountCents: 8_400, currency: "EUR", actionPath: "/proposal/token/payment",
+        paypalAvailable: true, paid: false, bankRequested: false, nexiRequested: false, outcome: null,
+      },
+    });
+    expect(html).toMatch(/<header class="guest-page-header">\s*<a class="guest-page-brand" href="https:\/\/hotel\.example\/"[^>]*><img class="guest-page-logo" src="https:\/\/hotel\.example\/current-logo\.png"/);
+    expect(html).toMatch(/<h1 id="confirmation-title">Dear Anna,<\/h1>\s*<p class="proposal-intro">[^<]+<\/p>\s*<dl class="summary accepted-facts">/);
+    const summary = html.match(/<dl class="summary accepted-facts">(.*?)<\/dl>/s)?.[1];
+    expect(summary).toBe([
+      "<div><dt>Arrival</dt><dd>28 December 2026</dd></div>",
+      "<div><dt>Departure</dt><dd>31 December 2026</dd></div>",
+      "<div><dt>Length of stay</dt><dd>3 nights</dd></div>",
+      "<div><dt>Board</dt><dd>Half Board</dd></div>",
+      "<div><dt>Adults</dt><dd>2</dd></div>",
+      "<div><dt>Children</dt><dd>0</dd></div>",
+    ].join(""));
+    expect(html).toMatch(/<\/dl>\s*<h2 id="selected-stay-title">[^\n]+<\/h2>\s*<section class="option-card accepted-stay" id="option-1" aria-labelledby="selected-stay-title">\s*<span class="room-gallery">/);
+    expect(html).toContain('class="photo-close" href="#option-1"');
+    expect(html).toContain('class="payment-action" href="#payment-methods"');
   });
 
   it.each(["javascript:alert(1)", "data:text/html,booking", "https://user:pass@hotel.example"])("does not render unsafe booking links: %s", (websiteUrl) => {
@@ -246,7 +282,7 @@ describe("public offer page", () => {
       hotel: { name: "Hotel Sole & Spa", city: "Portofino", countryCode: "IT", phone: "+375 25 548-24-47",
         email: "hello+stay@hotel.example", website: "https://hotel.example" },
     });
-    expect(html).toContain('class="confirmation"');
+    expect(html).toContain('class="accepted-proposal"');
     expect(html).toContain('<img class="guest-page-logo" src="https://cdn.example.com/logo.png"');
     expect(html).toContain('<h1 id="confirmation-title">Gentile Anna,</h1>');
     expect(html).toContain("Grazie per aver accettato la nostra proposta di soggiorno.");

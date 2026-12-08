@@ -218,7 +218,7 @@ describe("deposit payment links", () => {
     expect(guestPage.body).toContain('<a class="guest-page-brand" href="https://hotel.example/stay"');
     expect(guestPage.body).toContain('<img class="guest-page-logo" src="https://hotel.example/logo.png"');
     expect(guestPage.body).toContain("img-src 'self' https:");
-    expect(guestPage.body).toMatch(/<section class="accepted-stay"[\s\S]*?<\/section>\s*<section class="payment-controls"/);
+    expect(guestPage.body).toMatch(/<section class="option-card accepted-stay"[\s\S]*?<\/section>\s*<section class="payment-controls"/);
     expect(guestPage.body).toContain('<a class="payment-action" href="#payment-methods" aria-controls="payment-options">Payer l’acompte</a>');
     expect(guestPage.body).toMatch(/<fieldset class="payment-methods"[^>]*>\s*<button[^>]+\/paypal[\s\S]*?\/bank[\s\S]*?\/nexi[\s\S]*?<\/fieldset>/);
     expect(guestPage.body).toContain("Offer one");
