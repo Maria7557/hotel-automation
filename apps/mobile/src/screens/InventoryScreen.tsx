@@ -921,12 +921,20 @@ function RateForm({ room, rate, onBack, onSaved }: { room: Room; rate: RatePerio
         </View>
         {weeklyDraft ? <View style={styles.formSection}>
           <SectionTitle>{t("Weekly prices")}</SectionTitle>
-          {Array.from({ length: room.maxGuests }, (_, index) => <View key={index} style={styles.fieldRow}>
-            <View style={styles.fieldHalf}><Field label={t("List price, {{count}} paying", { count: index + 1 })} keyboardType="decimal-pad"
-              value={weeklyDraft[index * 2] ?? ""} onChangeText={(value) => changeWeeklyPrice(index * 2, value)} editable={!saving} /></View>
-            <View style={styles.fieldHalf}><Field label={t("Sale price, {{count}} paying", { count: index + 1 })} keyboardType="decimal-pad"
-              value={weeklyDraft[index * 2 + 1] ?? ""} onChangeText={(value) => changeWeeklyPrice(index * 2 + 1, value)} editable={!saving} /></View>
-          </View>)}
+          {Array.from({ length: room.maxGuests }, (_, index) => {
+            const list = weeklyDraft[index * 2] ?? "";
+            const sale = weeklyDraft[index * 2 + 1] ?? "";
+            const tier = parseWeeklyPrices([list, sale])?.[0];
+            return <View key={index} style={styles.weeklyTier}>
+              <View style={styles.fieldRow}>
+                <View style={styles.fieldHalf}><Field label={t("List price, {{count}} paying", { count: index + 1 })} keyboardType="decimal-pad"
+                  value={list} onChangeText={(value) => changeWeeklyPrice(index * 2, value)} editable={!saving} /></View>
+                <View style={styles.fieldHalf}><Field label={t("Final weekly price, {{count}} paying", { count: index + 1 })} keyboardType="decimal-pad"
+                  value={sale} onChangeText={(value) => changeWeeklyPrice(index * 2 + 1, value)} editable={!saving} /></View>
+              </View>
+              {tier ? <Text style={styles.rateConditions}>{t("Discount")} · {weeklyDiscount(tier.listCents, tier.saleCents)}</Text> : null}
+            </View>;
+          })}
           <View style={styles.fieldRow}>
             <View style={styles.fieldHalf}><ChildAgeField label={t("Children stay free up to age")} value={maxChildAge} onChange={setMaxChildAge} disabled={saving} /></View>
             <View style={styles.fieldHalf}><NumberSelectField label={t("Minimum nights")} max={365} value={minNights} onChange={setMinNights} disabled={saving} /></View>
@@ -1089,14 +1097,28 @@ function RateCard({ rate, onPress }: { rate: RatePeriod; onPress: () => void }) 
       <View style={styles.rateTop}>
         <BoardBadge mealPlan={rate.mealPlan} />
         <View style={{ flex: 1 }}><Text style={styles.rateName}>{formatDate(rate.start)} — {formatDate(rate.endInclusive)}</Text><Text style={styles.rateCode}>{rate.mealPlan} · {rate.active ? t("Active") : t("Inactive")}</Text></View>
-        <Text style={styles.ratePrice}>{rate.weeklyPrices ? `${formatCents(rate.weeklyPrices[0]?.saleCents ?? 0)} ${t("/ week")}` : formatCents(rate.nightlyBaseCents)}</Text>
+        {rate.weeklyPrices ? null : <Text style={styles.ratePrice}>{formatCents(rate.nightlyBaseCents)}</Text>}
         <Edit3 size={17} color={theme.colors.action} />
       </View>
       {rate.weeklyPrices ? rate.weeklyPrices.map(({ listCents, saleCents }, index) =>
-        <Text key={index} style={styles.rateConditions}>{t("{{count}} paying", { count: index + 1 })} · {formatCents(listCents)} → {formatCents(saleCents)}</Text>
+        <View key={index} style={styles.weeklyTier}>
+          <Text style={styles.rateName}>{t("{{count}} paying", { count: index + 1 })}</Text>
+          <View style={styles.weeklyAmounts}>
+            <Text style={styles.rateConditions}>{t("List price")} · {formatCents(listCents)}</Text>
+            <Text style={styles.rateConditions}>{t("Discount")} · {weeklyDiscount(listCents, saleCents)}</Text>
+            <Text style={styles.rateName}>{t("Final weekly price")} · {formatCents(saleCents)}</Text>
+          </View>
+        </View>
       ) : <Text style={styles.rateConditions}>{mealDescription} · {t("{{count}} adult", { count: rate.includedAdults })} {" "}{t("included · min.")}{" "}{t("{{count}} night", { count: rate.minNights })}</Text>}
     </Pressable>
   );
+}
+
+function weeklyDiscount(listCents: number, saleCents: number): string {
+  const discount = listCents - saleCents;
+  const fraction = listCents > 0 ? discount / listCents : 0;
+  const percent = new Intl.NumberFormat(uiLocale(), { style: "percent", maximumFractionDigits: 2 }).format(fraction);
+  return `${percent} (${formatCents(saleCents - listCents)})`;
 }
 
 function RoomPhoto({ uri, variant }: { uri?: string | undefined; variant: "card" | "hero" | "preview" }) {
@@ -1289,6 +1311,8 @@ const styles = StyleSheet.create({
   rateCode: { ...theme.typography.caption, color: theme.colors.textMuted },
   ratePrice: { ...theme.typography.h4, color: theme.colors.text },
   rateConditions: { ...theme.typography.caption, color: theme.colors.textMuted },
+  weeklyTier: { gap: theme.spacing[1] },
+  weeklyAmounts: { flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", columnGap: theme.spacing[3], rowGap: theme.spacing[1] },
   rateRuleCard: { flexDirection: "row", alignItems: "flex-start", gap: theme.spacing[3], backgroundColor: theme.colors.actionTint, borderRadius: theme.radii.lg, padding: theme.spacing[4] },
   rateRuleIcon: { width: 40, height: 40, alignItems: "center", justifyContent: "center", borderRadius: theme.radii.md, backgroundColor: theme.colors.surface },
   rateRuleTitle: { ...theme.typography.bodySmallMedium, color: theme.colors.text },
