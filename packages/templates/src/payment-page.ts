@@ -44,9 +44,8 @@ export const offerPaymentStyles = `
 .payment-methods button:focus-visible,.payment-policy input:focus-visible,.payment-policy summary:focus-visible{outline:2px solid #1758ad;outline-offset:2px}
 .payment-method-icon{display:grid;place-items:center;height:24px;min-width:0;max-width:100%}
 .payment-method-icon svg{display:block;max-width:100%;max-height:100%}
-.payment-methods button:disabled,.payment-form:has(#payment-policy-accepted:not(:checked)) button{background:#f3f5f8;color:#536176;border-color:#e0e5ec;cursor:default}
-.payment-methods button:disabled svg,.payment-form:has(#payment-policy-accepted:not(:checked)) button svg{opacity:.55}
-.payment-form:has(#payment-policy-accepted:not(:checked)) button{pointer-events:none}
+.payment-methods button:disabled{background:#f3f5f8;color:#536176;border-color:#e0e5ec;cursor:default}
+.payment-methods button:disabled svg{opacity:.55}
 .payment-policy{margin:0 0 14px;padding:0 12px;border:1px solid #dfe5ec;border-radius:10px;background:#f7f9fc}
 .payment-policy label{display:flex;align-items:center;gap:10px;min-height:44px;padding:8px 0;font-size:14px;font-weight:600;cursor:pointer}
 .payment-policy input{appearance:none;display:grid;align-items:center;width:36px;height:22px;margin:0;padding:2px;border:1px solid #75849a;border-radius:999px;background:#e0e6ef;flex:none;cursor:pointer}
@@ -57,6 +56,7 @@ export const offerPaymentStyles = `
 .payment-policy-content{padding:0 0 10px;color:#445471;font-size:14px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
 .payment-policy-content .guest-terms-list{margin:0;padding-inline-start:20px}
 .payment-policy-content .guest-terms-list>li+li{margin-top:6px}
+.payment-policy-error{margin:0 0 10px;color:#b42318;font-size:13px;line-height:1.45}
 .payment-notice{margin:0;padding:12px 14px;border-radius:10px;font-size:14px;font-weight:600;background:#edf3fc}
 .payment-notice + .payment-notice,.payment-notice + form{margin-top:12px}
 .payment-notice.paid{background:#e8f7ed;color:#165931}
@@ -88,6 +88,7 @@ function renderPaymentMethods(input: OfferPaymentControls, language: TemplateLan
     ${cancellationPolicy ? `<div class="payment-policy">
       <details><summary>${escapeHtml(copy.readPolicies)}</summary><div class="payment-policy-content">${renderGuestTermsContent(cancellationPolicy)}</div></details>
       <label><input id="payment-policy-accepted" type="checkbox" role="switch" name="cancellationPolicyAccepted" value="1" autocomplete="off" required> ${escapeHtml(copy.acceptCancellation)}</label>
+      <p class="payment-policy-error" id="payment-policy-required" role="alert" hidden>${escapeHtml(copy.cancellationRequired)}</p>
     </div>` : ""}
     <fieldset class="payment-methods" aria-label="${escapeHtml(details.action)}">
       ${method("paypal", "PayPal", !paypalAvailable)}

@@ -76,6 +76,37 @@ const cancellation: Record<TemplateLanguage, readonly [acceptCancellation: strin
   tr: ["İptal koşullarını kabul ediyorum", "Koşulları okuyun"],
 };
 
+const cancellationRequired: Record<TemplateLanguage, string> = {
+  en: "Accept the cancellation policy to proceed with payment.",
+  it: "Accetti le condizioni di cancellazione per procedere con il pagamento.",
+  fr: "Acceptez les conditions d’annulation pour poursuivre le paiement.",
+  de: "Akzeptieren Sie die Stornierungsbedingungen, um mit der Zahlung fortzufahren.",
+  es: "Acepta la política de cancelación para continuar con el pago.",
+  pt: "Aceite a política de cancelamento para continuar com o pagamento.",
+  nl: "Accepteer de annuleringsvoorwaarden om door te gaan met betalen.",
+  pl: "Zaakceptuj zasady anulowania, aby przejść do płatności.",
+  uk: "Прийміть умови скасування, щоб продовжити оплату.",
+  ru: "Примите условия отмены, чтобы продолжить оплату.",
+  ro: "Acceptă politica de anulare pentru a continua plata.",
+  cs: "Pro pokračování k platbě přijměte storno podmínky.",
+  el: "Αποδεχτείτε την πολιτική ακύρωσης για να συνεχίσετε με την πληρωμή.",
+  hu: "A fizetés folytatásához fogadja el a lemondási feltételeket.",
+  sv: "Godkänn avbokningsvillkoren för att fortsätta med betalningen.",
+  da: "Acceptér afbestillingsbetingelserne for at fortsætte med betalingen.",
+  no: "Godta avbestillingsvilkårene for å fortsette med betalingen.",
+  fi: "Hyväksy peruutusehdot jatkaaksesi maksamiseen.",
+  bg: "Приемете условията за анулиране, за да продължите с плащането.",
+  hr: "Prihvatite uvjete otkazivanja za nastavak plaćanja.",
+  sr: "Prihvatite uslove otkazivanja da biste nastavili sa plaćanjem.",
+  sk: "Ak chcete pokračovať k platbe, prijmite storno podmienky.",
+  sl: "Za nadaljevanje plačila sprejmite pogoje odpovedi.",
+  et: "Maksmise jätkamiseks nõustuge tühistamistingimustega.",
+  lv: "Lai turpinātu maksājumu, piekrītiet atcelšanas noteikumiem.",
+  lt: "Norėdami tęsti mokėjimą, sutikite su atšaukimo sąlygomis.",
+  be: "Прыміце ўмовы скасавання, каб працягнуць аплату.",
+  tr: "Ödemeye devam etmek için iptal koşullarını kabul edin.",
+};
+
 const processing: Record<TemplateLanguage, readonly [otherOptions: string, requestProcessing: string]> = {
   en: ["See other payment options", "We are processing your payment request"],
   it: ["Vedi altre opzioni di pagamento", "Stiamo elaborando la sua richiesta di pagamento"],
@@ -112,5 +143,5 @@ export function guestPaymentCopy(locale?: string) {
   const [bank, followUp, requested, paid, pending, paypalUnavailable] = copy[language];
   const [acceptCancellation, readPolicies] = cancellation[language];
   const [otherOptions, requestProcessing] = processing[language];
-  return { language, bank, followUp, requested, paid, pending, paypalUnavailable, payDeposit: payDeposit[language], acceptCancellation, readPolicies, otherOptions, requestProcessing };
+  return { language, bank, followUp, requested, paid, pending, paypalUnavailable, payDeposit: payDeposit[language], acceptCancellation, readPolicies, cancellationRequired: cancellationRequired[language], otherOptions, requestProcessing };
 }

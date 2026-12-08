@@ -15,12 +15,21 @@ const webhookHeaderNames = ["auth-algo", "cert-url", "transmission-id", "transmi
 
 const guestPaymentScript = `
 const consent = document.getElementById("payment-policy-accepted");
-const methods = consent?.form.querySelector(".payment-methods");
-if (methods) {
-  const updateMethods = () => { methods.disabled = !consent.checked; };
-  consent.addEventListener("change", updateMethods);
-  window.addEventListener("pageshow", updateMethods);
-  updateMethods();
+const consentError = document.getElementById("payment-policy-required");
+if (consent && consentError) {
+  consent.addEventListener("invalid", (event) => {
+    event.preventDefault();
+    consentError.hidden = false;
+    consent.setAttribute("aria-invalid", "true");
+    consent.setAttribute("aria-describedby", consentError.id);
+    consent.focus();
+  });
+  consent.addEventListener("change", () => {
+    if (!consent.checked) return;
+    consentError.hidden = true;
+    consent.removeAttribute("aria-invalid");
+    consent.removeAttribute("aria-describedby");
+  });
 }
 const payment = document.querySelector("[data-focus-payment]");
 if (payment && !window.location.hash) {
