@@ -396,6 +396,57 @@ describe("inventory API", () => {
     expect(await preview(3)).toMatchObject({ ok: true, price: { totalCents: 129_700 } });
   });
 
+  it("uses the same guest supplements and free-child age for daily, weekly and custom prices", async () => {
+    const token = await onboardedOwner(app, "owner@example.com", "Casa Blu");
+    const roomId = (await createRoom(app, token)).json().data.room.id as string;
+    const url = `/v1/rooms/${roomId}`;
+    const headers = auth(token);
+    expect((await app.inject({ method: "PATCH", url, headers, payload: { maxAdults: 5, maxChildren: 3, maxGuests: 5 } })).statusCode).toBe(200);
+    const daily = { type: "daily" } as const;
+    const weekly = { type: "weekly" } as const;
+    const custom = { type: "custom", nights: 3 } as const;
+    const packagePricing = {
+      roomPriceCents: 10_000, guestsIncluded: 1, freeChildrenUnder: 3,
+      discounts: [{ reason: "Early booking", percent: 7.5 }, { reason: "Returning guest", percent: 2.5 }],
+      extraAdults: [2_000, 3_500], extraChildren: [
+        { fromAge: 3, toAge: 7, priceCents: 1_000 },
+        { fromAge: 3, toAge: 7, priceCents: 1_500 },
+      ],
+    };
+    for (const [period, start, end] of [[daily, "2027-01-01", "2027-01-31"],
+      [weekly, "2027-02-01", "2027-02-28"], [custom, "2027-03-01", "2027-03-31"]] as const) {
+      const saved = await createRate(app, token, roomId, { ...ratePayload(start, end, 99_999),
+        packagePricing: { ...packagePricing, period } });
+      expect(saved.statusCode, saved.body).toBe(201);
+      expect(saved.json().data.ratePeriod).toMatchObject({ packagePricing: { ...packagePricing, period } });
+    }
+
+    for (const [checkIn, checkOut, adults, childAges, totalCents, rateDiscountCents] of [
+      ["2027-01-01", "2027-01-02", 2, [2], 10_800, 1_200],
+      ["2027-01-01", "2027-01-02", 2, [3], 11_700, 1_300],
+      ["2027-02-01", "2027-02-08", 3, [7, 3], 16_200, 1_800],
+      ["2027-03-01", "2027-03-07", 2, [8, 2], 27_900, 3_100],
+    ] as const) {
+      const preview = await app.inject({
+        method: "POST", url: `${url}/rates/preview`, headers,
+        payload: { planCode: "BB", mealPlan: "BB", checkIn, checkOut, occupancy: { adults, childAges } },
+      });
+      expect(preview.json().data.preview).toMatchObject({ ok: true, price: { totalCents, rateDiscountCents } });
+    }
+    const overlap = await createRate(app, token, roomId, {
+      ...ratePayload("2027-04-01", "2027-04-30", 10_000),
+      packagePricing: { ...packagePricing, period: daily, extraChildren: [...packagePricing.extraChildren, { fromAge: 6, toAge: 12, priceCents: 500 }] },
+    });
+    expect(overlap.statusCode).toBe(400);
+    const invalidDiscounts = await createRate(app, token, roomId, {
+      ...ratePayload("2027-04-01", "2027-04-30", 10_000),
+      packagePricing: { ...packagePricing, period: daily, discounts: [
+        { reason: "First discount", percent: 60 }, { reason: "Second discount", percent: 45 },
+      ] },
+    });
+    expect(invalidDiscounts.statusCode).toBe(400);
+  });
+
   it("reads, updates and deletes a rate period", async () => {
     const token = await onboardedOwner(app, "owner@example.com", "Casa Blu");
     const roomId = (await createRoom(app, token)).json().data.room.id as string;

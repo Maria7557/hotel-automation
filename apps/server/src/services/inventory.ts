@@ -1,5 +1,5 @@
 import type { MealPlan, Occupancy } from "@hotel/contracts";
-import { calculateStayPrice, roomFitsOccupancy } from "@hotel/domain";
+import { calculateStayPrice, ratePackageNights, ratePackagePrice, roomFitsOccupancy } from "@hotel/domain";
 
 import { toDomainRatePeriod, toDomainRoom } from "../adapters/domain.js";
 import { errors } from "../lib/errors.js";
@@ -64,7 +64,7 @@ export class InventoryService {
     assertRateOccupancy(room, input);
     if (input.active) await this.assertNoRateOverlap(userId, roomId, input);
     try {
-      const rate = await this.repository.createRatePeriodForUser(userId, roomId, input);
+      const rate = await this.repository.createRatePeriodForUser(userId, roomId, withPackageNightlyPrice(input));
       if (!rate) throw errors.roomNotFound();
       return rate;
     } catch (error) {
@@ -118,7 +118,7 @@ export class InventoryService {
       await this.assertNoRateOverlap(userId, roomId, next, ratePeriodId);
     }
     try {
-      const rate = await this.repository.updateRatePeriodForUser(userId, roomId, ratePeriodId, input);
+      const rate = await this.repository.updateRatePeriodForUser(userId, roomId, ratePeriodId, withPackageNightlyPrice(input));
       if (!rate) throw errors.ratePeriodNotFound();
       return rate;
     } catch (error) {
@@ -188,8 +188,12 @@ function assertRoomCapacity(input: Pick<RoomCreate, "maxAdults" | "maxChildren" 
 
 function assertRateOccupancy(
   room: Pick<RoomProfile, "maxAdults" | "maxChildren" | "maxGuests">,
-  rate: Pick<RatePeriodCreate, "includedAdults" | "includedChildren" | "weeklyPrices">,
+  rate: Pick<RatePeriodCreate, "includedAdults" | "includedChildren" | "weeklyPrices" | "packagePricing">,
 ): void {
+  if (rate.packagePricing) {
+    if (rate.packagePricing.guestsIncluded > room.maxGuests) throw errors.invalidRateOccupancy();
+    return;
+  }
   if (
     rate.includedAdults > room.maxAdults ||
     rate.includedChildren > room.maxChildren ||
@@ -198,6 +202,11 @@ function assertRateOccupancy(
   ) {
     throw errors.invalidRateOccupancy();
   }
+}
+
+function withPackageNightlyPrice<T extends RatePeriodUpdate>(input: T): T {
+  const pricing = input.packagePricing;
+  return pricing ? { ...input, nightlyBaseCents: Math.round(ratePackagePrice(pricing).finalCents / ratePackageNights(pricing.period)) } : input;
 }
 
 function isRateOverlapError(error: unknown): boolean {

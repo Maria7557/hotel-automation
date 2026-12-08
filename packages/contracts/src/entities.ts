@@ -84,6 +84,41 @@ export const weeklyPricesSchema = z.array(z.object({
 })).min(1).max(40);
 export type WeeklyPrices = z.infer<typeof weeklyPricesSchema>;
 
+const childSupplementSchema = z.object({
+  fromAge: z.number().int().min(0).max(17),
+  toAge: z.number().int().min(0).max(17),
+  priceCents: nonNegativeCentsSchema.max(100_000_000),
+}).strict();
+
+export const packagePricingSchema = z.object({
+  period: z.discriminatedUnion("type", [
+    z.object({ type: z.literal("daily") }).strict(),
+    z.object({ type: z.literal("weekly") }).strict(),
+    z.object({ type: z.literal("custom"), nights: z.number().int().min(2).max(365) }).strict(),
+  ]),
+  roomPriceCents: nonNegativeCentsSchema.max(100_000_000),
+  extraAdults: z.array(nonNegativeCentsSchema.max(100_000_000)).max(20),
+  extraChildren: z.array(childSupplementSchema).max(40),
+  guestsIncluded: z.number().int().min(1).max(40),
+  freeChildrenUnder: z.number().int().min(0).max(18),
+  discounts: z.array(z.object({
+    reason: z.string().trim().min(1).max(120),
+    percent: z.number().positive().max(100).multipleOf(0.01),
+  }).strict()).max(20),
+}).strict().superRefine(({ extraChildren, discounts }, context) => {
+  if (discounts.reduce((sum, { percent }) => sum + Math.round(percent * 100), 0) > 10_000) {
+    context.addIssue({ code: "custom", path: ["discounts"], message: "Discounts cannot add up to more than 100%." });
+  }
+  for (const [index, row] of extraChildren.entries()) {
+    if (row.fromAge > row.toAge || extraChildren.slice(0, index).some((other) =>
+      row.fromAge <= other.toAge && other.fromAge <= row.toAge &&
+      (row.fromAge !== other.fromAge || row.toAge !== other.toAge))) {
+      context.addIssue({ code: "custom", path: ["extraChildren", index], message: "Use separate or identical child age ranges." });
+    }
+  }
+});
+export type PackagePricing = z.infer<typeof packagePricingSchema>;
+
 export const ratePeriodSchema = z
   .object({
     id: idSchema,
@@ -95,6 +130,7 @@ export const ratePeriodSchema = z
     endExclusive: isoDateSchema,
     nightlyBaseCents: nonNegativeCentsSchema,
     weeklyPrices: weeklyPricesSchema.optional(),
+    packagePricing: packagePricingSchema.optional(),
     currency: currencySchema,
     mealPlan: mealPlanSchema,
     includedAdults: z.number().int().nonnegative().default(2),

@@ -1,4 +1,4 @@
-import { DEFAULT_ROOM_COUNT, bedTypeSchema, isoDateSchema, mealPlanSchema, occupancySchema, roomCountSchema, weeklyPricesSchema } from "@hotel/contracts";
+import { DEFAULT_ROOM_COUNT, bedTypeSchema, isoDateSchema, mealPlanSchema, occupancySchema, packagePricingSchema, roomCountSchema, weeklyPricesSchema } from "@hotel/contracts";
 import { dateToEpochDay, epochDayToDate } from "@hotel/domain";
 import { z } from "zod";
 
@@ -52,6 +52,7 @@ const rateFields = {
   endInclusive: isoDateSchema,
   nightlyBaseCents: z.number().int().nonnegative().max(100_000_000),
   weeklyPrices: weeklyPricesSchema,
+  packagePricing: packagePricingSchema,
   currency: z.literal("EUR"),
   includedAdults: z.number().int().nonnegative().max(20),
   includedChildren: z.number().int().nonnegative().max(20),
@@ -72,6 +73,7 @@ export const createRatePeriodSchema = z
     start: rateFields.start,
     endInclusive: rateFields.endInclusive,
     nightlyBaseCents: rateFields.nightlyBaseCents,
+    packagePricing: rateFields.packagePricing.optional(),
     currency: rateFields.currency.default("EUR"),
     includedAdults: rateFields.includedAdults.default(2),
     includedChildren: rateFields.includedChildren.default(0),

@@ -1,4 +1,4 @@
-import type { DashboardCounts, DashboardPagination, DashboardQuery, ExpirationSettings, MealPlan, MessageTemplateSettings, OfferSettings, OfferSettingsUpdate, PaymentAvailabilitySettings, TemplateLanguage, WeeklyPrices } from "@hotel/contracts";
+import type { DashboardCounts, DashboardPagination, DashboardQuery, ExpirationSettings, MealPlan, MessageTemplateSettings, OfferSettings, OfferSettingsUpdate, PackagePricing, PaymentAvailabilitySettings, TemplateLanguage, WeeklyPrices } from "@hotel/contracts";
 
 export type StoredOfferSettings = Partial<OfferSettingsUpdate> & { expirations?: ExpirationSettings; paymentAvailability?: PaymentAvailabilitySettings };
 export type { MessageTemplates } from "@hotel/contracts";
@@ -87,6 +87,7 @@ export type RatePeriodProfile = {
   endExclusive: string;
   nightlyBaseCents: number;
   weeklyPrices?: WeeklyPrices;
+  packagePricing?: PackagePricing;
   currency: string;
   includedAdults: number;
   includedChildren: number;
