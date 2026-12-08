@@ -6,6 +6,7 @@ import type {
 } from "@hotel/contracts";
 import { calculateStayPrice, roomFitsOccupancy, type CalculatedNight, type RateIssue } from "./rates.js";
 import { MAX_RESERVATION_OFFERS } from "@hotel/contracts";
+import { isWholeWeekStay } from "./dates.js";
 
 const DEFAULT_AUTOMATIC_OFFER_OPTIONS = 6;
 
@@ -21,7 +22,8 @@ export type OfferDraftAttentionReason =
   | "no_matching_room"
   | "meal_plan_unavailable"
   | "missing_rate"
-  | "ambiguous_rate";
+  | "ambiguous_rate"
+  | "manual_review";
 
 export type OfferDraftOption = {
   roomId: string;
@@ -82,6 +84,7 @@ export type BuildOfferDraftInput = {
   readonly ratePeriods: readonly RatePeriod[];
   readonly inquiry: Inquiry;
   readonly maxOptions?: number;
+  readonly weeklyStaysOnly?: boolean;
 };
 
 type Candidate = {
@@ -125,6 +128,9 @@ function planMetadataIsStable(periods: readonly RatePeriod[]): boolean {
 }
 
 export function buildOfferDraft(input: BuildOfferDraftInput): BuildOfferDraftResult {
+  if (input.weeklyStaysOnly && !isWholeWeekStay(input.inquiry.checkIn, input.inquiry.checkOut)) {
+    return deepFreeze({ ok: false as const, attentionReason: "manual_review" as const, issues: [{ type: "weekly_stay_required" as const }] });
+  }
   const optionLimit = Math.max(1, Math.min(MAX_RESERVATION_OFFERS, input.maxOptions ?? DEFAULT_AUTOMATIC_OFFER_OPTIONS));
   const guestCount =
     input.inquiry.occupancy.adults + input.inquiry.occupancy.childAges.length;

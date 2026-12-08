@@ -1,9 +1,10 @@
 import type { MealPlan, Occupancy, OfferNight, RatePeriod, Room } from "@hotel/contracts";
-import { dateToEpochDay, enumerateNights } from "./dates.js";
+import { dateToEpochDay, enumerateNights, isWholeWeekStay } from "./dates.js";
 
 export type RateIssue =
   | { type: "overlap"; date: string; ratePeriodIds: string[] }
   | { type: "gap"; date: string }
+  | { type: "weekly_stay_required" }
   | { type: "min_stay"; ratePeriodId: string; requiredNights: number };
 
 export type CalculatedNight = OfferNight;
@@ -78,7 +79,11 @@ export function calculateStayPrice(input: {
   checkOut: string;
   occupancy: Occupancy;
   periods: readonly RatePeriod[];
+  weeklyStaysOnly?: boolean;
 }): PriceSuccess | PriceFailure {
+  if (input.weeklyStaysOnly && !isWholeWeekStay(input.checkIn, input.checkOut)) {
+    return { ok: false, issues: [{ type: "weekly_stay_required" }] };
+  }
   const relevant = input.periods.filter(
     (period) =>
       period.active &&

@@ -1059,7 +1059,9 @@ function PreviewCalculator({ room, rates }: { room: Room; rates: RatePeriod[] })
             {breakdown.board > 0 ? <View style={styles.previewLine}><Text style={styles.previewLineLabel}>{mealPlan} {" "}{t("board")}</Text><Text style={styles.previewLineValue}>{formatCents(breakdown.board)}</Text></View> : null}
           </View>
         ) : preview && !preview.ok ? (
-          <InlineState tone="warning">{t("No complete rate coverage:")}{" "}{preview.issues.map((issue) => issue.date ?? issue.type).join(", ")}</InlineState>
+          <InlineState tone="warning">{preview.issues.some(({ type }) => type === "weekly_stay_required")
+            ? t("Choose a stay of 7, 14, 21 nights or another multiple of 7.")
+            : `${t("No complete rate coverage:")} ${preview.issues.map((issue) => issue.date ?? issue.type).join(", ")}`}</InlineState>
         ) : null}
         <Button signalAction="ui.PreviewCalculator.calculate.press" signalPlacement="PreviewCalculator.calculate" variant="secondary" onPress={() => void calculate()} loading={loading}>{t("Calculate sample price")}</Button>
       </View>

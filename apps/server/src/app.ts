@@ -155,7 +155,7 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
   ), { register: "account.register", login: "account.login", socialLogin: "account.social_login", resetPassword: "account.password_reset", logout: "account.logout" }, "auth");
   app.addHook("onClose", () => authService.finishPendingEmails());
   const hotelService = monitoredService(signalMonitor, new HotelService(options.repositories.hotels), { create: "hotel.create", update: "hotel.update", remove: "hotel.delete", updateIntakeSettings: "hotel.intake_settings.update" }, "hotels");
-  const inventoryService = monitoredService(signalMonitor, new InventoryService(options.repositories.inventory), {
+  const inventoryService = monitoredService(signalMonitor, new InventoryService(options.repositories.inventory, options.repositories.automation), {
     createRoom: "room.create", updateRoom: "room.update", deleteRoom: "room.delete", createRatePeriod: "rate.create", updateRatePeriod: "rate.update", deleteRatePeriod: "rate.delete",
   }, "inventory");
   const notificationService = new NotificationService(

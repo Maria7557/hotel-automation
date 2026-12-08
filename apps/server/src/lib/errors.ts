@@ -55,6 +55,7 @@ export const errors = {
   reservationAccepted: () => new AppError(409, "RESERVATION_ACCEPTED", "An offer has already been accepted for this reservation."),
   offerContactRequired: () => new AppError(422, "OFFER_CONTACT_REQUIRED", "Add an email or WhatsApp number to the request before sending offers."),
   offerBoardRequired: () => new AppError(422, "OFFER_BOARD_REQUIRED", "The request needs a board basis before offers can be sent."),
+  weeklyStayRequired: () => new AppError(422, "WEEKLY_STAY_REQUIRED", "Choose a stay of 7, 14, 21 nights or another multiple of 7."),
   offerRateUnavailable: (details?: unknown) => new AppError(422, "OFFER_RATE_UNAVAILABLE", "No complete rate matches this room, stay, guests and board. Adjust the offer or add the missing rates in Settings.", details),
   offerExtraUnavailable: () => new AppError(422, "OFFER_EXTRA_UNAVAILABLE", "One of the selected extras is no longer available. Refresh the offer settings."),
   offerPriceChanged: () => new AppError(409, "OFFER_PRICE_CHANGED", "The rates or extras changed. Review the recalculated price before sending."),

@@ -53,7 +53,7 @@ export function saveDemoExpirationSettings(value: ExpirationSettings) {
 
 export function getDemoOfferSettings(): OfferSettings { return { ...structuredClone(settings), proposalDeadlineHours: expirations.offerLinkHours }; }
 export function saveDemoOfferSettings(value: OfferSettingsUpdate): OfferSettings {
-  settings = offerSettingsSchema.parse(value);
+  settings = offerSettingsSchema.parse({ ...settings, ...value });
   return getDemoOfferSettings();
 }
 
@@ -63,13 +63,16 @@ export function newDemoProposalExpiry(): string {
 
 type RequestStay = Pick<HotelRequest, "id" | "guestName" | "checkIn" | "checkOut" | "occupancy" | "mealPlan">;
 function draftFor(request: RequestStay, choice?: SendReservationOffersInput["offers"][number]) {
-  return buildOfferDraft({ hotel, rooms: choice ? rooms.filter(({ id }) => id === choice.roomId) : rooms, ratePeriods: rates,
+  return buildOfferDraft({ hotel, rooms: choice ? rooms.filter(({ id }) => id === choice.roomId) : rooms, ratePeriods: rates, weeklyStaysOnly: settings.weeklyStaysOnly,
     inquiry: inquirySchema.parse({ id: request.id, hotelId: hotel.id, guest: { name: request.guestName, email: "guest@example.com" },
       checkIn: choice?.checkIn ?? request.checkIn, checkOut: choice?.checkOut ?? request.checkOut,
       occupancy: choice?.occupancy ?? request.occupancy, mealPlan: choice?.mealPlan ?? request.mealPlan, createdAt: timestamp }) });
 }
 export function quoteDemoOffer(request: RequestStay, choice: SendReservationOffersInput["offers"][number]): OfferQuote {
   const result = draftFor(request, choice);
+  if (!result.ok && result.issues.some(({ type }) => type === "weekly_stay_required")) {
+    throw new Error("Choose a stay of 7, 14, 21 nights or another multiple of 7.");
+  }
   const option = result.ok ? result.draft.options.find((item) => !choice.planCode || item.planCode === choice.planCode) : null;
   if (!option) throw new Error("No matching rate. Check the room, dates, guests and board.");
   const checkIn = choice.checkIn ?? request.checkIn;

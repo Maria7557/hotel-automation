@@ -17,6 +17,11 @@ export function epochDayToDate(epochDay: number): string {
   return new Date(epochDay * DAY_MS).toISOString().slice(0, 10);
 }
 
+export function isWholeWeekStay(checkIn: string, checkOut: string): boolean {
+  const nights = dateToEpochDay(checkOut) - dateToEpochDay(checkIn);
+  return nights >= 7 && nights % 7 === 0;
+}
+
 export function enumerateNights(start: string, endExclusive: string): string[] {
   const first = dateToEpochDay(start);
   const end = dateToEpochDay(endExclusive);
