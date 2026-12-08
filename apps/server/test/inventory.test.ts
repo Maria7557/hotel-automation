@@ -267,6 +267,45 @@ describe("inventory API", () => {
     }
   });
 
+  it("adds a tier after a capacity increase and keeps archived rates out of quotes", async () => {
+    const token = await onboardedOwner(app, "owner@example.com", "Casa Blu");
+    const roomId = (await createRoom(app, token)).json().data.room.id as string;
+    const roomUrl = `/v1/rooms/${roomId}`;
+    const headers = auth(token);
+    const weeklyPrices = [
+      { listCents: 103_429, saleCents: 72_400 },
+      { listCents: 136_714, saleCents: 95_700 },
+      { listCents: 185_286, saleCents: 129_700 },
+    ];
+    const imported = await app.inject({
+      method: "POST", url: `${roomUrl}/rates/import-weekly`, headers,
+      payload: { maxChildAge: 2, minNights: 1, periods: [{
+        mealPlan: "BB", start: "2027-05-29", endInclusive: "2027-06-12", weeklyPrices,
+      }] },
+    });
+    expect(imported.statusCode).toBe(201);
+    const rateUrl = `${roomUrl}/rates/${imported.json().data.ratePeriods[0].id}`;
+    const setCapacity = (maxAdults: number) => app.inject({
+      method: "PATCH", url: roomUrl, headers, payload: { maxAdults, maxGuests: maxAdults },
+    });
+    const updateRate = (payload: object) => app.inject({ method: "PATCH", url: rateUrl, headers, payload });
+    const preview = async (adults: number) => (await app.inject({
+      method: "POST", url: `${roomUrl}/rates/preview`, headers,
+      payload: { planCode: "standard", mealPlan: "BB", checkIn: "2027-05-29", checkOut: "2027-06-05", occupancy: { adults } },
+    })).json().data.preview;
+    expect((await setCapacity(4)).statusCode).toBe(200);
+    expect(await preview(4)).toMatchObject({ ok: false });
+    const expanded = [...weeklyPrices, { listCents: 219_571, saleCents: 153_700 }];
+    expect((await updateRate({ weeklyPrices: expanded })).statusCode).toBe(200);
+    expect(await preview(4)).toMatchObject({ ok: true, price: { totalCents: 153_700 } });
+    expect((await setCapacity(3)).statusCode).toBe(200);
+    expect((await updateRate({ active: false })).json().data.ratePeriod.active).toBe(false);
+    expect(await preview(3)).toMatchObject({ ok: false });
+    expect((await updateRate({ active: true })).statusCode).toBe(422);
+    expect((await updateRate({ weeklyPrices, active: true })).statusCode).toBe(200);
+    expect(await preview(3)).toMatchObject({ ok: true, price: { totalCents: 129_700 } });
+  });
+
   it("reads, updates and deletes a rate period", async () => {
     const token = await onboardedOwner(app, "owner@example.com", "Casa Blu");
     const roomId = (await createRoom(app, token)).json().data.room.id as string;

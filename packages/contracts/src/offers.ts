@@ -77,6 +77,7 @@ export const offerSettingsUpdateSchema = z.object({
   extras: z.array(offerExtraSchema).max(50).default([]),
   defaultDepositPercent: z.number().min(0).max(100).default(30),
   cancellationPolicy: cancellationPolicySchema.default(""),
+  weeklyStaysOnly: z.boolean().optional(),
   proposalDeadlineHours: proposalDeadlineHoursSchema.optional(),
 }).strict().refine(({ extras }) => new Set(extras.map(({ id }) => id)).size === extras.length, {
   message: "Each extra must have a unique ID.", path: ["extras"],
@@ -84,6 +85,7 @@ export const offerSettingsUpdateSchema = z.object({
 export type OfferSettingsUpdate = z.infer<typeof offerSettingsUpdateSchema>;
 export const offerSettingsSchema = offerSettingsUpdateSchema.safeExtend({
   proposalDeadlineHours: proposalDeadlineHoursSchema.default(DEFAULT_PROPOSAL_DEADLINE_HOURS),
+  weeklyStaysOnly: z.boolean().default(false),
 });
 export type OfferSettings = z.infer<typeof offerSettingsSchema>;
 export const offerExtraLineSchema = z.object({

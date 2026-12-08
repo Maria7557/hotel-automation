@@ -4,6 +4,7 @@ import { calculateStayPrice, roomFitsOccupancy } from "@hotel/domain";
 import { toDomainRatePeriod, toDomainRoom } from "../adapters/domain.js";
 import { errors } from "../lib/errors.js";
 import type {
+  AutomationRepository,
   InventoryRepository,
   RatePeriodCreate,
   RatePeriodProfile,
@@ -14,7 +15,10 @@ import type {
 } from "../repositories/types.js";
 
 export class InventoryService {
-  constructor(private readonly repository: InventoryRepository) {}
+  constructor(
+    private readonly repository: InventoryRepository,
+    private readonly settings: Pick<AutomationRepository, "findOfferSettingsForHotel">,
+  ) {}
 
   async createRoom(userId: string, input: RoomCreate): Promise<RoomProfile> {
     assertRoomCapacity(input);
@@ -96,8 +100,11 @@ export class InventoryService {
   ): Promise<RatePeriodProfile> {
     const current = await this.getRatePeriod(userId, roomId, ratePeriodId);
     const next = { ...current, ...input };
-    const room = await this.getRoom(userId, roomId);
-    assertRateOccupancy(room, next);
+    // Staff can archive a rate even if its tiers no longer fit the room.
+    if (input.active !== false || Object.keys(input).length > 1) {
+      const room = await this.getRoom(userId, roomId);
+      assertRateOccupancy(room, next);
+    }
     if (next.start >= next.endExclusive) {
       throw errors.invalidRateRange();
     }
@@ -131,7 +138,10 @@ export class InventoryService {
   }) {
     const room = await this.getRoom(input.userId, input.roomId);
     if (!roomFitsOccupancy(toDomainRoom(room), input.occupancy)) throw errors.roomCapacityExceeded();
-    const rates = await this.listRatePeriods(input.userId, input.roomId);
+    const [rates, settings] = await Promise.all([
+      this.listRatePeriods(input.userId, input.roomId),
+      this.settings.findOfferSettingsForHotel(room.hotelId),
+    ]);
     return calculateStayPrice({
       roomId: room.id,
       planCode: input.planCode,
@@ -140,6 +150,7 @@ export class InventoryService {
       checkOut: input.checkOut,
       occupancy: input.occupancy,
       periods: rates.map(toDomainRatePeriod),
+      weeklyStaysOnly: settings?.weeklyStaysOnly ?? false,
     });
   }
 

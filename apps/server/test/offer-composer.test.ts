@@ -34,9 +34,9 @@ describe("automatic offer composer and extras", () => {
     }
     const save = (value = settings) => app.inject({ method: "PUT", url: "/v1/offer-settings", headers, payload: value });
     expect((await save()).statusCode).toBe(200);
-    const intake = (note = "") => app.inject({ method: "POST", url: `/v1/public/hotels/${publicKey}/inquiries`, headers: { origin, "idempotency-key": randomUUID() }, payload: {
+    const intake = (note = "", checkOut = "2027-01-12") => app.inject({ method: "POST", url: `/v1/public/hotels/${publicKey}/inquiries`, headers: { origin, "idempotency-key": randomUUID() }, payload: {
       guest: { name: "Anna", email: "anna@example.com", phone: "+393331234567", language: "en-GB" },
-      checkIn: "2027-01-10", checkOut: "2027-01-12", occupancy: { adults: 2, childAges: [] }, mealPlan: "BB", note,
+      checkIn: "2027-01-10", checkOut, occupancy: { adults: 2, childAges: [] }, mealPlan: "BB", note,
     } });
     return { headers, hotelId, roomId, save, intake };
   }
@@ -67,6 +67,35 @@ describe("automatic offer composer and extras", () => {
     const held = await app.inject({ method: "POST", url: "/v1/inquiries/form", headers: { ...owner.headers, "idempotency-key": randomUUID() }, payload });
     expect(held.json().data).toMatchObject({ automated: false, deliveriesScheduled: 0, attentionReason: "manual_review" });
     expect((await owner.intake("   ")).json().data).toMatchObject({ automated: true, deliveriesScheduled: 2 });
+  });
+
+  it("enforces whole weeks for previews, automatic offers, manual offers and pending acceptances", async () => {
+    const owner = await setup();
+    const legacy = (await owner.intake()).json().data;
+    const weeklySettings = { ...settings, weeklyStaysOnly: true };
+    expect((await owner.save(weeklySettings)).json().data.settings.weeklyStaysOnly).toBe(true);
+    expect((await owner.save()).json().data.settings.weeklyStaysOnly).toBe(true);
+    const token = new URL(legacy.proposalUrl).pathname.split("/").at(-1);
+    const acceptance = await app.inject({ method: "POST", url: `/v1/public/offers/${token}/accept`, payload: { option: 0 } });
+    expect(acceptance.json().error.code).toBe("WEEKLY_STAY_REQUIRED");
+    const manual = await app.inject({
+      method: "POST", url: `/v1/inquiries/${legacy.inquiryId}/offers`, headers: { ...owner.headers, "idempotency-key": randomUUID() },
+      payload: { baseOfferId: null, offers: [{ roomId: owner.roomId, pricingMode: "manual", totalCents: 20_000 }] },
+    });
+    expect(manual.json().error.code).toBe("WEEKLY_STAY_REQUIRED");
+    for (const [checkOut, allowed] of [
+      ["2027-01-16", false], ["2027-01-17", true], ["2027-01-18", false],
+      ["2027-01-24", true], ["2027-01-25", false], ["2027-01-31", true],
+    ] as const) {
+      const request = await owner.intake("", checkOut);
+      expect(request.json().data).toMatchObject({ automated: allowed, attentionReason: allowed ? null : "manual_review" });
+      const preview = await app.inject({
+        method: "POST", url: `/v1/rooms/${owner.roomId}/rates/preview`, headers: owner.headers,
+        payload: { planCode: "flexible", mealPlan: "BB", checkIn: "2027-01-10", checkOut, occupancy: { adults: 2 } },
+      });
+      expect(preview.json().data.preview.ok).toBe(allowed);
+      if (!allowed) expect(preview.json().data.preview.issues).toEqual([{ type: "weekly_stay_required" }]);
+    }
   });
 
   it("returns the guest link and a read-only preview of the current proposal", async () => {

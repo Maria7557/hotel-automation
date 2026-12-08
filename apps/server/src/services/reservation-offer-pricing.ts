@@ -1,5 +1,5 @@
 import type { OfferSettings, SendReservationOffersInput } from "@hotel/contracts";
-import { buildOfferDraft, calculateOfferTotal, roomFitsOccupancy } from "@hotel/domain";
+import { buildOfferDraft, calculateOfferTotal, isWholeWeekStay, roomFitsOccupancy } from "@hotel/domain";
 import { toDomainHotel, toDomainInquiry, toDomainRatePeriod, toDomainRoom } from "../adapters/domain.js";
 import { AppError, errors } from "../lib/errors.js";
 import type { AutomationRepository, HotelProfile, InquiryRecord } from "../repositories/types.js";
@@ -9,7 +9,7 @@ export function quoteReservationOffer(
   inquiry: Omit<InquiryRecord, "reservationNumber">,
   choice: SendReservationOffersInput["offers"][number],
   catalog: Awaited<ReturnType<AutomationRepository["listCatalogForHotel"]>>,
-  settings: Pick<OfferSettings, "extras" | "defaultDepositPercent" | "cancellationPolicy">,
+  settings: Pick<OfferSettings, "extras" | "defaultDepositPercent" | "cancellationPolicy" | "weeklyStaysOnly">,
 ) {
   const room = catalog.rooms.find(({ id }) => id === choice.roomId);
   if (!room) throw errors.roomNotFound();
@@ -18,6 +18,7 @@ export function quoteReservationOffer(
   if (!stay.mealPlan) throw errors.offerBoardRequired();
   const nightsCount = (Date.parse(stay.checkOut) - Date.parse(stay.checkIn)) / 86_400_000;
   if (!(nightsCount > 0 && nightsCount <= 730)) throw errors.offerRateUnavailable();
+  if (settings.weeklyStaysOnly && !isWholeWeekStay(stay.checkIn, stay.checkOut)) throw errors.weeklyStayRequired();
   const domainRoom = toDomainRoom(room);
   if (!roomFitsOccupancy(domainRoom, stay.occupancy)) throw errors.roomCapacityExceeded();
   const manual = choice.pricingMode !== "automatic" && !choice.planCode && choice.totalCents !== undefined;

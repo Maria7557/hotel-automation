@@ -19,6 +19,7 @@ export function OfferSettingsScreen({ demo, currency, onBack }: { demo: boolean;
   const [extras, setExtras] = useState<ExtraDraft[]>([]);
   const [deposit, setDeposit] = useState("30");
   const [policy, setPolicy] = useState("");
+  const [weeklyStaysOnly, setWeeklyStaysOnly] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -29,6 +30,7 @@ export function OfferSettingsScreen({ demo, currency, onBack }: { demo: boolean;
     setExtras(value.extras.map((extra) => ({ ...extra, price: (extra.unitPriceCents / 100).toFixed(2) })));
     setDeposit(String(value.defaultDepositPercent));
     setPolicy(value.cancellationPolicy);
+    setWeeklyStaysOnly(value.weeklyStaysOnly);
   };
   useEffect(() => {
     let active = true; setLoading(true); setError(null);
@@ -44,6 +46,7 @@ export function OfferSettingsScreen({ demo, currency, onBack }: { demo: boolean;
       extras: extras.map(({ price, ...extra }) => ({ ...extra, unitPriceCents: priceCents(price) })),
       defaultDepositPercent: deposit.trim() ? Number(deposit.replace(",", ".")) : NaN,
       cancellationPolicy: policy,
+      weeklyStaysOnly,
     });
     if (!result.success) {
       setError("Enter a name and valid price for every extra, and a deposit from 0 to 100%.");
@@ -61,6 +64,14 @@ export function OfferSettingsScreen({ demo, currency, onBack }: { demo: boolean;
       <View style={styles.card}>
         <Text style={styles.subTitle}>{t("Offer defaults")}</Text>
         <Text style={styles.hint}>{t("Website requests send automatically. A guest note holds the request for staff review.")}</Text>
+        <View style={styles.heading}>
+          <View style={styles.grow}>
+            <Text style={styles.body}>{t("Whole-week stays only")}</Text>
+            <Text style={styles.hint}>{t("Guests can book 7, 14, 21 nights or another multiple of 7.")}</Text>
+          </View>
+          <Switch signalPlacement="OfferSettingsScreen.weeklyStaysOnly" accessibilityLabel={t("Whole-week stays only")} value={weeklyStaysOnly}
+            onValueChange={(value) => { setWeeklyStaysOnly(value); setSaved(false); }} trackColor={{ true: theme.colors.action }} />
+        </View>
         <Field label={t("Default deposit (%)")} value={deposit} onChangeText={(value) => { setDeposit(value); setSaved(false); }} keyboardType="decimal-pad" />
         <Field label={t("Cancellation policy")} tooltip={t("New offers show this policy to guests. Sent offers keep their original terms.")} value={policy} onChangeText={(value) => { setPolicy(value); setSaved(false); }} multiline numberOfLines={4} maxLength={4000} />
       </View>

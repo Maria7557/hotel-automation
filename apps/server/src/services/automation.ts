@@ -1,9 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
 import { AUTOMATIC_SENDING_TIMEOUT_MS, AUTOMATIC_SENDING_TIMEOUT_REASON, receivedEnquiryDetailsSchema, enquiryNeedsReview, guestEmailLanguageFor, type ReceivedEnquiryDetails, type TemplateLanguage } from "@hotel/contracts";
-import { DEFAULT_GUEST_LANGUAGE, DEFAULT_PROPOSAL_DEADLINE_HOURS, manualRequestSourceSchema, mealPlanSchema, occupancySchema, offerSettingsSchema, offerExtraLineSchema, offerNightSchema, proposalExpiresAt, type DashboardQuery, type ExpirationSettings, type InquiryFormInput, type ManualInquiryInput, type MealPlan, type OfferEditorData, type OfferSettings, type OfferSettingsUpdate, type ReactivateReservationOfferInput, type ReservationOffer, type SendReservationOffersInput } from "@hotel/contracts";
+import { DEFAULT_GUEST_LANGUAGE, DEFAULT_PROPOSAL_DEADLINE_HOURS, isoDateSchema, manualRequestSourceSchema, mealPlanSchema, occupancySchema, offerSettingsSchema, offerExtraLineSchema, offerNightSchema, proposalExpiresAt, type DashboardQuery, type ExpirationSettings, type InquiryFormInput, type ManualInquiryInput, type MealPlan, type OfferEditorData, type OfferSettings, type OfferSettingsUpdate, type ReactivateReservationOfferInput, type ReservationOffer, type SendReservationOffersInput } from "@hotel/contracts";
 import { z } from "zod";
 
-import { buildOfferDraft } from "@hotel/domain";
+import { buildOfferDraft, isWholeWeekStay } from "@hotel/domain";
 import { observe } from "@hotel/monitoring";
 import { monitoringCarrier, monitoringScope } from "../monitoring/scope.js";
 import type { Monitor } from "../monitoring/workflows.js";
@@ -288,7 +288,8 @@ export class AutomationService {
     if (!inquiry) throw errors.inquiryNotFound();
     const [catalog, settings] = await Promise.all([this.repository.listCatalogForHotel(facts.hotel.id), this.settingsForHotel(facts.hotel)]);
     const result = inquiry.mealPlan ? buildOfferDraft({ hotel: toDomainHotel(facts.hotel), inquiry: toDomainInquiry(inquiry),
-      rooms: catalog.rooms.map(toDomainRoom), ratePeriods: catalog.ratePeriods.map(toDomainRatePeriod) }) : null;
+      rooms: catalog.rooms.map(toDomainRoom), ratePeriods: catalog.ratePeriods.map(toDomainRatePeriod),
+      weeklyStaysOnly: settings.weeklyStaysOnly }) : null;
     const suggestions = result?.ok ? result.draft.options.map(({ roomId, planCode }) =>
       quoteReservationOffer(facts.hotel, inquiry, { roomId, planCode, pricingMode: "automatic", note: "" }, catalog, settings)) : [];
     const plans = [...new Map(catalog.ratePeriods.map((rate) => [`${rate.roomId}:${rate.planCode}:${rate.mealPlan}`,
@@ -311,7 +312,8 @@ export class AutomationService {
       this.repository.findPaymentAvailabilityForHotel(hotel.id),
     ]);
     const result = buildOfferDraft({ hotel: toDomainHotel(hotel), rooms: catalog.rooms.map(toDomainRoom),
-      ratePeriods: catalog.ratePeriods.map(toDomainRatePeriod), inquiry: toDomainInquiry(inquiry) });
+      ratePeriods: catalog.ratePeriods.map(toDomainRatePeriod), inquiry: toDomainInquiry(inquiry),
+      weeklyStaysOnly: settings.weeklyStaysOnly });
     if (!result.ok) return result;
     const today = paymentRule.enabled ? hotelDate(new Date(), hotel.timezone) : "";
     return { ...result, proposalDeadlineHours: settings.proposalDeadlineHours, draft: {
@@ -441,7 +443,7 @@ export class AutomationService {
       checkOut: verified.checkOut,
       guestCount: verified.adults,
       mealPlan: verified.mealPlan,
-    }, settings.cancellationPolicy);
+    }, settings);
     return { snapshot, hotel, expiresAt: new Date(verified.expiresAt) };
   }
 
@@ -471,8 +473,17 @@ export class AutomationService {
       throw errors.invalidOfferOption();
     }
     const selected = options[selectedOptionIndex];
-    const selectedPlan = isRecord(selected) ? snapshotMealPlan(selected.mealPlan) : null;
+    if (!isRecord(selected)) throw errors.invalidOfferOption();
+    const selectedPlan = snapshotMealPlan(selected.mealPlan);
     if (!selectedPlan) throw errors.invalidOfferOption();
+    if (current.state !== "accepted" && (await this.repository.findOfferSettingsForHotel(current.hotelId))?.weeklyStaysOnly) {
+      const guest = isRecord(current.snapshot.guestSnapshot) ? current.snapshot.guestSnapshot : {};
+      const checkIn = isoDateSchema.safeParse(selected.checkIn ?? guest.checkIn);
+      const checkOut = isoDateSchema.safeParse(selected.checkOut ?? guest.checkOut);
+      if (!checkIn.success || !checkOut.success || !isWholeWeekStay(checkIn.data, checkOut.data)) {
+        throw errors.weeklyStayRequired();
+      }
+    }
     const offer = await this.repository.acceptOfferByTokenHash(hash, now, selectedOptionIndex, current.id);
     if (!offer) throw errors.offerNotFound();
     this.ensurePublicOfferAvailable(offer, now);
@@ -702,7 +713,7 @@ export class AutomationService {
     hotel: Awaited<ReturnType<AutomationRepository["findPublicHotelByKey"]>> & {},
     catalog: Awaited<ReturnType<AutomationRepository["listCatalogForHotel"]>>,
     sample: TestOfferSample,
-    cancellationPolicy: string,
+    settings: Pick<OfferSettings, "cancellationPolicy" | "weeklyStaysOnly">,
   ) {
     const requested = {
       guestName: sample.guestName ?? "Test Guest",
@@ -711,14 +722,14 @@ export class AutomationService {
       adults: Math.max(1, Math.min(20, sample.guestCount ?? 2)),
       mealPlan: sample.mealPlan ?? "BB",
     };
-    const requestedDraft = this.buildTestDraft(hotel, catalog, requested, cancellationPolicy);
+    const requestedDraft = this.buildTestDraft(hotel, catalog, requested, settings);
     if (requestedDraft) return requestedDraft;
 
     const periods = [...catalog.ratePeriods].sort((left, right) => left.start.localeCompare(right.start));
     for (const period of periods) {
       const room = catalog.rooms.find(({ id }) => id === period.roomId);
       if (!room || room.maxAdults < 1) continue;
-      const nights = Math.max(1, period.minNights);
+      const nights = settings.weeklyStaysOnly ? 7 * Math.ceil(period.minNights / 7) : period.minNights;
       const checkOut = addDays(period.start, nights);
       if (checkOut > period.endExclusive) continue;
       const draft = this.buildTestDraft(hotel, catalog, {
@@ -727,7 +738,7 @@ export class AutomationService {
         checkOut,
         adults: Math.min(room.maxAdults, room.maxGuests, Math.max(1, period.includedAdults)),
         mealPlan: sample.mealPlan ?? period.mealPlan,
-      }, cancellationPolicy);
+      }, settings);
       if (draft) return draft;
     }
 
@@ -760,7 +771,7 @@ export class AutomationService {
     hotel: NonNullable<Awaited<ReturnType<AutomationRepository["findPublicHotelByKey"]>>>,
     catalog: Awaited<ReturnType<AutomationRepository["listCatalogForHotel"]>>,
     sample: { guestName: string; checkIn: string; checkOut: string; adults: number; mealPlan: MealPlan },
-    cancellationPolicy: string,
+    { cancellationPolicy, weeklyStaysOnly }: Pick<OfferSettings, "cancellationPolicy" | "weeklyStaysOnly">,
   ) {
     const now = new Date();
     const inquiry: Omit<InquiryRecord, "reservationNumber"> = {
@@ -776,6 +787,7 @@ export class AutomationService {
       rooms: catalog.rooms.map(toDomainRoom),
       ratePeriods: catalog.ratePeriods.map(toDomainRatePeriod),
       inquiry: toDomainInquiry(inquiry),
+      weeklyStaysOnly,
     });
     if (!result.ok) return null;
     return {

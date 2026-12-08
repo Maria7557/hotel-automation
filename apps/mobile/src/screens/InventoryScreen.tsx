@@ -604,6 +604,7 @@ function RoomRatesView({ room, onBack, onAddRate, onEditRate }: { room: Room; on
   const [error, setError] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [importedCount, setImportedCount] = useState(0);
+  const activeRates = rates.filter((rate) => rate.active);
 
   useEffect(() => {
     let active = true;
@@ -641,17 +642,16 @@ function RoomRatesView({ room, onBack, onAddRate, onEditRate }: { room: Room; on
       <View style={styles.section}>
         <SectionTitle>{t("Rates calendar")}</SectionTitle>
         <Text style={styles.sectionHelper}>{t("Prices are shown per night. Dates without a rate are highlighted so gaps are easy to find.")}</Text>
-        {error ? <InlineState tone="danger">{translateLabel(error)}</InlineState> : loading ? <LoadingState label={t("Loading rates…")} compact /> : <BoardRateCalendar rates={rates} />}
-        {!loading && !error && rates.length === 0 ? (
+        {error ? <InlineState tone="danger">{translateLabel(error)}</InlineState> : loading ? <LoadingState label={t("Loading rates…")} compact /> : <BoardRateCalendar rates={activeRates} />}
+        {!loading && !error && activeRates.length === 0 ? (
           <View style={styles.emptyWrap}>
             <EmptyState title={t("No rates yet")} description={t("Choose a free date range and add the first nightly price.")} />
             <Button signalAction="ui.RoomRatesView.onAddRate.press" signalPlacement="RoomRatesView.onAddRate" onPress={onAddRate} icon={Plus}>{t("Add first rate")}</Button>
           </View>
-        ) : !loading && !error ? (
-          <View style={styles.list}>{rates.map((rate) => <RateCard key={rate.id} rate={rate} onPress={() => onEditRate(rate)} />)}</View>
         ) : null}
+        {!loading && !error ? <RatePeriodsList activeRates={activeRates} rates={rates} onEditRate={onEditRate} /> : null}
       </View>
-      {rates.length > 0 ? <PreviewCalculator room={room} rates={rates} /> : null}
+      {activeRates.length > 0 ? <PreviewCalculator room={room} rates={activeRates} /> : null}
     </ScrollView>
   );
 }
@@ -728,6 +728,7 @@ function RoomDetail({ room, onBack, onEdit, onAddRate, onEditRate }: { room: Roo
   const [rates, setRates] = useState<RatePeriod[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const activeRates = rates.filter((rate) => rate.active);
 
   const loadRates = useCallback(monitoredAction("action.RoomDetail.loadRates", "RoomDetail.loadRates", async (signalScope) => {
     const apiClient = scopedApiClient(signalScope);
@@ -749,19 +750,18 @@ function RoomDetail({ room, onBack, onEdit, onAddRate, onEditRate }: { room: Roo
         <SectionTitle action={<HeaderAction icon={Plus} label={t("Add rate")} onPress={onAddRate} />}>{t("Rates calendar")}</SectionTitle>
         <Text style={styles.sectionHelper}>{t("Prices are shown per night. Dates without a rate are highlighted so gaps are easy to find.")}</Text>
         {error ? <InlineState tone="danger">{translateLabel(error)}</InlineState> : loading ? <LoadingState label={t("Loading rates…")} compact /> : (
-          <BoardRateCalendar rates={rates} />
+          <BoardRateCalendar rates={activeRates} />
         )}
-        {!loading && !error && rates.length === 0 ? (
+        {!loading && !error && activeRates.length === 0 ? (
           <View style={styles.emptyWrap}>
             <EmptyState title={t("No rates yet")} description={t("Choose a free date range and add the first nightly price.")} />
             <Button signalAction="ui.RoomDetail.onAddRate.press" signalPlacement="RoomDetail.onAddRate" onPress={onAddRate} icon={Plus}>{t("Add first rate")}</Button>
           </View>
-        ) : !loading && !error && rates.length > 0 ? (
-          <View style={styles.list}>{rates.map((rate) => <RateCard key={rate.id} rate={rate} onPress={() => onEditRate(rate)} />)}</View>
         ) : null}
+        {!loading && !error ? <RatePeriodsList activeRates={activeRates} rates={rates} onEditRate={onEditRate} /> : null}
       </View>
 
-      {rates.length > 0 ? <PreviewCalculator room={room} rates={rates} /> : null}
+      {activeRates.length > 0 ? <PreviewCalculator room={room} rates={activeRates} /> : null}
     </ScrollView>
   );
 }
@@ -791,8 +791,13 @@ function RateForm({ room, rate, onBack, onSaved }: { room: Room; rate: RatePerio
   const [start, setStart] = useState(rate?.start ?? "");
   const [endInclusive, setEndInclusive] = useState(rate?.endInclusive ?? "");
   const [nightly, setNightly] = useState(rate ? moneyInput(rate.nightlyBaseCents) : "100");
-  const [weeklyDraft, setWeeklyDraft] = useState(() => rate?.weeklyPrices?.flatMap(({ listCents, saleCents }) =>
-    [moneyInput(listCents), moneyInput(saleCents)]));
+  const [weeklyDraft, setWeeklyDraft] = useState(() => {
+    if (!rate?.weeklyPrices) return undefined;
+    return Array.from({ length: room.maxGuests }, (_, index) => {
+      const tier = rate.weeklyPrices?.[index];
+      return tier ? [moneyInput(tier.listCents), moneyInput(tier.saleCents)] : ["", ""];
+    }).flat();
+  });
   const [includedAdults, setIncludedAdults] = useState(String(rate?.includedAdults ?? Math.min(room.maxAdults, 2)));
   const [includedChildren, setIncludedChildren] = useState(String(rate?.includedChildren ?? 0));
   const [extraAdult, setExtraAdult] = useState(rate ? moneyInput(rate.extraAdultCents) : "0");
@@ -838,7 +843,7 @@ function RateForm({ room, rate, onBack, onSaved }: { room: Room; rate: RatePerio
     if (!valid) return;
     const [nightlyBaseCents, extraAdultCents, extraChildCents, boardAdultCents, boardChildCents] = moneyValues as [number, number, number, number, number];
     const [adults, children, childAge, nights] = integerValues as [number, number, number, number];
-    const existingTechnicalPlan = existingRates.find((item) => item.mealPlan === mealPlan);
+    const existingTechnicalPlan = existingRates.find((item) => item.active && item.mealPlan === mealPlan);
     const input: RatePeriodInput = {
       planCode: rate?.planCode ?? existingTechnicalPlan?.planCode ?? "standard",
       planName: rate?.planName ?? "Standard",
@@ -868,6 +873,19 @@ function RateForm({ room, rate, onBack, onSaved }: { room: Room; rate: RatePerio
     finally { setSaving(false); }
   });
 
+  const setRateAvailability = monitoredAction("action.RateForm.setRateAvailability", "RateForm.setRateAvailability", async (signalScope) => {
+    if (!rate) return;
+    setError(null);
+    setSaving(true);
+    try {
+      await scopedApiClient(signalScope).updateRate(room.id, rate.id, { active: !rate.active });
+      onSaved();
+    } catch (nextError) {
+      signalScope.fail(nextError);
+      setError(authErrorMessage(nextError));
+    } finally { setSaving(false); }
+  });
+
   return (
     <KeyboardAvoidingView style={uiStyles.screen} behavior={Platform.OS === "ios" ? "padding" : undefined}>
       <ScrollView contentContainerStyle={styles.screenContent} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
@@ -885,7 +903,7 @@ function RateForm({ room, rate, onBack, onSaved }: { room: Room; rate: RatePerio
           <Text style={styles.sectionHelper}>{t("Grey dates already have a price for this board. Other boards can use the same dates.")}</Text>
           {ratesLoading ? <LoadingState label={t("Loading calendar…")} compact /> : (
             <RateCalendar
-              rates={existingRates.filter((item) => item.mealPlan === mealPlan && item.planCode === (rate?.planCode ?? existingRates.find((item) => item.mealPlan === mealPlan)?.planCode ?? "standard"))}
+              rates={existingRates.filter((item) => item.active && item.mealPlan === mealPlan && item.planCode === (rate?.planCode ?? existingRates.find((item) => item.active && item.mealPlan === mealPlan)?.planCode ?? "standard"))}
               selectedStart={start || undefined}
               selectedEndInclusive={endInclusive || undefined}
               editingRateId={rate?.id}
@@ -903,7 +921,7 @@ function RateForm({ room, rate, onBack, onSaved }: { room: Room; rate: RatePerio
         </View>
         {weeklyDraft ? <View style={styles.formSection}>
           <SectionTitle>{t("Weekly prices")}</SectionTitle>
-          {rate?.weeklyPrices?.map((_, index) => <View key={index} style={styles.fieldRow}>
+          {Array.from({ length: room.maxGuests }, (_, index) => <View key={index} style={styles.fieldRow}>
             <View style={styles.fieldHalf}><Field label={t("List price, {{count}} paying", { count: index + 1 })} keyboardType="decimal-pad"
               value={weeklyDraft[index * 2] ?? ""} onChangeText={(value) => changeWeeklyPrice(index * 2, value)} editable={!saving} /></View>
             <View style={styles.fieldHalf}><Field label={t("Sale price, {{count}} paying", { count: index + 1 })} keyboardType="decimal-pad"
@@ -952,6 +970,10 @@ function RateForm({ room, rate, onBack, onSaved }: { room: Room; rate: RatePerio
         </View>
         </>}
         <Button signalAction="ui.RateForm.save.press" signalPlacement="RateForm.save" onPress={() => void save()} loading={saving} icon={Check}>{rate ? t("Save rate changes") : t("Add rate period")}</Button>
+        {rate ? <Button signalAction="ui.RateForm.setRateAvailability.press" signalPlacement="RateForm.setRateAvailability"
+          variant="secondary" disabled={saving} onPress={() => void setRateAvailability()}>
+          {rate.active ? t("Archive rate") : t("Restore rate")}
+        </Button> : null}
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -1037,12 +1059,27 @@ function PreviewCalculator({ room, rates }: { room: Room; rates: RatePeriod[] })
             {breakdown.board > 0 ? <View style={styles.previewLine}><Text style={styles.previewLineLabel}>{mealPlan} {" "}{t("board")}</Text><Text style={styles.previewLineValue}>{formatCents(breakdown.board)}</Text></View> : null}
           </View>
         ) : preview && !preview.ok ? (
-          <InlineState tone="warning">{t("No complete rate coverage:")}{" "}{preview.issues.map((issue) => issue.date ?? issue.type).join(", ")}</InlineState>
+          <InlineState tone="warning">{preview.issues.some(({ type }) => type === "weekly_stay_required")
+            ? t("Choose a stay of 7, 14, 21 nights or another multiple of 7.")
+            : `${t("No complete rate coverage:")} ${preview.issues.map((issue) => issue.date ?? issue.type).join(", ")}`}</InlineState>
         ) : null}
         <Button signalAction="ui.PreviewCalculator.calculate.press" signalPlacement="PreviewCalculator.calculate" variant="secondary" onPress={() => void calculate()} loading={loading}>{t("Calculate sample price")}</Button>
       </View>
     </View>
   );
+}
+
+function RatePeriodsList({ activeRates, rates, onEditRate }: { activeRates: RatePeriod[]; rates: RatePeriod[]; onEditRate: (rate: RatePeriod) => void }) {
+  const [showArchived, setShowArchived] = useState(false);
+  const archived = rates.filter((rate) => !rate.active);
+  const visible = showArchived ? [...activeRates, ...archived] : activeRates;
+  return <View style={styles.list}>
+    {visible.map((rate) => <RateCard key={rate.id} rate={rate} onPress={() => onEditRate(rate)} />)}
+    {archived.length ? <Button signalAction="ui.RatePeriodsList.showArchived.press" signalPlacement="RatePeriodsList.showArchived"
+      variant="secondary" onPress={() => setShowArchived(!showArchived)}>
+      {showArchived ? t("Hide archived rates") : t("Show archived rates ({{count}})", { count: archived.length })}
+    </Button> : null}
+  </View>;
 }
 
 function RateCard({ rate, onPress }: { rate: RatePeriod; onPress: () => void }) {
