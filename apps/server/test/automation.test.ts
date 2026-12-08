@@ -961,8 +961,9 @@ describe("public intake and proposal automation", () => {
     expect(offer.snapshot.options).toHaveLength(1);
     const page = await app.inject({ method: "GET", url: `/proposal/${token}` });
     const boardName = ({ BB: "Camera e colazione", HB: "Mezza pensione", FB: "All Inclusive" })[mealPlan];
-    expect(page.body).toContain(`>${boardName}</strong>`);
-    expect(page.body.indexOf(`>${boardName}</strong>`)).toBeLessThan(page.body.indexOf('class="room-name"'));
+    const boardFact = `<dt>Trattamento</dt><dd>${boardName}</dd>`;
+    expect(page.body).toContain(boardFact);
+    expect(page.body.indexOf(boardFact)).toBeLessThan(page.body.indexOf('class="room-name"'));
 
     // Repricing the catalog cannot change the board or price already quoted.
     for (const period of repositories.inventory.rates.values()) period.nightlyBaseCents = 99_999;
