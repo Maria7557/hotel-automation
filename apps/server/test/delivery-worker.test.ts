@@ -363,6 +363,7 @@ function hotelRecord(): HotelProfile {
     name: "Hotel Sole",
     city: "Roma",
     address: null,
+    locationDescription: null,
     countryCode: "IT",
     locale: "it-IT",
     description: "Hotel in centro",

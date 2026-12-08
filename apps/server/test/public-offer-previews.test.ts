@@ -47,7 +47,7 @@ describe("public offer previews", () => {
 
     expect((await app.inject({
       method: "PATCH", url: "/v1/hotel", headers,
-      payload: { name: "Updated Hotel", logoUrl: "https://hotel.example/logo.png", website: "https://hotel.example", phone: "+39 055 1234567", email: "stay@hotel.example", address: "Via Roma 1" },
+      payload: { name: "Updated Hotel", logoUrl: "https://hotel.example/logo.png", website: "https://hotel.example", phone: "+39 055 1234567", email: "stay@hotel.example", address: "Via Roma 1", locationDescription: " 30 meters from the sea " },
     })).statusCode).toBe(200);
     const path = `${previewPath}/approved-offer-with-payment/paid/confirmed`;
     const page = await app.inject(`${path}?lang=fr`);
@@ -56,6 +56,7 @@ describe("public offer previews", () => {
     expect(page.headers["cache-control"]).toBe("private, no-store");
     expect(page.body).toContain('<html lang="fr">');
     expect(page.body).toContain('class="guest-page-logo" src="https://hotel.example/logo.png"');
+    expect(page.body).toMatch(/<p class="guest-page-address">Via Roma 1<\/p>\s*<p class="guest-page-location">30 meters from the sea<\/p>/);
     for (const value of ["Updated Hotel", "https://hotel.example/", "Via Roma 1", "stay@hotel.example", "https://wa.me/390551234567", "booking-confirmed", "payment-notice paid"]) {
       expect(page.body).toContain(value);
     }
@@ -65,6 +66,9 @@ describe("public offer previews", () => {
     const italian = await app.inject(italianUrl.pathname + italianUrl.search);
     expect(italian.body).toContain('<html lang="it">');
     expect(italian.body).toContain('class="payment-notice paid"');
+    expect(italian.body).toContain('<p class="guest-page-location">30 meters from the sea</p>');
+    expect((await app.inject({ method: "PATCH", url: "/v1/hotel", headers, payload: { locationDescription: null } })).statusCode).toBe(200);
+    expect((await app.inject(path)).body).not.toContain('class="guest-page-location"');
     expect((await app.inject(path.replace(previewPath, `${previewPath}invalid`))).statusCode).toBe(404);
     expect((await app.inject({ method: "POST", url: path })).statusCode).toBe(404);
   });

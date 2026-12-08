@@ -176,6 +176,13 @@
       "when": 1796679115646,
       "tag": "0024_payment_link_expiration",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796716395897,
+      "tag": "0025_hotel_location_description",
+      "breakpoints": true
     }
   ]
 }

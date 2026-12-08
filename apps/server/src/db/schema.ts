@@ -97,6 +97,7 @@ export const hotels = pgTable("hotels", {
   name: varchar("name", { length: 120 }).notNull(),
   city: varchar("city", { length: 120 }).notNull(),
   address: varchar("address", { length: 300 }),
+  locationDescription: varchar("location_description", { length: 200 }),
   countryCode: varchar("country_code", { length: 2 }).notNull().default("IT"),
   locale: varchar("locale", { length: 16 }).notNull().default("en-GB"),
   description: text("description"),

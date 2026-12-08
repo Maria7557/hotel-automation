@@ -566,6 +566,8 @@ export const italian = {
   "Hotel action is needed. Automatic processing could not complete this request, or the offer needs review. Open the reservation and resolve the issue so processing can continue.": "È richiesto l’intervento dell’hotel. L’elaborazione automatica non ha completato la richiesta o l’offerta richiede una verifica. Apri la prenotazione e risolvi il problema per continuare.",
   "Hotel contact": "Contatto dell’hotel",
   "Hotel address": "Indirizzo dell’hotel",
+  "Location description": "Descrizione della posizione",
+  "30 meters from the sea": "A 30 metri dal mare",
   "Hotel email": "Email dell’hotel",
   "Hotel logo": "Logo dell’hotel",
   "Hotel messages will stop sending from this address.": "I messaggi dell’hotel non verranno più inviati da questo indirizzo.",

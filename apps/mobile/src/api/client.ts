@@ -58,6 +58,7 @@ type ApiHotel = {
   name: string;
   city?: string;
   address?: string | null;
+  locationDescription?: string | null;
   countryCode?: string;
   locale?: string;
   email?: string | null;
@@ -236,6 +237,7 @@ function mapHotel(hotel: ApiHotel): HotelProfile {
     name: hotel.name,
     city: hotel.city?.trim() ?? "",
     address: hotel.address ?? "",
+    locationDescription: hotel.locationDescription ?? "",
     countryCode: hotel.countryCode?.trim().toUpperCase() ?? "IT",
     email: hotel.email ?? "",
     currency: hotel.currency ?? "EUR",
@@ -422,6 +424,7 @@ return {
         body: JSON.stringify({
           ...input,
           address: input.address || null,
+          locationDescription: input.locationDescription === "" ? null : input.locationDescription,
           email: input.email || null,
           phone: input.phone || null,
           website: input.website || null,
