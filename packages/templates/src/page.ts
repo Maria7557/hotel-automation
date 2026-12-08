@@ -116,22 +116,25 @@ function acceptedProposal(snapshot: OfferSnapshot, context: PageRenderContext): 
   const payment = context.payment;
   const showBookingStatus = bookingFinalised || !payment || payment.paid || payment.expired;
 
-  return `<section class="confirmation" aria-labelledby="confirmation-title">
+  return `<section class="accepted-proposal" aria-labelledby="confirmation-title">
     <h1 id="confirmation-title">${escapeHtml(additionalLanguage ? copy.greeting(guestName) : copy.acceptedTitle(guestName))}</h1>
-    <p>${escapeHtml(copy.acceptedMessage)}</p>
+    <p class="proposal-intro">${escapeHtml(copy.acceptedMessage)}</p>
+    <dl class="summary accepted-facts">${stayRows.map(([label, value]) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`).join("")}</dl>
 
     ${showBookingStatus ? `<section class="booking-status ${bookingFinalised ? "booking-confirmed" : "booking-pending"}" aria-labelledby="booking-status-title">
       <h2 id="booking-status-title">${bookingFinalised ? '<span aria-hidden="true">✓</span> ' : ""}${escapeHtml(bookingFinalised ? copy.bookingConfirmed : copy.bookingPendingTitle)}</h2>
       ${bookingFinalised ? "" : `<p>${escapeHtml(copy.bookingPending)}</p>`}
     </section>` : ""}
 
-    <section class="accepted-stay" aria-labelledby="selected-stay-title">
+    ${option ? `
       <h2 id="selected-stay-title"><span aria-hidden="true">✓</span> ${escapeHtml(additionalLanguage ? copy.stay : copy.selectedStay)}</h2>
-      ${option ? `<div class="accepted-room" id="option-${selectedIndex}"><h3 class="room-name">${escapeHtml(translate(language, option.roomName))}</h3>${rateName.trim() !== board ? `<p class="rate-name">${escapeHtml(rateName)}</p>` : ""}</div>` : ""}
-      ${option ? roomGallery(option.roomSnapshot?.photos, option.roomName, selectedIndex, context) : ""}
-      <dl class="accepted-facts">${stayRows.map(([label, value]) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`).join("")}</dl>
-      ${option ? offerSections(option, locale, { guestTerms: snapshot.hotelSnapshot.termsText }) : ""}
-    </section>
+      <section class="option-card accepted-stay" id="option-${selectedIndex}" aria-labelledby="selected-stay-title">
+        ${roomGallery(option.roomSnapshot?.photos, option.roomName, selectedIndex, context)}
+        <div class="option-content">
+          <div><h3 class="room-name">${escapeHtml(translate(language, option.roomName))}</h3>${rateName.trim() !== board ? `<p class="rate-name">${escapeHtml(rateName)}</p>` : ""}</div>
+          ${offerSections(option, locale, { guestTerms: snapshot.hotelSnapshot.termsText })}
+        </div>
+      </section>` : ""}
     ${payment ? renderOfferPayment(payment, locale) : ""}
   </section>`;
 }
@@ -282,22 +285,17 @@ export function renderPublicOfferPage(snapshot: OfferSnapshot, context: PageRend
     .proposal-expiry time{display:block;margin-top:2px;color:var(--text);font-weight:650}
     :root{--primary:#1769ff;--primary-tint:#edf3fc;--text:#202020;--muted:#4a4a4a;--line:#e5e5e5;--surface:#fff;--background:#f1f1f1;--warning:#fff1d9;--success:#e4f5ed;--success-strong:#178457;--danger:#fce7e8;--radius:16px}
     *{box-sizing:border-box}body{margin:0;background:var(--background);color:var(--text);font-family:Poppins,Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:16px;line-height:1.5}main{width:min(100%,720px);margin:0 auto;padding:24px 20px 48px}.test-banner{margin:0 0 20px;padding:12px 16px;border-radius:12px;background:var(--warning);font-size:13px;font-weight:700;text-align:center}h1{margin:0;font-size:28px;line-height:34px}h2{margin:32px 0 16px;font-size:20px;line-height:24px}.summary{display:grid;grid-template-columns:1fr 1fr;gap:16px 12px;margin-top:24px;padding:20px;background:var(--surface);border-radius:var(--radius)}.summary div{display:grid;gap:2px}.summary dt{color:var(--muted);font-size:12px}.summary dd{margin:0;font-weight:600}.status{margin:20px 0 0;padding:16px;border-radius:12px;background:var(--primary-tint);font-weight:500}.status.expired{background:var(--warning)}.status.accepted{background:var(--success)}.status.revoked{background:var(--danger)}.offer-form,.offer-list{display:grid;gap:16px}.option-card{display:block;overflow:hidden;background:var(--surface);border:2px solid transparent;border-radius:var(--radius)}.option-card:has(input:checked){border-color:var(--primary)}.room-gallery{display:grid;gap:0;background:var(--surface)}.room-hero{position:relative;display:block;overflow:hidden;background:var(--line)}.room-hero img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;transition:transform .2s ease}.room-hero:hover img{transform:scale(1.02)}.gallery-count{position:absolute;right:12px;bottom:12px;padding:6px 10px;border-radius:999px;background:rgba(20,20,20,.78);color:#fff;font-size:12px;font-weight:700}.room-thumbnails{display:flex;gap:8px;overflow-x:auto;padding:8px;scroll-snap-type:x mandatory;scrollbar-width:thin}.room-thumb{flex:0 0 84px;overflow:hidden;border:2px solid transparent;border-radius:8px;scroll-snap-align:start}.room-thumb.is-active{border-color:var(--primary)}.room-thumb img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover}.photo-lightbox{display:none;position:fixed;z-index:1000;inset:0;place-items:center;padding:16px}.photo-lightbox:target{display:grid}.photo-backdrop{position:absolute;inset:0;background:rgba(10,14,20,.94)}.photo-stage{position:relative;z-index:1;display:grid;width:min(100%,1100px);max-height:calc(100vh - 32px);overflow:hidden;border-radius:14px;background:#101318;box-shadow:0 24px 80px rgba(0,0,0,.5)}.photo-stage>img{display:block;width:100%;max-height:calc(100vh - 96px);object-fit:contain}.photo-toolbar{display:flex;justify-content:space-between;gap:16px;padding:14px 18px;color:#fff;font-size:14px}.photo-close,.photo-nav{position:absolute;display:grid;place-items:center;color:#fff;text-decoration:none;background:rgba(0,0,0,.62);backdrop-filter:blur(6px)}.photo-close{top:12px;right:12px;width:42px;height:42px;border-radius:50%;font-size:28px}.photo-nav{top:50%;width:46px;height:64px;border-radius:10px;font-size:42px;line-height:1;transform:translateY(-50%)}.photo-prev{left:12px}.photo-next{right:12px}button{width:100%;min-height:54px;border:0;border-radius:12px;background:var(--primary);color:#fff;font:600 14px Poppins,Inter,sans-serif;cursor:pointer}button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid #202020;outline-offset:3px}.empty{padding:20px;background:var(--surface);border-radius:var(--radius)}.confirmation{padding:32px 20px;border-radius:24px;background:var(--surface);box-shadow:0 18px 48px rgba(26,39,58,.08);text-align:center}@media(min-width:640px){main{padding-top:40px}.summary{grid-template-columns:1.6fr .8fr .6fr;align-items:end}.summary .summary-stay{grid-column:auto}.room-hero img{aspect-ratio:16/9}.room-thumb{flex-basis:104px}.confirmation{padding:40px}}${context.state === "accepted" ? `
-    .confirmation[aria-labelledby="confirmation-title"]{text-align:left;overflow-wrap:anywhere}
-    .accepted-stay,.booking-status{margin:24px 0 0;padding:16px;border-radius:14px}
-    .accepted-stay{background:#f7f8fa}
-    .accepted-stay h2,.booking-status h2{margin:0 0 8px;font-size:18px}
-    .accepted-stay h2 span{color:var(--success-strong)}
-    .accepted-room{margin:4px 0}
-    .accepted-stay .room-hero{margin-top:12px;border-radius:12px}
-    .accepted-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px;margin:12px 0}
-    .accepted-facts dt{color:var(--muted);font-size:13px}
-    .accepted-facts dd{margin:0;font-weight:600}
+    .accepted-proposal{overflow-wrap:anywhere}
+    .accepted-proposal #selected-stay-title span{color:var(--success-strong)}
+    .option-card.accepted-stay{border-color:var(--primary)}
+    .summary.accepted-facts{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;border:1px solid var(--line)}
+    .booking-status{margin:24px 0 0;padding:16px;border-radius:14px}
     .booking-pending{background:var(--primary-tint);border:1px solid #d6e2f5;border-inline-start:4px solid var(--primary)}
     .booking-confirmed{background:var(--success);color:#135638}
-    .booking-status h2{display:flex;align-items:center;gap:8px;color:inherit}
+    .booking-status h2{display:flex;align-items:center;gap:8px;margin:0 0 8px;color:inherit;font-size:18px}
     .booking-status h2 span{display:inline-grid;width:24px;height:24px;place-items:center;border:1px solid currentColor;border-radius:50%;font-size:15px}
     .booking-status p{margin:0}
-    @media(min-width:540px){.accepted-facts{grid-template-columns:repeat(3,minmax(0,1fr))}}
+    @media(min-width:540px){.summary.accepted-facts{grid-template-columns:repeat(3,minmax(0,1fr))}}
 ` : ""}${showAcceptAction || showPaymentAction ? `
     @media screen {
       :root {

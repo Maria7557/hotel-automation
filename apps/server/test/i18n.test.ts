@@ -104,7 +104,7 @@ describe("full app language behavior", () => {
       const page = await app.inject({ method: "GET", url: accepted.headers.location! });
       expect(page.body).toContain('<html lang="en">');
       expect(page.body).toContain('<h1 id="confirmation-title">Dear Mario Rossi,</h1>');
-      expect(page.body).toContain("<p>Thank you for accepting our stay proposal.</p>");
+      expect(page.body).toContain("Thank you for accepting our stay proposal.");
       expect(page.body).not.toContain("Kind regards,");
       expect(page.body).not.toContain('<strong><a class="hotel-website-link"');
       expect(page.body).toContain("Please look out for the hotel’s confirmation email.");

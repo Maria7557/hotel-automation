@@ -12,7 +12,9 @@ it.each([{ state: "active" }, { state: "accepted" }, { state: "active", testMode
       ...context, locale: "en", acceptActionPath: "/proposal/token/accept",
     });
     expect(html).toMatch(/<details class="offer-section guest-rules guest-terms"[^>]*>\s*<summary[^>]*>.*?Guest terms<\/summary>\s*<div class="guest-rule-content"><ul class="guest-terms-list"><li><strong>Check-in<\/strong> is <em>after 3 pm<\/em>\.<\/li><\/ul>/s);
-    const bookingCard = context.state === "active" ? /<article class="option-card".*?<\/article>/s : /<section class="accepted-stay".*?<\/div>\s*<\/section>\s*<\/section>/s;
+    const bookingCard = context.state === "active"
+      ? /<article class="option-card".*?<\/article>/s
+      : /<section class="option-card accepted-stay".*?(?=<\/section>\s*<\/section>)/s;
     expect(html.match(bookingCard)?.[0]).toContain('class="offer-section guest-rules guest-terms"');
     expect(html).toContain('<ul class="guest-terms-list"><li>Bring <strong>photo ID</strong></li><li>Ask about parking</li></ul>');
     expect(html).toContain('<ol class="guest-terms-list"><li value="2"><strong><em>Sign</em></strong> the form</li><li value="4">Bring it to &lt;reception&gt;</li></ol>');
