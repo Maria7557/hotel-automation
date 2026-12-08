@@ -41,6 +41,7 @@ export type OfferDraftOption = {
   currency: string;
   nights: CalculatedNight[];
   totalCents: number;
+  rateDiscountCents?: number;
 };
 
 export type OfferDraft = DeepReadonly<{
@@ -222,6 +223,7 @@ export function buildOfferDraft(input: BuildOfferDraftInput): BuildOfferDraftRes
           currency: calculation.price.currency,
           nights: calculation.price.nights.map((night) => ({ ...night })),
           totalCents: calculation.price.totalCents,
+          ...(calculation.price.rateDiscountCents === undefined ? {} : { rateDiscountCents: calculation.price.rateDiscountCents }),
         },
       });
     }

@@ -9,6 +9,7 @@ import {
   createRatePeriodSchema,
   createRoomSchema,
   exclusiveToInclusive,
+  importWeeklyRatesSchema,
   inclusiveToExclusive,
   previewRateSchema,
   ratePeriodParamsSchema,
@@ -75,6 +76,30 @@ export async function registerInventoryRoutes(
     return { data: { ratePeriods: rates.map(serializeRatePeriod) } };
   });
 
+  app.post("/v1/rooms/:roomId/rates/import-weekly", { preHandler: authenticate }, async (request, reply) => {
+    const { roomId } = roomParamsSchema.parse(request.params);
+    const { periods, maxChildAge, minNights } = importWeeklyRatesSchema.parse(request.body);
+    const inputs: RatePeriodCreate[] = periods.map(({ endInclusive, ...period }) => ({
+      ...period,
+      endExclusive: inclusiveToExclusive(endInclusive),
+      planCode: "standard",
+      planName: "Standard",
+      nightlyBaseCents: Math.round(period.weeklyPrices[0]!.saleCents / 7),
+      currency: "EUR",
+      includedAdults: 1,
+      includedChildren: 0,
+      extraAdultCents: 0,
+      extraChildCents: 0,
+      boardAdultCents: 0,
+      boardChildCents: 0,
+      maxChildAge,
+      minNights,
+      active: true,
+    }));
+    const rates = await inventoryService.createRatePeriods(authenticatedUserId(request.currentUser?.id), roomId, inputs);
+    return reply.code(201).send({ data: { ratePeriods: rates.map(serializeRatePeriod) } });
+  });
+
   app.post("/v1/rooms/:roomId/rates/preview", { preHandler: authenticate }, async (request) => {
     const { roomId } = roomParamsSchema.parse(request.params);
     const input = previewRateSchema.parse(request.body);
@@ -102,6 +127,7 @@ export async function registerInventoryRoutes(
     const { endInclusive, ...rest } = parsed;
     const input = definedEntries({
       ...rest,
+      ...(rest.weeklyPrices ? { nightlyBaseCents: Math.round(rest.weeklyPrices[0]!.saleCents / 7) } : {}),
       ...(endInclusive === undefined ? {} : { endExclusive: inclusiveToExclusive(endInclusive) }),
     }) as RatePeriodUpdate;
     const rate = await inventoryService.updateRatePeriod(

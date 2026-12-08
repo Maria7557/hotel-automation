@@ -231,6 +231,42 @@ describe("inventory API", () => {
     expect(tooManyGuests.json().error.code).toBe("ROOM_CAPACITY_EXCEEDED");
   });
 
+  it("imports weekly occupancy prices atomically and quotes the exact sale price", async () => {
+    const token = await onboardedOwner(app, "owner@example.com", "Casa Blu");
+    const other = await onboardedOwner(app, "other@example.com", "Other Hotel");
+    const roomId = (await createRoom(app, token)).json().data.room.id as string;
+    const url = `/v1/rooms/${roomId}/rates`;
+    const period = {
+      mealPlan: "BB",
+      start: "2027-05-29",
+      endInclusive: "2027-06-12",
+      weeklyPrices: [
+        { listCents: 103_000, saleCents: 72_400 },
+        { listCents: 137_100, saleCents: 95_700 },
+        { listCents: 185_500, saleCents: 129_700 },
+      ],
+    };
+    const importRates = (owner: string, periods: typeof period[]) => app.inject({
+      method: "POST", url: `${url}/import-weekly`, headers: auth(owner), payload: { maxChildAge: 2, minNights: 1, periods },
+    });
+    expect((await importRates(other, [period])).statusCode).toBe(404);
+    expect((await importRates(token, [period, period])).statusCode).toBe(409);
+    expect((await app.inject({ method: "GET", url, headers: auth(token) })).json().data.ratePeriods).toEqual([]);
+    const imported = await importRates(token, [period, { ...period, mealPlan: "FB" }]);
+    expect(imported.statusCode).toBe(201);
+    expect(imported.json().data.ratePeriods[0]).toMatchObject({ endExclusive: "2027-06-13", weeklyPrices: period.weeklyPrices });
+    for (const [occupancy, totalCents, rateDiscountCents] of [
+      [{ adults: 2, childAges: [2] }, 95_700, 41_400],
+      [{ adults: 2, childAges: [3] }, 129_700, 55_800],
+    ] as const) {
+      const preview = await app.inject({
+        method: "POST", url: `${url}/preview`, headers: auth(token),
+        payload: { planCode: "standard", mealPlan: "BB", checkIn: "2027-05-29", checkOut: "2027-06-05", occupancy },
+      });
+      expect(preview.json().data.preview).toMatchObject({ ok: true, price: { totalCents, rateDiscountCents } });
+    }
+  });
+
   it("reads, updates and deletes a rate period", async () => {
     const token = await onboardedOwner(app, "owner@example.com", "Casa Blu");
     const roomId = (await createRoom(app, token)).json().data.room.id as string;

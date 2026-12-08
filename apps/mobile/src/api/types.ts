@@ -153,6 +153,7 @@ export type RatePeriod = {
   endInclusive: string;
   endExclusive: string;
   nightlyBaseCents: number;
+  weeklyPrices?: import("@hotel/contracts").WeeklyPrices;
   currency: "EUR";
   includedAdults: number;
   includedChildren: number;
@@ -166,6 +167,13 @@ export type RatePeriod = {
 };
 
 export type RatePeriodInput = Omit<RatePeriod, "id" | "roomId" | "endExclusive">;
+export type WeeklyRatesInput = {
+  maxChildAge: number;
+  minNights: number;
+  periods: Array<Pick<RatePeriod, "start" | "endInclusive" | "mealPlan"> & {
+    weeklyPrices: import("@hotel/contracts").WeeklyPrices;
+  }>;
+};
 
 export type RatePreview =
   | {
@@ -173,6 +181,7 @@ export type RatePreview =
       price: {
         currency: "EUR";
         totalCents: number;
+        rateDiscountCents?: number;
         nights: Array<{ date: string; totalCents: number; baseCents: number; extraAdultCents: number; extraChildCents: number; boardCents: number }>;
       };
     }

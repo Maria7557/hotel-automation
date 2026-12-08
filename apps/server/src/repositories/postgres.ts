@@ -232,6 +232,7 @@ function mapRatePeriod(row: typeof ratePeriods.$inferSelect, hotelId: string): R
     start: row.startDate,
     endExclusive: row.endDateExclusive,
     nightlyBaseCents: row.nightlyPriceCents,
+    ...(row.weeklyPrices ? { weeklyPrices: row.weeklyPrices } : {}),
     currency: row.currency,
     includedAdults: row.includedAdults,
     includedChildren: row.includedChildren,
@@ -1375,12 +1376,21 @@ class PostgresInventoryRepository implements InventoryRepository {
     roomId: string,
     input: RatePeriodCreate,
   ): Promise<RatePeriodProfile | null> {
+    const rates = await this.createRatePeriodsForUser(userId, roomId, [input]);
+    return rates?.[0] ?? null;
+  }
+
+  async createRatePeriodsForUser(
+    userId: string,
+    roomId: string,
+    inputs: RatePeriodCreate[],
+  ): Promise<RatePeriodProfile[] | null> {
     const room = await this.findRoomForUser(userId, roomId);
     if (!room) return null;
     try {
       const rows = await this.db
         .insert(ratePeriods)
-        .values({
+        .values(inputs.map((input) => ({
           roomId,
           planKey: input.planCode,
           planName: input.planName,
@@ -1388,6 +1398,7 @@ class PostgresInventoryRepository implements InventoryRepository {
           startDate: input.start,
           endDateExclusive: input.endExclusive,
           nightlyPriceCents: input.nightlyBaseCents,
+          weeklyPrices: input.weeklyPrices ?? null,
           currency: input.currency,
           includedAdults: input.includedAdults,
           includedChildren: input.includedChildren,
@@ -1398,9 +1409,9 @@ class PostgresInventoryRepository implements InventoryRepository {
           childMaxAge: input.maxChildAge,
           minimumNights: input.minNights,
           active: input.active,
-        })
+        })))
         .returning();
-      return mapRatePeriod(requireRow(rows, "create rate period"), room.hotelId);
+      return rows.map((row) => mapRatePeriod(row, room.hotelId));
     } catch (error) {
       throwRateOverlap(error);
     }
@@ -1453,6 +1464,7 @@ class PostgresInventoryRepository implements InventoryRepository {
       ...(input.start === undefined ? {} : { startDate: input.start }),
       ...(input.endExclusive === undefined ? {} : { endDateExclusive: input.endExclusive }),
       ...(input.nightlyBaseCents === undefined ? {} : { nightlyPriceCents: input.nightlyBaseCents }),
+      ...(input.weeklyPrices === undefined ? {} : { weeklyPrices: input.weeklyPrices }),
       ...(input.currency === undefined ? {} : { currency: input.currency }),
       ...(input.includedAdults === undefined ? {} : { includedAdults: input.includedAdults }),
       ...(input.includedChildren === undefined ? {} : { includedChildren: input.includedChildren }),
@@ -2199,7 +2211,8 @@ class PostgresNotificationRepository implements NotificationRepository {
 }
 
 function throwRateOverlap(error: unknown): never {
-  if (typeof error === "object" && error !== null && "code" in error && error.code === "23P01") {
+  const cause: unknown = error instanceof Error ? error.cause ?? error : error;
+  if (typeof cause === "object" && cause !== null && "code" in cause && cause.code === "23P01") {
     const conflict = new Error("Rate period overlap.");
     conflict.name = "RateOverlapConflictError";
     throw conflict;

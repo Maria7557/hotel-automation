@@ -50,6 +50,11 @@
       "created_at": 1796716395897,
       "sha256": "389109a694344f11f7d9ff0d9288286ccdb542b0893a1521ca6f56a2a5dfada2",
       "kind": "additive"
+    },
+    "0026_weekly_occupancy_prices": {
+      "created_at": 1796717408164,
+      "sha256": "fae0436f6cd3d56c993914dacdd3874e90e29a09afc255b4a6f2f7415c02abde",
+      "kind": "additive"
     }
   }
 }

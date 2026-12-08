@@ -33,7 +33,9 @@ export function quoteReservationOffer(
     if (!extra) throw errors.offerExtraUnavailable();
     return extra;
   });
-  const pricing = calculateOfferTotal({ accommodationCents: calculated?.totalCents ?? choice.totalCents!,
+  const rateDiscountCents = calculated?.rateDiscountCents ?? 0;
+  const pricing = calculateOfferTotal({ accommodationCents: (calculated?.totalCents ?? choice.totalCents!) + rateDiscountCents,
+    rateDiscountCents,
     nights: nightsCount, guests: stay.occupancy.adults + stay.occupancy.childAges.length, extras,
     discountPercent: choice.discountPercent ?? 0, depositPercent: choice.depositPercent ?? settings.defaultDepositPercent });
   if (choice.attachPayment && pricing.depositCents <= 0) {

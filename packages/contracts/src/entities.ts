@@ -70,6 +70,16 @@ export type Room = z.infer<typeof roomSchema>;
 export const mealPlanSchema = z.enum(["BB", "HB", "FB"]);
 export type MealPlan = z.infer<typeof mealPlanSchema>;
 
+// Array positions correspond to one, two, three, and so on paying guests.
+export const weeklyPricesSchema = z.array(z.object({
+  listCents: nonNegativeCentsSchema.max(100_000_000),
+  saleCents: nonNegativeCentsSchema.max(100_000_000),
+}).strict().refine(({ listCents, saleCents }) => saleCents <= listCents, {
+  message: "The sale price must be on or below the list price.",
+  path: ["saleCents"],
+})).min(1).max(40);
+export type WeeklyPrices = z.infer<typeof weeklyPricesSchema>;
+
 export const ratePeriodSchema = z
   .object({
     id: idSchema,
@@ -80,6 +90,7 @@ export const ratePeriodSchema = z
     start: isoDateSchema,
     endExclusive: isoDateSchema,
     nightlyBaseCents: nonNegativeCentsSchema,
+    weeklyPrices: weeklyPricesSchema.optional(),
     currency: currencySchema,
     mealPlan: mealPlanSchema,
     includedAdults: z.number().int().nonnegative().default(2),
@@ -157,6 +168,7 @@ export const offerNightSchema = z.object({
   extraChildCents: nonNegativeCentsSchema,
   boardCents: nonNegativeCentsSchema.default(0),
   totalCents: nonNegativeCentsSchema,
+  rateDiscountCents: nonNegativeCentsSchema.optional(),
   guestCharges: z.object({
     extraAdult: nightlyGuestChargeSchema,
     extraChild: nightlyGuestChargeSchema,

@@ -857,6 +857,26 @@ class MemoryInventoryRepository implements InventoryRepository {
       .sort((left, right) => left.start.localeCompare(right.start));
   }
 
+  async createRatePeriodsForUser(userId: string, roomId: string, inputs: RatePeriodCreate[]): Promise<RatePeriodProfile[] | null> {
+    const room = await this.findRoomForUser(userId, roomId);
+    if (!room) return null;
+    const compared = [...this.rates.values()].filter((rate) => rate.roomId === roomId);
+    const now = new Date();
+    const created = inputs.map((input) => {
+      if (input.active && compared.some((rate) => rate.active && input.planCode === rate.planCode &&
+        input.mealPlan === rate.mealPlan && input.start < rate.endExclusive && rate.start < input.endExclusive)) {
+        const error = new Error("Overlapping rates");
+        error.name = "RateOverlapConflictError";
+        throw error;
+      }
+      const rate = { ...input, id: randomUUID(), hotelId: room.hotelId, roomId, createdAt: now, updatedAt: now };
+      compared.push(rate);
+      return rate;
+    });
+    for (const rate of created) this.rates.set(rate.id, rate);
+    return created;
+  }
+
   async findRatePeriodForUser(
     userId: string,
     roomId: string,

@@ -36,6 +36,7 @@ import type {
   PlatformWhatsAppSnapshot,
   RatePeriod,
   RatePeriodInput,
+  WeeklyRatesInput,
   RatePreview,
   Room,
   RoomInput,
@@ -508,6 +509,16 @@ return {
       token,
     );
     return response.data.ratePeriod;
+  },
+
+  async importWeeklyRates(roomId: string, input: WeeklyRatesInput): Promise<RatePeriod[]> {
+    const token = await requireToken();
+    const response = await apiRequest<{ data: { ratePeriods: RatePeriod[] } }>(
+      `/v1/rooms/${encodeURIComponent(roomId)}/rates/import-weekly`,
+      { method: "POST", body: JSON.stringify(input) },
+      token,
+    );
+    return response.data.ratePeriods;
   },
 
   async updateRate(roomId: string, ratePeriodId: string, input: RatePeriodInput): Promise<RatePeriod> {

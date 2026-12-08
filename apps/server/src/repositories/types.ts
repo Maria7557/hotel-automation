@@ -1,4 +1,5 @@
 import type { DashboardPagination, DashboardQuery, ExpirationSettings, MealPlan, MessageTemplateSettings, OfferSettings, OfferSettingsUpdate, PaymentAvailabilitySettings, TemplateLanguage } from "@hotel/contracts";
+import type { WeeklyPrices } from "@hotel/contracts";
 
 export type StoredOfferSettings = Partial<OfferSettingsUpdate> & { expirations?: ExpirationSettings; paymentAvailability?: PaymentAvailabilitySettings };
 export type { MessageTemplates } from "@hotel/contracts";
@@ -85,6 +86,7 @@ export type RatePeriodProfile = {
   start: string;
   endExclusive: string;
   nightlyBaseCents: number;
+  weeklyPrices?: WeeklyPrices;
   currency: string;
   includedAdults: number;
   includedChildren: number;
@@ -390,6 +392,7 @@ export interface InventoryRepository {
     roomId: string,
     input: RatePeriodCreate,
   ): Promise<RatePeriodProfile | null>;
+  createRatePeriodsForUser(userId: string, roomId: string, inputs: RatePeriodCreate[]): Promise<RatePeriodProfile[] | null>;
   listRatePeriodsForUser(userId: string, roomId: string): Promise<RatePeriodProfile[] | null>;
   findRatePeriodForUser(userId: string, roomId: string, ratePeriodId: string): Promise<RatePeriodProfile | null>;
   updateRatePeriodForUser(

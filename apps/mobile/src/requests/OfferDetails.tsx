@@ -12,6 +12,8 @@ export function OfferDetails({ offer }: { offer: ReservationOffer | OfferQuote }
   const accommodation = offerAccommodationLines(offer, locale());
   const board = offer.mealPlan ? boardLabel(offer.mealPlan, locale()) : t("Board needed");
   const extras = offer.extras ?? [];
+  const discount = offer.discountCents ?? 0;
+  const rateDiscount = offer.rateDiscountCents ?? 0;
   return <View style={styles.content}>
     {offer.checkIn && offer.checkOut ? <DetailGroup icon={CalendarDays}>
       <Text selectable style={styles.body}>{offer.checkIn} — {offer.checkOut} · {t("{{count}} night", { count: (Date.parse(offer.checkOut) - Date.parse(offer.checkIn)) / 86_400_000 })}</Text>
@@ -41,9 +43,10 @@ export function OfferDetails({ offer }: { offer: ReservationOffer | OfferQuote }
         {extra.description ? <Text style={styles.hint}>{extra.description}</Text> : null}
       </View>) : <Text style={[styles.hint, styles.emptyExtras]}>{t("Extras: none selected")}</Text>}
     </DetailGroup>
-    {offer.discountPercent ? <>
-      <PriceRow label={t("Subtotal")} cents={offer.totalCents + (offer.discountCents ?? 0)} currency={offer.currency} />
-      <PriceRow label={t("Discount ({{v0}}%)", { v0: offer.discountPercent })} cents={-(offer.discountCents ?? 0)} currency={offer.currency} />
+    {offer.discountPercent || rateDiscount ? <>
+      <PriceRow label={t("Subtotal")} cents={offer.totalCents + discount} currency={offer.currency} />
+      {rateDiscount > 0 ? <PriceRow label={t("Discount")} cents={-rateDiscount} currency={offer.currency} /> : null}
+      {offer.discountPercent ? <PriceRow label={t("Discount ({{v0}}%)", { v0: offer.discountPercent })} cents={rateDiscount - discount} currency={offer.currency} /> : null}
     </> : null}
     <View style={styles.total}><Text style={styles.strong}>{t("Total stay")}</Text><Text selectable style={styles.price}>{offerMoney(offer.totalCents, offer.currency)}</Text></View>
     {offer.depositPercent !== undefined ? <PriceRow label={t("Deposit ({{v0}}%)", { v0: offer.depositPercent })} cents={offer.depositCents ?? 0} currency={offer.currency} /> : null}

@@ -216,6 +216,7 @@ export const ratePeriods = pgTable(
     startDate: date("start_date").notNull(),
     endDateExclusive: date("end_date_exclusive").notNull(),
     nightlyPriceCents: integer("nightly_price_cents").notNull(),
+    weeklyPrices: jsonb("weekly_prices").$type<import("@hotel/contracts").WeeklyPrices>(),
     currency: varchar("currency", { length: 3 }).notNull().default("EUR"),
     includedAdults: integer("included_adults").notNull().default(2),
     includedChildren: integer("included_children").notNull().default(0),
