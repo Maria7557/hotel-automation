@@ -55,6 +55,11 @@
       "created_at": 1796717408164,
       "sha256": "fae0436f6cd3d56c993914dacdd3874e90e29a09afc255b4a6f2f7415c02abde",
       "kind": "additive"
+    },
+    "0027_room_count": {
+      "created_at": 1796720314678,
+      "sha256": "524673c2d2d09371793a07c4a4b8147b8cc978380be266e217e2d4718a09dae1",
+      "kind": "additive"
     }
   }
 }

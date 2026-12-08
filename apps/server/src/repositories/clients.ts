@@ -2,6 +2,7 @@ import type { ClientFilters, ClientFilterOptions, MealPlan } from "@hotel/contra
 import postgres, { type Sql, type TransactionSql } from "postgres";
 import { AppError, errors } from "../lib/errors.js";
 import { clientIdentity, clientMatch, ensureClientIdentity, type ClientInput } from "../services/client-identity.js";
+import { PAYMENT_LINK_KIND } from "./types.js";
 
 type Connection = Sql | TransactionSql;
 type Row = Record<string, any>;
@@ -100,7 +101,9 @@ export class PostgresClientRepository implements ClientRepository {
       ${filters.roomId ? this.db`and (o.snapshot->'options'->coalesce(o.selected_option_index, 0)->>'roomId') = ${filters.roomId}` : this.db``}
       ${filters.status ? this.db`and (case
         when i.booking_finalised_at is not null then 'booked'
-        when i.closed_at is not null then 'completed'
+        when i.closed_at is not null or exists (select 1 from deliveries d
+          where d.inquiry_id = i.id and d.hotel_id = i.hotel_id and d.kind = ${PAYMENT_LINK_KIND}
+          and (d.state in ('provider_accepted', 'delivered') or d.payload #>> '{sentMessages,0,sentAt}' is not null)) then 'completed'
         when o.accepted_at is not null then 'payment'
         when i.attention_reason is not null then 'attention'
         when o.state in ('expired', 'revoked') or o.expires_at <= now() then 'attention'

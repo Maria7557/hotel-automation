@@ -1,5 +1,4 @@
-import type { DashboardPagination, DashboardQuery, ExpirationSettings, MealPlan, MessageTemplateSettings, OfferSettings, OfferSettingsUpdate, PaymentAvailabilitySettings, TemplateLanguage } from "@hotel/contracts";
-import type { WeeklyPrices } from "@hotel/contracts";
+import type { DashboardCounts, DashboardPagination, DashboardQuery, ExpirationSettings, MealPlan, MessageTemplateSettings, OfferSettings, OfferSettingsUpdate, PaymentAvailabilitySettings, TemplateLanguage, WeeklyPrices } from "@hotel/contracts";
 
 export type StoredOfferSettings = Partial<OfferSettingsUpdate> & { expirations?: ExpirationSettings; paymentAvailability?: PaymentAvailabilitySettings };
 export type { MessageTemplates } from "@hotel/contracts";
@@ -61,6 +60,7 @@ export type RoomProfile = {
   hotelId: string;
   name: string;
   description: string | null;
+  roomCount: number;
   maxAdults: number;
   maxChildren: number;
   maxGuests: number;
@@ -306,15 +306,6 @@ export type DashboardFacts = {
   depositPayments?: DepositPayment[];
 };
 
-export type DashboardCounts = {
-  total: number;
-  new: number;
-  offerSent: number;
-  requiresConfirmation: number;
-  requiresConfirmationTotalCents: number;
-  needsAttention: number;
-};
-
 export type DashboardPageFacts = DashboardFacts & {
   hasRequests: boolean;
   counts: DashboardCounts;
@@ -383,6 +374,7 @@ export interface AutomationRepository extends PaymentRepository {
 
 export interface InventoryRepository {
   createRoomForUser(userId: string, input: RoomCreate): Promise<RoomProfile | null>;
+  copyRoomForUser(userId: string, roomId: string, name: string): Promise<RoomProfile | null>;
   listRoomsForUser(userId: string): Promise<RoomProfile[]>;
   findRoomForUser(userId: string, roomId: string, includeArchived?: boolean): Promise<RoomProfile | null>;
   updateRoomForUser(userId: string, roomId: string, input: RoomUpdate): Promise<RoomProfile | null>;

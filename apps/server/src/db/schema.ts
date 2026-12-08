@@ -190,6 +190,7 @@ export const rooms = pgTable(
       .references(() => hotels.id, { onDelete: "cascade" }),
     name: varchar("name", { length: 120 }).notNull(),
     description: text("description"),
+    roomCount: integer("room_count").notNull().default(1),
     maxAdults: integer("max_adults").notNull(),
     maxChildren: integer("max_children").notNull().default(0),
     maxGuests: integer("max_guests").notNull(),
@@ -200,7 +201,10 @@ export const rooms = pgTable(
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     ...timestamps,
   },
-  (table) => [index("rooms_hotel_idx").on(table.hotelId)],
+  (table) => [
+    index("rooms_hotel_idx").on(table.hotelId),
+    check("rooms_room_count_positive", sql`${table.roomCount} > 0`),
+  ],
 );
 
 export const ratePeriods = pgTable(

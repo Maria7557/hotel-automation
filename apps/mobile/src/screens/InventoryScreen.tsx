@@ -2,8 +2,8 @@ import { RefreshControl } from "../monitoring/controls";
 import { monitoredAction } from "../monitoring/actions";
 import { scopedApiClient } from "../api/client";
 import { locale as uiLocale, t, translateLabel } from "../i18n";
-import { BoardBadge, BoardSelector } from "@/components/BoardBadge";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { BoardBadge, BoardFilter, BoardSelector } from "@/components/BoardBadge";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { ActivityIndicator, Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Pressable } from "@/monitoring/Pressable";
@@ -15,6 +15,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Coffee,
+  Copy,
   Edit3,
   ImageIcon,
   ImagePlus,
@@ -26,6 +27,7 @@ import {
   Users,
 } from "lucide-react-native";
 import * as ImagePicker from "expo-image-picker";
+import { DEFAULT_ROOM_COUNT, mealPlanSchema, roomCountSchema } from "@hotel/contracts";
 import { theme } from "@hotel/design";
 import { ApiError, apiClient, authErrorMessage } from "@/api/client";
 import type {
@@ -47,7 +49,7 @@ import { NumberSelectField } from "@/components/NumberSelectField";
 import { ChildAgeField } from "@/components/ChildAgeField";
 import { screenViewed } from "@/monitoring";
 
-type InventoryView = "list" | "roomForm" | "detail" | "rates" | "rateForm";
+type InventoryView = "list" | "roomForm" | "copyRoom" | "detail" | "rates" | "rateForm";
 
 type RoomPhotoDraft = {
   id: string;
@@ -85,7 +87,7 @@ export function LinkedRoomScreen({ id, demo, onBack }: { id: string; demo: boole
 
 export function InventoryScreen({ initialRoom, onBack }: { initialRoom?: Room; onBack: () => void }) {
   const [view, setView] = useState<InventoryView>(initialRoom ? "detail" : "list");
-  useEffect(() => { screenViewed(({ list: "Inventory", roomForm: "RoomEditor", detail: "Room", rates: "Rates", rateForm: "RateEditor" } as const)[view]); }, [view]);
+  useEffect(() => { screenViewed(({ list: "Inventory", roomForm: "RoomEditor", copyRoom: "RoomCopy", detail: "Room", rates: "Rates", rateForm: "RateEditor" } as const)[view]); }, [view]);
   const [rooms, setRooms] = useState<Room[]>([]);
   const [selectedRoom, setSelectedRoom] = useState<Room | null>(initialRoom ?? null);
   const [selectedRate, setSelectedRate] = useState<RatePeriod | null>(null);
@@ -132,6 +134,10 @@ export function InventoryScreen({ initialRoom, onBack }: { initialRoom?: Room; o
     return <RateForm room={selectedRoom} rate={selectedRate} onBack={() => setView(rateReturnView)} onSaved={() => setView(rateReturnView)} />;
   }
 
+  if (view === "copyRoom" && selectedRoom) {
+    return <CopyRoomForm room={selectedRoom} onBack={() => setView("detail")} onSaved={handleRoomSaved} />;
+  }
+
   if (view === "rates" && selectedRoom) {
     return (
       <RoomRatesView
@@ -149,6 +155,7 @@ export function InventoryScreen({ initialRoom, onBack }: { initialRoom?: Room; o
         room={selectedRoom}
         onBack={initialRoom ? onBack : () => { setSelectedRoom(null); setView("list"); }}
         onEdit={() => setView("roomForm")}
+        onCopy={() => setView("copyRoom")}
         onAddRate={() => { setSelectedRate(null); setRateReturnView("detail"); setView("rateForm"); }}
         onEditRate={(rate) => { setSelectedRate(rate); setRateReturnView("detail"); setView("rateForm"); }}
       />
@@ -201,7 +208,11 @@ export function InventoryScreen({ initialRoom, onBack }: { initialRoom?: Room; o
                   <View key={room.id} style={[uiStyles.card, styles.roomCardShell]}>
                     <Pressable signalAction="ui.InventoryScreen.setSelectedRoom.press" signalPlacement="InventoryScreen.setSelectedRoom"
                       accessibilityRole="button"
-                      accessibilityLabel={t("{{v0}}, up to {{v1}} guests", { v0: room.name, v1: room.maxGuests })}
+                      accessibilityLabel={t("{{v0}}, up to {{v1}} guests, {{v2}}", {
+                        v0: room.name,
+                        v1: room.maxGuests,
+                        v2: t("{{count}} room", { count: room.roomCount }),
+                      })}
                       onPress={() => { setSelectedRoom(room); setView("detail"); }}
                       style={({ pressed }) => [styles.roomCardMain, pressed && styles.pressed]}
                     >
@@ -211,7 +222,7 @@ export function InventoryScreen({ initialRoom, onBack }: { initialRoom?: Room; o
                         <Text numberOfLines={2} style={styles.roomDescription}>{room.description || t("No description added yet")}</Text>
                         <View style={styles.compactMeta}>
                           <Users size={14} color={theme.colors.textMuted} />
-                          <Text style={styles.compactMetaText}>{t("up to")}{" "}{room.maxGuests} · {bedSummary(room)}</Text>
+                          <Text style={styles.compactMetaText}>{t("up to")}{" "}{room.maxGuests} · {bedSummary(room)} · {t("{{count}} room", { count: room.roomCount })}</Text>
                         </View>
                       </View>
                       <ChevronRight size={20} color={theme.colors.textMuted} />
@@ -236,9 +247,48 @@ export function InventoryScreen({ initialRoom, onBack }: { initialRoom?: Room; o
   );
 }
 
+function CopyRoomForm({ room, onBack, onSaved }: { room: Room; onBack: () => void; onSaved: (room: Room) => void }) {
+  const [name, setName] = useState(() => t("Copy of {{v0}}", { v0: room.name }).slice(0, 120).replace(/[\uD800-\uDBFF]$/, "").trimEnd());
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const inFlight = useRef(false);
+
+  const copyRoom = monitoredAction("action.CopyRoomForm.copyRoom", "CopyRoomForm.copyRoom", async (signalScope) => {
+    const copyName = name.trim();
+    if (!copyName || inFlight.current) return;
+    inFlight.current = true;
+    setSaving(true);
+    setError(null);
+    try {
+      onSaved(await scopedApiClient(signalScope).copyRoom(room.id, copyName));
+    } catch (nextError) {
+      signalScope.fail(nextError);
+      setError(authErrorMessage(nextError));
+    } finally {
+      inFlight.current = false;
+      setSaving(false);
+    }
+  });
+
+  return (
+    <KeyboardAvoidingView style={uiStyles.screen} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <ScrollView contentContainerStyle={styles.screenContent} keyboardShouldPersistTaps="handled">
+        <ScreenHeader title={t("Copy room")} onBack={onBack} backDisabled={saving} />
+        <Text style={styles.lead}>{t("Room details and all rates will be copied.")}</Text>
+        {error ? <InlineState tone="danger">{error}</InlineState> : null}
+        <Field label={t("Name")} value={name} onChangeText={setName} maxLength={120} editable={!saving} />
+        <Button signalAction="ui.CopyRoomForm.copyRoom.press" signalPlacement="CopyRoomForm.copyRoom" icon={Copy} loading={saving} disabled={!name.trim()} onPress={() => void copyRoom()}>
+          {t("Copy room")}
+        </Button>
+      </ScrollView>
+    </KeyboardAvoidingView>
+  );
+}
+
 function RoomForm({ room, onBack, onSaved }: { room: Room | null; onBack: () => void; onSaved: (room: Room) => void }) {
   const [name, setName] = useState(room?.name ?? "");
   const [description, setDescription] = useState(room?.description ?? "");
+  const [roomCount, setRoomCount] = useState(String(room?.roomCount ?? DEFAULT_ROOM_COUNT));
   const [maxAdults, setMaxAdults] = useState(String(room?.maxAdults ?? 2));
   const [maxChildren, setMaxChildren] = useState(String(room?.maxChildren ?? 0));
   const [maxGuests, setMaxGuests] = useState(String(room?.maxGuests ?? 2));
@@ -252,6 +302,7 @@ function RoomForm({ room, onBack, onSaved }: { room: Room | null; onBack: () => 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const parsedRoomCount = roomCountSchema.safeParse(/^\d+$/.test(roomCount.trim()) ? Number(roomCount) : undefined);
   const adults = parseInteger(maxAdults);
   const children = parseInteger(maxChildren);
   const guests = parseInteger(maxGuests);
@@ -325,7 +376,7 @@ function RoomForm({ room, onBack, onSaved }: { room: Room | null; onBack: () => 
     const apiClient = scopedApiClient(signalScope);
     setSubmitted(true);
     setError(null);
-    if (!valid || adults === null || children === null || guests === null) return;
+    if (!valid || !parsedRoomCount.success || adults === null || children === null || guests === null) return;
     setSaving(true);
     try {
       const uploadedPhotos: RoomPhotoDraft[] = [];
@@ -351,6 +402,7 @@ function RoomForm({ room, onBack, onSaved }: { room: Room | null; onBack: () => 
       const input: RoomInput = {
         name: name.trim(),
         description: description.trim() || null,
+        roomCount: parsedRoomCount.data,
         maxAdults: adults,
         maxChildren: children,
         maxGuests: guests,
@@ -376,6 +428,14 @@ function RoomForm({ room, onBack, onSaved }: { room: Room | null; onBack: () => 
         {error ? <InlineState tone="danger">{translateLabel(error)}</InlineState> : null}
         <View style={styles.formSection}>
           <Field label={t("Name")} placeholder={t("Deluxe Room")} value={name} onChangeText={setName} editable={!saving} error={submitted && !name.trim() ? t("Enter a name") : undefined} />
+          <Field
+            label={t("Rooms of this type")}
+            value={roomCount}
+            onChangeText={setRoomCount}
+            inputMode="numeric"
+            editable={!saving}
+            error={submitted && !parsedRoomCount.success ? t("Enter a valid whole number of rooms (at least 1).") : undefined}
+          />
           <Field label={t("Description")} placeholder={t("Spacious room with a garden view")} value={description} onChangeText={setDescription} multiline numberOfLines={4} style={styles.textArea} editable={!saving} />
         </View>
         <View style={styles.formSection}>
@@ -641,15 +701,15 @@ function RoomRatesView({ room, onBack, onAddRate, onEditRate }: { room: Room; on
       ) : null}
       <View style={styles.section}>
         <SectionTitle>{t("Rates calendar")}</SectionTitle>
-        <Text style={styles.sectionHelper}>{t("Prices are shown per night. Dates without a rate are highlighted so gaps are easy to find.")}</Text>
-        {error ? <InlineState tone="danger">{translateLabel(error)}</InlineState> : loading ? <LoadingState label={t("Loading rates…")} compact /> : <BoardRateCalendar rates={activeRates} />}
+        {error ? <InlineState tone="danger">{translateLabel(error)}</InlineState> : loading ? <LoadingState label={t("Loading rates…")} compact /> : (
+          <RoomRatePeriods rates={rates} onEditRate={onEditRate} />
+        )}
         {!loading && !error && activeRates.length === 0 ? (
           <View style={styles.emptyWrap}>
             <EmptyState title={t("No rates yet")} description={t("Choose a free date range and add the first nightly price.")} />
             <Button signalAction="ui.RoomRatesView.onAddRate.press" signalPlacement="RoomRatesView.onAddRate" onPress={onAddRate} icon={Plus}>{t("Add first rate")}</Button>
           </View>
         ) : null}
-        {!loading && !error ? <RatePeriodsList activeRates={activeRates} rates={rates} onEditRate={onEditRate} /> : null}
       </View>
       {activeRates.length > 0 ? <PreviewCalculator room={room} rates={activeRates} /> : null}
     </ScrollView>
@@ -724,7 +784,7 @@ function parseWeeklyPrices(values: string[]): NonNullable<RatePeriod["weeklyPric
   return prices;
 }
 
-function RoomDetail({ room, onBack, onEdit, onAddRate, onEditRate }: { room: Room; onBack: () => void; onEdit: () => void; onAddRate: () => void; onEditRate: (rate: RatePeriod) => void }) {
+function RoomDetail({ room, onBack, onEdit, onCopy, onAddRate, onEditRate }: { room: Room; onBack: () => void; onEdit: () => void; onCopy: () => void; onAddRate: () => void; onEditRate: (rate: RatePeriod) => void }) {
   const [rates, setRates] = useState<RatePeriod[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -743,14 +803,18 @@ function RoomDetail({ room, onBack, onEdit, onAddRate, onEditRate }: { room: Roo
 
   return (
     <ScrollView style={uiStyles.screen} contentContainerStyle={styles.screenContent} showsVerticalScrollIndicator={false}>
-      <ScreenHeader title={room.name} onBack={onBack} action={<HeaderAction icon={Edit3} label={t("Edit")} onPress={onEdit} />} />
+      <ScreenHeader title={room.name} onBack={onBack} action={
+        <View style={styles.roomActions}>
+          <HeaderAction icon={Copy} label={t("Copy")} onPress={onCopy} />
+          <HeaderAction icon={Edit3} label={t("Edit")} onPress={onEdit} />
+        </View>
+      } />
       <RoomOverview room={room} />
 
       <View style={styles.section}>
         <SectionTitle action={<HeaderAction icon={Plus} label={t("Add rate")} onPress={onAddRate} />}>{t("Rates calendar")}</SectionTitle>
-        <Text style={styles.sectionHelper}>{t("Prices are shown per night. Dates without a rate are highlighted so gaps are easy to find.")}</Text>
         {error ? <InlineState tone="danger">{translateLabel(error)}</InlineState> : loading ? <LoadingState label={t("Loading rates…")} compact /> : (
-          <BoardRateCalendar rates={activeRates} />
+          <RoomRatePeriods rates={rates} onEditRate={onEditRate} />
         )}
         {!loading && !error && activeRates.length === 0 ? (
           <View style={styles.emptyWrap}>
@@ -758,7 +822,6 @@ function RoomDetail({ room, onBack, onEdit, onAddRate, onEditRate }: { room: Roo
             <Button signalAction="ui.RoomDetail.onAddRate.press" signalPlacement="RoomDetail.onAddRate" onPress={onAddRate} icon={Plus}>{t("Add first rate")}</Button>
           </View>
         ) : null}
-        {!loading && !error ? <RatePeriodsList activeRates={activeRates} rates={rates} onEditRate={onEditRate} /> : null}
       </View>
 
       {activeRates.length > 0 ? <PreviewCalculator room={room} rates={activeRates} /> : null}
@@ -771,6 +834,7 @@ function RoomOverview({ room }: { room: Room }) {
     <RoomPhoto uri={room.photoUrls[0]} variant="hero" />
     <Text style={styles.detailDescription}>{room.description || t("No description added yet")}</Text>
     <View style={styles.detailMetaRow}>
+      <View style={styles.detailMeta}><Text style={styles.detailMetaText}>{t("{{count}} room", { count: room.roomCount })}</Text></View>
       <View style={styles.detailMeta}><Users size={18} color={theme.colors.action} /><Text style={styles.detailMetaText}>{t("up to")}{" "}{room.maxGuests} {" "}{t("guests")}</Text></View>
       <View style={styles.detailMeta}><BedDouble size={18} color={theme.colors.action} /><Text style={styles.detailMetaText}>{bedSummary(room)}</Text></View>
     </View>
@@ -778,12 +842,27 @@ function RoomOverview({ room }: { room: Room }) {
   </View>;
 }
 
-function BoardRateCalendar({ rates }: { rates: RatePeriod[] }) {
-  const [mealPlan, setMealPlan] = useState<MealPlan>(rates[0]?.mealPlan ?? "BB");
-  return <View>
-    <BoardSelector value={mealPlan} onChange={setMealPlan} />
-    <RateCalendar rates={rates.filter((rate) => rate.mealPlan === mealPlan)} />
-  </View>;
+function RoomRatePeriods({ rates, onEditRate }: { rates: RatePeriod[]; onEditRate: (rate: RatePeriod) => void }) {
+  const [selected, setSelected] = useState<MealPlan[]>([]);
+  const shownPlans = mealPlanSchema.options.filter((board) => selected.length === 0 || selected.includes(board));
+  const shownRates = rates.filter((rate) => shownPlans.includes(rate.mealPlan));
+
+  const toggleBoard = (board: MealPlan) => {
+    setSelected((current) => current.includes(board) ? current.filter((value) => value !== board) : [...current, board]);
+  };
+
+  return (
+    <>
+      <Text style={styles.sectionHelper}>{t("Nightly prices in EUR. Highlighted dates or meal plans have no rate.")}</Text>
+      <BoardFilter selected={selected} onToggle={toggleBoard} />
+      <RateCalendar rates={shownRates} mealPlans={shownPlans} />
+      {shownRates.length > 0 ? (
+        <RatePeriodsList activeRates={shownRates.filter((rate) => rate.active)} rates={shownRates} onEditRate={onEditRate} />
+      ) : rates.length > 0 ? (
+        <Text style={styles.ratesEmpty} accessibilityLiveRegion="polite">{t("No rates for the selected meal plans.")}</Text>
+      ) : null}
+    </>
+  );
 }
 
 function RateForm({ room, rate, onBack, onSaved }: { room: Room; rate: RatePeriod | null; onBack: () => void; onSaved: () => void }) {
@@ -1131,10 +1210,10 @@ function RoomPhoto({ uri, variant }: { uri?: string | undefined; variant: "card"
   return <Image source={{ uri }} resizeMode="cover" accessibilityLabel={t("Room photo")} onError={() => setFailed(true)} style={imageStyle} />;
 }
 
-function ScreenHeader({ title, onBack, action }: { title: string; onBack: () => void; action?: ReactNode }) {
+function ScreenHeader({ title, onBack, action, backDisabled = false }: { title: string; onBack: () => void; action?: ReactNode; backDisabled?: boolean }) {
   return (
     <View style={styles.header}>
-      <Pressable signalAction="ui.ScreenHeader.onBack.press" signalPlacement="ScreenHeader.onBack" accessibilityRole="button" accessibilityLabel={t("Back")} onPress={onBack} style={({ pressed }) => [styles.back, pressed && styles.pressed]}><ArrowLeft size={22} color={theme.colors.text} /></Pressable>
+      <Pressable signalAction="ui.ScreenHeader.onBack.press" signalPlacement="ScreenHeader.onBack" accessibilityRole="button" accessibilityLabel={t("Back")} disabled={backDisabled} onPress={onBack} style={({ pressed }) => [styles.back, (pressed || backDisabled) && styles.pressed]}><ArrowLeft size={22} color={theme.colors.text} /></Pressable>
       <Text numberOfLines={1} style={styles.headerTitle}>{translateLabel(title)}</Text>
       <View style={styles.headerAction}>{action}</View>
     </View>
@@ -1225,6 +1304,7 @@ const styles = StyleSheet.create({
   back: { width: 44, height: 44, borderRadius: theme.radii.md, alignItems: "center", justifyContent: "center", backgroundColor: theme.colors.surface, borderWidth: 1, borderColor: theme.colors.border },
   headerTitle: { ...theme.typography.h3, color: theme.colors.text, flex: 1 },
   headerAction: { minWidth: 44, alignItems: "flex-end" },
+  roomActions: { flexDirection: "row", gap: theme.spacing[1] },
   headerActionButton: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: theme.spacing[1], paddingHorizontal: theme.spacing[2] },
   headerActionLabel: { ...theme.typography.captionMedium, color: theme.colors.action },
   lead: { ...theme.typography.bodySmall, color: theme.colors.textSecondary, marginBottom: theme.spacing[2] },
@@ -1239,6 +1319,7 @@ const styles = StyleSheet.create({
   summaryLabel: { ...theme.typography.caption, color: theme.colors.textSecondary },
   section: { gap: theme.spacing[3], marginTop: theme.spacing[3] },
   list: { gap: theme.spacing[3] },
+  ratesEmpty: { ...theme.typography.bodySmall, color: theme.colors.textSecondary },
   emptyWrap: { gap: theme.spacing[3] },
   roomCardShell: { flexDirection: "row", alignItems: "stretch", padding: 0, overflow: "hidden" },
   roomCardMain: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: theme.spacing[3], padding: theme.spacing[4] },

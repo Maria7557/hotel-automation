@@ -78,13 +78,10 @@ describe("public offer previews", () => {
       offer: 'class="offer-list"',
       "offer-with-payment": 'class="payment-rows"',
       "approved-offer": 'id="booking-status-title"',
-      "approved-offer-with-payment": 'id="payment-methods"',
+      "approved-offer-with-payment": 'class="payment-heading awaiting-payment"',
       expired: 'class="status expired"',
       revoked: 'class="status revoked"',
-      "test-offer": 'class="test-banner"',
-      "approved-test-offer": 'id="confirmation-title"',
       "staff-preview": 'class="test-banner preview-banner"',
-      "payment-page": 'class="payment-page-card"',
     } satisfies Record<PublicOfferPreviewPage, string>;
     for (const [state, expected] of Object.entries(pages)) {
       const response = await app.inject(previewUrl(state as PublicOfferPreviewPage));
@@ -94,9 +91,16 @@ describe("public offer previews", () => {
       expect(response.body).toContain("booking@casaaurelia.it");
       expect(response.body).not.toMatch(/<form\b|formaction=|type="submit"/);
     }
+    const confirmed = await app.inject(previewUrl("approved-offer-with-payment", "paid", "confirmed"));
+    expect(confirmed.body).toContain('<h2 id="booking-status-title"><span aria-hidden="true">✓</span> Full confirmed</h2>');
   });
 
-  it("shows each payment outcome both on approved offers and standalone payment pages", async () => {
+  it.each(["test-offer", "approved-test-offer", "payment-page"])("rejects the retired preview type %s", async (page) => {
+    const response = await app.inject(`${demoPath}/${page}/awaiting-payment/pending?lang=en`);
+    expect(response.statusCode).toBe(400);
+  });
+
+  it("shows each payment outcome on approved offers with payment", async () => {
     const paymentStates = {
       "awaiting-payment": "payment-deadline",
       "paypal-disabled": "payment-method-note",
@@ -108,15 +112,13 @@ describe("public offer previews", () => {
       paid: 'class="payment-notice paid"',
       expired: "This payment link has expired",
     } satisfies Record<PublicOfferPreviewPaymentState, string>;
-    for (const page of ["approved-offer-with-payment", "payment-page"] as const) {
-      for (const [state, expected] of Object.entries(paymentStates)) {
-        const response = await app.inject(previewUrl(page, state as PublicOfferPreviewPaymentState));
-        expect(response.statusCode).toBe(200);
-        const body = response.body.split("<body>")[1]!;
-        expect(body, `${page}/${state}`).toContain(expected);
-        if (state.includes("requested")) {
-          expect(body.match(/class="payment-notice"/g)).toHaveLength(state === "bank-and-nexi-requested" ? 2 : 1);
-        }
+    for (const [state, expected] of Object.entries(paymentStates)) {
+      const response = await app.inject(previewUrl("approved-offer-with-payment", state as PublicOfferPreviewPaymentState));
+      expect(response.statusCode).toBe(200);
+      const body = response.body.split("<body>")[1]!;
+      expect(body, state).toContain(expected);
+      if (state.includes("requested")) {
+        expect(body.match(/class="payment-notice"/g)).toHaveLength(state === "bank-and-nexi-requested" ? 2 : 1);
       }
     }
   });

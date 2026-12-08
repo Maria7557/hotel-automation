@@ -89,7 +89,7 @@ describe("API request deadlines", () => {
   });
 });
 
-describe("mobile API timeout handling", () => {
+describe("mobile API error handling", () => {
   async function client() {
     vi.resetModules();
     // Avoid bringing React Native's global declarations into the server's types.
@@ -160,6 +160,14 @@ describe("mobile API timeout handling", () => {
     complete(Response.json({ data: { url: "/media/photo.png" } }));
     await expect(upload).resolves.toBe("/media/photo.png");
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("explains when the reverse proxy rejects an image upload", async () => {
+    const { apiClient, authErrorMessage } = await signedInClient();
+    fetchMock.mockResolvedValueOnce(new Response("<h1>413 Request Entity Too Large</h1>", { status: 413 }));
+    const error = await apiClient.uploadImage({ base64: "synthetic", mimeType: "image/png" }).catch((failure: unknown) => failure);
+    expect(error).toMatchObject({ code: "IMAGE_TOO_LARGE", status: 413 });
+    expect(authErrorMessage(error)).toBe("This image is too large to upload. Choose a smaller file.");
   });
 
   it.each(["upload", "smtp"])("bounds slow %s operations at ninety seconds without retrying writes", async (operation) => {

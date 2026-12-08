@@ -15,9 +15,9 @@ export function formatLocale(language?: string | null): string {
 }
 export type TranslationValues = Record<string, string | number>;
 export const english: Record<string, string> = Object.fromEntries(Object.keys(italian).map((key) => [key, key]));
-for (const noun of ["night", "adult", "child", "person"]) {
+for (const noun of ["night", "adult", "child", "person", "room"]) {
   english[`{{count}} ${noun}_one`] = `{{count}} ${noun}`;
-  english[`{{count}} ${noun}_other`] = `{{count}} ${{ night: "nights", adult: "adults", child: "children", person: "people" }[noun]}`;
+  english[`{{count}} ${noun}_other`] = `{{count}} ${{ night: "nights", adult: "adults", child: "children", person: "people", room: "rooms" }[noun]}`;
 }
 english["{{count}} skipped photo_one"] = "{{count}} photo was skipped. Please choose JPEG or PNG files.";
 english["{{count}} skipped photo_other"] = "{{count}} photos were skipped. Please choose JPEG or PNG files.";

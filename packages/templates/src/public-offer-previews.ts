@@ -2,14 +2,14 @@ import type { TemplateLanguage } from "@hotel/contracts";
 import { demoHotelContact, demoOfferSnapshot } from "./demo.js";
 import type { GuestPageHotel } from "./guest-page-header.js";
 import { renderPublicOfferPage } from "./page.js";
-import { renderPaymentPage, type OfferPaymentControls } from "./payment-page.js";
+import type { OfferPaymentControls } from "./payment-page.js";
 import type { OfferPageState, OfferSnapshot } from "./types.js";
 
 export const PUBLIC_OFFER_PREVIEW_PATH = "/proposal/examples";
 
 export const publicOfferPreviewPages = [
   "offer", "offer-with-payment", "approved-offer", "approved-offer-with-payment",
-  "expired", "revoked", "test-offer", "approved-test-offer", "staff-preview", "payment-page",
+  "expired", "revoked", "staff-preview",
 ] as const;
 export const publicOfferPreviewPaymentStates = [
   "awaiting-payment", "paypal-disabled", "bank-requested", "nexi-requested", "bank-and-nexi-requested",
@@ -50,6 +50,7 @@ export function renderPublicOfferPreview(
   const stayDate = (offset: number) => new Date(now.getTime() + offset * day).toISOString().slice(0, 10);
   const checkIn = stayDate(30);
   const checkOut = stayDate(32);
+  const approved = page === "approved-offer" || page === "approved-offer-with-payment";
   const hasDeposit = page === "offer-with-payment" || page === "approved-offer-with-payment";
   const depositPercent = 30;
   const depositAmount = (total: number) => Math.round(total * depositPercent / 100);
@@ -57,7 +58,7 @@ export function renderPublicOfferPreview(
     ? "Cancellazione gratuita fino a 7 giorni prima dell’arrivo."
     : "Free cancellation up to 7 days before arrival.");
   const actionPath = `${PUBLIC_OFFER_PREVIEW_PATH}/sample-action`;
-  const payment: OfferPaymentControls = {
+  const payment: OfferPaymentControls | undefined = page === "approved-offer-with-payment" ? {
     amountCents: depositAmount(demoOfferSnapshot.options[0]!.totalCents),
     currency: hotel.currency,
     actionPath,
@@ -71,14 +72,11 @@ export function renderPublicOfferPreview(
     expiresAt: new Date(now.getTime() + day * (paymentState === "expired" ? -1 : 3)),
     timeZone: hotel.timezone,
     cancellationPolicy,
-  };
+    focus: true,
+  } : undefined;
   const media = mediaBaseUrl === undefined ? {} : { mediaBaseUrl };
   const stay = { ...demoOfferSnapshot.guestSnapshot, language, checkIn, checkOut };
-  if (page === "payment-page") {
-    return renderPaymentPage({ ...payment, ...media, hotel, stay, locale: language, requestedLanguage: language });
-  }
-
-  const state: OfferPageState = page === "expired" || page === "revoked" ? page : page.startsWith("approved-") ? "accepted" : "active";
+  const state: OfferPageState = page === "expired" || page === "revoked" ? page : approved ? "accepted" : "active";
   const websiteUrl = hotel.website || hotel.allowedOrigins?.[0] || null;
   const snapshot: OfferSnapshot = {
     ...demoOfferSnapshot,
@@ -103,9 +101,8 @@ export function renderPublicOfferPreview(
     acceptActionPath: actionPath,
     expiresAt: new Date(now.getTime() + day),
     readOnly: true,
-    testMode: page === "test-offer" || page === "approved-test-offer",
     previewMode: page === "staff-preview",
-    bookingFinalised: selection.bookingFinalised && (page === "approved-offer" || page === "approved-offer-with-payment"),
-    ...(page === "approved-offer-with-payment" ? { payment: { ...payment, focus: true } } : {}),
+    bookingFinalised: approved && selection.bookingFinalised,
+    ...(payment ? { payment } : {}),
   });
 }

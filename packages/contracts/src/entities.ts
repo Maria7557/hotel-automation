@@ -38,12 +38,16 @@ export const bedTypeSchema = z.enum([
   "crib",
 ]);
 
+export const DEFAULT_ROOM_COUNT = 1;
+export const roomCountSchema = z.int32().positive();
+
 export const roomSchema = z
   .object({
     id: idSchema,
     hotelId: idSchema,
     name: z.string().trim().min(1).max(160),
     description: z.string().trim().max(3_000).default(""),
+    roomCount: roomCountSchema.default(DEFAULT_ROOM_COUNT),
     maxAdults: z.number().int().positive(),
     maxChildren: z.number().int().nonnegative(),
     maxGuests: z.number().int().positive(),

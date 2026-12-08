@@ -55,6 +55,9 @@ export function ReservationOffers({ request, demo, createSignal = 0, onOpenMessa
   const availabilityPending = useRef(false);
   const offers = request.offers ?? [];
   const accepted = hasAcceptedOffer(request);
+  const { email: paymentEmail, whatsapp: paymentWhatsApp } = request.paymentLinkChannels ?? {};
+  const hasPaymentLink = Boolean(request.paymentLinkExpiresAt || request.depositPaidAt || request.bankTransferRequestedAt ||
+    request.nexiRequestedAt || paymentEmail || paymentWhatsApp);
   const atLimit = offers.length >= MAX_RESERVATION_OFFERS;
   const proposalFor = (id: string) => request.proposals?.find((proposal) => proposal.id === id)
     ?? (id === request.currentOfferId ? { id, links: request.proposalLinks ?? null, reactivation: request.offerReactivation ?? null, messageHistory: [] } : undefined);
@@ -117,16 +120,19 @@ export function ReservationOffers({ request, demo, createSignal = 0, onOpenMessa
     {request.note && request.attentionReason === "manual_review" ? <InlineState tone="warning">{t("Request note:")}{" "}{request.note} {" "}{t("Review it, then create and send the offer.")}</InlineState> : null}
     {offers.map((offer, index) => {
       const status = offer.status === "available" && Date.parse(offer.expiresAt) <= now ? "expired" : offer.status;
+      const paymentAttached = offer.attachPayment || (status === "accepted" && hasPaymentLink);
       const proposalId = offerProposalId(offer);
       const offerProposal = proposalFor(proposalId);
       const proposal = offers.find((choice) => offerProposalId(choice) === proposalId)?.id === offer.id ? offerProposal : undefined;
       return <View key={offer.id} style={styles.offer}>
         <View style={styles.heading}>
           <View style={styles.offerName}><Text style={styles.offerTitle}>{t("Offer")} {index + 1} ·</Text><RoomLink roomId={offer.roomId} name={offer.roomName} style={styles.offerTitle} /></View>
-          <StatusPill label={t(offerStatusLabels[status])} tone={status === "accepted" ? "success" : status === "available" ? "action" : "neutral"} />
+          <View style={styles.offerBadges}>
+            <StatusPill label={t(offerStatusLabels[status])} tone={status === "accepted" ? "success" : status === "available" ? "action" : "neutral"} />
+            <StatusPill label={t(paymentAttached ? "Payment attached" : "No payment attached")} tone={paymentAttached ? "action" : "neutral"} />
+          </View>
         </View>
         <OfferDetails offer={offer} />
-        {offer.attachPayment ? <Text style={styles.hint}>{t("Payment attached")}</Text> : null}
         <Text style={styles.hint}>{t("Offer expires:")} {formatTimestamp(offer.expiresAt)}</Text>
         {proposal ? <View style={styles.offerActions}>
           {proposal.links ? <OfferLinkActions key={proposal.links.guestUrl} {...proposal.links} /> : null}
@@ -490,6 +496,7 @@ const styles = StyleSheet.create({
   offer: { padding: theme.spacing[4], gap: theme.spacing[4], borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.radii.lg, backgroundColor: theme.colors.surface },
   heading: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: theme.spacing[3], flexWrap: "wrap" }, draftSummary: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: theme.spacing[3] }, grow: { flex: 1, minWidth: 0 }, row: { flexDirection: "row", gap: theme.spacing[3] },
   offerName: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: theme.spacing[1], flexShrink: 1 },
+  offerBadges: { flexDirection: "row", flexWrap: "wrap", gap: theme.spacing[2], flexShrink: 1 },
   draftToggle: { ...actionStyles.associated, minHeight: theme.controls.actionSize },
   extrasPanel: { borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.radii.md },
   extrasToggle: { ...actionStyles.associated, minHeight: theme.controls.actionSize, paddingHorizontal: theme.spacing[3], paddingVertical: theme.spacing[2] },

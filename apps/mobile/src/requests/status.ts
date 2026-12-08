@@ -1,6 +1,6 @@
 import { t } from "../i18n";
 import { requestStatusAppearance } from "@hotel/design";
-import { AUTOMATIC_SENDING_TIMEOUT_REASON } from "@hotel/contracts";
+import { AUTOMATIC_SENDING_TIMEOUT_REASON, requestStatusLabels } from "@hotel/contracts";
 import type { DeliverySummary, HotelRequest, RequestStatus } from "../api/types";
 
 export function deliverySendingLabel(delivery: DeliverySummary): string | null {
@@ -29,7 +29,7 @@ export function requestSendingDetails(request: Pick<HotelRequest, "status" | "em
 export function requestAppearance(request: Pick<HotelRequest, "status" | "email" | "whatsapp" | "attentionReason">) {
   switch (request.status) {
     case "payment": return requestStatusAppearance.confirmation;
-    case "completed": return requestStatusAppearance.ourWorkDone;
+    case "completed": return requestStatusAppearance.waitingForPayment;
     case "booked": return requestStatusAppearance.bookingFinalised;
     case "waiting": return requestStatusAppearance.waitingForReply;
     case "new": return requestStatusAppearance.newRequest;
@@ -39,15 +39,6 @@ export function requestAppearance(request: Pick<HotelRequest, "status" | "email"
   }
 }
 
-export const requestStatusLabels = {
-  payment: "Payment link needed",
-  completed: "Waiting for client",
-  booked: "Booking finalised",
-  waiting: "Waiting for reply",
-  new: "New request",
-  attention: "Review needed",
-} as const satisfies Record<RequestStatus, string>;
-
 export function requestLabel(status: RequestStatus, failedDelivery = false): string {
   return status === "attention" && failedDelivery ? "Not delivered" : requestStatusLabels[status];
 }
@@ -56,8 +47,8 @@ export const requestStatusDescriptions = {
   new: "Automatic sending is pending. These offers are expected to be processed automatically: queued, processing, waiting for a connection, or awaiting an automatic retry. Requests still unprocessed after 15 minutes move to errors.",
   attention: "Hotel action is needed. Automatic processing could not complete this request, or the offer needs review. Open the reservation and resolve the issue so processing can continue.",
   waiting: "The offer was sent. Waiting for the guest to reply or accept it.",
-  payment: "The guest accepted the offer. Check availability and send a payment link, then mark it as sent.",
-  completed: "The payment link was marked as sent. Our work is complete; waiting for the client to proceed. Payment is not confirmed here.",
+  payment: "The guest accepted the offer. Check availability and send a payment link.",
+  completed: "Check the payment details before confirming the booking.",
   booked: "The hotel confirmed the booking.",
 } as const satisfies Record<RequestStatus, string>;
 

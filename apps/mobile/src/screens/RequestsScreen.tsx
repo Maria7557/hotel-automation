@@ -1,17 +1,17 @@
 import { RefreshControl, TextInput } from "../monitoring/controls";
 import { monitoredAction } from "../monitoring/actions";
 import { scopedApiClient } from "../api/client";
-import { t, translateLabel, getLanguage } from "../i18n";
-import { requestStatusDescriptions, requestStatusLabels } from "../requests/status";
-import { DASHBOARD_PAGE_SIZE, type DashboardQuery } from "@hotel/contracts";
+import { t, translateLabel, getLanguage, locale } from "../i18n";
+import { requestStatusDescriptions } from "../requests/status";
+import { DASHBOARD_PAGE_SIZE, dashboardActionStatuses, requestStatusLabels, type DashboardActionStatus, type DashboardQuery } from "@hotel/contracts";
 import { RequestCard } from "@/components/RequestCard";
 import { actionStyles } from "@/components/actionStyles";
-import { PaymentLinkActions, paymentLinkQueued } from "@/components/PaymentLinkActions";
+import { PAYMENT_LINK_POLL_INTERVAL_MS, PaymentLinkActions, paymentLinkQueued } from "@/components/PaymentLinkActions";
 import { Tooltip } from "@/components/Tooltip";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, FlatList, StyleSheet, Text, View } from "react-native";
 import { Pressable } from "@/monitoring/Pressable";
-import { AlertTriangle, ArrowDown, ArrowUp, BedDouble, Building2, Check, CheckCircle2, ChevronRight, Code2, Inbox, Mail, MessageCircle, Plus, Search, X } from "lucide-react-native";
+import { AlertTriangle, ArrowDown, ArrowUp, BedDouble, Building2, Check, CheckCircle2, ChevronRight, Code2, Mail, MessageCircle, Plus, Search, X } from "lucide-react-native";
 import { requestStatusAppearance, theme, type StatusColors } from "@hotel/design";
 import { apiClient } from "@/api/client";
 import type { ConnectionStatus, DashboardSnapshot, HotelProfile, HotelRequest, RequestStatus } from "@/api/types";
@@ -19,19 +19,17 @@ import { Button, EmptyState, InlineState, uiStyles } from "@/components/ui";
 import { ManualRequestModal } from "../requests/ManualRequestModal";
 
 type ViewMode = "actions" | "all";
-type ActionFilter = "new" | "payment" | "attention";
+type ActionFilter = "all" | DashboardActionStatus;
 type AllFilter = "all" | RequestStatus;
-type FilterColors = { backgroundColor: string; textColor: string };
 
-const filterAppearance = {
-  all: { backgroundColor: "#BCC9DE", textColor: "#243752" },
-  new: { backgroundColor: requestStatusAppearance.newRequest.backgroundColor, textColor: requestStatusAppearance.newRequest.textColor },
-  waiting: { backgroundColor: "#E4C98D", textColor: "#4B3A19" },
-  payment: { backgroundColor: "#C2B5D4", textColor: "#35253F" },
-  completed: { backgroundColor: "#AFCEBD", textColor: "#193D2F" },
-  booked: { backgroundColor: requestStatusAppearance.bookingFinalised.backgroundColor, textColor: requestStatusAppearance.bookingFinalised.color },
-  attention: { backgroundColor: "#D9B5B8", textColor: "#512029" },
-} as const satisfies Record<AllFilter, FilterColors>;
+const allFilterAppearance = { backgroundColor: theme.colors.actionTint, color: theme.colors.action };
+const filterLabels = { ...requestStatusLabels, new: "New", attention: "Not delivered" };
+const filterGroups = [
+  { title: "Automatic", statuses: ["new"], appearance: { backgroundColor: theme.colors.surface, color: theme.colors.textSecondary } },
+  { title: "Action needed", statuses: dashboardActionStatuses, appearance: requestStatusAppearance.deliveryFailed },
+  { title: "Waiting for client", statuses: ["completed", "waiting"], appearance: requestStatusAppearance.waitingForPayment },
+  { title: "Finalised", statuses: ["booked"], appearance: requestStatusAppearance.bookingFinalised },
+] as const satisfies readonly { title: string; statuses: readonly RequestStatus[]; appearance: StatusColors }[];
 
 type RequestsScreenProps = {
   profile: HotelProfile;
@@ -53,7 +51,7 @@ export function RequestsScreen({ profile, demo, reloadVersion, onOpenProfile, on
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>("actions");
-  const [actionFilter, setActionFilter] = useState<ActionFilter>("new");
+  const [actionFilter, setActionFilter] = useState<ActionFilter>("all");
   const [allFilter, setAllFilter] = useState<AllFilter>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -68,7 +66,7 @@ export function RequestsScreen({ profile, demo, reloadVersion, onOpenProfile, on
   const [creating, setCreating] = useState(false);
   const [createdMessage, setCreatedMessage] = useState<string | null>(null);
 
-  const scope: DashboardQuery["scope"] = viewMode === "actions" ? "actions" : "today";
+  const scope: DashboardQuery["scope"] = viewMode;
   const status = viewMode === "actions" ? actionFilter : allFilter;
   const search = viewMode === "all" ? debouncedSearch : "";
   const load = useCallback(monitoredAction("action.RequestsScreen.load", "RequestsScreen.load", async (signalScope, refresh: boolean = false) => {
@@ -79,7 +77,12 @@ export function RequestsScreen({ profile, demo, reloadVersion, onOpenProfile, on
     setError(null);
     try {
       const nextDashboard = await apiClient.getDashboard({ demo, scope, status, search, sort, page, limit: DASHBOARD_PAGE_SIZE });
-      if (sequence === requestSequence.current) setDashboard(nextDashboard);
+      if (sequence === requestSequence.current) {
+        setDashboard(nextDashboard);
+        setActionFilter((current) => current !== "all" && nextDashboard.statusCounts[current] === 0 ? "all" : current);
+        setAllFilter((current) => current !== "all" && nextDashboard.statusCounts[current] === 0 ? "all" : current);
+        if (status !== "all" && nextDashboard.statusCounts[status] === 0) setPage(1);
+      }
     } catch { signalScope.fail(undefined);
       if (sequence === requestSequence.current) setError("Could not load requests. Check your connection and try again.");
     } finally {
@@ -136,14 +139,15 @@ export function RequestsScreen({ profile, demo, reloadVersion, onOpenProfile, on
     () => connections.filter((connection) => connection.configured && connection.state !== "connected"),
     [connections, getLanguage()],
   );
-  const actionableCount = (dashboard?.newCount ?? 0) + (dashboard?.paymentPendingCount ?? 0) + (dashboard?.attentionCount ?? 0);
   const visibleRequests = listLoading || error ? [] : dashboard?.requests ?? [];
 
   useEffect(() => {
-    if (!dashboard?.requests.some(paymentLinkQueued)) return;
-    const timer = setInterval(() => { void latestLoad.current(true); }, 10_000);
-    return () => clearInterval(timer);
-  }, [dashboard?.requests]);
+    const pending = dashboard?.requests.filter(paymentLinkQueued) ?? [];
+    if (!pending.length || listLoading || refreshing || busyRequestId !== null) return;
+    const interval = pending.some(({ status }) => status === "payment") ? PAYMENT_LINK_POLL_INTERVAL_MS : 10_000;
+    const timer = setTimeout(() => { void latestLoad.current(true); }, interval);
+    return () => clearTimeout(timer);
+  }, [dashboard?.requests, listLoading, refreshing, busyRequestId]);
 
   const updatePaymentLink = monitoredAction("action.RequestsScreen.updatePaymentLink", "RequestsScreen.updatePaymentLink", async (signalScope, request: HotelRequest, send: boolean) => {
     const apiClient = scopedApiClient(signalScope);
@@ -216,7 +220,6 @@ export function RequestsScreen({ profile, demo, reloadVersion, onOpenProfile, on
         hotelName={profile.name}
         dashboard={dashboard}
         connectionIssues={connectionIssues}
-        actionableCount={actionableCount}
         viewMode={viewMode}
         setViewMode={(value) => { setViewMode(value); setPage(1); }}
         actionFilter={actionFilter}
@@ -234,8 +237,8 @@ export function RequestsScreen({ profile, demo, reloadVersion, onOpenProfile, on
     </>}
     ListEmptyComponent={listLoading ? <View style={styles.listState}><ActivityIndicator accessibilityLabel={t("Loading requests")} color={theme.colors.action} /></View>
       : error ? <View style={styles.listState}><InlineState tone="danger">{translateLabel(error)}</InlineState><Button signalAction="ui.RequestsScreen.load.press" signalPlacement="RequestsScreen.load" variant="secondary" onPress={() => void load()}>{t("Try again")}</Button></View>
-      : viewMode === "actions" ? <ActionEmptyState filter={actionFilter} /> : <EmptyState title={t("No matching requests")} description={t("Try another filter or search.")} />}
-    ListFooterComponent={!error ? <RequestPagination shownCount={visibleRequests.length} total={dashboard.pagination.total} page={dashboard.pagination.page} limit={dashboard.pagination.limit} loading={listLoading} onPage={setPage} /> : undefined}
+      : viewMode === "actions" ? <ActionEmptyState /> : <EmptyState title={t("No matching requests")} description={t("Try another filter or search.")} />}
+    ListFooterComponent={!error && dashboard.pagination.total > 0 ? <RequestPagination shownCount={visibleRequests.length} total={dashboard.pagination.total} page={dashboard.pagination.page} limit={dashboard.pagination.limit} loading={listLoading} onPage={setPage} /> : undefined}
     refreshControl={<RefreshControl signalPlacement="RequestsScreen" refreshing={refreshing} onRefresh={() => void load(true)} tintColor={theme.colors.action} />}
     initialNumToRender={14}
     maxToRenderPerBatch={20}
@@ -308,14 +311,17 @@ function SetupStep({ index, title, detail, complete, icon: Icon, onPress }: { in
 
 function DashboardHeader(props: {
   hotelName: string; dashboard: DashboardSnapshot; connectionIssues: ConnectionStatus[];
-  actionableCount: number; viewMode: ViewMode; setViewMode: (mode: ViewMode) => void;
+  viewMode: ViewMode; setViewMode: (mode: ViewMode) => void;
   actionFilter: ActionFilter; setActionFilter: (filter: ActionFilter) => void;
   allFilter: AllFilter; setAllFilter: (filter: AllFilter) => void;
   searchQuery: string; setSearchQuery: (value: string) => void;
   sort: DashboardQuery["sort"]; setSort: (value: DashboardQuery["sort"]) => void;
   onCreateRequest: () => void;
 }) {
-  const { hotelName, dashboard, connectionIssues, actionableCount, viewMode, setViewMode, actionFilter, setActionFilter, allFilter, setAllFilter, searchQuery, setSearchQuery, sort, setSort, onCreateRequest } = props;
+  const { hotelName, dashboard, connectionIssues, viewMode, setViewMode, actionFilter, setActionFilter, allFilter, setAllFilter, searchQuery, setSearchQuery, sort, setSort, onCreateRequest } = props;
+  const { statusCounts } = dashboard;
+  const allCount = Object.values(statusCounts).reduce((total, count) => total + count, 0);
+  const actionableCount = dashboardActionStatuses.reduce((total, status) => total + statusCounts[status], 0);
   const connectionNames = [...new Set([
     ...connectionIssues.map((connection) => connection.kind === "mail" ? t("Mail") : "WhatsApp"),
     ...dashboard.requests.flatMap((request) => request.status === "attention"
@@ -331,34 +337,40 @@ function DashboardHeader(props: {
     </View>
     <View style={styles.createAction}><NewRequestButton onPress={onCreateRequest} /></View>
     <View style={styles.modeSwitch}>
-      <ModeButton selected={viewMode === "actions"} label={t("To do")} count={actionableCount} onPress={() => setViewMode("actions")} />
-      <ModeButton selected={viewMode === "all"} label={t("All incoming")} count={dashboard.totalCount} onPress={() => setViewMode("all")} />
+      <ModeButton selected={viewMode === "actions"} label={t("To do")} count={actionableCount} appearance={requestStatusAppearance.deliveryFailed} onPress={() => setViewMode("actions")} />
+      <ModeButton selected={viewMode === "all"} label={t("All")} count={allCount} appearance={requestStatusAppearance.bookingFinalised} onPress={() => setViewMode("all")} />
     </View>
 
     {viewMode === "actions" ? <>
-      <View style={styles.actionMetrics}>
-        <ActionMetric selected={actionFilter === "new"} appearance={requestStatusAppearance.newRequest} icon={Inbox} count={dashboard.newCount} label={requestStatusLabels.new} onPress={() => setActionFilter("new")} />
-        <ActionMetric selected={actionFilter === "payment"} appearance={requestStatusAppearance.confirmation} icon={CheckCircle2} count={dashboard.paymentPendingCount} label={requestStatusLabels.payment} onPress={() => setActionFilter("payment")} />
-        <ActionMetric selected={actionFilter === "attention"} appearance={requestStatusAppearance.deliveryFailed} icon={AlertTriangle} count={dashboard.attentionCount} label={t("Not delivered")} onPress={() => setActionFilter("attention")} />
-      </View>
-      <Text style={styles.metricHelp}>{t("New requests are waiting to be sent. Not delivered means automatic sending did not complete in time.")}</Text>
-      {connectionNames.length > 0 && actionFilter === "attention" ? <View style={styles.requestAlert}><InlineState tone="danger">{t("Check sending channels:")}{" "}{connectionNames.join(" and ")}.</InlineState></View> : null}
+      {actionableCount > 0 ? <View style={styles.actionMetrics}>
+        {dashboardActionStatuses.filter((status) => statusCounts[status] > 0).map((status) =>
+          <ActionMetric key={status} selected={actionFilter === status} appearance={requestStatusAppearance.deliveryFailed}
+            icon={status === "payment" ? CheckCircle2 : AlertTriangle} count={statusCounts[status]} label={filterLabels[status]}
+            onPress={() => setActionFilter(actionFilter === status ? "all" : status)} />)}
+      </View> : null}
+      {connectionNames.length > 0 && actionFilter !== "payment" && statusCounts.attention > 0 ? <View style={styles.requestAlert}><InlineState tone="danger">{t("Check sending channels:")}{" "}{connectionNames.join(" and ")}.</InlineState></View> : null}
     </> : <>
-      <View style={styles.titleBlock}><Text style={styles.pageTitle}>{t("All incoming")}</Text><Text style={styles.pageSubtitle}>{dashboard.totalCount} {" "}{t("requests received today.")}</Text></View>
-      {searchQuery.trim() ? <Text style={styles.pageSubtitle}>{t("Searching requests from all dates.")}</Text> : null}
       <View style={styles.searchField}>
         <Search size={20} color={theme.colors.textMuted} />
         <TextInput signalPlacement="RequestsScreen" accessibilityLabel={t("Search requests by request number, guest, room or board")} value={searchQuery} onChangeText={setSearchQuery} maxLength={160} placeholder={t("Search #number, guest, room or board")} placeholderTextColor={theme.colors.textMuted} style={styles.searchInput} returnKeyType="search" />
         {searchQuery ? <Pressable signalAction="ui.DashboardHeader.setSearchQuery.press" signalPlacement="DashboardHeader.setSearchQuery" accessibilityRole="button" accessibilityLabel={t("Clear search")} onPress={() => setSearchQuery("")} style={styles.clearSearch}><X size={theme.controls.actionIconSize} color={theme.colors.textMuted} /></Pressable> : null}
       </View>
       <View style={styles.filters}>
-        <FilterChip selected={allFilter === "all"} label={t("All")} description={t("All requests, regardless of their status.")} onPress={() => setAllFilter("all")} />
-        <FilterChip appearance={filterAppearance.new} selected={allFilter === "new"} label={t("New")} description={requestStatusDescriptions.new} onPress={() => setAllFilter("new")} />
-        <FilterChip appearance={filterAppearance.waiting} selected={allFilter === "waiting"} label={requestStatusLabels.waiting} description={t("The offer was sent. Waiting for the guest to reply or accept it.")} onPress={() => setAllFilter("waiting")} />
-        <FilterChip appearance={filterAppearance.payment} selected={allFilter === "payment"} label={requestStatusLabels.payment} description={t("Action needed from us: the guest accepted the offer and needs a payment link.")} onPress={() => setAllFilter("payment")} />
-        <FilterChip appearance={filterAppearance.completed} selected={allFilter === "completed"} label={requestStatusLabels.completed} description={t("Our work is done: the payment link was sent. Waiting for the client to proceed; payment is not confirmed here.")} onPress={() => setAllFilter("completed")} />
-        <FilterChip appearance={filterAppearance.booked} selected={allFilter === "booked"} label={requestStatusLabels.booked} description={requestStatusDescriptions.booked} onPress={() => setAllFilter("booked")} />
-        <FilterChip appearance={filterAppearance.attention} selected={allFilter === "attention"} label={t("Not delivered")} description={requestStatusDescriptions.attention} onPress={() => setAllFilter("attention")} />
+        <FilterChip appearance={allFilterAppearance} selected={allFilter === "all"} label="All" count={allCount}
+          description={t("All requests, regardless of their status.")} onPress={() => setAllFilter("all")} />
+        <View style={styles.filterGroups}>
+          {filterGroups.map(({ title, statuses, appearance }) => {
+            const visibleStatuses = statuses.filter((status) => statusCounts[status] > 0);
+            if (!visibleStatuses.length) return null;
+            return <View key={title} style={[styles.filterGroup, { backgroundColor: appearance.backgroundColor }]}>
+              <Text accessibilityRole="header" style={[styles.filterGroupTitle, { color: appearance.color }]}>{t(title)}</Text>
+              <View style={styles.filterOptions}>
+                {visibleStatuses.map((status) => <FilterChip key={status} appearance={appearance} selected={allFilter === status}
+                  label={filterLabels[status]} count={statusCounts[status]} description={requestStatusDescriptions[status]} onPress={() => setAllFilter(status)} />)}
+              </View>
+            </View>;
+          })}
+        </View>
       </View>
     </>}
     <View style={styles.listHeading}>
@@ -378,7 +390,9 @@ function DashboardHeader(props: {
 }
 
 function RequestPagination({ shownCount, total, page, limit, loading, onPage }: { shownCount: number; total: number; page: number; limit: number; loading: boolean; onPage: (page: number) => void }) {
-  const pages = Math.max(1, Math.ceil(total / limit));
+  const pages = Math.ceil(total / limit);
+  if (pages <= 1) return null;
+
   return <View style={styles.pagination}>
     <Text accessibilityLiveRegion="polite" style={styles.shownCount}>{loading ? t("Loading…") : t("{{v0}} out of {{v1}}", { v0: shownCount, v1: total })}</Text>
     <View style={styles.paginationControls}>
@@ -389,17 +403,21 @@ function RequestPagination({ shownCount, total, page, limit, loading, onPage }: 
   </View>;
 }
 
-function ModeButton({ selected, label, count, onPress }: { selected: boolean; label: string; count: number; onPress: () => void }) {
-  return <Pressable signalAction="ui.ModeButton.onPress.press" signalPlacement="ModeButton.onPress" accessibilityRole="tab" accessibilityState={{ selected }} onPress={onPress} style={({ pressed }) => [styles.modeButton, selected && styles.modeButtonSelected, pressed && styles.pressed]}>
-    <Text style={[styles.modeLabel, selected && styles.modeLabelSelected]}>{translateLabel(label)}</Text>
-    <View style={[styles.modeCount, selected && styles.modeCountSelected]}><Text style={[styles.modeCountText, selected && styles.modeCountTextSelected]}>{count}</Text></View>
+function ModeButton({ selected, label, count, appearance, onPress }: { selected: boolean; label: string; count: number; appearance: StatusColors; onPress: () => void }) {
+  const formattedCount = new Intl.NumberFormat(locale()).format(count);
+  return <Pressable signalAction="ui.ModeButton.onPress.press" signalPlacement="ModeButton.onPress"
+    accessibilityRole="tab" accessibilityLabel={count > 0 ? t("{{v0}}: {{v1}}", { v0: label, v1: formattedCount }) : label} accessibilityState={{ selected }}
+    onPress={onPress} style={({ pressed }) => [styles.modeButton, { backgroundColor: appearance.backgroundColor, borderColor: selected ? appearance.color : "transparent" }, pressed && styles.pressed]}>
+    <Text style={[styles.modeLabel, { color: appearance.color }]}>{label}</Text>
+    {count > 0 ? <View style={[styles.modeCount, { backgroundColor: selected ? appearance.color : theme.colors.surface }]}><Text style={[styles.countText, { color: selected ? theme.colors.surface : appearance.color }]}>{formattedCount}</Text></View> : null}
   </Pressable>;
 }
 
 function ActionMetric({ selected, appearance, icon: Icon, count, label, onPress }: { selected: boolean; appearance: StatusColors; icon: typeof CheckCircle2; count: number; label: string; onPress: () => void }) {
   const { color, backgroundColor: tint } = appearance;
-  return <Pressable signalAction="ui.ActionMetric.onPress.press" signalPlacement="ActionMetric.onPress" accessibilityRole="button" accessibilityLabel={`${t(label)}: ${count}`} accessibilityState={{ selected }} onPress={onPress} style={({ pressed }) => [styles.actionMetric, selected && { borderColor: color, backgroundColor: tint }, pressed && styles.pressed]}>
-    <View style={styles.metricTop}><Icon size={20} color={color} /><Text style={[styles.metricCount, { color }]}>{count}</Text></View>
+  const formattedCount = new Intl.NumberFormat(locale()).format(count);
+  return <Pressable signalAction="ui.ActionMetric.onPress.press" signalPlacement="ActionMetric.onPress" accessibilityRole="button" accessibilityLabel={t("{{v0}}: {{v1}}", { v0: t(label), v1: formattedCount })} accessibilityState={{ selected }} onPress={onPress} style={({ pressed }) => [styles.actionMetric, selected && { borderColor: color, backgroundColor: tint }, pressed && styles.pressed]}>
+    <View style={styles.metricTop}><Icon size={20} color={color} /><Text style={[styles.metricCount, { color }]}>{formattedCount}</Text></View>
     <Text style={styles.metricLabel}>{translateLabel(label)}</Text>
   </Pressable>;
 }
@@ -411,20 +429,24 @@ function NewRequestButton({ onPress }: { onPress: () => void }) {
   </Pressable>;
 }
 
-function ActionEmptyState({ filter }: { filter: ActionFilter }) {
-  return <View style={styles.actionEmpty}><View style={styles.actionEmptyIcon}><CheckCircle2 size={26} color={theme.colors.success} /></View><Text style={styles.actionEmptyTitle}>{filter === "new" ? t("No new requests") : filter === "payment" ? t("Nothing to confirm") : t("No unresolved issues")}</Text><Text style={styles.actionEmptyText}>{t("You’re all caught up. New tasks will appear here automatically.")}</Text></View>;
+function ActionEmptyState() {
+  return <EmptyState title={t("No requests to act on")} description={t("Payment links to send and delivery issues will appear here.")} />;
 }
 
-function FilterChip({ selected, label, description, onPress, appearance = filterAppearance.all }: { selected: boolean; label: string; description: string; onPress: () => void; appearance?: FilterColors }) {
+function FilterChip({ selected, label, count, description, onPress, appearance }: { selected: boolean; label: string; count: number; description: string; onPress: () => void; appearance: StatusColors }) {
+  const translatedLabel = t(label);
+  const formattedCount = new Intl.NumberFormat(locale()).format(count);
   return <Tooltip content={translateLabel(description)}>{({ triggerProps, toggle }) => <Pressable signalAction="ui.FilterChip.onPress.press" signalPlacement="FilterChip.onPress"
     {...triggerProps}
     accessibilityRole="button"
+    accessibilityLabel={count > 0 ? t("{{v0}}: {{v1}}", { v0: translatedLabel, v1: formattedCount }) : translatedLabel}
     accessibilityState={{ selected }}
     onPress={onPress}
     onLongPress={toggle}
-    style={[styles.filter, { backgroundColor: appearance.backgroundColor, borderColor: selected ? appearance.textColor : "transparent" }]}
+    style={[styles.filter, { borderColor: selected ? appearance.color : theme.colors.border }]}
   >
-    <Text style={[styles.filterText, { color: appearance.textColor }]}>{translateLabel(label)}</Text>
+    <Text style={[styles.filterText, { color: appearance.color }]}>{translatedLabel}</Text>
+    {count > 0 ? <View style={[styles.filterCount, { backgroundColor: selected ? appearance.color : appearance.backgroundColor }]}><Text style={[styles.countText, { color: selected ? theme.colors.surface : appearance.color }]}>{formattedCount}</Text></View> : null}
   </Pressable>}</Tooltip>;
 }
 
@@ -460,14 +482,12 @@ const styles = StyleSheet.create({
   setupStepTitle: { ...theme.typography.bodySmallMedium, color: theme.colors.text },
   setupStepDetail: { ...theme.typography.caption, color: theme.colors.textMuted, marginTop: 3 },
   setupFooter: { ...theme.typography.caption, color: theme.colors.textMuted, textAlign: "center", marginTop: theme.spacing[5], paddingHorizontal: theme.spacing[4] },
-  modeSwitch: { flexDirection: "row", gap: theme.controls.actionGap, marginTop: theme.spacing[5], padding: 4, borderRadius: theme.radii.lg, backgroundColor: theme.colors.surfaceMuted },
-  modeButton: { flex: 1, minHeight: theme.controls.actionSize, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: theme.controls.actionGap, borderRadius: theme.radii.md },
-  modeButtonSelected: { backgroundColor: theme.colors.surface, shadowColor: "#000", shadowOpacity: 0.08, shadowRadius: 5, shadowOffset: { width: 0, height: 2 }, elevation: 2 },
-  modeLabel: { ...theme.typography.bodySmallMedium, color: theme.colors.textMuted }, modeLabelSelected: { color: theme.colors.text },
-  modeCount: { minWidth: 25, height: 25, borderRadius: theme.radii.pill, paddingHorizontal: 7, alignItems: "center", justifyContent: "center", backgroundColor: theme.colors.border }, modeCountSelected: { backgroundColor: theme.colors.action }, modeCountText: { ...theme.typography.captionMedium, color: theme.colors.textSecondary }, modeCountTextSelected: { color: theme.colors.onAction },
-  titleBlock: { marginTop: theme.spacing[6], marginBottom: theme.spacing[4], gap: 3 }, pageTitle: { ...theme.typography.h2, color: theme.colors.text }, pageSubtitle: { ...theme.typography.bodySmall, color: theme.colors.textMuted },
+  modeSwitch: { flexDirection: "row", gap: theme.controls.actionGap, marginTop: theme.spacing[5] },
+  modeButton: { flex: 1, minHeight: theme.controls.actionSize, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: theme.controls.actionGap, borderWidth: 1, borderRadius: theme.radii.md },
+  modeLabel: { ...theme.typography.bodySmallMedium },
+  modeCount: { minWidth: 25, minHeight: 25, borderRadius: theme.radii.pill, paddingHorizontal: 7, alignItems: "center", justifyContent: "center" },
+  countText: { ...theme.typography.captionMedium, fontVariant: ["tabular-nums"] },
   actionMetrics: { flexDirection: "row", flexWrap: "wrap", gap: theme.spacing[3], marginTop: theme.spacing[5], marginBottom: theme.spacing[2] },
-  metricHelp: { ...theme.typography.caption, color: theme.colors.textMuted, marginBottom: theme.spacing[3] },
   actionMetric: { flex: 1, minWidth: 140, minHeight: 92, padding: theme.spacing[3], borderRadius: theme.radii.lg, backgroundColor: theme.colors.surface, borderWidth: 1, borderColor: theme.colors.border }, metricTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: theme.spacing[2] }, metricCount: { ...theme.typography.h2 }, metricLabel: { ...theme.typography.bodySmallMedium, color: theme.colors.text },
   listHeading: { marginTop: theme.spacing[5], marginBottom: theme.spacing[3], flexDirection: "row", flexWrap: "wrap", gap: theme.spacing[2], alignItems: "center", justifyContent: "space-between" }, listTitle: { ...theme.typography.h3, color: theme.colors.text }, shownCount: { ...theme.typography.captionMedium, color: theme.colors.textMuted },
   sortControls: { flexDirection: "row", flexWrap: "wrap", gap: theme.controls.actionGap },
@@ -477,7 +497,14 @@ const styles = StyleSheet.create({
   pagination: { alignItems: "center", gap: theme.spacing[3], marginTop: theme.spacing[5] },
   paginationControls: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "center", gap: theme.spacing[3] },
   paginationButton: { width: 112 },
-  searchField: { minHeight: 52, flexDirection: "row", alignItems: "center", gap: theme.spacing[2], paddingHorizontal: theme.spacing[3], borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.radii.md, backgroundColor: theme.colors.surface }, searchInput: { flex: 1, ...theme.typography.bodySmall, color: theme.colors.text, paddingVertical: theme.spacing[2] }, clearSearch: { ...actionStyles.iconButton, borderRadius: theme.radii.pill, backgroundColor: theme.colors.surfaceMuted },
-  filters: { flexDirection: "row", gap: theme.controls.actionGap, marginTop: theme.spacing[3], flexWrap: "wrap" }, filter: { minHeight: theme.controls.actionSize, alignItems: "center", justifyContent: "center", borderRadius: theme.radii.pill, borderWidth: 1, paddingHorizontal: theme.spacing[3] }, filterText: { ...actionStyles.label }, pressed: { opacity: 0.7 },
-  actionEmpty: { alignItems: "center", paddingVertical: theme.spacing[10], paddingHorizontal: theme.spacing[5] }, actionEmptyIcon: { width: 52, height: 52, borderRadius: 26, alignItems: "center", justifyContent: "center", backgroundColor: theme.colors.successTint, marginBottom: theme.spacing[3] }, actionEmptyTitle: { ...theme.typography.h4, color: theme.colors.text, textAlign: "center" }, actionEmptyText: { ...theme.typography.bodySmall, color: theme.colors.textMuted, textAlign: "center", marginTop: theme.spacing[2] },
+  searchField: { marginTop: theme.spacing[5], minHeight: 52, flexDirection: "row", alignItems: "center", gap: theme.spacing[2], paddingHorizontal: theme.spacing[3], borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.radii.md, backgroundColor: theme.colors.surface }, searchInput: { flex: 1, ...theme.typography.bodySmall, color: theme.colors.text, paddingVertical: theme.spacing[2] }, clearSearch: { ...actionStyles.iconButton, borderRadius: theme.radii.pill, backgroundColor: theme.colors.surfaceMuted },
+  filters: { gap: theme.spacing[3], marginTop: theme.spacing[3] },
+  filterGroups: { flexDirection: "row", flexWrap: "wrap", gap: theme.spacing[2] },
+  filterGroup: { flexBasis: 240, flexGrow: 1, gap: theme.spacing[2], padding: theme.spacing[2], borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.radii.md },
+  filterGroupTitle: { ...theme.typography.captionMedium, marginHorizontal: theme.spacing[1] },
+  filterOptions: { flexDirection: "row", flexWrap: "wrap", gap: theme.spacing[1] },
+  filter: { minHeight: theme.controls.actionSize, maxWidth: "100%", alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: theme.spacing[2], borderRadius: theme.radii.pill, borderWidth: 1, paddingHorizontal: theme.spacing[3], backgroundColor: theme.colors.surface },
+  filterCount: { minWidth: 22, minHeight: 22, borderRadius: theme.radii.pill, paddingHorizontal: theme.spacing[1], alignItems: "center", justifyContent: "center" },
+  filterText: { ...actionStyles.label, flexShrink: 1 },
+  pressed: { opacity: 0.7 },
 });

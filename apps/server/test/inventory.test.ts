@@ -42,6 +42,7 @@ describe("inventory API", () => {
     const room = created.json().data.room;
     expect(room).toMatchObject({
       name: "Camera Deluxe",
+      roomCount: 1,
       maxAdults: 2,
       maxChildren: 1,
       maxGuests: 3,
@@ -56,10 +57,11 @@ describe("inventory API", () => {
       method: "PATCH",
       url: `/v1/rooms/${room.id}`,
       headers: auth(token),
-      payload: { description: "Vista sul giardino", amenities: ["wifi", "air_conditioning"] },
+      payload: { roomCount: 8, description: "Vista sul giardino", amenities: ["wifi", "air_conditioning"] },
     });
     expect(update.statusCode).toBe(200);
     expect(update.json().data.room).toMatchObject({
+      roomCount: 8,
       description: "Vista sul giardino",
       amenities: ["wifi", "air_conditioning"],
     });
@@ -84,7 +86,89 @@ describe("inventory API", () => {
     ).toBe(404);
     const archived = await app.inject({ method: "GET", url: `/v1/rooms/${room.id}?includeArchived=true`, headers: auth(token) });
     expect(archived.statusCode).toBe(200);
-    expect(archived.json().data.room).toMatchObject({ id: room.id, name: room.name, active: false, archived: true });
+    expect(archived.json().data.room).toMatchObject({ id: room.id, name: room.name, roomCount: 8, active: false, archived: true });
+  });
+
+  it("accepts a room count on creation and rejects invalid counts on create and update", async () => {
+    const token = await onboardedOwner(app, "owner@example.com", "Casa Blu");
+    const headers = auth(token);
+    const created = await app.inject({ method: "POST", url: "/v1/rooms", headers, payload: { ...roomPayload(), roomCount: 12 } });
+    expect(created.statusCode).toBe(201);
+    const { id, roomCount } = created.json().data.room;
+    expect(roomCount).toBe(12);
+    const url = `/v1/rooms/${id}`;
+
+    for (const invalid of [0, -1, 1.5, "12", 2_147_483_648]) {
+      const create = await app.inject({ method: "POST", url: "/v1/rooms", headers, payload: { ...roomPayload(), roomCount: invalid } });
+      expect(create.statusCode).toBe(400);
+      const update = await app.inject({ method: "PATCH", url, headers, payload: { roomCount: invalid } });
+      expect(update.statusCode).toBe(400);
+    }
+
+    const updated = await app.inject({ method: "PATCH", url, headers, payload: { description: "Vista sul giardino" } });
+    expect(updated.statusCode).toBe(200);
+    const list = await app.inject({ method: "GET", url: "/v1/rooms", headers });
+    expect(list.json().data.rooms).toMatchObject([{ id, roomCount: 12 }]);
+  });
+
+  it("copies all room details and rate periods into an independently editable room", async () => {
+    const token = await onboardedOwner(app, "owner@example.com", "Casa Blu");
+    const headers = auth(token);
+    const roomInput = {
+      ...roomPayload(), roomCount: 6, active: false, amenities: ["wifi", "balcony"],
+      photoUrls: ["https://images.example/cover.jpg", "https://images.example/room.jpg"],
+    };
+    const created = await app.inject({ method: "POST", url: "/v1/rooms", headers, payload: roomInput });
+    expect(created.statusCode).toBe(201);
+    const source = created.json().data.room;
+    const sourceUrl = `/v1/rooms/${source.id}`;
+
+    const rates = [];
+    for (const [index, mealPlan] of ["BB", "HB", "FB"].entries()) {
+      const rate = await createRate(app, token, source.id, {
+        ...ratePayload("2026-01-01", "2026-01-31", 10_000 + index * 1_000),
+        mealPlan, active: mealPlan !== "FB", includedChildren: 1, minNights: 3,
+      });
+      expect(rate.statusCode).toBe(201);
+      rates.push(rate.json().data.ratePeriod);
+    }
+    const removed = await createRate(app, token, source.id, ratePayload("2026-02-01", "2026-02-28", 9_000));
+    expect(removed.statusCode).toBe(201);
+    const deleted = await app.inject({ method: "DELETE", url: `${sourceUrl}/rates/${removed.json().data.ratePeriod.id}`, headers });
+    expect(deleted.statusCode).toBe(204);
+
+    const copy = await app.inject({ method: "POST", url: `${sourceUrl}/copy`, headers, payload: { name: " Camera Deluxe Garden " } });
+    expect(copy.statusCode).toBe(201);
+    const room = copy.json().data.room;
+    expect(room).toMatchObject({ ...roomInput, name: "Camera Deluxe Garden", hotelId: source.hotelId });
+    expect(room.id).not.toBe(source.id);
+    const copyUrl = `/v1/rooms/${room.id}`;
+
+    const copiedRates = (await app.inject({ method: "GET", url: `${copyUrl}/rates`, headers })).json().data.ratePeriods;
+    expect(copiedRates).toHaveLength(rates.length);
+    for (const { id, roomId, createdAt, updatedAt, ...fields } of rates) {
+      const copiedRate = copiedRates.find((rate: { mealPlan: string }) => rate.mealPlan === fields.mealPlan);
+      expect(copiedRate).toMatchObject({ ...fields, roomId: room.id });
+      expect(copiedRate.id).not.toBe(id);
+    }
+
+    const edited = await app.inject({ method: "PATCH", url: `${copyUrl}/rates/${copiedRates[0].id}`, headers, payload: { nightlyBaseCents: 25_000 } });
+    expect(edited.statusCode).toBe(200);
+    const originalRoom = (await app.inject({ method: "GET", url: sourceUrl, headers })).json().data.room;
+    expect(originalRoom).toEqual(source);
+    const originalRates = (await app.inject({ method: "GET", url: `${sourceUrl}/rates`, headers })).json().data.ratePeriods;
+    expect(originalRates).toHaveLength(rates.length);
+    expect(originalRates).toEqual(expect.arrayContaining(rates));
+  });
+
+  it("copies a room without rates", async () => {
+    const token = await onboardedOwner(app, "owner@example.com", "Casa Blu");
+    const headers = auth(token);
+    const { id } = (await createRoom(app, token)).json().data.room;
+    const copy = await app.inject({ method: "POST", url: `/v1/rooms/${id}/copy`, headers, payload: { name: "Empty copy" } });
+    expect(copy.statusCode).toBe(201);
+    const list = await app.inject({ method: "GET", url: `/v1/rooms/${copy.json().data.room.id}/rates`, headers });
+    expect(list.json().data.ratePeriods).toEqual([]);
   });
 
   it("does not expose another hotel's rooms or rates", async () => {
@@ -103,9 +187,15 @@ describe("inventory API", () => {
     });
     expect(rateCreate.statusCode).toBe(404);
 
+    const copyUrl = `/v1/rooms/${roomId}/copy`;
+    const payload = { name: "Room copy" };
+    expect((await app.inject({ method: "POST", url: copyUrl, payload })).statusCode).toBe(401);
+    expect((await app.inject({ method: "POST", url: copyUrl, headers: auth(other), payload })).statusCode).toBe(404);
+
     await app.inject({ method: "DELETE", url: `/v1/rooms/${roomId}`, headers: auth(owner) });
     const archivedRead = await app.inject({ method: "GET", url: `/v1/rooms/${roomId}?includeArchived=true`, headers: auth(other) });
     expect(archivedRead.statusCode).toBe(404);
+    expect((await app.inject({ method: "POST", url: copyUrl, headers: auth(owner), payload })).statusCode).toBe(404);
   });
 
   it("converts the inclusive UI end date and rejects overlapping active rates with 409", async () => {

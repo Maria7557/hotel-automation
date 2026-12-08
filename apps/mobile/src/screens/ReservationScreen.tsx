@@ -14,7 +14,7 @@ import { apiClient } from "@/api/client";
 import type { HotelProfile, HotelRequest } from "@/api/types";
 import { RequestCard } from "@/components/RequestCard";
 import { actionStyles } from "@/components/actionStyles";
-import { PaymentLinkActions, paymentLinkQueued } from "@/components/PaymentLinkActions";
+import { PAYMENT_LINK_POLL_INTERVAL_MS, PaymentLinkActions, PaymentLinkDeliveryStatus, paymentLinkQueued } from "@/components/PaymentLinkActions";
 import { Button, EmptyState, InlineState, uiStyles } from "@/components/ui";
 import { ReservationOffers } from "../requests/ReservationOffers";
 import { ManualRequestModal } from "../requests/ManualRequestModal";
@@ -42,6 +42,7 @@ export function ReservationScreen({ id, hotel, demo, onBack, onOpenClient, onOpe
     return () => clearTimeout(timer);
   }, [request?.id, request?.status, request?.processingDeadlineAt]);
   const paymentLinkIsQueued = paymentLinkQueued(request);
+  const status = request?.status;
   const offerMessagesPending = request?.email.status === "pending" || request?.whatsapp.status === "pending";
   const paymentDeadline = Date.parse(request?.paymentLinkExpiresAt ?? "");
   const paymentLinkExpired = paymentDeadline <= Date.now() && !request?.depositPaidAt && request?.status !== "booked";
@@ -59,13 +60,22 @@ export function ReservationScreen({ id, hotel, demo, onBack, onOpenClient, onOpe
     return () => clearTimeout(timer);
   }, [paymentDeadline, paymentLinkExpired, request?.depositPaidAt, request?.status]);
   useEffect(() => {
-    if ((!paymentLinkIsQueued && !offerMessagesPending) || demo) return;
+    if ((!paymentLinkIsQueued && !offerMessagesPending) || demo || loading || saving) return;
     let active = true;
-    const timer = setInterval(() => {
-      void apiClient.getRequest(id).then((value) => { if (active) setRequest(value); }).catch(() => undefined);
-    }, 10_000);
-    return () => { active = false; clearInterval(timer); };
-  }, [id, demo, paymentLinkIsQueued, offerMessagesPending]);
+    let timer: ReturnType<typeof setTimeout>;
+    const interval = paymentLinkIsQueued && status === "payment" ? PAYMENT_LINK_POLL_INTERVAL_MS : 10_000;
+    const poll = () => {
+      void apiClient.getRequest(id).then((value) => {
+        if (!active) return;
+        setRequest(value);
+        if (value.status !== status) onChanged();
+      }).catch(() => undefined).finally(() => {
+        if (active) timer = setTimeout(poll, interval);
+      });
+    };
+    timer = setTimeout(poll, interval);
+    return () => { active = false; clearTimeout(timer); };
+  }, [id, demo, loading, saving, status, paymentLinkIsQueued, offerMessagesPending, onChanged]);
   const [paymentMessage, setPaymentMessage] = useState<string | null>(null);
   const updatePaymentLink = monitoredAction("action.ReservationScreen.updatePaymentLink", "ReservationScreen.updatePaymentLink", async (signalScope, send: boolean) => {
     const apiClient = scopedApiClient(signalScope);
@@ -90,17 +100,17 @@ export function ReservationScreen({ id, hotel, demo, onBack, onOpenClient, onOpe
       onChanged();
     } catch (error) {
       signalScope.fail(error);
-      setError("Could not finalise the booking. Try again.");
+      setError("Could not confirm the booking. Try again.");
     } finally { setSaving(false); }
   });
   const confirmBooking = () => {
-    const title = t("Mark this booking as finalised?");
+    const title = t("Confirm this booking?");
     if (Platform.OS === "web") {
       if (confirmAction(title)) void finaliseBooking();
     } else {
       Alert.alert(title, undefined, [
         { text: t("Cancel"), style: "cancel" },
-        { text: t("Finalise booking"), onPress: () => void finaliseBooking() },
+        { text: t("Confirm booking"), onPress: () => void finaliseBooking() },
       ]);
     }
   };
@@ -119,8 +129,8 @@ export function ReservationScreen({ id, hotel, demo, onBack, onOpenClient, onOpe
       {canRetryPayment && !paymentLinkExpired ? <Button signalAction="ui.ReservationScreen.retryPaymentLink.press"
         signalPlacement="ReservationScreen.updatePaymentLink" icon={Send} disabled={loading || saving || paymentLinkIsQueued}
         onPress={() => void updatePaymentLink(true)}>{t("Retry payment link delivery")}</Button> : null}
-      {request.status === "completed" && paymentLinkIsQueued && !paymentLinkExpired ? <InlineState tone="warning">{t("Payment link queued for delivery.")}</InlineState> : null}
-      {hasAcceptedOffer(request) && request.status !== "booked" ? <Button signalAction="ui.ReservationScreen.confirmBooking.press" signalPlacement="ReservationScreen.confirmBooking" variant="secondary" icon={Check} disabled={loading || saving} onPress={confirmBooking}>{t("Finalise booking")}</Button> : null}
+      {request.status === "completed" && !paymentLinkExpired && !request.depositPaidAt ? <PaymentLinkDeliveryStatus request={request} /> : null}
+      {hasAcceptedOffer(request) && request.status !== "booked" ? <Button signalAction="ui.ReservationScreen.confirmBooking.press" signalPlacement="ReservationScreen.confirmBooking" variant="secondary" icon={Check} disabled={loading || saving} onPress={confirmBooking}>{t("Confirm booking")}</Button> : null}
     </RequestCard> : null}
     {request ? <ReservationOffers request={request} demo={demo} createSignal={createOfferSignal} onOpenMessageTemplate={onOpenMessageTemplate} onChanged={(updated) => { setRequest(updated); onChanged(); }} /> : null}
   </ScrollView>{duplicating && request ? <ManualRequestModal demo={demo} initialRequest={request} onClose={() => setDuplicating(false)} onCreated={(result) => { setDuplicating(false); onChanged(); onOpenRequest(result.inquiryId); }} /> : null}</>;

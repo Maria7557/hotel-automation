@@ -3,26 +3,35 @@ import { deliverySendingLabel, requestAppearance, requestLabel, requestSendingDe
 import { requestWait } from "../../mobile/src/requests/presentation.js";
 import type { DeliverySummary } from "../../mobile/src/api/types.js";
 import { AUTOMATIC_SENDING_TIMEOUT_REASON } from "@hotel/contracts";
+import { colors } from "@hotel/design";
 
 const channels = { email: { status: "sent" as const }, whatsapp: { status: "sent" as const } };
 
 describe("responsibility-based reservation status groups", () => {
-  it("keeps waiting for the client in the done group after our work is complete", () => {
-    expect(requestAppearance({ ...channels, status: "completed" }).group).toBe("done");
-    expect(requestLabel("completed")).toBe("Waiting for client");
+  it("shows a sent payment link as waiting for payment in amber", () => {
+    expect(requestAppearance({ ...channels, status: "completed" })).toMatchObject({
+      group: "payment", color: colors.status.warning, backgroundColor: colors.status.warningTint,
+    });
+    expect(requestLabel("completed")).toBe("Waiting for payment");
   });
-  it("gives a finalised booking its own status and removes the wait indicator", () => {
-    const booked = requestAppearance({ ...channels, status: "booked" });
-    expect(booked.group).toBe("done");
-    expect(booked.color).not.toBe(requestAppearance({ ...channels, status: "completed" }).color);
-    expect(requestLabel("booked")).toBe("Booking finalised");
+  it("reserves green and the done group for a fully confirmed booking", () => {
+    expect(requestAppearance({ ...channels, status: "booked" })).toMatchObject({
+      group: "done", color: colors.status.success, backgroundColor: colors.status.successTint,
+    });
+    for (const status of ["new", "waiting", "payment", "completed", "attention"] as const) {
+      const appearance = requestAppearance({ ...channels, status });
+      expect(appearance.group).not.toBe("done");
+      expect(appearance.color).not.toBe(colors.status.success);
+      expect(appearance.backgroundColor).not.toBe(colors.status.successTint);
+    }
+    expect(requestLabel("booked")).toBe("Full confirmed");
     expect(requestWait({ status: "booked", receivedAt: "2027-01-01T00:00:00Z" })).toBeNull();
   });
-  it("separates an unanswered offer from the done group", () => {
+  it("distinguishes an unanswered offer from one awaiting payment", () => {
     const awaitingReply = requestAppearance({ ...channels, status: "waiting" });
-    const workDone = requestAppearance({ ...channels, status: "completed" });
+    const awaitingPayment = requestAppearance({ ...channels, status: "completed" });
     expect(awaitingReply.group).toBe("reply");
-    expect(awaitingReply.color).not.toBe(workDone.color);
+    expect(awaitingReply.color).not.toBe(awaitingPayment.color);
     expect(requestLabel("waiting")).toBe("Waiting for reply");
   });
   it("keeps a payment link we still need to send in our action group", () => {

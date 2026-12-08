@@ -1,9 +1,21 @@
 import { randomUUID } from "node:crypto";
+import { sentMessagesForDelivery } from "./offer-message-history.js";
 import { BANK_TRANSFER_CONFIRMATION_KIND, HOTEL_PAYMENT_NOTICE_KIND, PAYMENT_LINK_KIND } from "../repositories/types.js";
 import type { DeliveryRecord, DepositPayment, DepositPaymentContext, InquiryRecord, ManualPaymentRequest } from "../repositories/types.js";
 
 export function paymentLinkExpired(payment: Pick<DepositPayment, "expiresAt">, now: Date) {
   return payment.expiresAt !== null && payment.expiresAt <= now;
+}
+
+export function firstPaymentLinkSentAt(closedAt: Date | null, paymentLinks: readonly DeliveryRecord[]) {
+  let first = closedAt;
+  for (const delivery of paymentLinks) {
+    for (const message of sentMessagesForDelivery(delivery)) {
+      const sentAt = new Date(message.sentAt);
+      if (!first || sentAt < first) first = sentAt;
+    }
+  }
+  return first;
 }
 
 export function paymentLinkRecipients(inquiry: Pick<InquiryRecord, "guestEmail" | "guestPhone">) {
