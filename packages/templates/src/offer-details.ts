@@ -22,7 +22,7 @@ export function offerAccommodationLines(
   const categories = ["room", "extraAdult", "extraChild", "boardAdult", "boardChild", "board"] as const;
   type Charge = { unitCents: number; guests?: number };
   const charges = option.nights.map((night): Partial<Record<typeof categories[number], Charge>> => {
-    const base = { room: { unitCents: night.baseCents } };
+    const base = { room: { unitCents: night.baseCents + (night.rateDiscountCents ?? 0) } };
     const guestCharges = night.guestCharges;
     if (!guestCharges) return {
       ...base,
@@ -72,6 +72,8 @@ export function offerPricing(option: Option, locale?: string) {
   const copy = copyFor(locale);
   const money = (cents: number) => formatMoney(cents, locale, option.currency);
   const deposit = option.depositCents ?? 0;
+  const discount = option.discountCents ?? 0;
+  const rateDiscount = option.rateDiscountCents ?? 0;
   return {
     accommodation: offerAccommodationLines(option, locale).map(({ label, cents, calculation }) => ({ label, amount: money(cents), calculation })),
     extras: (option.extras ?? []).map((extra) => ({
@@ -81,9 +83,10 @@ export function offerPricing(option: Option, locale?: string) {
       chargeMode: copy.extraChargeModes[extra.chargeMode],
       description: extra.description,
     })),
-    adjustments: option.discountPercent ? [
-      { label: copy.subtotal, amount: money(option.totalCents + (option.discountCents ?? 0)) },
-      { label: `${copy.discount} (${option.discountPercent}%)`, amount: `−${money(option.discountCents ?? 0)}` },
+    adjustments: option.discountPercent || rateDiscount ? [
+      { label: copy.subtotal, amount: money(option.totalCents + discount) },
+      ...(rateDiscount ? [{ label: copy.discount, amount: `−${money(rateDiscount)}` }] : []),
+      ...(option.discountPercent ? [{ label: `${copy.discount} (${option.discountPercent}%)`, amount: `−${money(discount - rateDiscount)}` }] : []),
     ] : [],
     total: money(option.totalCents),
     payments: option.depositPercent === undefined ? [] : [

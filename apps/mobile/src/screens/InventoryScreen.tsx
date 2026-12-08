@@ -37,6 +37,7 @@ import type {
   RatePreview,
   Room,
   RoomInput,
+  WeeklyRatesInput,
 } from "@/api/types";
 import { Button, EmptyState, Field, InlineState, SectionTitle, uiStyles } from "@/components/ui";
 import { RateCalendar } from "@/components/RateCalendar";
@@ -601,6 +602,8 @@ function RoomRatesView({ room, onBack, onAddRate, onEditRate }: { room: Room; on
   const [rates, setRates] = useState<RatePeriod[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
+  const [importedCount, setImportedCount] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -622,6 +625,19 @@ function RoomRatesView({ room, onBack, onAddRate, onEditRate }: { room: Room; on
           <Text style={styles.compactMetaText}>{t("Up to")}{" "}{room.maxGuests} {" "}{t("guests ·")}{" "}{bedSummary(room)}</Text>
         </View>
       </View>
+      {importedCount > 0 ? <InlineState tone="success">{t("Imported rate periods")}: {importedCount}</InlineState> : null}
+      {!loading && !error ? (
+        <View style={styles.section}>
+          <Button signalAction="ui.RoomRatesView.openWeeklyImport.press" signalPlacement="RoomRatesView.openWeeklyImport" variant="secondary" onPress={() => setImportOpen(!importOpen)}>
+            {importOpen ? t("Close weekly import") : t("Import weekly rates")}
+          </Button>
+          {importOpen ? <WeeklyRatesImport room={room} onImported={(created) => {
+            setRates((current) => [...current, ...created].sort((a, b) => a.start.localeCompare(b.start) || a.mealPlan.localeCompare(b.mealPlan)));
+            setImportedCount(created.length);
+            setImportOpen(false);
+          }} /> : null}
+        </View>
+      ) : null}
       <View style={styles.section}>
         <SectionTitle>{t("Rates calendar")}</SectionTitle>
         <Text style={styles.sectionHelper}>{t("Prices are shown per night. Dates without a rate are highlighted so gaps are easy to find.")}</Text>
@@ -638,6 +654,74 @@ function RoomRatesView({ room, onBack, onAddRate, onEditRate }: { room: Room; on
       {rates.length > 0 ? <PreviewCalculator room={room} rates={rates} /> : null}
     </ScrollView>
   );
+}
+
+function WeeklyRatesImport({ room, onImported }: { room: Room; onImported: (rates: RatePeriod[]) => void }) {
+  const [rows, setRows] = useState("");
+  const [maxChildAge, setMaxChildAge] = useState("2");
+  const [minNights, setMinNights] = useState("1");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const save = monitoredAction("action.WeeklyRatesImport.save", "WeeklyRatesImport.save", async (signalScope) => {
+    const periods = parseWeeklyRates(rows, room.maxGuests);
+    if (!periods) {
+      setError(t("Check the dates, meal plans and prices in each row."));
+      return;
+    }
+    setError(null);
+    setSaving(true);
+    try {
+      onImported(await scopedApiClient(signalScope).importWeeklyRates(room.id, {
+        maxChildAge: Number(maxChildAge),
+        minNights: Number(minNights),
+        periods,
+      }));
+    } catch (nextError) {
+      signalScope.fail(nextError);
+      setError(authErrorMessage(nextError));
+    } finally { setSaving(false); }
+  });
+
+  return <View style={styles.formSection}>
+    <Text style={styles.sectionHelper}>{t("Paste one row per date range and meal plan. Use semicolons between fields and enter prices in euros.")}</Text>
+    <Field label={t("Weekly rate rows")} multiline value={rows} onChangeText={setRows} editable={!saving}
+      placeholder={`2027-06-01;2027-06-07;BB;${Array.from({ length: room.maxGuests }, (_, index) => `${1000 + index * 200};${700 + index * 140}`).join(";")}`}
+      helper={t("Start date, last night, meal plan, then list price and sale price for each paying guest count, starting with 1.")} />
+    <View style={styles.fieldRow}>
+      <View style={styles.fieldHalf}><ChildAgeField label={t("Children stay free up to age")} value={maxChildAge} onChange={setMaxChildAge} disabled={saving} /></View>
+      <View style={styles.fieldHalf}><NumberSelectField label={t("Minimum nights")} max={365} value={minNights} onChange={setMinNights} disabled={saving} /></View>
+    </View>
+    {error ? <InlineState tone="danger">{translateLabel(error)}</InlineState> : null}
+    <Button signalAction="ui.WeeklyRatesImport.save.press" signalPlacement="WeeklyRatesImport.save" icon={Check} onPress={() => void save()} loading={saving} disabled={!rows.trim()}>
+      {t("Save weekly rates")}
+    </Button>
+  </View>;
+}
+
+function parseWeeklyRates(input: string, capacity: number): WeeklyRatesInput["periods"] | null {
+  const periods: WeeklyRatesInput["periods"] = [];
+  for (const row of input.trim().split(/\r?\n/)) {
+    const [start, endInclusive, mealPlan, ...prices] = row.split(";").map((field) => field.trim());
+    if (!start || !isIsoDate(start) || !endInclusive || !isIsoDate(endInclusive) || start > endInclusive ||
+      (mealPlan !== "BB" && mealPlan !== "HB" && mealPlan !== "FB") || prices.length !== 2 * capacity) return null;
+    const weeklyPrices = parseWeeklyPrices(prices);
+    if (!weeklyPrices) return null;
+    periods.push({ start, endInclusive, mealPlan, weeklyPrices });
+  }
+  return periods.length <= 100 ? periods : null;
+}
+
+function parseWeeklyPrices(values: string[]): NonNullable<RatePeriod["weeklyPrices"]> | null {
+  if (!values.every((value) => /^\d+(?:[.,]\d{1,2})?$/.test(value.trim()))) return null;
+  const prices: NonNullable<RatePeriod["weeklyPrices"]> = [];
+  for (let index = 0; index < values.length; index += 2) {
+    const listCents = parseMoneyCents(values[index] ?? "");
+    const saleCents = parseMoneyCents(values[index + 1] ?? "");
+    if (listCents === null || saleCents === null || saleCents > listCents || listCents > 100_000_000) return null;
+    prices.push({ listCents, saleCents });
+  }
+  return prices;
 }
 
 function RoomDetail({ room, onBack, onEdit, onAddRate, onEditRate }: { room: Room; onBack: () => void; onEdit: () => void; onAddRate: () => void; onEditRate: (rate: RatePeriod) => void }) {
@@ -707,6 +791,8 @@ function RateForm({ room, rate, onBack, onSaved }: { room: Room; rate: RatePerio
   const [start, setStart] = useState(rate?.start ?? "");
   const [endInclusive, setEndInclusive] = useState(rate?.endInclusive ?? "");
   const [nightly, setNightly] = useState(rate ? moneyInput(rate.nightlyBaseCents) : "100");
+  const [weeklyDraft, setWeeklyDraft] = useState(() => rate?.weeklyPrices?.flatMap(({ listCents, saleCents }) =>
+    [moneyInput(listCents), moneyInput(saleCents)]));
   const [includedAdults, setIncludedAdults] = useState(String(rate?.includedAdults ?? Math.min(room.maxAdults, 2)));
   const [includedChildren, setIncludedChildren] = useState(String(rate?.includedChildren ?? 0));
   const [extraAdult, setExtraAdult] = useState(rate ? moneyInput(rate.extraAdultCents) : "0");
@@ -734,11 +820,16 @@ function RateForm({ room, rate, onBack, onSaved }: { room: Room; rate: RatePerio
 
   const datesValid = isIsoDate(start) && isIsoDate(endInclusive) && start <= endInclusive;
   const moneyValues = [nightly, extraAdult, extraChild, boardAdult, boardChild].map(parseMoneyCents);
+  const weeklyPrices = weeklyDraft ? parseWeeklyPrices(weeklyDraft) : null;
   const integerValues = [includedAdults, includedChildren, maxChildAge, minNights].map(parseInteger);
   const capacityValid = (integerValues[0] ?? room.maxAdults + 1) <= room.maxAdults &&
     (integerValues[1] ?? room.maxChildren + 1) <= room.maxChildren &&
     (integerValues[0] ?? 0) + (integerValues[1] ?? 0) <= room.maxGuests;
-  const valid = datesValid && capacityValid && moneyValues.every((value) => value !== null && value >= 0) && integerValues.every((value) => value !== null && value >= 0) && (integerValues[3] ?? 0) > 0 && (integerValues[2] ?? 18) <= 17;
+  const valid = datesValid && capacityValid && (!weeklyDraft || weeklyPrices !== null) && moneyValues.every((value) => value !== null && value >= 0) && integerValues.every((value) => value !== null && value >= 0) && (integerValues[3] ?? 0) > 0 && (integerValues[2] ?? 18) <= 17;
+
+  const changeWeeklyPrice = (index: number, value: string) => {
+    setWeeklyDraft((current) => current?.map((price, position) => position === index ? value : price));
+  };
 
   const save = monitoredAction("action.RateForm.save", "RateForm.save", async (signalScope) => {
     const apiClient = scopedApiClient(signalScope);
@@ -755,6 +846,7 @@ function RateForm({ room, rate, onBack, onSaved }: { room: Room; rate: RatePerio
       start,
       endInclusive,
       nightlyBaseCents,
+      ...(weeklyPrices ? { weeklyPrices } : {}),
       currency: "EUR",
       includedAdults: adults,
       includedChildren: children,
@@ -809,6 +901,20 @@ function RateForm({ room, rate, onBack, onSaved }: { room: Room; rate: RatePerio
           {calendarError ? <InlineState tone="warning">{calendarError}</InlineState> : null}
           {submitted && !datesValid ? <Text style={styles.validationSummary}>{t("Choose the first and last night on the calendar.")}</Text> : null}
         </View>
+        {weeklyDraft ? <View style={styles.formSection}>
+          <SectionTitle>{t("Weekly prices")}</SectionTitle>
+          {rate?.weeklyPrices?.map((_, index) => <View key={index} style={styles.fieldRow}>
+            <View style={styles.fieldHalf}><Field label={t("List price, {{count}} paying", { count: index + 1 })} keyboardType="decimal-pad"
+              value={weeklyDraft[index * 2] ?? ""} onChangeText={(value) => changeWeeklyPrice(index * 2, value)} editable={!saving} /></View>
+            <View style={styles.fieldHalf}><Field label={t("Sale price, {{count}} paying", { count: index + 1 })} keyboardType="decimal-pad"
+              value={weeklyDraft[index * 2 + 1] ?? ""} onChangeText={(value) => changeWeeklyPrice(index * 2 + 1, value)} editable={!saving} /></View>
+          </View>)}
+          <View style={styles.fieldRow}>
+            <View style={styles.fieldHalf}><ChildAgeField label={t("Children stay free up to age")} value={maxChildAge} onChange={setMaxChildAge} disabled={saving} /></View>
+            <View style={styles.fieldHalf}><NumberSelectField label={t("Minimum nights")} max={365} value={minNights} onChange={setMinNights} disabled={saving} /></View>
+          </View>
+          {submitted && !weeklyPrices ? <Text style={styles.validationSummary}>{t("Enter a list price and a sale price for each guest count.")}</Text> : null}
+        </View> : <>
         <View style={styles.formSection}>
           <SectionTitle>{t("Nightly price")}</SectionTitle>
           <Field label={t("{{v0}} package / night, EUR", { v0: mealPlan })} keyboardType="decimal-pad" value={nightly} onChangeText={setNightly} editable={!saving} error={submitted && parseMoneyCents(nightly) === null ? t("Enter an amount, for example 100 or 100.50") : undefined} />
@@ -844,6 +950,7 @@ function RateForm({ room, rate, onBack, onSaved }: { room: Room; rate: RatePerio
           </View>
           {submitted && !valid ? <Text style={styles.validationSummary}>{t("Check the numbers: included guests must fit the room, values cannot be negative, child age is up to 17, and minimum stay starts at 1 night.")}</Text> : null}
         </View>
+        </>}
         <Button signalAction="ui.RateForm.save.press" signalPlacement="RateForm.save" onPress={() => void save()} loading={saving} icon={Check}>{rate ? t("Save rate changes") : t("Add rate period")}</Button>
       </ScrollView>
     </KeyboardAvoidingView>
@@ -924,7 +1031,8 @@ function PreviewCalculator({ room, rates }: { room: Room; rates: RatePeriod[] })
               <View><Text style={styles.previewResultLabel}>{t("{{count}} night", { count: preview.price.nights.length })}</Text><Text style={styles.previewResultHint}>{t("Server calculation")}</Text></View>
               <Text style={styles.previewTotal}>{formatCents(preview.price.totalCents)}</Text>
             </View>
-            <View style={styles.previewLine}><Text style={styles.previewLineLabel}>{t("Room")}</Text><Text style={styles.previewLineValue}>{formatCents(breakdown.room)}</Text></View>
+            <View style={styles.previewLine}><Text style={styles.previewLineLabel}>{t("Room")}</Text><Text style={styles.previewLineValue}>{formatCents(breakdown.room + (preview.price.rateDiscountCents ?? 0))}</Text></View>
+            {preview.price.rateDiscountCents ? <View style={styles.previewLine}><Text style={styles.previewLineLabel}>{t("Discount")}</Text><Text style={styles.previewLineValue}>{formatCents(-preview.price.rateDiscountCents)}</Text></View> : null}
             {breakdown.guests > 0 ? <View style={styles.previewLine}><Text style={styles.previewLineLabel}>{t("Extra guests")}</Text><Text style={styles.previewLineValue}>{formatCents(breakdown.guests)}</Text></View> : null}
             {breakdown.board > 0 ? <View style={styles.previewLine}><Text style={styles.previewLineLabel}>{mealPlan} {" "}{t("board")}</Text><Text style={styles.previewLineValue}>{formatCents(breakdown.board)}</Text></View> : null}
           </View>
@@ -944,10 +1052,12 @@ function RateCard({ rate, onPress }: { rate: RatePeriod; onPress: () => void }) 
       <View style={styles.rateTop}>
         <BoardBadge mealPlan={rate.mealPlan} />
         <View style={{ flex: 1 }}><Text style={styles.rateName}>{formatDate(rate.start)} — {formatDate(rate.endInclusive)}</Text><Text style={styles.rateCode}>{rate.mealPlan} · {rate.active ? t("Active") : t("Inactive")}</Text></View>
-        <Text style={styles.ratePrice}>{formatCents(rate.nightlyBaseCents)}</Text>
+        <Text style={styles.ratePrice}>{rate.weeklyPrices ? `${formatCents(rate.weeklyPrices[0]?.saleCents ?? 0)} ${t("/ week")}` : formatCents(rate.nightlyBaseCents)}</Text>
         <Edit3 size={17} color={theme.colors.action} />
       </View>
-      <Text style={styles.rateConditions}>{mealDescription} · {t("{{count}} adult", { count: rate.includedAdults })} {" "}{t("included · min.")}{" "}{t("{{count}} night", { count: rate.minNights })}</Text>
+      {rate.weeklyPrices ? rate.weeklyPrices.map(({ listCents, saleCents }, index) =>
+        <Text key={index} style={styles.rateConditions}>{t("{{count}} paying", { count: index + 1 })} · {formatCents(listCents)} → {formatCents(saleCents)}</Text>
+      ) : <Text style={styles.rateConditions}>{mealDescription} · {t("{{count}} adult", { count: rate.includedAdults })} {" "}{t("included · min.")}{" "}{t("{{count}} night", { count: rate.minNights })}</Text>}
     </Pressable>
   );
 }

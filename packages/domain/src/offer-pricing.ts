@@ -6,6 +6,7 @@ export function calculateOfferTotal(input: {
   guests: number;
   extras: readonly OfferExtra[];
   discountPercent: number;
+  rateDiscountCents?: number;
   depositPercent: number;
 }) {
   const extras: OfferExtraLine[] = input.extras.map((extra) => {
@@ -15,9 +16,11 @@ export function calculateOfferTotal(input: {
       chargeMode: extra.chargeMode, quantity, totalCents: extra.unitPriceCents * quantity };
   });
   const subtotalCents = input.accommodationCents + extras.reduce((sum, extra) => sum + extra.totalCents, 0);
-  const discountCents = Math.round(subtotalCents * input.discountPercent / 100);
+  const rateDiscountCents = input.rateDiscountCents ?? 0;
+  const discountCents = rateDiscountCents + Math.round((subtotalCents - rateDiscountCents) * input.discountPercent / 100);
   const totalCents = subtotalCents - discountCents;
   if (![subtotalCents, totalCents].every(Number.isSafeInteger)) throw new Error("Offer price exceeds the supported range.");
   return { accommodationCents: input.accommodationCents, extras, discountPercent: input.discountPercent,
-    discountCents, totalCents, depositPercent: input.depositPercent, depositCents: Math.round(totalCents * input.depositPercent / 100) };
+    discountCents, ...(rateDiscountCents > 0 ? { rateDiscountCents } : {}),
+    totalCents, depositPercent: input.depositPercent, depositCents: Math.round(totalCents * input.depositPercent / 100) };
 }

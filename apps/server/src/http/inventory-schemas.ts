@@ -1,4 +1,4 @@
-import { bedTypeSchema, isoDateSchema, mealPlanSchema, occupancySchema } from "@hotel/contracts";
+import { bedTypeSchema, isoDateSchema, mealPlanSchema, occupancySchema, weeklyPricesSchema } from "@hotel/contracts";
 import { dateToEpochDay, epochDayToDate } from "@hotel/domain";
 import { z } from "zod";
 
@@ -47,6 +47,7 @@ const rateFields = {
   start: isoDateSchema,
   endInclusive: isoDateSchema,
   nightlyBaseCents: z.number().int().nonnegative().max(100_000_000),
+  weeklyPrices: weeklyPricesSchema,
   currency: z.literal("EUR"),
   includedAdults: z.number().int().nonnegative().max(20),
   includedChildren: z.number().int().nonnegative().max(20),
@@ -105,6 +106,20 @@ export const previewRateSchema = z
     message: "checkOut must be later than checkIn.",
     path: ["checkOut"],
   });
+
+export const importWeeklyRatesSchema = z.object({
+  maxChildAge: rateFields.maxChildAge,
+  minNights: rateFields.minNights,
+  periods: z.array(z.object({
+    mealPlan: rateFields.mealPlan,
+    start: rateFields.start,
+    endInclusive: rateFields.endInclusive,
+    weeklyPrices: rateFields.weeklyPrices,
+  }).strict().refine(({ start, endInclusive }) => start <= endInclusive, {
+    message: "endInclusive must be on or after start.",
+    path: ["endInclusive"],
+  })).min(1).max(100),
+}).strict();
 
 export const roomParamsSchema = z.object({ roomId: z.uuid() });
 export const ratePeriodParamsSchema = roomParamsSchema.extend({ ratePeriodId: z.uuid() });

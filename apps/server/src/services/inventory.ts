@@ -1,6 +1,7 @@
-import type { MealPlan, Occupancy, RatePeriod, Room } from "@hotel/contracts";
+import type { MealPlan, Occupancy } from "@hotel/contracts";
 import { calculateStayPrice, roomFitsOccupancy } from "@hotel/domain";
 
+import { toDomainRatePeriod, toDomainRoom } from "../adapters/domain.js";
 import { errors } from "../lib/errors.js";
 import type {
   InventoryRepository,
@@ -66,6 +67,19 @@ export class InventoryService {
     const rates = await this.repository.listRatePeriodsForUser(userId, roomId);
     if (!rates) throw errors.roomNotFound();
     return rates;
+  }
+
+  async createRatePeriods(userId: string, roomId: string, inputs: RatePeriodCreate[]): Promise<RatePeriodProfile[]> {
+    const room = await this.getRoom(userId, roomId);
+    for (const input of inputs) assertRateOccupancy(room, input);
+    try {
+      const rates = await this.repository.createRatePeriodsForUser(userId, roomId, inputs);
+      if (!rates) throw errors.roomNotFound();
+      return rates;
+    } catch (error) {
+      if (isRateOverlapError(error)) throw errors.rateOverlap();
+      throw error;
+    }
   }
 
   async getRatePeriod(userId: string, roomId: string, ratePeriodId: string): Promise<RatePeriodProfile> {
@@ -157,12 +171,13 @@ function assertRoomCapacity(input: Pick<RoomCreate, "maxAdults" | "maxChildren" 
 
 function assertRateOccupancy(
   room: Pick<RoomProfile, "maxAdults" | "maxChildren" | "maxGuests">,
-  rate: Pick<RatePeriodCreate, "includedAdults" | "includedChildren">,
+  rate: Pick<RatePeriodCreate, "includedAdults" | "includedChildren" | "weeklyPrices">,
 ): void {
   if (
     rate.includedAdults > room.maxAdults ||
     rate.includedChildren > room.maxChildren ||
-    rate.includedAdults + rate.includedChildren > room.maxGuests
+    rate.includedAdults + rate.includedChildren > room.maxGuests ||
+    (rate.weeklyPrices !== undefined && rate.weeklyPrices.length !== room.maxGuests)
   ) {
     throw errors.invalidRateOccupancy();
   }
@@ -170,48 +185,4 @@ function assertRateOccupancy(
 
 function isRateOverlapError(error: unknown): boolean {
   return error instanceof Error && error.name === "RateOverlapConflictError";
-}
-
-function toDomainRoom(room: RoomProfile): Room {
-  return {
-    id: room.id,
-    hotelId: room.hotelId,
-    name: room.name,
-    description: room.description ?? "",
-    maxAdults: room.maxAdults,
-    maxChildren: room.maxChildren,
-    maxGuests: room.maxGuests,
-    beds: room.beds,
-    amenities: room.amenities,
-    photos: room.photoUrls.map((url, sortOrder) => ({ url, alt: room.name, sortOrder })),
-    active: room.active,
-    createdAt: room.createdAt.toISOString(),
-    updatedAt: room.updatedAt.toISOString(),
-  };
-}
-
-function toDomainRatePeriod(rate: RatePeriodProfile): RatePeriod {
-  return {
-    id: rate.id,
-    hotelId: rate.hotelId,
-    roomId: rate.roomId,
-    planCode: rate.planCode,
-    planName: rate.planName,
-    start: rate.start,
-    endExclusive: rate.endExclusive,
-    nightlyBaseCents: rate.nightlyBaseCents,
-    currency: rate.currency,
-    mealPlan: rate.mealPlan,
-    includedAdults: rate.includedAdults,
-    includedChildren: rate.includedChildren,
-    extraAdultCents: rate.extraAdultCents,
-    extraChildCents: rate.extraChildCents,
-    boardAdultCents: rate.boardAdultCents,
-    boardChildCents: rate.boardChildCents,
-    maxChildAge: rate.maxChildAge,
-    minNights: rate.minNights,
-    active: rate.active,
-    createdAt: rate.createdAt.toISOString(),
-    updatedAt: rate.updatedAt.toISOString(),
-  };
 }

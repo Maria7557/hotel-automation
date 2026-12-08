@@ -781,9 +781,11 @@ export class AutomationService {
     return {
       ...result.draft,
       hotelSnapshot: { ...result.draft.hotelSnapshot, ...hotelOfferTerms(hotel) },
-      options: cancellationPolicy
-        ? result.draft.options.map((option) => ({ ...option, cancellationPolicy }))
-        : result.draft.options,
+      options: result.draft.options.map((option) => ({
+        ...option,
+        ...(cancellationPolicy ? { cancellationPolicy } : {}),
+        ...(option.rateDiscountCents ? { discountCents: option.rateDiscountCents, accommodationCents: option.totalCents + option.rateDiscountCents } : {}),
+      })),
     };
   }
 
@@ -892,6 +894,7 @@ function reservationOffers(offer: OfferRecord, now: Date): ReservationOffer[] {
       accommodationCents: typeof option.accommodationCents === "number" ? option.accommodationCents : option.totalCents,
       extras, discountPercent: typeof option.discountPercent === "number" ? option.discountPercent : 0,
       discountCents: typeof option.discountCents === "number" ? option.discountCents : 0,
+      ...(typeof option.rateDiscountCents === "number" ? { rateDiscountCents: option.rateDiscountCents } : {}),
       ...(typeof option.depositPercent === "number" ? { depositPercent: option.depositPercent } : {}),
       ...(typeof option.depositCents === "number" ? { depositCents: option.depositCents } : {}),
       ...(option.attachPayment === true ? { attachPayment: true } : {}),

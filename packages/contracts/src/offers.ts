@@ -100,6 +100,7 @@ export type OfferQuote = {
   nights?: readonly OfferNight[];
   accommodationCents: number; extras: OfferExtraLine[]; discountPercent: number;
   discountCents: number; totalCents: number; depositPercent: number; depositCents: number;
+  rateDiscountCents?: number;
   cancellationPolicy: string;
   attachPayment?: boolean;
 };

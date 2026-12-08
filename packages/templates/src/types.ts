@@ -65,6 +65,7 @@ export type OfferSnapshot = Readonly<{
     extras?: readonly Readonly<OfferExtraLine>[];
     discountPercent?: number;
     discountCents?: number;
+    rateDiscountCents?: number;
     depositPercent?: number;
     depositCents?: number;
     attachPayment?: boolean;
