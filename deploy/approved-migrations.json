@@ -60,6 +60,11 @@
       "created_at": 1796720314678,
       "sha256": "524673c2d2d09371793a07c4a4b8147b8cc978380be266e217e2d4718a09dae1",
       "kind": "additive"
+    },
+    "0028_flexible_rate_pricing": {
+      "created_at": 1796754254207,
+      "sha256": "c954188cb5e4adc6aba4495d3a288d66a90700df83f9687bdadbb9b57dadbb64",
+      "kind": "additive"
     }
   }
 }

@@ -149,6 +149,7 @@ export type RatePeriod = {
   endExclusive: string;
   nightlyBaseCents: number;
   weeklyPrices?: import("@hotel/contracts").WeeklyPrices;
+  packagePricing?: import("@hotel/contracts").PackagePricing;
   currency: "EUR";
   includedAdults: number;
   includedChildren: number;
@@ -161,14 +162,9 @@ export type RatePeriod = {
   active: boolean;
 };
 
-export type RatePeriodInput = Omit<RatePeriod, "id" | "roomId" | "endExclusive">;
-export type WeeklyRatesInput = {
-  maxChildAge: number;
-  minNights: number;
-  periods: Array<Pick<RatePeriod, "start" | "endInclusive" | "mealPlan"> & {
-    weeklyPrices: import("@hotel/contracts").WeeklyPrices;
-  }>;
-};
+type RequiredRateFields = "planCode" | "planName" | "mealPlan" | "start" | "endInclusive" | "nightlyBaseCents";
+export type RatePeriodInput = Pick<RatePeriod, RequiredRateFields> &
+  Partial<Omit<RatePeriod, RequiredRateFields | "id" | "roomId" | "endExclusive">>;
 
 export type RatePreview =
   | {

@@ -52,6 +52,7 @@ export function toDomainRatePeriod(rate: RatePeriodProfile): RatePeriod {
     endExclusive: rate.endExclusive,
     nightlyBaseCents: rate.nightlyBaseCents,
     ...(rate.weeklyPrices ? { weeklyPrices: rate.weeklyPrices } : {}),
+    ...(rate.packagePricing ? { packagePricing: rate.packagePricing } : {}),
     currency: rate.currency,
     includedAdults: rate.includedAdults,
     includedChildren: rate.includedChildren,

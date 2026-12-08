@@ -69,11 +69,11 @@ export async function registerInventoryRoutes(
   app.post("/v1/rooms/:roomId/rates", { preHandler: authenticate }, async (request, reply) => {
     const { roomId } = roomParamsSchema.parse(request.params);
     const parsed = createRatePeriodSchema.parse(request.body);
-    const { endInclusive, ...fields } = parsed;
+    const { endInclusive, packagePricing, ...fields } = parsed;
     const rate = await inventoryService.createRatePeriod(
       authenticatedUserId(request.currentUser?.id),
       roomId,
-      { ...fields, endExclusive: inclusiveToExclusive(endInclusive) },
+      { ...fields, ...(packagePricing ? { packagePricing } : {}), endExclusive: inclusiveToExclusive(endInclusive) },
     );
     return reply.code(201).send({ data: { ratePeriod: serializeRatePeriod(rate) } });
   });

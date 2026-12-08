@@ -1,4 +1,4 @@
-import type { MealPlan, Occupancy, OfferNight, RatePeriod, Room } from "@hotel/contracts";
+import type { MealPlan, Occupancy, OfferNight, PackagePricing, RatePeriod, Room } from "@hotel/contracts";
 import { dateToEpochDay, enumerateNights, isWholeWeekStay } from "./dates.js";
 
 export type RateIssue =
@@ -44,6 +44,49 @@ export function selectRoomsByCapacity(
   occupancy: Occupancy,
 ): Room[] {
   return rooms.filter((room) => roomFitsOccupancy(room, occupancy));
+}
+
+export function ratePackageNights(period: PackagePricing["period"]): number {
+  return period.type === "custom" ? period.nights : period.type === "weekly" ? 7 : 1;
+}
+
+export function ratePackagePrice(pricing: PackagePricing, occupancy?: Occupancy) {
+  const amounts = [pricing.roomPriceCents];
+  if (occupancy) {
+    const children = occupancy.childAges.filter((age) => age >= pricing.freeChildrenUnder).sort((a, b) => a - b);
+    const extraAdults = Math.max(0, occupancy.adults - pricing.guestsIncluded);
+    const extraChildren = children.slice(Math.max(0, pricing.guestsIncluded - occupancy.adults));
+    let adultIndex = extraAdults;
+    for (let index = 0; index < extraAdults; index++) amounts.push(supplementAt(pricing.extraAdults, index));
+    const childCounts = new Map<number, number>();
+    for (const age of extraChildren) {
+      const prices = pricing.extraChildren.filter(({ fromAge, toAge }) => fromAge <= age && age <= toAge);
+      const range = prices[0];
+      if (!range) {
+        amounts.push(supplementAt(pricing.extraAdults, adultIndex++));
+        continue;
+      }
+      const index = childCounts.get(range.fromAge) ?? 0;
+      amounts.push((prices[Math.min(index, prices.length - 1)] ?? range).priceCents);
+      childCounts.set(range.fromAge, index + 1);
+    }
+  }
+  const discountPercent = rateDiscountPercent(pricing.discounts);
+  const roomCents = amounts.reduce((sum, cents) => sum + cents, 0);
+  const finalCents = amounts.reduce((sum, cents) => sum + discountedRateAmount(cents, discountPercent), 0);
+  return { roomCents, discountPercent, discountCents: roomCents - finalCents, finalCents };
+}
+
+export function rateDiscountPercent(discounts: readonly { percent: number }[]): number {
+  return discounts.reduce((sum, { percent }) => sum + Math.round(percent * 100), 0) / 100;
+}
+
+export function discountedRateAmount(cents: number, percent: number): number {
+  return cents - Math.round(cents * percent / 100);
+}
+
+function supplementAt(prices: readonly number[], index: number): number {
+  return prices[Math.min(index, prices.length - 1)] ?? 0;
 }
 
 export function findRateIssues(
@@ -124,22 +167,26 @@ export function calculateStayPrice(input: {
     const rate = relevant.find((period) => period.start <= date && date < period.endExclusive);
     if (!rate) throw new Error(`Invariant failed: no rate for ${date}`);
 
-    const childrenCountedAsAdults = input.occupancy.childAges.filter(
-      (age) => age > rate.maxChildAge,
-    ).length;
-    const adults = input.occupancy.adults + childrenCountedAsAdults;
-    if (rate.weeklyPrices) {
-      const tier = rate.weeklyPrices[adults - 1];
-      if (!tier) return { ok: false, issues: [{ type: "gap", date }] };
+    if (rate.packagePricing || rate.weeklyPrices) {
+      const pricing = rate.packagePricing;
+      const guests = input.occupancy.adults + input.occupancy.childAges.filter((age) => age > rate.maxChildAge).length;
+      const tier = rate.weeklyPrices?.[guests - 1];
+      const amounts = pricing
+        ? ratePackagePrice(pricing, input.occupancy)
+        : tier && { finalCents: tier.saleCents, discountCents: tier.listCents - tier.saleCents };
+      if (!amounts) return { ok: false, issues: [{ type: "gap", date }] };
+      const unitNights = pricing ? ratePackageNights(pricing.period) : 7;
       const segmentStart = rate.start > input.checkIn ? rate.start : input.checkIn;
       const offset = dateToEpochDay(date) - dateToEpochDay(segmentStart);
-      const baseCents = proratedWeekNight(tier.saleCents, offset);
-      const rateDiscountCents = proratedWeekNight(tier.listCents - tier.saleCents, offset);
+      const baseCents = proratedNight(amounts.finalCents, unitNights, offset);
+      const rateDiscountCents = proratedNight(amounts.discountCents, unitNights, offset);
       nights.push({ date, ratePeriodId: rate.id, baseCents, extraAdultCents: 0, extraChildCents: 0,
         boardCents: 0, totalCents: baseCents, rateDiscountCents });
       continue;
     }
 
+    const childrenCountedAsAdults = input.occupancy.childAges.filter((age) => age > rate.maxChildAge).length;
+    const adults = input.occupancy.adults + childrenCountedAsAdults;
     const children = input.occupancy.childAges.length - childrenCountedAsAdults;
     const extraAdults = Math.max(0, adults - rate.includedAdults);
     const extraChildren = Math.max(
@@ -183,6 +230,6 @@ export function calculateStayPrice(input: {
   };
 }
 
-function proratedWeekNight(weeklyCents: number, offset: number): number {
-  return Math.round(weeklyCents * (offset + 1) / 7) - Math.round(weeklyCents * offset / 7);
+function proratedNight(cents: number, unitNights: number, offset: number): number {
+  return Math.round(cents * (offset + 1) / unitNights) - Math.round(cents * offset / unitNights);
 }

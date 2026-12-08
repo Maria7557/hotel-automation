@@ -27,7 +27,9 @@ import {
   Users,
 } from "lucide-react-native";
 import * as ImagePicker from "expo-image-picker";
-import { DEFAULT_ROOM_COUNT, mealPlanSchema, roomCountSchema } from "@hotel/contracts";
+import { DEFAULT_ROOM_COUNT, mealPlanSchema, packagePricingSchema, roomCountSchema, type PackagePricing } from "@hotel/contracts";
+import { discountedRateAmount, rateDiscountPercent, ratePackageNights, ratePackagePrice } from "@hotel/domain";
+import { SelectField } from "@/components/SelectField";
 import { theme } from "@hotel/design";
 import { ApiError, apiClient, authErrorMessage } from "@/api/client";
 import type {
@@ -35,11 +37,9 @@ import type {
   LinkedRoom,
   MealPlan,
   RatePeriod,
-  RatePeriodInput,
   RatePreview,
   Room,
   RoomInput,
-  WeeklyRatesInput,
 } from "@/api/types";
 import { Button, EmptyState, Field, InlineState, SectionTitle, uiStyles } from "@/components/ui";
 import { RateCalendar } from "@/components/RateCalendar";
@@ -662,8 +662,6 @@ function RoomRatesView({ room, onBack, onAddRate, onEditRate }: { room: Room; on
   const [rates, setRates] = useState<RatePeriod[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [importOpen, setImportOpen] = useState(false);
-  const [importedCount, setImportedCount] = useState(0);
   const activeRates = rates.filter((rate) => rate.active);
 
   useEffect(() => {
@@ -686,19 +684,6 @@ function RoomRatesView({ room, onBack, onAddRate, onEditRate }: { room: Room; on
           <Text style={styles.compactMetaText}>{t("Up to")}{" "}{room.maxGuests} {" "}{t("guests ·")}{" "}{bedSummary(room)}</Text>
         </View>
       </View>
-      {importedCount > 0 ? <InlineState tone="success">{t("Imported rate periods")}: {importedCount}</InlineState> : null}
-      {!loading && !error ? (
-        <View style={styles.section}>
-          <Button signalAction="ui.RoomRatesView.openWeeklyImport.press" signalPlacement="RoomRatesView.openWeeklyImport" variant="secondary" onPress={() => setImportOpen(!importOpen)}>
-            {importOpen ? t("Close weekly import") : t("Import weekly rates")}
-          </Button>
-          {importOpen ? <WeeklyRatesImport room={room} onImported={(created) => {
-            setRates((current) => [...current, ...created].sort((a, b) => a.start.localeCompare(b.start) || a.mealPlan.localeCompare(b.mealPlan)));
-            setImportedCount(created.length);
-            setImportOpen(false);
-          }} /> : null}
-        </View>
-      ) : null}
       <View style={styles.section}>
         <SectionTitle>{t("Rates calendar")}</SectionTitle>
         {error ? <InlineState tone="danger">{translateLabel(error)}</InlineState> : loading ? <LoadingState label={t("Loading rates…")} compact /> : (
@@ -714,74 +699,6 @@ function RoomRatesView({ room, onBack, onAddRate, onEditRate }: { room: Room; on
       {activeRates.length > 0 ? <PreviewCalculator room={room} rates={activeRates} /> : null}
     </ScrollView>
   );
-}
-
-function WeeklyRatesImport({ room, onImported }: { room: Room; onImported: (rates: RatePeriod[]) => void }) {
-  const [rows, setRows] = useState("");
-  const [maxChildAge, setMaxChildAge] = useState("2");
-  const [minNights, setMinNights] = useState("1");
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const save = monitoredAction("action.WeeklyRatesImport.save", "WeeklyRatesImport.save", async (signalScope) => {
-    const periods = parseWeeklyRates(rows, room.maxGuests);
-    if (!periods) {
-      setError(t("Check the dates, meal plans and prices in each row."));
-      return;
-    }
-    setError(null);
-    setSaving(true);
-    try {
-      onImported(await scopedApiClient(signalScope).importWeeklyRates(room.id, {
-        maxChildAge: Number(maxChildAge),
-        minNights: Number(minNights),
-        periods,
-      }));
-    } catch (nextError) {
-      signalScope.fail(nextError);
-      setError(authErrorMessage(nextError));
-    } finally { setSaving(false); }
-  });
-
-  return <View style={styles.formSection}>
-    <Text style={styles.sectionHelper}>{t("Paste one row per date range and meal plan. Use semicolons between fields and enter prices in euros.")}</Text>
-    <Field label={t("Weekly rate rows")} multiline value={rows} onChangeText={setRows} editable={!saving}
-      placeholder={`2027-06-01;2027-06-07;BB;${Array.from({ length: room.maxGuests }, (_, index) => `${1000 + index * 200};${700 + index * 140}`).join(";")}`}
-      helper={t("Start date, last night, meal plan, then list price and sale price for each paying guest count, starting with 1.")} />
-    <View style={styles.fieldRow}>
-      <View style={styles.fieldHalf}><ChildAgeField label={t("Children stay free up to age")} value={maxChildAge} onChange={setMaxChildAge} disabled={saving} /></View>
-      <View style={styles.fieldHalf}><NumberSelectField label={t("Minimum nights")} max={365} value={minNights} onChange={setMinNights} disabled={saving} /></View>
-    </View>
-    {error ? <InlineState tone="danger">{translateLabel(error)}</InlineState> : null}
-    <Button signalAction="ui.WeeklyRatesImport.save.press" signalPlacement="WeeklyRatesImport.save" icon={Check} onPress={() => void save()} loading={saving} disabled={!rows.trim()}>
-      {t("Save weekly rates")}
-    </Button>
-  </View>;
-}
-
-function parseWeeklyRates(input: string, capacity: number): WeeklyRatesInput["periods"] | null {
-  const periods: WeeklyRatesInput["periods"] = [];
-  for (const row of input.trim().split(/\r?\n/)) {
-    const [start, endInclusive, mealPlan, ...prices] = row.split(";").map((field) => field.trim());
-    if (!start || !isIsoDate(start) || !endInclusive || !isIsoDate(endInclusive) || start > endInclusive ||
-      (mealPlan !== "BB" && mealPlan !== "HB" && mealPlan !== "FB") || prices.length !== 2 * capacity) return null;
-    const weeklyPrices = parseWeeklyPrices(prices);
-    if (!weeklyPrices) return null;
-    periods.push({ start, endInclusive, mealPlan, weeklyPrices });
-  }
-  return periods.length <= 100 ? periods : null;
-}
-
-function parseWeeklyPrices(values: string[]): NonNullable<RatePeriod["weeklyPrices"]> | null {
-  if (!values.every((value) => /^\d+(?:[.,]\d{1,2})?$/.test(value.trim()))) return null;
-  const prices: NonNullable<RatePeriod["weeklyPrices"]> = [];
-  for (let index = 0; index < values.length; index += 2) {
-    const listCents = parseMoneyCents(values[index] ?? "");
-    const saleCents = parseMoneyCents(values[index + 1] ?? "");
-    if (listCents === null || saleCents === null || saleCents > listCents || listCents > 100_000_000) return null;
-    prices.push({ listCents, saleCents });
-  }
-  return prices;
 }
 
 function RoomDetail({ room, onBack, onEdit, onCopy, onAddRate, onEditRate }: { room: Room; onBack: () => void; onEdit: () => void; onCopy: () => void; onAddRate: () => void; onEditRate: (rate: RatePeriod) => void }) {
@@ -869,21 +786,8 @@ function RateForm({ room, rate, onBack, onSaved }: { room: Room; rate: RatePerio
   const [mealPlan, setMealPlan] = useState<MealPlan>(rate?.mealPlan ?? "BB");
   const [start, setStart] = useState(rate?.start ?? "");
   const [endInclusive, setEndInclusive] = useState(rate?.endInclusive ?? "");
-  const [nightly, setNightly] = useState(rate ? moneyInput(rate.nightlyBaseCents) : "100");
-  const [weeklyDraft, setWeeklyDraft] = useState(() => {
-    if (!rate?.weeklyPrices) return undefined;
-    return Array.from({ length: room.maxGuests }, (_, index) => {
-      const tier = rate.weeklyPrices?.[index];
-      return tier ? [moneyInput(tier.listCents), moneyInput(tier.saleCents)] : ["", ""];
-    }).flat();
-  });
-  const [includedAdults, setIncludedAdults] = useState(String(rate?.includedAdults ?? Math.min(room.maxAdults, 2)));
-  const [includedChildren, setIncludedChildren] = useState(String(rate?.includedChildren ?? 0));
-  const [extraAdult, setExtraAdult] = useState(rate ? moneyInput(rate.extraAdultCents) : "0");
-  const [extraChild, setExtraChild] = useState(rate ? moneyInput(rate.extraChildCents) : "0");
-  const [boardAdult, setBoardAdult] = useState(rate ? moneyInput(rate.boardAdultCents) : "0");
-  const [boardChild, setBoardChild] = useState(rate ? moneyInput(rate.boardChildCents) : "0");
-  const [maxChildAge, setMaxChildAge] = useState(String(rate?.maxChildAge ?? 17));
+  const [pricing, setPricing] = useState(() => initialRatePricing(room, rate));
+  const [retainedPricing, setRetainedPricing] = useState(() => !!rate && !rate.packagePricing && !canEditNightlyAsPackage(rate));
   const [minNights, setMinNights] = useState(String(rate?.minNights ?? 1));
   const [existingRates, setExistingRates] = useState<RatePeriod[]>([]);
   const [ratesLoading, setRatesLoading] = useState(true);
@@ -903,53 +807,35 @@ function RateForm({ room, rate, onBack, onSaved }: { room: Room; rate: RatePerio
   }, [room.id]);
 
   const datesValid = isIsoDate(start) && isIsoDate(endInclusive) && start <= endInclusive;
-  const moneyValues = [nightly, extraAdult, extraChild, boardAdult, boardChild].map(parseMoneyCents);
-  const weeklyPrices = weeklyDraft ? parseWeeklyPrices(weeklyDraft) : null;
-  const integerValues = [includedAdults, includedChildren, maxChildAge, minNights].map(parseInteger);
-  const capacityValid = (integerValues[0] ?? room.maxAdults + 1) <= room.maxAdults &&
-    (integerValues[1] ?? room.maxChildren + 1) <= room.maxChildren &&
-    (integerValues[0] ?? 0) + (integerValues[1] ?? 0) <= room.maxGuests;
-  const valid = datesValid && capacityValid && (!weeklyDraft || weeklyPrices !== null) && moneyValues.every((value) => value !== null && value >= 0) && integerValues.every((value) => value !== null && value >= 0) && (integerValues[3] ?? 0) > 0 && (integerValues[2] ?? 18) <= 17;
-
-  const changeWeeklyPrice = (index: number, value: string) => {
-    setWeeklyDraft((current) => current?.map((price, position) => position === index ? value : price));
-  };
+  const packageResult = parseRatePricing(pricing);
+  const minimumNights = parseInteger(minNights);
+  const pricingValid = packageResult.success && packageResult.data.guestsIncluded <= room.maxGuests;
 
   const save = monitoredAction("action.RateForm.save", "RateForm.save", async (signalScope) => {
     const apiClient = scopedApiClient(signalScope);
     setSubmitted(true);
     setError(null);
-    if (!valid) return;
-    const [nightlyBaseCents, extraAdultCents, extraChildCents, boardAdultCents, boardChildCents] = moneyValues as [number, number, number, number, number];
-    const [adults, children, childAge, nights] = integerValues as [number, number, number, number];
-    const existingTechnicalPlan = existingRates.find((item) => item.active && item.mealPlan === mealPlan);
-    const input: RatePeriodInput = {
-      planCode: rate?.planCode ?? existingTechnicalPlan?.planCode ?? "standard",
-      planName: rate?.planName ?? "Standard",
-      mealPlan,
-      start,
-      endInclusive,
-      nightlyBaseCents,
-      ...(weeklyPrices ? { weeklyPrices } : {}),
-      currency: "EUR",
-      includedAdults: adults,
-      includedChildren: children,
-      extraAdultCents,
-      extraChildCents,
-      boardAdultCents,
-      boardChildCents,
-      maxChildAge: childAge,
-      minNights: nights,
-      active: rate?.active ?? true,
-    };
+    if (!datesValid || minimumNights === null || minimumNights < 1 || (!retainedPricing && !pricingValid)) return;
+    const base = { mealPlan, start, endInclusive, minNights: minimumNights };
+    const priceFields = !retainedPricing && packageResult.success ? {
+      packagePricing: packageResult.data,
+      nightlyBaseCents: Math.round(ratePackagePrice(packageResult.data).finalCents / ratePackageNights(packageResult.data.period)),
+    } : null;
     setSaving(true);
     try {
-      if (rate) await apiClient.updateRate(room.id, rate.id, input);
-      else await apiClient.createRate(room.id, input);
+      if (rate) await apiClient.updateRate(room.id, rate.id, { ...base, ...priceFields });
+      else if (priceFields) {
+        const existingPlan = existingRates.find((item) => item.active && item.mealPlan === mealPlan);
+        await apiClient.createRate(room.id, {
+          ...base, ...priceFields, currency: "EUR", active: true,
+          planCode: existingPlan?.planCode ?? "standard", planName: existingPlan?.planName ?? "Standard",
+        });
+      }
       onSaved();
-    }
-    catch (nextError) { signalScope.fail(nextError); setError(authErrorMessage(nextError)); }
-    finally { setSaving(false); }
+    } catch (nextError) {
+      signalScope.fail(nextError);
+      setError(authErrorMessage(nextError));
+    } finally { setSaving(false); }
   });
 
   const setRateAvailability = monitoredAction("action.RateForm.setRateAvailability", "RateForm.setRateAvailability", async (signalScope) => {
@@ -998,64 +884,20 @@ function RateForm({ room, rate, onBack, onSaved }: { room: Room; rate: RatePerio
           {calendarError ? <InlineState tone="warning">{calendarError}</InlineState> : null}
           {submitted && !datesValid ? <Text style={styles.validationSummary}>{t("Choose the first and last night on the calendar.")}</Text> : null}
         </View>
-        {weeklyDraft ? <View style={styles.formSection}>
-          <SectionTitle>{t("Weekly prices")}</SectionTitle>
-          {Array.from({ length: room.maxGuests }, (_, index) => {
-            const list = weeklyDraft[index * 2] ?? "";
-            const sale = weeklyDraft[index * 2 + 1] ?? "";
-            const tier = parseWeeklyPrices([list, sale])?.[0];
-            return <View key={index} style={styles.weeklyTier}>
-              <View style={styles.fieldRow}>
-                <View style={styles.fieldHalf}><Field label={t("List price, {{count}} paying", { count: index + 1 })} keyboardType="decimal-pad"
-                  value={list} onChangeText={(value) => changeWeeklyPrice(index * 2, value)} editable={!saving} /></View>
-                <View style={styles.fieldHalf}><Field label={t("Final weekly price, {{count}} paying", { count: index + 1 })} keyboardType="decimal-pad"
-                  value={sale} onChangeText={(value) => changeWeeklyPrice(index * 2 + 1, value)} editable={!saving} /></View>
-              </View>
-              {tier ? <Text style={styles.rateConditions}>{t("Discount")} · {weeklyDiscount(tier.listCents, tier.saleCents)}</Text> : null}
-            </View>;
-          })}
-          <View style={styles.fieldRow}>
-            <View style={styles.fieldHalf}><ChildAgeField label={t("Children stay free up to age")} value={maxChildAge} onChange={setMaxChildAge} disabled={saving} /></View>
-            <View style={styles.fieldHalf}><NumberSelectField label={t("Minimum nights")} max={365} value={minNights} onChange={setMinNights} disabled={saving} /></View>
-          </View>
-          {submitted && !weeklyPrices ? <Text style={styles.validationSummary}>{t("Enter a list price and a sale price for each guest count.")}</Text> : null}
-        </View> : <>
         <View style={styles.formSection}>
-          <SectionTitle>{t("Nightly price")}</SectionTitle>
-          <Field label={t("{{v0}} package / night, EUR", { v0: mealPlan })} keyboardType="decimal-pad" value={nightly} onChangeText={setNightly} editable={!saving} error={submitted && parseMoneyCents(nightly) === null ? t("Enter an amount, for example 100 or 100.50") : undefined} />
-          {datesValid && parseMoneyCents(nightly) !== null ? (
-            <View style={styles.rateSummary}>
-              <Text style={styles.rateSummaryPeriod}>{formatDate(start)} — {formatDate(endInclusive)}</Text>
-              <Text style={styles.rateSummaryPrice}>{formatCents(parseMoneyCents(nightly) ?? 0)} {" "}{t("/ night")}</Text>
-            </View>
-          ) : null}
+          <SectionTitle>{t("Rate pricing")}</SectionTitle>
+          {retainedPricing ? <>
+            <Text style={styles.sectionHelper}>{rate?.weeklyPrices
+              ? t("This weekly rate uses the imported chart. Use the stay calculator to see its exact price.")
+              : t("This daily rate uses its saved guest charges.")}</Text>
+            {!rate?.weeklyPrices ? <Button signalAction="ui.RateForm.editPricing.press" signalPlacement="RateForm.editPricing"
+              variant="secondary" disabled={saving} onPress={() => setRetainedPricing(false)}>
+              {t("Edit room price and guest charges")}
+            </Button> : null}
+          </> : <RatePricingFields value={pricing} onChange={setPricing} maxGuests={room.maxGuests} disabled={saving} />}
+          <NumberSelectField label={t("Minimum nights")} max={365} value={minNights} onChange={setMinNights} disabled={saving} />
+          {submitted && !retainedPricing && !pricingValid ? <InlineState tone="danger">{t("Check the prices, discounts and child age ranges.")}</InlineState> : null}
         </View>
-        <View style={styles.formSection}>
-          <SectionTitle>{t("Guests and supplements")}</SectionTitle>
-          <Text style={styles.sectionHelper}>{t("The package price includes accommodation and the selected board for the guests below. Extra guest supplements must include their board.")}</Text>
-          <View style={styles.fieldRow}>
-            <View style={styles.fieldHalf}><NumberSelectField label={t("Adults included")} min={0} value={includedAdults} onChange={setIncludedAdults} disabled={saving} /></View>
-            <View style={styles.fieldHalf}><NumberSelectField label={t("Children included")} min={0} max={20} value={includedChildren} onChange={setIncludedChildren} disabled={saving} /></View>
-          </View>
-          <View style={styles.fieldRow}>
-            <View style={styles.fieldHalf}><Field label={t("Extra adult, EUR")} keyboardType="decimal-pad" value={extraAdult} onChangeText={setExtraAdult} editable={!saving} /></View>
-            <View style={styles.fieldHalf}><Field label={t("Extra child, EUR")} keyboardType="decimal-pad" value={extraChild} onChangeText={setExtraChild} editable={!saving} /></View>
-          </View>
-          <View style={styles.fieldRow}>
-            <View style={styles.fieldHalf}><ChildAgeField label={t("Child age up to")} value={maxChildAge} onChange={setMaxChildAge} disabled={saving} error={submitted && (parseInteger(maxChildAge) === null || Number(maxChildAge) > 17) ? t("Select the child’s age.") : undefined} /></View>
-            <View style={styles.fieldHalf}><NumberSelectField label={t("Minimum nights")} max={365} value={minNights} onChange={setMinNights} disabled={saving} /></View>
-          </View>
-          <View style={styles.mealCard}>
-            <Text style={styles.fieldLabel}>{t("Additional board charge")}</Text>
-            <Text style={styles.mealHelper}>{t("Leave at 0 when meals are included in the package price. Any amount here is added for every guest, every night.")}</Text>
-            <View style={styles.fieldRow}>
-              <View style={styles.fieldHalf}><Field label={t("{{v0}} / adult / night, EUR", { v0: mealPlan })} keyboardType="decimal-pad" value={boardAdult} onChangeText={setBoardAdult} editable={!saving} /></View>
-              <View style={styles.fieldHalf}><Field label={t("{{v0}} / child / night, EUR", { v0: mealPlan })} keyboardType="decimal-pad" value={boardChild} onChangeText={setBoardChild} editable={!saving} /></View>
-            </View>
-          </View>
-          {submitted && !valid ? <Text style={styles.validationSummary}>{t("Check the numbers: included guests must fit the room, values cannot be negative, child age is up to 17, and minimum stay starts at 1 night.")}</Text> : null}
-        </View>
-        </>}
         <Button signalAction="ui.RateForm.save.press" signalPlacement="RateForm.save" onPress={() => void save()} loading={saving} icon={Check}>{rate ? t("Save rate changes") : t("Add rate period")}</Button>
         {rate ? <Button signalAction="ui.RateForm.setRateAvailability.press" signalPlacement="RateForm.setRateAvailability"
           variant="secondary" disabled={saving} onPress={() => void setRateAvailability()}>
@@ -1064,6 +906,168 @@ function RateForm({ room, rate, onBack, onSaved }: { room: Room; rate: RatePerio
       </ScrollView>
     </KeyboardAvoidingView>
   );
+}
+
+type RatePricingDraft = {
+  period: PackagePricing["period"]["type"];
+  customNights: string;
+  roomPrice: string;
+  discounts: Array<{ reason: string; percent: string }>;
+  guestsIncluded: string;
+  freeChildrenUnder: string;
+  adults: string[];
+  children: Array<{ fromAge: string; toAge: string; price: string }>;
+};
+
+function canEditNightlyAsPackage(rate: RatePeriod): boolean {
+  return !rate.weeklyPrices && rate.includedAdults > 0 && rate.extraChildCents === 0 &&
+    rate.boardAdultCents === 0 && rate.boardChildCents === 0;
+}
+
+function initialRatePricing(room: Room, rate: RatePeriod | null): RatePricingDraft {
+  const saved = rate?.packagePricing;
+  return {
+    period: saved?.period.type ?? (rate?.weeklyPrices ? "weekly" : "daily"),
+    customNights: saved?.period.type === "custom" ? String(saved.period.nights) : "3",
+    roomPrice: moneyInput(saved?.roomPriceCents ?? rate?.nightlyBaseCents ?? 10_000),
+    discounts: saved?.discounts.map(({ reason, percent }) => ({ reason, percent: String(percent) })) ?? [],
+    guestsIncluded: String(saved?.guestsIncluded ?? Math.max(1, Math.min(rate?.includedAdults ?? 1, room.maxGuests))),
+    freeChildrenUnder: String(saved?.freeChildrenUnder ?? (rate && canEditNightlyAsPackage(rate) ? rate.maxChildAge + 1 : 3)),
+    adults: saved?.extraAdults.map(moneyInput) ?? [moneyInput(rate?.extraAdultCents ?? 0)],
+    children: saved?.extraChildren.map(({ fromAge, toAge, priceCents }) => ({
+      fromAge: String(fromAge), toAge: String(toAge), price: moneyInput(priceCents),
+    })) ?? [],
+  };
+}
+
+function parseRatePricing(draft: RatePricingDraft) {
+  const age = (value: string) => value === "" ? null : parseInteger(value);
+  return packagePricingSchema.safeParse({
+    period: draft.period === "custom" ? { type: "custom", nights: parseInteger(draft.customNights) } : { type: draft.period },
+    roomPriceCents: rateMoneyCents(draft.roomPrice),
+    discounts: draft.discounts.map(({ reason, percent }) => ({ reason, percent: parseRatePercent(percent) })),
+    guestsIncluded: parseInteger(draft.guestsIncluded),
+    freeChildrenUnder: parseInteger(draft.freeChildrenUnder),
+    extraAdults: draft.adults.map(rateMoneyCents),
+    extraChildren: draft.children.map(({ fromAge, toAge, price }) => ({
+      fromAge: age(fromAge), toAge: age(toAge), priceCents: rateMoneyCents(price),
+    })),
+  });
+}
+
+function rateMoneyCents(value: string): number | null {
+  const amount = parseRateDecimal(value);
+  return amount === null ? null : Math.round(amount * 100);
+}
+
+function parseRatePercent(value: string): number | null {
+  const percent = parseRateDecimal(value);
+  return percent !== null && percent > 0 && percent <= 100 ? percent : null;
+}
+
+function parseRateDecimal(value: string): number | null {
+  const entered = value.trim();
+  return /^\d+(?:[.,]\d{1,2})?$/.test(entered) ? Number(entered.replace(",", ".")) : null;
+}
+
+const pricingPeriods = [
+  { value: "daily", label: "Daily" },
+  { value: "weekly", label: "Weekly" },
+  { value: "custom", label: "Custom" },
+] as const;
+
+function RatePricingFields({ value, onChange, maxGuests, disabled }: {
+  value: RatePricingDraft;
+  onChange: (value: RatePricingDraft) => void;
+  maxGuests: number;
+  disabled: boolean;
+}) {
+  const change = (patch: Partial<RatePricingDraft>) => onChange({ ...value, ...patch });
+  const changeChild = (index: number, patch: Partial<RatePricingDraft["children"][number]>) =>
+    change({ children: value.children.map((row, position) => position === index ? { ...row, ...patch } : row) });
+  const changeDiscount = (index: number, patch: Partial<RatePricingDraft["discounts"][number]>) =>
+    change({ discounts: value.discounts.map((row, position) => position === index ? { ...row, ...patch } : row) });
+  const percentages = value.discounts.flatMap(({ percent }) => {
+    const parsed = parseRatePercent(percent);
+    return parsed === null ? [] : [{ percent: parsed }];
+  });
+  const totalDiscount = rateDiscountPercent(percentages);
+  const afterDiscount = (amount: string) => {
+    const cents = rateMoneyCents(amount);
+    if (cents === null || totalDiscount > 100) return undefined;
+    const discounted = discountedRateAmount(cents, totalDiscount);
+    return t("{{v0}} after {{v1}}% discount ({{v2}})", {
+      v0: formatCents(discounted),
+      v1: totalDiscount,
+      v2: formatCents(discounted - cents),
+    });
+  };
+  return <>
+    <SelectField label={t("Pricing period")} value={value.period} disabled={disabled}
+      options={pricingPeriods.map(({ value, label }) => ({ value, label: t(label) }))}
+      onChange={(option) => {
+        const period = pricingPeriods.find(({ value }) => value === option);
+        if (period) change({ period: period.value });
+      }} />
+    {value.period === "custom" ? <NumberSelectField label={t("Nights per pricing period")} min={2} max={365}
+      value={value.customNights} disabled={disabled} onChange={(customNights) => change({ customNights })} /> : null}
+    <Field label={t("Room price before discount, EUR")} keyboardType="decimal-pad"
+      value={value.roomPrice} helper={afterDiscount(value.roomPrice)} editable={!disabled} onChangeText={(roomPrice) => change({ roomPrice })} />
+    <View style={styles.supplements}>
+      <SectionTitle action={<HeaderAction icon={Plus} label={t("Add discount")} disabled={disabled || value.discounts.length >= 20}
+        onPress={() => change({ discounts: [...value.discounts, { reason: "", percent: "" }] })} />}>{t("Discounts")}</SectionTitle>
+      {value.discounts.map((item, index) => <View key={index} style={styles.supplementRow}>
+        <View style={styles.fieldHalf}><Field label={t("Discount reason {{v0}}", { v0: index + 1 })} value={item.reason}
+          editable={!disabled} maxLength={120} onChangeText={(reason) => changeDiscount(index, { reason })} /></View>
+        <View style={styles.fieldHalf}><Field label={t("Discount {{v0}} (%)", { v0: index + 1 })} value={item.percent} keyboardType="decimal-pad"
+          editable={!disabled} onChangeText={(percent) => changeDiscount(index, { percent })} /></View>
+        <HeaderAction icon={Minus} label={t("Remove discount {{v0}}", { v0: index + 1 })} disabled={disabled}
+          onPress={() => change({ discounts: value.discounts.filter((_, position) => position !== index) })} />
+      </View>)}
+      {totalDiscount > 100 ? <InlineState tone="danger">{t("Discounts cannot add up to more than 100%.")}</InlineState> :
+        value.discounts.length ? <Text style={styles.rateConditions}>{t("Total discount · {{v0}}%", { v0: totalDiscount })}</Text> : null}
+    </View>
+    <View style={styles.fieldRow}>
+      <View style={styles.fieldHalf}><NumberSelectField label={t("Guests included")} max={maxGuests}
+        value={value.guestsIncluded} disabled={disabled} onChange={(guestsIncluded) => change({ guestsIncluded })} /></View>
+      <View style={styles.fieldHalf}><NumberSelectField label={t("Children stay free under age")} min={0} max={18}
+        value={value.freeChildrenUnder} disabled={disabled} onChange={(freeChildrenUnder) => change({ freeChildrenUnder })} /></View>
+    </View>
+    <Text style={styles.sectionHelper}>{t("Enter amounts before discounts for the selected pricing period. The last amount repeats for additional guests.")}</Text>
+    <View style={styles.supplements}>
+      <SectionTitle action={<HeaderAction icon={Plus} label={t("Add extra adult price")} disabled={disabled || value.adults.length >= 20}
+        onPress={() => change({ adults: [...value.adults, ""] })} />}>{t("Extra adult, EUR")}</SectionTitle>
+      {value.adults.map((amount, index) => <View key={index} style={styles.supplementRow}>
+        <View style={styles.fieldHalf}><Field label={t("Adult {{v0}}", { v0: index + 1 })} keyboardType="decimal-pad" value={amount} helper={afterDiscount(amount)}
+          editable={!disabled} onChangeText={(price) => change({ adults: value.adults.map((row, position) => position === index ? price : row) })} /></View>
+        <HeaderAction icon={Minus} label={t("Remove adult price {{v0}}", { v0: index + 1 })} disabled={disabled}
+          onPress={() => change({ adults: value.adults.filter((_, position) => position !== index) })} />
+      </View>)}
+    </View>
+    <View style={styles.supplements}>
+      <SectionTitle action={<HeaderAction icon={Plus} label={t("Add extra child price")} disabled={disabled || value.children.length >= 40}
+        onPress={() => {
+          const previous = value.children.at(-1);
+          change({ children: [...value.children, { fromAge: previous?.fromAge ?? String(Math.min(Number(value.freeChildrenUnder), 17)), toAge: previous?.toAge ?? "17", price: "" }] });
+        }} />}>{t("Extra child, EUR")}</SectionTitle>
+      <Text style={styles.sectionHelper}>{t("Children at or above the cutoff use the adult charge unless an age range has its own price.")}</Text>
+      {value.children.length > 1 ? <Text style={styles.sectionHelper}>{t("Repeat an age range to price another child in that range.")}</Text> : null}
+      {value.children.map((row, index) => <View key={index} style={styles.supplements}>
+        <View style={styles.fieldRow}>
+          <View style={styles.fieldHalf}><ChildAgeField label={t("Child {{v0}} from age", { v0: index + 1 })} value={row.fromAge}
+            disabled={disabled} onChange={(fromAge) => changeChild(index, { fromAge })} /></View>
+          <View style={styles.fieldHalf}><ChildAgeField label={t("Child {{v0}} through age", { v0: index + 1 })} value={row.toAge}
+            disabled={disabled} onChange={(toAge) => changeChild(index, { toAge })} /></View>
+        </View>
+        <View style={styles.supplementRow}>
+          <View style={styles.fieldHalf}><Field label={t("Child {{v0}}", { v0: index + 1 })} keyboardType="decimal-pad" value={row.price} helper={afterDiscount(row.price)}
+            editable={!disabled} onChangeText={(price) => changeChild(index, { price })} /></View>
+          <HeaderAction icon={Minus} label={t("Remove child price {{v0}}", { v0: index + 1 })} disabled={disabled}
+            onPress={() => change({ children: value.children.filter((_, position) => position !== index) })} />
+        </View>
+      </View>)}
+    </View>
+  </>;
 }
 
 function PreviewCalculator({ room, rates }: { room: Room; rates: RatePeriod[] }) {
@@ -1170,34 +1174,31 @@ function RatePeriodsList({ activeRates, rates, onEditRate }: { activeRates: Rate
 }
 
 function RateCard({ rate, onPress }: { rate: RatePeriod; onPress: () => void }) {
-  const mealDescription = t("{{v0}} · {{v1}}/adult · {{v2}}/child additional board charge", { v0: rate.mealPlan, v1: formatCents(rate.boardAdultCents), v2: formatCents(rate.boardChildCents) });
+  const pricing = rate.packagePricing;
+  const price = pricing ? ratePackagePrice(pricing) : null;
+  const firstChartPrice = rate.weeklyPrices?.[0];
+  const basis = pricing
+    ? (pricing.period.type === "custom" ? t("{{count}} night", { count: pricing.period.nights }) : t(pricing.period.type === "weekly" ? "Weekly" : "Daily"))
+    : t(rate.weeklyPrices ? "Weekly" : "Daily");
   return (
     <Pressable signalAction="ui.RateCard.onPress.press" signalPlacement="RateCard.onPress" accessibilityRole="button" accessibilityLabel={t("Edit {{v0}} rate from {{v1}} to {{v2}}", { v0: rate.mealPlan, v1: rate.start, v2: rate.endInclusive })} onPress={onPress} style={({ pressed }) => [uiStyles.card, styles.rateCard, pressed && styles.pressed]}>
       <View style={styles.rateTop}>
         <BoardBadge mealPlan={rate.mealPlan} />
-        <View style={{ flex: 1 }}><Text style={styles.rateName}>{formatDate(rate.start)} — {formatDate(rate.endInclusive)}</Text><Text style={styles.rateCode}>{rate.mealPlan} · {rate.active ? t("Active") : t("Inactive")}</Text></View>
-        {rate.weeklyPrices ? null : <Text style={styles.ratePrice}>{formatCents(rate.nightlyBaseCents)}</Text>}
+        <View style={{ flex: 1 }}><Text style={styles.rateName}>{formatDate(rate.start)} — {formatDate(rate.endInclusive)}</Text><Text style={styles.rateCode}>{basis} · {rate.active ? t("Active") : t("Inactive")}</Text></View>
         <Edit3 size={17} color={theme.colors.action} />
       </View>
-      {rate.weeklyPrices ? rate.weeklyPrices.map(({ listCents, saleCents }, index) =>
-        <View key={index} style={styles.weeklyTier}>
-          <Text style={styles.rateName}>{t("{{count}} paying", { count: index + 1 })}</Text>
-          <View style={styles.weeklyAmounts}>
-            <Text style={styles.rateConditions}>{t("List price")} · {formatCents(listCents)}</Text>
-            <Text style={styles.rateConditions}>{t("Discount")} · {weeklyDiscount(listCents, saleCents)}</Text>
-            <Text style={styles.rateName}>{t("Final weekly price")} · {formatCents(saleCents)}</Text>
-          </View>
+      {pricing && price ? <View style={styles.supplements}>
+        <Text style={styles.rateConditions}>{t("Room price before discount")} · {formatCents(price.roomCents)}</Text>
+        {price.discountPercent > 0 ? <Text style={styles.rateConditions}>{t("Discount ({{v0}}%)", { v0: price.discountPercent })} · {formatCents(price.finalCents - price.roomCents)}</Text> : null}
+        <Text style={styles.rateName}>{t("Room price after discount")} · {formatCents(price.finalCents)}</Text>
+      </View> : firstChartPrice ? (
+        <View style={styles.supplements}>
+          <Text style={styles.rateName}>{t("From {{v0}} per week", { v0: formatCents(firstChartPrice.saleCents) })}</Text>
+          <Text style={styles.rateConditions}>{t("Imported chart rate · Calculate a stay to see the total")}</Text>
         </View>
-      ) : <Text style={styles.rateConditions}>{mealDescription} · {t("{{count}} adult", { count: rate.includedAdults })} {" "}{t("included · min.")}{" "}{t("{{count}} night", { count: rate.minNights })}</Text>}
+      ) : <Text style={styles.rateName}>{formatCents(rate.nightlyBaseCents)} {t("/ night")}</Text>}
     </Pressable>
   );
-}
-
-function weeklyDiscount(listCents: number, saleCents: number): string {
-  const discount = listCents - saleCents;
-  const fraction = listCents > 0 ? discount / listCents : 0;
-  const percent = new Intl.NumberFormat(uiLocale(), { style: "percent", maximumFractionDigits: 2 }).format(fraction);
-  return `${percent} (${formatCents(saleCents - listCents)})`;
 }
 
 function RoomPhoto({ uri, variant }: { uri?: string | undefined; variant: "card" | "hero" | "preview" }) {
@@ -1220,9 +1221,10 @@ function ScreenHeader({ title, onBack, action, backDisabled = false }: { title: 
   );
 }
 
-function HeaderAction({ icon: Icon, label, onPress }: { icon: typeof Plus; label: string; onPress: () => void }) {
+function HeaderAction({ icon: Icon, label, onPress, disabled = false }: { icon: typeof Plus; label: string; onPress: () => void; disabled?: boolean }) {
   return (
-    <Pressable signalAction="ui.HeaderAction.onPress.press" signalPlacement="HeaderAction.onPress" accessibilityRole="button" onPress={onPress} style={({ pressed }) => [styles.headerActionButton, pressed && styles.pressed]}>
+    <Pressable signalAction="ui.HeaderAction.onPress.press" signalPlacement="HeaderAction.onPress" accessibilityRole="button"
+      disabled={disabled} onPress={onPress} style={({ pressed }) => [styles.headerActionButton, (pressed || disabled) && styles.pressed]}>
       <Icon size={17} color={theme.colors.action} /><Text style={styles.headerActionLabel}>{translateLabel(label)}</Text>
     </Pressable>
   );
@@ -1277,7 +1279,6 @@ function initialBedCounts(room: Room | null): BedCounts {
   room?.beds.forEach((bed) => { counts[bed.type] = bed.count; });
   return counts;
 }
-function parseMoneyCents(value: string): number | null { const parsed = Number(value.replace(",", ".")); return Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed * 100) : null; }
 function isIsoDate(value: string): boolean { return /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)); }
 function imageMimeType(asset: ImagePicker.ImagePickerAsset): "image/jpeg" | "image/png" | null {
   const declared = asset.mimeType?.toLowerCase();
@@ -1390,10 +1391,9 @@ const styles = StyleSheet.create({
   rateIcon: { width: 40, height: 40, borderRadius: theme.radii.md, backgroundColor: theme.colors.actionTint, alignItems: "center", justifyContent: "center" },
   rateName: { ...theme.typography.bodySmallMedium, color: theme.colors.text },
   rateCode: { ...theme.typography.caption, color: theme.colors.textMuted },
-  ratePrice: { ...theme.typography.h4, color: theme.colors.text },
   rateConditions: { ...theme.typography.caption, color: theme.colors.textMuted },
-  weeklyTier: { gap: theme.spacing[1] },
-  weeklyAmounts: { flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", columnGap: theme.spacing[3], rowGap: theme.spacing[1] },
+  supplements: { gap: theme.spacing[2] },
+  supplementRow: { flexDirection: "row", alignItems: "flex-end", gap: theme.spacing[2] },
   rateRuleCard: { flexDirection: "row", alignItems: "flex-start", gap: theme.spacing[3], backgroundColor: theme.colors.actionTint, borderRadius: theme.radii.lg, padding: theme.spacing[4] },
   rateRuleIcon: { width: 40, height: 40, alignItems: "center", justifyContent: "center", borderRadius: theme.radii.md, backgroundColor: theme.colors.surface },
   rateRuleTitle: { ...theme.typography.bodySmallMedium, color: theme.colors.text },
