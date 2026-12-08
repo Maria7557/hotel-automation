@@ -1,0 +1,1 @@
+ALTER TABLE "hotels" ADD COLUMN "location_description" varchar(200);

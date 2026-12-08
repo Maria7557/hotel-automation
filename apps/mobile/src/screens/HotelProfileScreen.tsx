@@ -54,6 +54,7 @@ export function HotelProfileScreen({
   const [name, setName] = useState("");
   const [city, setCity] = useState("");
   const [address, setAddress] = useState("");
+  const [locationDescription, setLocationDescription] = useState("");
   const [countryCode, setCountryCode] = useState("IT");
   const [locale, setLocale] = useState("en-GB");
   const [email, setEmail] = useState("");
@@ -71,6 +72,7 @@ export function HotelProfileScreen({
     setName(next.name);
     setCity(next.city);
     setAddress(next.address);
+    setLocationDescription(next.locationDescription);
     setCountryCode(next.countryCode || "IT");
     setLocale(next.locale || "it-IT");
     setEmail(next.email);
@@ -188,6 +190,7 @@ export function HotelProfileScreen({
         name: name.trim(),
         city: city.trim(),
         address: address.trim(),
+        ...(locationDescription.trim() !== profile?.locationDescription ? { locationDescription: locationDescription.trim() } : {}),
         countryCode: countryCode.trim().toUpperCase(),
         locale: locale.trim(),
         email: email.trim(),
@@ -296,6 +299,7 @@ export function HotelProfileScreen({
             <View style={styles.section}>
               <SectionTitle>{t("Contact details")}</SectionTitle>
               <Field label={t("Hotel address")} value={address} onChangeText={setAddress} maxLength={300} editable={!saving} />
+              <Field label={t("Location description")} value={locationDescription} onChangeText={setLocationDescription} placeholder={t("30 meters from the sea")} maxLength={200} editable={!saving} />
               <Field label={t("Hotel email")} value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" editable={!saving} error={submitted && email.trim() && !email.includes("@") ? t("Check the email address") : undefined} />
               <Field label={t("Phone")} value={phone} onChangeText={setPhone} keyboardType="phone-pad" editable={!saving} placeholder="+39 055 000 0000" />
               <Field label={t("Website")} value={website} onChangeText={setWebsite} keyboardType="url" autoCapitalize="none" editable={!saving} placeholder="https://hotel.example" error={submitted && invalidWebsite ? t("Enter a complete URL starting with http:// or https://") : undefined} />

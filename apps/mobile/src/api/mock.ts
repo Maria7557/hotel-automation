@@ -9,6 +9,7 @@ const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).
 export const mockProfile: HotelProfile = {
   ...demoHotelContact,
   address: "",
+  locationDescription: "",
   currency: "EUR",
   locale: "en-GB",
   timezone: "Europe/Rome",

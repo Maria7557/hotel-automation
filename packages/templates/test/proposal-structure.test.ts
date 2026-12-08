@@ -9,6 +9,7 @@ import { offerSnapshot } from "./fixtures.js";
 const hotel = {
   name: "Current Hotel", address: "Via Roma 30", phone: "0039 (06) 1234567",
   description: "A quiet stay near <the coast>.",
+  locationDescription: "30 meters from the sea & beach",
   email: "hello+stay@hotel.example", website: "https://hotel.example", logoUrl: "https://hotel.example/current-logo.png",
 };
 const context = { hotel, locale: "it", publicOfferUrl: "https://offers.example/proposal/token" };
@@ -103,7 +104,9 @@ describe("proposal structure and shared hotel footer", () => {
   it.each<OfferPageState>(["active", "accepted", "expired", "revoked"])("uses the current profile at the top and bottom of the %s proposal", (state) => {
     const html = renderPublicOfferPage(offerSnapshot(), { ...context, state, acceptActionPath: "/proposal/token/accept" });
     expect(html.match(/<header class="guest-page-header">/g)).toHaveLength(1);
-    expect(html).toMatch(/<body><main>\s*<header class="guest-page-header">\s*<a class="guest-page-brand" href="https:\/\/hotel\.example\/"[^>]*><img class="guest-page-logo" src="https:\/\/hotel\.example\/current-logo\.png"[^>]*><span class="guest-page-name">Current Hotel<\/span><\/a>/);
+    const header = html.match(/<body><main>\s*(<header\b.*?<\/header>)/s)?.[1];
+    expect(header).toMatch(/<a class="guest-page-brand" href="https:\/\/hotel\.example\/"[^>]*><img class="guest-page-logo" src="https:\/\/hotel\.example\/current-logo\.png"[^>]*><span class="guest-page-name">Current Hotel<\/span><\/a>/);
+    expect(header).toMatch(/<p class="guest-page-address">Via Roma 30<\/p>\s*<p class="guest-page-location">30 meters from the sea &amp; beach<\/p>/);
     expect(html).toMatch(/<details class="guest-page-language">\s*<summary aria-label="Cambia lingua" title="Cambia lingua"><svg/);
     expect(html).toContain('<nav aria-label="Cambia lingua">');
     expect(html).toContain('href="?lang=en" lang="en"');
@@ -118,6 +121,15 @@ describe("proposal structure and shared hotel footer", () => {
     expect(footer).toContain('</h2><p class="hotel-contact-description">A quiet stay near &lt;the coast&gt;.</p><div class="hotel-contact-rows"><div class="hotel-contact-row">Via Roma 30</div><div class="hotel-contact-row">Email:');
     expect(footer.match(/href="tel:/g)).toHaveLength(1);
     expect(footer).not.toContain(`>${hotel.website}</a>`);
+  });
+
+  it("uses the city and country in the header when the profile has no street address", () => {
+    const html = renderPublicOfferPage(offerSnapshot(), {
+      ...context, hotel: { ...hotel, address: null, city: "Firenze", countryCode: "IT", locationDescription: null },
+      state: "active", acceptActionPath: "/proposal/token/accept",
+    });
+    expect(html).toContain('<p class="guest-page-address">Firenze, IT</p>');
+    expect(html).not.toContain('class="guest-page-location"');
   });
 
   it.each(publicOfferPreviewPages)("matches the approved-with-payment stay summary and includes the demo monogram on %s", (page) => {

@@ -213,6 +213,7 @@ class MemoryHotelRepository implements HotelRepository {
       widgetCss: "",
       ...profile,
       address: input.address ?? null,
+      locationDescription: input.locationDescription ?? null,
       bookingMethod: input.bookingMethod ?? null,
       createdAt: now,
       updatedAt: now,

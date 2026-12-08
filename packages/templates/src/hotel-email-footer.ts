@@ -46,7 +46,7 @@ export function renderGuestHotelName(hotel: HotelEmailProfile): string {
   return website ? `<a class="hotel-website-link" href="${escapeHtml(website)}" rel="noreferrer">${name}</a>` : name;
 }
 
-function hotelMailingAddress(hotel: HotelEmailProfile): string {
+export function hotelMailingAddress(hotel: HotelEmailProfile): string {
   return hotel.address?.trim() || [hotel.city, hotel.countryCode].filter(Boolean).join(", ");
 }
 

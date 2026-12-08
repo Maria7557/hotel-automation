@@ -198,7 +198,8 @@ describe("public offer page", () => {
         paypalAvailable: true, paid: false, bankRequested: false, nexiRequested: false, outcome: null,
       },
     });
-    expect(html).toMatch(/<header class="guest-page-header">\s*<a class="guest-page-brand" href="https:\/\/hotel\.example\/"[^>]*><img class="guest-page-logo" src="https:\/\/hotel\.example\/current-logo\.png"/);
+    const header = html.match(/<header class="guest-page-header">.*?<\/header>/s)?.[0];
+    expect(header).toMatch(/<a class="guest-page-brand" href="https:\/\/hotel\.example\/"[^>]*><img class="guest-page-logo" src="https:\/\/hotel\.example\/current-logo\.png"/);
     expect(html).toMatch(/<h1 id="confirmation-title">Dear Anna,<\/h1>\s*<p class="proposal-intro">[^<]+<\/p>\s*<dl class="stay-summary">/);
     const summary = html.match(/<dl class="stay-summary">(.*?)<\/dl>/s)?.[1];
     expect(summary).toBe([

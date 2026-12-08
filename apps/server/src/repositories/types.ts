@@ -25,6 +25,7 @@ export type HotelProfile = {
   name: string;
   city: string;
   address: string | null;
+  locationDescription: string | null;
   countryCode: string;
   locale: string;
   description: string | null;
@@ -44,8 +45,8 @@ export type HotelProfile = {
 export type HotelProfileWithOfferSettings = HotelProfile & Pick<OfferSettings, "cancellationPolicy">;
 export type HotelCreate = Omit<
   HotelProfile,
-  "id" | "publicKey" | "allowedOrigins" | "widgetCss" | "createdAt" | "updatedAt" | "address" | "bookingMethod"
-> & Partial<Pick<HotelProfileWithOfferSettings, "address" | "bookingMethod" | "cancellationPolicy">>;
+  "id" | "publicKey" | "allowedOrigins" | "widgetCss" | "createdAt" | "updatedAt" | "address" | "locationDescription" | "bookingMethod"
+> & Partial<Pick<HotelProfileWithOfferSettings, "address" | "locationDescription" | "bookingMethod" | "cancellationPolicy">>;
 export type HotelUpdate = Partial<HotelCreate>;
 export type HotelIntakeUpdate = Partial<Pick<HotelProfile, "allowedOrigins" | "widgetCss">>;
 
@@ -201,7 +202,7 @@ export type OfferRecord = {
 
 export type OfferPageRecord = {
   offer: OfferRecord;
-  hotel: Pick<HotelProfile, "name" | "description" | "address" | "city" | "countryCode" | "phone" | "email" | "website" | "logoUrl" | "allowedOrigins" | "timezone"> | null;
+  hotel: Pick<HotelProfile, "name" | "description" | "address" | "locationDescription" | "city" | "countryCode" | "phone" | "email" | "website" | "logoUrl" | "allowedOrigins" | "timezone"> | null;
   guestLanguage: string;
   bookingFinalised: boolean;
   payment?: DepositPayment | null;
