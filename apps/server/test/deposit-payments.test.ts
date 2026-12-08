@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { runInNewContext } from "node:vm";
 import type { FastifyInstance } from "fastify";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.js";
@@ -101,6 +102,7 @@ describe("deposit payment links", () => {
     expect(script.headers["content-type"]).toMatch(/^application\/javascript/);
     const form = page.body.match(/<form class="payment-form" method="post">([\s\S]*?)<\/form>/)?.[1];
     expect(form).toContain('role="switch" name="cancellationPolicyAccepted" value="1" autocomplete="off" required> I accept the cancellation policy');
+    expect(form).toMatch(/I accept the cancellation policy<\/label>\s*<p class="payment-policy-error" id="payment-policy-required" role="alert" hidden>Accept the cancellation policy to proceed with payment\.<\/p>/);
     expect(form).toContain("<summary>Read the policies</summary>");
     expect(form).toContain(policy.replace("<", "&lt;"));
     expect(page.body).not.toContain("Updated policy for future offers.");
@@ -109,6 +111,7 @@ describe("deposit payment links", () => {
     for (const method of ["bank", "nexi", "paypal"]) {
       const button = buttons?.find((html) => html.includes(`formaction="${path}/payment/${method}?lang=en"`));
       expect(button).toContain(`<svg class="payment-logo-${method}"`);
+      expect(button).toContain(`?lang=en"${method === "paypal" ? " disabled" : ""}>`);
       const rejected = await app.inject({ method: "POST", url: `${path}/payment/${method}` });
       expect(rejected.statusCode, rejected.body).toBe(400);
       expect(rejected.json().error.code).toBe("CANCELLATION_POLICY_NOT_ACCEPTED");
@@ -128,6 +131,38 @@ describe("deposit payment links", () => {
     expect(pending).toContain("We’ve received your request.");
     expect(pending).toMatch(/<div class="offer-actions payment-actions-pending">\s*<a[^>]+>See other payment options<\/a>\s*<p[^>]+>We are processing your payment request<\/p>/);
     expect(pending).not.toContain('tabindex="-1" data-focus-payment');
+  });
+
+  it("announces the inline policy error on invalid submission and clears it on acceptance", async () => {
+    app = await createApp({ env, repositories: createMemoryRepositories() });
+    const script = await app.inject("/proposal/guest-payment.js");
+    const consent = Object.assign(new EventTarget(), {
+      checked: false, focus: vi.fn(), setAttribute: vi.fn(), removeAttribute: vi.fn(),
+    });
+    const error = { id: "payment-policy-required", hidden: true };
+    const elements = { "payment-policy-accepted": consent, "payment-policy-required": error };
+    runInNewContext(script.body, {
+      document: {
+        getElementById: (id: keyof typeof elements) => elements[id],
+        querySelector: () => null,
+        querySelectorAll: () => [],
+      },
+    });
+
+    expect(error.hidden).toBe(true);
+    const invalid = new Event("invalid", { cancelable: true });
+    consent.dispatchEvent(invalid);
+    expect(invalid.defaultPrevented).toBe(true);
+    expect(error.hidden).toBe(false);
+    expect(consent.setAttribute).toHaveBeenCalledWith("aria-invalid", "true");
+    expect(consent.setAttribute).toHaveBeenCalledWith("aria-describedby", error.id);
+    expect(consent.focus).toHaveBeenCalledOnce();
+
+    consent.checked = true;
+    consent.dispatchEvent(new Event("change"));
+    expect(error.hidden).toBe(true);
+    expect(consent.removeAttribute).toHaveBeenCalledWith("aria-invalid");
+    expect(consent.removeAttribute).toHaveBeenCalledWith("aria-describedby");
   });
 
   it("requires consent when the accepted proposal stores cancellation terms under Guest terms", async () => {
@@ -363,6 +398,7 @@ describe("deposit payment links", () => {
     const standalone = await app.inject(`${oldPath}?lang=it`);
     expect(standalone.statusCode, standalone.body).toBe(200);
     expect(standalone.body).toContain("Accetto le condizioni di cancellazione");
+    expect(standalone.body).toContain('role="alert" hidden>Accetti le condizioni di cancellazione per procedere con il pagamento.</p>');
     expect(standalone.body).toContain(policy);
     expect((await app.inject({ method: "POST", url: `${oldPath}/nexi` })).statusCode).toBe(400);
     expect((await app.inject({ method: "POST", url: `${oldPath}/nexi`,
