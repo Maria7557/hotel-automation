@@ -1,11 +1,12 @@
 import { guestEmailLanguageFor, type TemplateLanguage } from "@hotel/contracts";
-import { formatMoney } from "./content.js";
+import { copyFor, formatMoney } from "./content.js";
 import { guestPageHeaderStyles, renderGuestPageHeader, type GuestPageHotel } from "./guest-page-header.js";
 import { guestPaymentCopy } from "./guest-payment-copy.js";
-import { guestPaymentDetails, type GuestPaymentDetails } from "./guest-payment-details.js";
+import { guestPaymentDetails } from "./guest-payment-details.js";
 import { guestPaymentMessageCopy } from "./guest-payment-message-copy.js";
 import { expiredPaymentNotice } from "./guest-reminder.js";
 import { guestPageFooterStyles, renderHotelEmailFooter } from "./hotel-email-footer.js";
+import { guestStaySummaryStyles, renderGuestStaySummary, type GuestStay } from "./guest-stay-summary.js";
 import { renderGuestTermsContent } from "./offer-terms.js";
 import { paymentMethodLogos } from "./payment-method-logos.js";
 import { escapeHtml, requireAcceptActionPath } from "./security.js";
@@ -111,8 +112,9 @@ export function renderOfferPayment(input: OfferPaymentControls, locale?: string)
   </section>`;
 }
 
-export function renderPaymentPage(input: OfferPaymentControls & GuestPaymentDetails & {
+export function renderPaymentPage(input: OfferPaymentControls & {
   hotel: GuestPageHotel;
+  stay: GuestStay;
   locale: string;
   requestedLanguage?: TemplateLanguage | undefined;
   mediaBaseUrl?: string;
@@ -120,8 +122,7 @@ export function renderPaymentPage(input: OfferPaymentControls & GuestPaymentDeta
   const { hotel, paid, outcome } = input;
   const copy = guestPaymentCopy(input.requestedLanguage ?? input.locale);
   const message = guestPaymentMessageCopy(copy.language);
-  const { rows } = guestPaymentDetails({ amountCents: input.amountCents, currency: input.currency,
-    ...(input.checkIn && input.checkOut ? { checkIn: input.checkIn, checkOut: input.checkOut } : {}) }, copy.language);
+  const deposit = formatMoney(input.amountCents, copy.language, input.currency);
   const languageHref = (language: TemplateLanguage) => {
     const query = new URLSearchParams({ lang: language });
     if (outcome && !paid) query.set("paypal", outcome);
@@ -136,15 +137,16 @@ ${input.readOnly ? "" : '<script defer src="/proposal/guest-payment.js"></script
 main{width:min(100% - 32px,560px);margin:clamp(24px,8vh,80px) auto}
 .payment-page-card{background:#fff;border:1px solid #dfe7f3;border-radius:20px;padding:clamp(16px,5vw,36px)}
 h1{font-size:clamp(25px,6vw,34px);line-height:1.2;margin:8px 0 16px}
-.summary{background:#edf3fc;border-radius:12px;padding:16px;margin:0 0 24px}.summary dt{font-weight:600}.summary dd{margin:0 0 8px}.summary dd:last-child{margin:0}
 ${offerPaymentStyles}
 ${guestPageHeaderStyles}
 ${guestPageFooterStyles}
+${guestStaySummaryStyles}
 </style></head>
 <body><main>${renderGuestPageHeader({ hotel, language: copy.language, guestLanguage: guestEmailLanguageFor(input.locale), languageHref, mediaBaseUrl: input.mediaBaseUrl })}
 <section class="payment-page-card" aria-labelledby="payment-page-title">
 <h1 id="payment-page-title">${escapeHtml(message.title)}</h1>
-<dl class="summary">${rows.map(({ label, value }) => `<dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd>`).join("")}</dl>
+${renderGuestStaySummary(input.stay, copy.language)}
+<p class="payment-heading">${escapeHtml(copyFor(copy.language).deposit)} <strong class="payment-amount">${escapeHtml(deposit)}</strong></p>
 ${renderPaymentMethods(input, copy.language, input.requestedLanguage)}
 </section>
 ${renderHotelEmailFooter(hotel, copy.language, { guestPage: true }).html}

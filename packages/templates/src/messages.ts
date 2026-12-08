@@ -79,7 +79,7 @@ function offerEmailText(hotel: HotelEmailProfile, language: TemplateLanguage, ac
       ...(body?.details ? [body.details, ""] : []),
       `${copy.stay}: ${snapshot ? formatStay(snapshot, language) : ""}`,
       `${copy.guests}: ${snapshot ? formatGuests(snapshot, language) : ""}`,
-      `${copy.lengthOfStay}: ${snapshot ? copy.nights(stayLength(snapshot)) : ""}`,
+      `${copy.lengthOfStay}: ${snapshot ? copy.nights(stayLength(snapshot.guestSnapshot)) : ""}`,
       `${copy.board}: ${board}`,
       "",
       choices,

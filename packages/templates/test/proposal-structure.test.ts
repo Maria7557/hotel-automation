@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   renderEmailHtml, renderHotelEmailFooter, renderInquiryConfirmation, renderPaymentLinkEmailDraft,
-  renderPaymentLinkMessage, renderPaymentPage, renderPublicOfferPage, type OfferPageState,
+  demoPublicOfferPreviewHotel, publicOfferPreviewPages, renderPaymentLinkMessage, renderPaymentPage,
+  renderPublicOfferPage, renderPublicOfferPreview, type OfferPageState,
 } from "../src/index.js";
 import { offerSnapshot } from "./fixtures.js";
 
@@ -48,7 +49,7 @@ describe("proposal structure and shared hotel footer", () => {
     const terms = page.match(/<section class="offer-terms"[^>]*>(.*?)<\/section>/s)?.[1];
     expect(terms).toContain("Condizioni dell’offerta");
     expect(terms).toContain("<dt>Modalità di prenotazione</dt>");
-    expect(page).toMatch(/<div class="summary-board"><dt>Trattamento<\/dt><dd><span class="board-badge"/);
+    expect(page).toContain("<div><dt>Trattamento</dt><dd>Camera e colazione</dd></div>");
     expect(page).toMatch(/<\/section>\s+<details class="offer-section guest-rules cancellation-section".*?Nessun rimborso dopo tale termine\..*?<\/details>\s+<details class="offer-section guest-rules guest-terms".*?Condizioni per l’ospite<\/summary>\s*<div class="guest-rule-content"><ul class="guest-terms-list"><li>Arrivo dopo le 15:00\.<\/li><\/ul><\/div>/s);
     expect(page).toContain(renderHotelEmailFooter(hotel, context.locale, { guestPage: true }).html);
     for (const html of [email, custom]) expect(html).toContain(renderHotelEmailFooter(hotel, context.locale).html);
@@ -119,10 +120,36 @@ describe("proposal structure and shared hotel footer", () => {
     expect(footer).not.toContain(`>${hotel.website}</a>`);
   });
 
+  it.each(publicOfferPreviewPages)("matches the approved-with-payment stay summary and includes the demo monogram on %s", (page) => {
+    const html = renderPublicOfferPreview({ page, language: "en", paymentState: "awaiting-payment", bookingFinalised: false },
+      demoPublicOfferPreviewHotel, "https://ospio.online", new Date("2026-12-08T12:00:00Z"));
+    const summary = html.match(/<dl class="stay-summary">(.*?)<\/dl>/s)?.[1];
+    expect(summary).toBe([
+      "<div><dt>Arrival</dt><dd>7 January 2027</dd></div>",
+      "<div><dt>Departure</dt><dd>9 January 2027</dd></div>",
+      "<div><dt>Length of stay</dt><dd>2 nights</dd></div>",
+      "<div><dt>Board</dt><dd>Bed &amp; Breakfast</dd></div>",
+      "<div><dt>Adults</dt><dd>2</dd></div>",
+      "<div><dt>Children</dt><dd>0</dd></div>",
+    ].join(""));
+    expect(html).toContain('<span class="guest-page-monogram" aria-hidden="true">CA</span>');
+  });
+
+  it.each(["http://hotel.chatsocials.app", "https://hotel.chatsocials.app", "http://ospio.online"])(
+    "uses the current media host for a stored logo uploaded to %s", (origin) => {
+      const path = "/media/a84bbc20-57b3-4106-a841-59989571e9ce.png";
+      const html = renderPublicOfferPage(offerSnapshot(), {
+        ...context, hotel: { ...hotel, logoUrl: `${origin}${path}` }, mediaBaseUrl: "https://ospio.online",
+        state: "active", acceptActionPath: "/proposal/token/accept",
+      });
+      expect(html).toContain(`<img class="guest-page-logo" src="https://ospio.online${path}"`);
+    },
+  );
+
   it("keeps the hotel name visible when the current profile has no safe website or logo", () => {
     const updated = { ...hotel, website: "javascript:alert(1)", logoUrl: null };
     const html = renderPublicOfferPage(offerSnapshot(), { ...context, hotel: updated, state: "active", acceptActionPath: "/proposal/token/accept" });
-    expect(html).toContain('<span class="guest-page-brand"><span class="guest-page-name">Current Hotel</span></span>');
+    expect(html).toContain('<span class="guest-page-brand"><span class="guest-page-monogram" aria-hidden="true">CH</span><span class="guest-page-name">Current Hotel</span></span>');
     expect(html).not.toContain('<img class="guest-page-logo"');
     expect(html).not.toContain('href="javascript:');
   });
@@ -144,7 +171,7 @@ describe("proposal structure and shared hotel footer", () => {
     });
     const payment = { hotel, locale, checkIn, checkOut, amountCents: 4_400, currency: "EUR" };
     const message = renderPaymentLinkMessage({ ...payment, guestName: "Anna", url: "https://offers.example/proposal/payment/token" });
-    const page = renderPaymentPage({ ...payment, actionPath: "/proposal/payment/token", paypalAvailable: false, paid: false, bankRequested: false, nexiRequested: false, outcome: null });
+    const page = renderPaymentPage({ ...payment, stay: offerSnapshot().guestSnapshot, actionPath: "/proposal/payment/token", paypalAvailable: false, paid: false, bankRequested: false, nexiRequested: false, outcome: null });
     const proposal = renderPublicOfferPage(offerSnapshot(), { ...context, state: "active", acceptActionPath: "/proposal/token/accept" });
     expect(page).toContain(proposal.match(/<header class="guest-page-header">[\s\S]*?<\/header>/)![0]);
     for (const html of [inquiry.html, message.html]) expect(html).toContain(footer.html);

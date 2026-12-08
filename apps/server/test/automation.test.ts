@@ -1217,7 +1217,7 @@ describe("public intake and proposal automation", () => {
     const acceptedPage = await app.inject({ method: "GET", url: `/proposal/${rawToken}` });
     expect(acceptedPage.statusCode).toBe(200);
     expect(acceptedPage.body).not.toContain("<form");
-    expect(acceptedPage.body).toContain('class="summary accepted-facts"');
+    expect(acceptedPage.body).toContain('class="stay-summary"');
     expect(acceptedPage.body).toContain('<h1 id="confirmation-title">Gentile Mario Rossi,</h1>');
     expect(acceptedPage.body).toContain("Firenze, IT");
     expect(acceptedPage.body).toContain("Prenotazione in attesa di conferma");

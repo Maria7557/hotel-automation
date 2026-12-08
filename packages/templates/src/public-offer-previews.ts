@@ -73,8 +73,9 @@ export function renderPublicOfferPreview(
     cancellationPolicy,
   };
   const media = mediaBaseUrl === undefined ? {} : { mediaBaseUrl };
+  const stay = { ...demoOfferSnapshot.guestSnapshot, language, checkIn, checkOut };
   if (page === "payment-page") {
-    return renderPaymentPage({ ...payment, ...media, hotel, checkIn, checkOut, locale: language, requestedLanguage: language });
+    return renderPaymentPage({ ...payment, ...media, hotel, stay, locale: language, requestedLanguage: language });
   }
 
   const state: OfferPageState = page === "expired" || page === "revoked" ? page : page.startsWith("approved-") ? "accepted" : "active";
@@ -87,7 +88,7 @@ export function renderPublicOfferPreview(
       ...(hotel.termsText ? { termsText: hotel.termsText } : {}),
       ...(hotel.bookingMethod ? { bookingMethod: hotel.bookingMethod } : {}),
     },
-    guestSnapshot: { ...demoOfferSnapshot.guestSnapshot, language, checkIn, checkOut },
+    guestSnapshot: stay,
     options: demoOfferSnapshot.options.map((option) => ({
       ...option,
       planName: language === "it" ? option.planName : "Flexible rate",

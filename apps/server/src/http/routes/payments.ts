@@ -67,7 +67,7 @@ export async function registerPaymentRoutes(app: FastifyInstance, auth: AuthServ
     const outcome = paymentOutcome(request);
     return privatePage(reply).code(expired ? 410 : 200).type("text/html; charset=utf-8").send(renderPaymentPage({
       hotel, locale: inquiry.locale, requestedLanguage: language, mediaBaseUrl,
-      checkIn: inquiry.checkIn, checkOut: inquiry.checkOut, amountCents: payment.amountCents,
+      stay: inquiry, amountCents: payment.amountCents,
       expiresAt: payment.expiresAt, timeZone: hotel.timezone,
       currency: payment.currency, actionPath: legacyPaymentPath(token), paypalAvailable, paid: Boolean(payment.paidAt),
       cancellationPolicy,

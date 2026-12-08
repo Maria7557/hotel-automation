@@ -199,8 +199,8 @@ describe("public offer page", () => {
       },
     });
     expect(html).toMatch(/<header class="guest-page-header">\s*<a class="guest-page-brand" href="https:\/\/hotel\.example\/"[^>]*><img class="guest-page-logo" src="https:\/\/hotel\.example\/current-logo\.png"/);
-    expect(html).toMatch(/<h1 id="confirmation-title">Dear Anna,<\/h1>\s*<p class="proposal-intro">[^<]+<\/p>\s*<dl class="summary accepted-facts">/);
-    const summary = html.match(/<dl class="summary accepted-facts">(.*?)<\/dl>/s)?.[1];
+    expect(html).toMatch(/<h1 id="confirmation-title">Dear Anna,<\/h1>\s*<p class="proposal-intro">[^<]+<\/p>\s*<dl class="stay-summary">/);
+    const summary = html.match(/<dl class="stay-summary">(.*?)<\/dl>/s)?.[1];
     expect(summary).toBe([
       "<div><dt>Arrival</dt><dd>28 December 2026</dd></div>",
       "<div><dt>Departure</dt><dd>31 December 2026</dd></div>",

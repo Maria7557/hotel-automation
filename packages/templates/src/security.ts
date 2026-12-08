@@ -59,11 +59,15 @@ export function safeImageUrl(value: string | null | undefined, mediaBaseUrl?: st
   try {
     const url = new URL(value);
     if (url.username || url.password) return null;
-    if (url.protocol === "https:") return url.toString();
-    if (url.protocol === "http:" && mediaBaseUrl && url.origin === new URL(mediaBaseUrl).origin &&
-        /^\/media\/[0-9a-f-]+\.(?:jpg|png|webp)$/.test(url.pathname)) {
-      return url.pathname;
+    if (mediaBaseUrl && ["http:", "https:"].includes(url.protocol) && /^\/media\/[0-9a-f-]+\.(?:jpg|png|webp)$/.test(url.pathname)) {
+      const base = new URL(mediaBaseUrl);
+      const legacyOspioUpload = url.hostname === "hotel.chatsocials.app" && base.hostname === "ospio.online";
+      if (base.protocol === "https:" && (legacyOspioUpload || (url.host === base.host && url.protocol === "http:"))) {
+        return new URL(url.pathname, base).href;
+      }
+      if (url.protocol === "http:" && url.origin === base.origin) return url.pathname;
     }
+    if (url.protocol === "https:") return url.toString();
     return null;
   } catch {
     return null;

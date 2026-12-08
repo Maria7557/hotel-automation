@@ -1,16 +1,17 @@
 import { templateLanguageFor, type TemplateLanguage } from "@hotel/contracts";
 import { translate } from "@hotel/i18n";
-import { copyFor, formatDate, formatGuests, formatStay, languageFor, localeFor } from "./content.js";
+import { copyFor, languageFor, localeFor } from "./content.js";
 import { additionalAcceptanceCopy } from "./guest-acceptance-copy.js";
 import { guestPageHeaderStyles, renderGuestPageHeader } from "./guest-page-header.js";
 import { guestPaymentCopy } from "./guest-payment-copy.js";
 import { offerPaymentStyles, renderOfferPayment } from "./payment-page.js";
 import { guestPageFooterStyles, renderHotelEmailFooter } from "./hotel-email-footer.js";
+import { guestStaySummaryStyles, renderGuestStaySummary } from "./guest-stay-summary.js";
 import { escapeHtml, requireAcceptActionPath, safeImageUrl, safeWebsiteUrl } from "./security.js";
 import type { OfferSnapshot, PageRenderContext } from "./types.js";
-import { guestBoardLabel, renderBoardBadge, renderOfferBoardBadge } from "./board.js";
+import { guestBoardLabel, renderBoardBadge } from "./board.js";
 import { hasAlternativeStay, snapshotForOption } from "./offer-details.js";
-import { offerSections, proposalStayFacts, stayLength } from "./proposal-details.js";
+import { offerSections } from "./proposal-details.js";
 import { renderOfferTerms } from "./offer-terms.js";
 
 function statusText(context: PageRenderContext): string {
@@ -72,8 +73,6 @@ function optionCards(snapshot: OfferSnapshot, context: PageRenderContext): strin
       const gallery = roomGallery(option.roomSnapshot?.photos, option.roomName, index, context);
       const meal = renderBoardBadge(option.mealPlan, context.locale);
       const showRateName = option.planName.trim() !== guestBoardLabel(option.mealPlan, context.locale);
-      const stay = snapshotForOption(snapshot, option);
-      const ages = stay.guestSnapshot.occupancy.childAges;
       return `<article class="option-card" id="option-${index}">
         ${gallery}
         <div class="option-content">
@@ -82,7 +81,7 @@ function optionCards(snapshot: OfferSnapshot, context: PageRenderContext): strin
             <label class="option-select"><input type="radio" name="option" value="${index}"${index === selectedIndex ? " checked" : ""}${context.state === "active" && !context.previewMode ? "" : " disabled"} aria-labelledby="option-select-${index} option-name-${index}${showRateName ? ` option-rate-${index}` : ""} option-board-${index}"><span id="option-select-${index}">${escapeHtml(copy.select)}</span></label>
           </div>
           <div class="option-board" id="option-board-${index}">${meal}</div>
-          ${hasAlternativeStay(snapshot, option) ? `<dl class="option-stay"><div><dt>${escapeHtml(copy.stay)}</dt><dd>${escapeHtml(formatStay(stay, context.locale))}</dd></div><div><dt>${escapeHtml(copy.lengthOfStay)}</dt><dd>${escapeHtml(copy.nights(stayLength(stay)))}</dd></div><div><dt>${escapeHtml(copy.guests)}</dt><dd>${escapeHtml(formatGuests(stay, context.locale))}${ages.length ? ` (${escapeHtml(copy.ages(ages.join(", ")))})` : ""}</dd></div></dl>` : ""}
+          ${snapshot.options.length > 1 && hasAlternativeStay(snapshot, option) ? renderGuestStaySummary(snapshotForOption(snapshot, option).guestSnapshot, context.locale) : ""}
           ${offerSections(option, context.locale, { guestTerms: snapshot.hotelSnapshot.termsText })}
         </div>
       </article>`;
@@ -97,29 +96,18 @@ function acceptedProposal(snapshot: OfferSnapshot, context: PageRenderContext): 
   const copy = { ...copyFor(locale), ...(additionalLanguage ? additionalAcceptanceCopy(additionalLanguage) : {}) };
   const selectedIndex = context.selectedOptionIndex ?? 0;
   const option = snapshot.options[selectedIndex];
-  const stay = snapshotForOption(snapshot, option);
-  const { checkIn, checkOut, mealPlan, occupancy } = stay.guestSnapshot;
+  const stay = snapshotForOption(snapshot, option).guestSnapshot;
   const guestName = snapshot.guestSnapshot.name;
   const language = languageFor(locale);
-  const board = guestBoardLabel(mealPlan, locale);
+  const board = guestBoardLabel(stay.mealPlan, locale);
   const rateName = option ? translate(language, option.planName) : "";
-  const stayRows = [
-    [copy.arrival, formatDate(checkIn, locale)],
-    [copy.departure, formatDate(checkOut, locale)],
-    [additionalLanguage ? copy.stay : copy.lengthOfStay, copy.nights(stayLength(stay))],
-    [copy.board, board],
-    [copy.adultCount, occupancy.adults],
-    [copy.childCount, occupancy.childAges.length > 0
-      ? `${occupancy.childAges.length} (${copy.ages(occupancy.childAges.join(", "))})`
-      : 0],
-  ];
   const payment = context.payment;
   const showBookingStatus = bookingFinalised || !payment || payment.paid || payment.expired;
 
   return `<section class="accepted-proposal" aria-labelledby="confirmation-title">
     <h1 id="confirmation-title">${escapeHtml(additionalLanguage ? copy.greeting(guestName) : copy.acceptedTitle(guestName))}</h1>
     <p class="proposal-intro">${escapeHtml(copy.acceptedMessage)}</p>
-    <dl class="summary accepted-facts">${stayRows.map(([label, value]) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`).join("")}</dl>
+    ${renderGuestStaySummary(stay, locale)}
 
     ${showBookingStatus ? `<section class="booking-status ${bookingFinalised ? "booking-confirmed" : "booking-pending"}" aria-labelledby="booking-status-title">
       <h2 id="booking-status-title">${bookingFinalised ? '<span aria-hidden="true">✓</span> ' : ""}${escapeHtml(bookingFinalised ? copy.bookingConfirmed : copy.bookingPendingTitle)}</h2>
@@ -212,16 +200,18 @@ export function renderPublicOfferPage(snapshot: OfferSnapshot, context: PageRend
   const showTerms = context.state === "active" || context.state === "accepted";
   const terms = showTerms ? renderOfferTerms(snapshot, lang) : "";
   const expiry = renderProposalExpiry(snapshot, context);
+  const staySummary = () => renderGuestStaySummary(snapshotForOption(snapshot, snapshot.options.length === 1 ? snapshot.options[0] : undefined).guestSnapshot, lang);
   const bookingAction = context.previewMode
     ? `<button class="booking-link" type="button" disabled>${escapeHtml(copy.newBooking)}</button>`
     : `<a class="booking-link"${context.readOnly ? ' aria-disabled="true"' : ` href="${escapeHtml(websiteUrl)}" rel="noreferrer"`}>${escapeHtml(copy.newBooking)}</a>`;
-  const expiredContent = `<section class="confirmation" aria-labelledby="expired-title">
+  const expiredContent = () => `<section class="confirmation" aria-labelledby="expired-title">
     ${context.state === "revoked"
       ? `<h1 id="expired-title" class="status revoked">${escapeHtml(copy.revoked)}</h1>`
       : `<h1 id="expired-title">${escapeHtml(copy.expiredTitle)}</h1>
     <p class="status expired">${escapeHtml(statusText(context))}</p>`}
     ${websiteUrl ? `<p>${escapeHtml(copy.expiredNext)}</p>${bookingAction}` : ""}
-  </section>`;
+  </section>
+  ${staySummary()}`;
   const standardContent = () => {
     const cards = optionCards(snapshot, context);
     const offerId = context.offerId ? `<input type="hidden" name="offerId" value="${escapeHtml(context.offerId)}">` : "";
@@ -231,11 +221,9 @@ export function renderPublicOfferPage(snapshot: OfferSnapshot, context: PageRend
     const formOrCards = showAcceptAction && !context.previewMode && !context.readOnly
       ? `<form method="post" action="${escapeHtml(action)}" class="offer-form"><input type="hidden" name="lang" value="${acceptanceLanguage}">${offerId}${cards}${acceptAction}</form>`
       : `<div class="offer-list">${cards}${showAcceptAction ? acceptAction : ""}</div>`;
-    const staySummary = `<dl class="summary">${Object.entries(proposalStayFacts(snapshot, context.locale)).map(([key, { label, value }]) =>
-      `<div class="summary-${key}"><dt>${escapeHtml(label)}</dt><dd>${value}</dd></div>`).join("")}<div class="summary-board"><dt>${escapeHtml(copy.board)}</dt><dd>${renderOfferBoardBadge(snapshot, lang)}</dd></div></dl>`;
     return `<h1>${escapeHtml(copy.pageEyebrow)}</h1>
   <p class="proposal-intro"><strong>${escapeHtml(copy.greeting(snapshot.guestSnapshot.name))}</strong><br>${escapeHtml(copy.emailIntro)}</p>
-  ${staySummary}
+  ${staySummary()}
   <h2>${escapeHtml(copy.stayOptions)}</h2>
   ${formOrCards}`;
   };
@@ -252,10 +240,9 @@ export function renderPublicOfferPage(snapshot: OfferSnapshot, context: PageRend
   <style>
     ${guestPageHeaderStyles}
     ${guestPageFooterStyles}
+    ${guestStaySummaryStyles}
     ${context.payment ? `${offerPaymentStyles}\n    ` : ""}.proposal-intro{margin:12px 0 0;color:var(--muted);overflow-wrap:anywhere}
     .proposal-intro strong{color:var(--text)}
-    .summary .summary-stay,.summary .summary-board{grid-column:1/-1}
-    .summary-board{padding-top:12px;border-top:1px solid var(--line)}
     .option-content{display:grid;gap:12px;min-width:0;padding:clamp(16px,4vw,24px);overflow-wrap:anywhere}
     .option-board>.board-badge{max-width:100%}
     .option-header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-start;gap:4px 12px}
@@ -263,9 +250,7 @@ export function renderPublicOfferPage(snapshot: OfferSnapshot, context: PageRend
     .option-select input{width:20px;height:20px;margin:0;accent-color:var(--primary);cursor:pointer}
     .room-name{margin:0;font-size:20px;line-height:24px}
     .rate-name{margin:4px 0 0;color:var(--muted);font-size:14px}
-    .option-stay{display:flex;flex-wrap:wrap;column-gap:18px;row-gap:6px;margin:0;padding:12px 14px;border:1px solid var(--line);border-radius:10px;font-size:14px}
-    .option-stay dt{color:var(--muted);font-size:12px}
-    .option-stay dd{margin:0;font-weight:600}
+    .option-content>.stay-summary{margin:0}
     .detail-icon{font-variant-emoji:text}
     ${terms ? `.offer-terms{margin:16px 0 0;padding:clamp(16px,4vw,20px);background:var(--surface);border:1px solid var(--line);border-radius:var(--radius)}
     .offer-terms h2{margin:0 0 12px}.offer-terms dl{display:grid;gap:12px;margin:0}
@@ -284,18 +269,16 @@ export function renderPublicOfferPage(snapshot: OfferSnapshot, context: PageRend
     .proposal-expiry{margin:20px 0 0;text-align:center;color:var(--muted);font-size:14px}
     .proposal-expiry time{display:block;margin-top:2px;color:var(--text);font-weight:650}
     :root{--primary:#1769ff;--primary-tint:#edf3fc;--text:#202020;--muted:#4a4a4a;--line:#e5e5e5;--surface:#fff;--background:#f1f1f1;--warning:#fff1d9;--success:#e4f5ed;--success-strong:#178457;--danger:#fce7e8;--radius:16px}
-    *{box-sizing:border-box}body{margin:0;background:var(--background);color:var(--text);font-family:Poppins,Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:16px;line-height:1.5}main{width:min(100%,720px);margin:0 auto;padding:24px 20px 48px}.test-banner{margin:0 0 20px;padding:12px 16px;border-radius:12px;background:var(--warning);font-size:13px;font-weight:700;text-align:center}h1{margin:0;font-size:28px;line-height:34px}h2{margin:32px 0 16px;font-size:20px;line-height:24px}.summary{display:grid;grid-template-columns:1fr 1fr;gap:16px 12px;margin-top:24px;padding:20px;background:var(--surface);border-radius:var(--radius)}.summary div{display:grid;gap:2px}.summary dt{color:var(--muted);font-size:12px}.summary dd{margin:0;font-weight:600}.status{margin:20px 0 0;padding:16px;border-radius:12px;background:var(--primary-tint);font-weight:500}.status.expired{background:var(--warning)}.status.accepted{background:var(--success)}.status.revoked{background:var(--danger)}.offer-form,.offer-list{display:grid;gap:16px}.option-card{display:block;overflow:hidden;background:var(--surface);border:2px solid transparent;border-radius:var(--radius)}.option-card:has(input:checked){border-color:var(--primary)}.room-gallery{display:grid;gap:0;background:var(--surface)}.room-hero{position:relative;display:block;overflow:hidden;background:var(--line)}.room-hero img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;transition:transform .2s ease}.room-hero:hover img{transform:scale(1.02)}.gallery-count{position:absolute;right:12px;bottom:12px;padding:6px 10px;border-radius:999px;background:rgba(20,20,20,.78);color:#fff;font-size:12px;font-weight:700}.room-thumbnails{display:flex;gap:8px;overflow-x:auto;padding:8px;scroll-snap-type:x mandatory;scrollbar-width:thin}.room-thumb{flex:0 0 84px;overflow:hidden;border:2px solid transparent;border-radius:8px;scroll-snap-align:start}.room-thumb.is-active{border-color:var(--primary)}.room-thumb img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover}.photo-lightbox{display:none;position:fixed;z-index:1000;inset:0;place-items:center;padding:16px}.photo-lightbox:target{display:grid}.photo-backdrop{position:absolute;inset:0;background:rgba(10,14,20,.94)}.photo-stage{position:relative;z-index:1;display:grid;width:min(100%,1100px);max-height:calc(100vh - 32px);overflow:hidden;border-radius:14px;background:#101318;box-shadow:0 24px 80px rgba(0,0,0,.5)}.photo-stage>img{display:block;width:100%;max-height:calc(100vh - 96px);object-fit:contain}.photo-toolbar{display:flex;justify-content:space-between;gap:16px;padding:14px 18px;color:#fff;font-size:14px}.photo-close,.photo-nav{position:absolute;display:grid;place-items:center;color:#fff;text-decoration:none;background:rgba(0,0,0,.62);backdrop-filter:blur(6px)}.photo-close{top:12px;right:12px;width:42px;height:42px;border-radius:50%;font-size:28px}.photo-nav{top:50%;width:46px;height:64px;border-radius:10px;font-size:42px;line-height:1;transform:translateY(-50%)}.photo-prev{left:12px}.photo-next{right:12px}button{width:100%;min-height:54px;border:0;border-radius:12px;background:var(--primary);color:#fff;font:600 14px Poppins,Inter,sans-serif;cursor:pointer}button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid #202020;outline-offset:3px}.empty{padding:20px;background:var(--surface);border-radius:var(--radius)}.confirmation{padding:32px 20px;border-radius:24px;background:var(--surface);box-shadow:0 18px 48px rgba(26,39,58,.08);text-align:center}@media(min-width:640px){main{padding-top:40px}.summary{grid-template-columns:1.6fr .8fr .6fr;align-items:end}.summary .summary-stay{grid-column:auto}.room-hero img{aspect-ratio:16/9}.room-thumb{flex-basis:104px}.confirmation{padding:40px}}${context.state === "accepted" ? `
+    *{box-sizing:border-box}body{margin:0;background:var(--background);color:var(--text);font-family:Poppins,Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:16px;line-height:1.5}main{width:min(100%,720px);margin:0 auto;padding:24px 20px 48px}.test-banner{margin:0 0 20px;padding:12px 16px;border-radius:12px;background:var(--warning);font-size:13px;font-weight:700;text-align:center}h1{margin:0;font-size:28px;line-height:34px}h2{margin:32px 0 16px;font-size:20px;line-height:24px}.status{margin:20px 0 0;padding:16px;border-radius:12px;background:var(--primary-tint);font-weight:500}.status.expired{background:var(--warning)}.status.accepted{background:var(--success)}.status.revoked{background:var(--danger)}.offer-form,.offer-list{display:grid;gap:16px}.option-card{display:block;overflow:hidden;background:var(--surface);border:2px solid transparent;border-radius:var(--radius)}.option-card:has(input:checked){border-color:var(--primary)}.room-gallery{display:grid;gap:0;background:var(--surface)}.room-hero{position:relative;display:block;overflow:hidden;background:var(--line)}.room-hero img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;transition:transform .2s ease}.room-hero:hover img{transform:scale(1.02)}.gallery-count{position:absolute;right:12px;bottom:12px;padding:6px 10px;border-radius:999px;background:rgba(20,20,20,.78);color:#fff;font-size:12px;font-weight:700}.room-thumbnails{display:flex;gap:8px;overflow-x:auto;padding:8px;scroll-snap-type:x mandatory;scrollbar-width:thin}.room-thumb{flex:0 0 84px;overflow:hidden;border:2px solid transparent;border-radius:8px;scroll-snap-align:start}.room-thumb.is-active{border-color:var(--primary)}.room-thumb img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover}.photo-lightbox{display:none;position:fixed;z-index:1000;inset:0;place-items:center;padding:16px}.photo-lightbox:target{display:grid}.photo-backdrop{position:absolute;inset:0;background:rgba(10,14,20,.94)}.photo-stage{position:relative;z-index:1;display:grid;width:min(100%,1100px);max-height:calc(100vh - 32px);overflow:hidden;border-radius:14px;background:#101318;box-shadow:0 24px 80px rgba(0,0,0,.5)}.photo-stage>img{display:block;width:100%;max-height:calc(100vh - 96px);object-fit:contain}.photo-toolbar{display:flex;justify-content:space-between;gap:16px;padding:14px 18px;color:#fff;font-size:14px}.photo-close,.photo-nav{position:absolute;display:grid;place-items:center;color:#fff;text-decoration:none;background:rgba(0,0,0,.62);backdrop-filter:blur(6px)}.photo-close{top:12px;right:12px;width:42px;height:42px;border-radius:50%;font-size:28px}.photo-nav{top:50%;width:46px;height:64px;border-radius:10px;font-size:42px;line-height:1;transform:translateY(-50%)}.photo-prev{left:12px}.photo-next{right:12px}button{width:100%;min-height:54px;border:0;border-radius:12px;background:var(--primary);color:#fff;font:600 14px Poppins,Inter,sans-serif;cursor:pointer}button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid #202020;outline-offset:3px}.empty{padding:20px;background:var(--surface);border-radius:var(--radius)}.confirmation{padding:32px 20px;border-radius:24px;background:var(--surface);box-shadow:0 18px 48px rgba(26,39,58,.08);text-align:center}@media(min-width:640px){main{padding-top:40px}.room-hero img{aspect-ratio:16/9}.room-thumb{flex-basis:104px}.confirmation{padding:40px}}${context.state === "accepted" ? `
     .accepted-proposal{overflow-wrap:anywhere}
     .accepted-proposal #selected-stay-title span{color:var(--success-strong)}
     .option-card.accepted-stay{border-color:var(--primary)}
-    .summary.accepted-facts{grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;border:1px solid var(--line)}
     .booking-status{margin:24px 0 0;padding:16px;border-radius:14px}
     .booking-pending{background:var(--primary-tint);border:1px solid #d6e2f5;border-inline-start:4px solid var(--primary)}
     .booking-confirmed{background:var(--success);color:#135638}
     .booking-status h2{display:flex;align-items:center;gap:8px;margin:0 0 8px;color:inherit;font-size:18px}
     .booking-status h2 span{display:inline-grid;width:24px;height:24px;place-items:center;border:1px solid currentColor;border-radius:50%;font-size:15px}
     .booking-status p{margin:0}
-    @media(min-width:540px){.summary.accepted-facts{grid-template-columns:repeat(3,minmax(0,1fr))}}
 ` : ""}${showAcceptAction || showPaymentAction ? `
     @media screen {
       :root {
@@ -343,7 +326,7 @@ ${context.previewMode ? `    .preview-banner{display:flex;align-items:center;jus
 </head>
 <body><main>
   ${renderGuestPageHeader({ hotel, language: lang, guestLanguage: context.state === "accepted" ? guestLanguage : undefined, languageHref, mediaBaseUrl: context.mediaBaseUrl })}
-  ${banner ? `${banner}\n  ` : ""}${context.state === "accepted" ? acceptedProposal(snapshot, context) : context.state === "expired" || context.state === "revoked" ? expiredContent : standardContent()}
+  ${banner ? `${banner}\n  ` : ""}${context.state === "accepted" ? acceptedProposal(snapshot, context) : context.state === "expired" || context.state === "revoked" ? expiredContent() : standardContent()}
   ${paymentAction ? `${paymentAction}\n  ` : ""}${terms ? `${terms}\n  ` : ""}${expiry ? `${expiry}\n  ` : ""}${renderHotelEmailFooter(hotel, lang, { guestPage: true }).html}
 </main></body>
 </html>`;
