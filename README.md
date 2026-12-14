@@ -92,6 +92,16 @@ Website requests send offers automatically unless the guest leaves a non-blank n
 
 The authenticated editor endpoints are `GET /v1/inquiries/:inquiryId/offer-editor` and `POST /v1/inquiries/:inquiryId/offers/preview`. Send using `POST /v1/inquiries/:inquiryId/offers` with an `Idempotency-Key`, `baseOfferId` (or `null` for the first set), and 1–6 `offers`. The current editor uses `pricingMode: "automatic"`, `roomId`, `planCode`, stay settings, selected `extraIds`, optional discount/deposit/policy and `quotedTotalCents`; catalog prices are never accepted from the client. Legacy staff clients can still send an explicit manual total, recorded with `pricingSource: "staff"`. Settings use `GET/PUT /v1/offer-settings`. Run PostgreSQL concurrency and persistence checks with `OFFERS_TEST_DATABASE_URL` pointing to a disposable test database.
 
+## Staff calendars
+
+**Schedule** (`#/schedule`) shows arrivals, stays in progress and departures for the selected day. It reads the accepted offer and the stay dates on the reservation. Staff confirmation changes the label from Accepted to Confirmed. The checkout day counts as a departure.
+
+**Availability** (`#/availability`) starts with the current room count for each active category. Select a night to set or remove a limit for one or more nights. Enter zero to close a category. Expand **Room numbers** to block or release a specific room. The available count is the smaller of the nightly limit and the number of unblocked rooms. A block follows the physical room when its category changes. The first and last nights in the editor are both included.
+
+The two pages work independently. Reservations never change manual availability. Availability edits leave inventory, requests, offers, payments and guest pages unchanged. Migration `0032_room_availability` creates a separate table with one row per limit or block per night, keyed to a category or a physical room by ID. Removing a limit or block deletes just those rows.
+
+The authenticated endpoints `GET /v1/reservation-schedule` and `GET /v1/room-availability` accept `start` and `endExclusive` (up to 31 days). `PUT /v1/room-availability` accepts the same date fields for up to 366 nights, a `roomId` and an `availableCount`. With a `roomUnitId`, use zero to block the room. A null count removes the selected limit or block. Set `CALENDAR_TEST_DATABASE_URL` to a disposable database to run the calendar tests against PostgreSQL as well as in memory.
+
 ## Request dashboard date scopes
 
 **All incoming** and its total show requests received today in the hotel's timezone. Its status filters remain within today when search is empty. Searching by reservation number, guest, room or board searches across all dates and keeps the daily total unchanged. Clearing search returns to today's list.

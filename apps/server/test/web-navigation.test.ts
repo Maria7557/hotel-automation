@@ -7,7 +7,7 @@ import { DEMO_OFFER_PATH } from "@hotel/templates";
 describe("Ospio web navigation", () => {
   const pages: Page[] = [
     "welcome", "register", "login", "forgot-password", "setup",
-    "requests", "requests/all", "requests/new", "clients", "clients/new", "settings",
+    "requests", "requests/all", "requests/new", "schedule", "availability", "clients", "clients/new", "settings",
     "settings/rooms", "settings/rooms/import", "settings/rooms/translations", "settings/rooms/new",
     "settings/profile", "settings/messages", "settings/messages/whatsapp", "settings/messages/public-offers",
     "settings/website", "settings/offers", "settings/payment", "settings/expirations",

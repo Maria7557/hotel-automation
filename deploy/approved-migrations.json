@@ -80,6 +80,11 @@
       "created_at": 1797261548005,
       "sha256": "4c18765e51158d31a41818ae302c60c70133c03df052615f9ce99a00714abc05",
       "kind": "additive"
+    },
+    "0032_room_availability": {
+      "created_at": 1797265343255,
+      "sha256": "3ca29f167251285ca274bba4ba03db1fee580253e2721f1aefde6a097d04f9f0",
+      "kind": "additive"
     }
   }
 }

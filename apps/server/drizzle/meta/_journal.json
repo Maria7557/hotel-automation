@@ -225,6 +225,13 @@
       "when": 1797261548005,
       "tag": "0031_room_units",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1797265343255,
+      "tag": "0032_room_availability",
+      "breakpoints": true
     }
   ]
 }

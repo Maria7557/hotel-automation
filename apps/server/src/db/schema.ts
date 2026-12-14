@@ -227,6 +227,28 @@ export const roomUnits = pgTable(
   ],
 );
 
+// Each night has either a category limit or a block on one physical room.
+// The unit's current category and hotel are always resolved through inventory.
+export const roomAvailability = pgTable(
+  "room_availability",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    roomId: uuid("room_id").references(() => rooms.id, { onDelete: "cascade" }),
+    roomUnitId: uuid("room_unit_id").references(() => roomUnits.id, { onDelete: "cascade" }),
+    night: date("night").notNull(),
+    availableCount: integer("available_count").notNull(),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex("room_availability_category_night").on(table.roomId, table.night),
+    uniqueIndex("room_availability_unit_night").on(table.roomUnitId, table.night),
+    check("room_availability_target", sql`
+      (${table.roomId} IS NOT NULL AND ${table.roomUnitId} IS NULL AND ${table.availableCount} >= 0)
+      OR (${table.roomId} IS NULL AND ${table.roomUnitId} IS NOT NULL AND ${table.availableCount} = 0)
+    `),
+  ],
+);
+
 export const ratePeriods = pgTable(
   "rate_periods",
   {

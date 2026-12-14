@@ -1,4 +1,6 @@
 import type { ActionScope } from "@hotel/monitoring/actions";
+import type { AvailabilityRoom, AvailabilityUpdate, CalendarRange, ScheduledStay } from "@hotel/contracts";
+import { demoRoomAvailability, updateDemoRoomAvailability } from "./demo-availability";
 import { refreshActionContext } from "@hotel/monitoring/actions";
 import { actions } from "../monitoring/actions";
 import { observe } from "@hotel/monitoring";
@@ -448,6 +450,28 @@ return {
       token,
     );
     return response.data;
+  },
+
+  async getRoomAvailability(range: CalendarRange, demo: boolean): Promise<AvailabilityRoom[]> {
+    if (demo) return demoRoomAvailability(range);
+    const response = await apiRequest<{ data: { rooms: AvailabilityRoom[] } }>(
+      `/v1/room-availability?${new URLSearchParams(range)}`, {}, await requireToken());
+    return response.data.rooms;
+  },
+  async updateRoomAvailability(input: AvailabilityUpdate, demo: boolean): Promise<void> {
+    if (demo) return updateDemoRoomAvailability(input);
+    await apiRequest<void>("/v1/room-availability", { method: "PUT", body: JSON.stringify(input) }, await requireToken());
+  },
+  async getReservationSchedule(range: CalendarRange, demo: boolean): Promise<ScheduledStay[]> {
+    if (demo) {
+      return mockDashboard.requests.filter((item) => hasAcceptedOffer(item) &&
+        item.checkIn < range.endExclusive && item.checkOut >= range.start)
+        .map(({ reservationNumber, guestName, checkIn, checkOut, roomLabel, status }) =>
+          ({ reservationNumber, guestName, checkIn, checkOut, roomName: roomLabel, confirmed: status === "booked" }));
+    }
+    const response = await apiRequest<{ data: { stays: ScheduledStay[] } }>(
+      `/v1/reservation-schedule?${new URLSearchParams(range)}`, {}, await requireToken());
+    return response.data.stays;
   },
 
   async listRooms(): Promise<Room[]> {

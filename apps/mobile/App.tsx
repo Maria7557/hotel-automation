@@ -4,14 +4,14 @@ import { t, translateLabel, getLanguage } from "./src/i18n";
 import { useTranslation } from "react-i18next";
 import { TranslationProvider, setLanguage } from "./src/i18n/Provider";
 import { useCallback, useEffect, useState } from "react";
-import { ActivityIndicator, Platform, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Platform, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { Pressable } from "./src/monitoring/Pressable";
 import { FontDisplay, useFonts } from "expo-font";
 import { Inter_400Regular } from "@expo-google-fonts/inter/400Regular";
 import { Inter_500Medium } from "@expo-google-fonts/inter/500Medium";
 import { Inter_600SemiBold } from "@expo-google-fonts/inter/600SemiBold";
 import { Inter_700Bold } from "@expo-google-fonts/inter/700Bold";
-import { ClipboardList, Settings, Users, type LucideIcon } from "lucide-react-native";
+import { BedDouble, CalendarDays, ClipboardList, Settings, Users, type LucideIcon } from "lucide-react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import { theme } from "@hotel/design";
@@ -29,6 +29,8 @@ import { useNavigation } from "@/navigation/use-navigation";
 import { href, isAuthPage, isInventoryPage } from "@/navigation/routes";
 import { messageTemplateFromId } from "@/navigation/detail-href";
 import { RequestsScreen } from "@/screens/RequestsScreen";
+import { RoomAvailabilityScreen } from "@/screens/RoomAvailabilityScreen";
+import { ReservationScheduleScreen } from "@/screens/ReservationScheduleScreen";
 import { SettingsScreen } from "@/screens/SettingsScreen";
 import { InventoryScreen, LinkedRoomScreen } from "@/screens/InventoryScreen";
 import { HotelProfileScreen } from "@/screens/HotelProfileScreen";
@@ -47,7 +49,7 @@ import { observe } from "@hotel/monitoring";
 import { installMonitoring, monitor, screenViewed } from "./src/monitoring";
 import { MonitoringErrorBoundary } from "./src/monitoring/ErrorBoundary";
 
-type Tab = "requests" | "clients" | "settings";
+type Tab = "requests" | "schedule" | "availability" | "clients" | "settings";
 type AppState =
   | { status: "booting" }
   | { status: "signedOut"; error: string | null }
@@ -101,7 +103,8 @@ function HotelApp() {
   const [logoutLoading, setLogoutLoading] = useState(false);
   const [logoutError, setLogoutError] = useState<string | null>(null);
   const { page, base, source: sourceDetail, navigate, back } = useNavigation();
-  const tab: Tab = base.startsWith("settings") ? "settings" : base.startsWith("clients") ? "clients" : "requests";
+  const tab: Tab = base === "schedule" || base === "availability" ? base
+    : base.startsWith("settings") ? "settings" : base.startsWith("clients") ? "clients" : "requests";
   const detail = typeof page !== "string" ? page : null;
   const roomPage = detail?.kind === "room" ? detail : null;
   const templatePage = detail?.kind === "messageTemplate" ? messageTemplateFromId(detail.id) : null;
@@ -122,7 +125,7 @@ function HotelApp() {
     : base === "settings/profile" ? "HotelProfile" : isInventoryPage(base) ? "Inventory" : base === "settings/offers" ? "OfferSettings"
     : base === "settings/payment" ? "PaymentAvailability" : base === "settings/expirations" ? "ExpirationSettings" : base.startsWith("settings/messages") ? "MessageSettings" : base === "settings/connections" ? "Connections" : base === "settings/website" ? "SiteIntegration"
     : base === "settings/notifications" ? "Notifications" : base === "settings/support" ? "Support"
-    : ({ requests: "Requests", clients: "Clients", settings: "Settings" } as const)[tab];
+    : ({ requests: "Requests", schedule: "ReservationSchedule", availability: "RoomAvailability", clients: "Clients", settings: "Settings" } as const)[tab];
   useEffect(() => {
     if (currentScreen !== "Authentication" && currentScreen !== "Inventory") screenViewed(currentScreen);
   }, [currentScreen, detail]);
@@ -310,6 +313,10 @@ function HotelApp() {
                   onOpenConnections={() => navigate("settings/connections")}
                   onOpenSiteIntegration={() => navigate("settings/website")}
                 />
+              ) : tab === "schedule" ? (
+                <ReservationScheduleScreen demo={appState.status === "demo"} timezone={profile.timezone} />
+              ) : tab === "availability" ? (
+                <RoomAvailabilityScreen demo={appState.status === "demo"} timezone={profile.timezone} />
               ) : tab === "clients" ? (
                 <ClientsScreen creating={base === "clients/new"} navigate={navigate} onBack={back} reloadVersion={requestRevision} demo={appState.status === "demo"} onOpenClient={openClient} />
               ) : (
@@ -333,6 +340,8 @@ function HotelApp() {
             <SafeAreaView edges={["bottom"]} style={styles.navSafeArea}>
               <View style={styles.nav} accessibilityRole="tablist">
                 <NavItem label={t("Requests")} icon={ClipboardList} selected={tab === "requests"} target="requests" onPress={() => navigate("requests")} />
+                <NavItem label={t("Schedule")} icon={CalendarDays} selected={tab === "schedule"} target="schedule" onPress={() => navigate("schedule")} />
+                <NavItem label={t("Availability")} icon={BedDouble} selected={tab === "availability"} target="availability" onPress={() => navigate("availability")} />
                 <NavItem label={t("Clients")} icon={Users} selected={tab === "clients"} target="clients" onPress={() => navigate("clients")} />
                 <NavItem label={t("Settings")} icon={Settings} selected={tab === "settings"} target="settings" onPress={() => navigate("settings")} />
               </View>
@@ -346,16 +355,17 @@ function HotelApp() {
 }
 
 function NavItem({ label, icon: Icon, selected, target, onPress }: { target: Tab; label: string; icon: LucideIcon; selected: boolean; onPress: () => void }) {
+  const { width } = useWindowDimensions();
   return (
     <NavigationLink href={href(target)} signalAction="ui.NavItem.onPress.press" signalPlacement="NavItem.onPress"
       accessibilityRole="tab"
       accessibilityState={{ selected }}
       accessibilityLabel={translateLabel(label)}
       onPress={onPress}
-      style={({ pressed }) => [styles.navItem, selected && styles.navItemSelected, pressed && styles.navItemPressed]}
+      style={({ pressed }) => [styles.navItem, width < 400 && styles.compactItem, selected && styles.navItemSelected, pressed && styles.navItemPressed]}
     >
       <Icon size={22} color={selected ? theme.colors.action : theme.colors.textMuted} strokeWidth={selected ? 2.5 : 2} />
-      <Text style={[styles.navLabel, selected && styles.navLabelSelected]}>{translateLabel(label)}</Text>
+      <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.navLabel, width < 400 && styles.compactLabel, selected && styles.navLabelSelected]}>{translateLabel(label)}</Text>
     </NavigationLink>
   );
 }
@@ -374,10 +384,12 @@ const styles = StyleSheet.create({
   restoreErrorText: { ...theme.typography.bodySmallMedium, color: theme.colors.danger, textAlign: "center" },
   restoreRetry: { alignSelf: "center", paddingHorizontal: theme.spacing[4], paddingVertical: theme.spacing[3] },
   navSafeArea: { backgroundColor: theme.colors.surface, borderTopWidth: 1, borderTopColor: theme.colors.border },
-  nav: { minHeight: 68, flexDirection: "row", paddingHorizontal: theme.spacing[4], paddingTop: theme.spacing[2], gap: theme.spacing[2] },
+  nav: { minHeight: 68, flexDirection: "row", paddingHorizontal: theme.spacing[1], paddingTop: theme.spacing[2], gap: 2 },
   navItem: { flex: 1, minHeight: 54, borderRadius: theme.radii.md, alignItems: "center", justifyContent: "center", gap: theme.spacing[1] },
   navItemSelected: { backgroundColor: theme.colors.actionTint },
   navItemPressed: { opacity: 0.68 },
-  navLabel: { ...theme.typography.captionMedium, color: theme.colors.textMuted },
+  navLabel: { ...theme.typography.captionMedium, color: theme.colors.textMuted, maxWidth: "100%" },
+  compactItem: { flexBasis: "auto", minWidth: theme.controls.minTarget },
+  compactLabel: { fontSize: 11 },
   navLabelSelected: { color: theme.colors.action },
 });
