@@ -798,7 +798,6 @@ export const italian = {
   "No account? Create one": "Non hai un account? Creane uno",
   "No complete rate coverage:": "Copertura tariffaria incompleta:",
   "No delivery queued": "Nessun invio in coda",
-  "No description added yet": "Nessuna descrizione aggiunta",
   "No guest contact details": "Nessun recapito dell’ospite",
   "No matching cities": "Nessuna città trovata",
   "No matching clients": "Nessun cliente corrispondente",

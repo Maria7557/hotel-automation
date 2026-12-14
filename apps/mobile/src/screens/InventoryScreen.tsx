@@ -7,7 +7,7 @@ import { templateLanguageOptions } from "../i18n/template-languages";
 import { BoardBadge, BoardFilter, BoardSelector } from "@/components/BoardBadge";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { ActivityIndicator, Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { Pressable } from "@/monitoring/Pressable";
 import {
   ArrowLeft,
@@ -289,7 +289,9 @@ export function InventoryScreen({ initialRoom, onRoomChanged, page, navigate, on
                       <RoomPhoto uri={room.photoUrls[0]} variant="card" />
                       <View style={{ flex: 1 }}>
                         <Text style={styles.roomName}>{room.name}</Text>
-                        <Text numberOfLines={2} style={styles.roomDescription}>{room.description || t("No description added yet")}</Text>
+                        {room.description?.trim() ? (
+                          <Text numberOfLines={2} style={styles.roomDescription}>{room.description}</Text>
+                        ) : null}
                         <View style={styles.compactMeta}>
                           <Users size={14} color={theme.colors.textMuted} />
                           <Text style={styles.compactMetaText}>{t("up to")}{" "}{room.maxGuests} · {bedSummary(room)} · {t("{{count}} room", { count: room.roomCount })}</Text>
@@ -919,7 +921,7 @@ function RoomOverview({ room }: { room: Room }) {
   const amenities = normalizeRoomAmenities(room.amenities).map((value) => roomAmenityLabel(value, language));
   return <View style={styles.detailHero}>
     <RoomPhoto uri={room.photoUrls[0]} variant="hero" />
-    <Text style={styles.detailDescription}>{room.description || t("No description added yet")}</Text>
+    {room.description?.trim() ? <Text style={styles.detailDescription}>{room.description}</Text> : null}
     <View style={styles.detailMetaRow}>
       <View style={styles.detailMeta}><Text style={styles.detailMetaText}>{t("{{count}} room", { count: room.roomCount })}</Text></View>
       <View style={styles.detailMeta}><Users size={18} color={theme.colors.action} /><Text style={styles.detailMetaText}>{t("up to")}{" "}{room.maxGuests} {" "}{t("guests")}</Text></View>
@@ -945,7 +947,7 @@ function RoomRatePeriods({ rates, onEditRate }: { rates: RatePeriod[]; onEditRat
       <BoardFilter selected={selected} onToggle={toggleBoard} />
       <RateCalendar rates={shownRates} mealPlans={shownPlans} />
       {shownRates.length > 0 ? (
-        <RatePeriodsList activeRates={shownRates.filter((rate) => rate.active)} rates={shownRates} onEditRate={onEditRate} />
+        <RatePeriodsList rates={shownRates} onEditRate={onEditRate} />
       ) : rates.length > 0 ? (
         <Text style={styles.ratesEmpty} accessibilityLiveRegion="polite">{t("No rates for the selected meal plans.")}</Text>
       ) : null}
@@ -1394,15 +1396,25 @@ function PreviewCalculator({ room, rates, selectedRate }: { room: Room; rates: R
   );
 }
 
-function RatePeriodsList({ activeRates, rates, onEditRate }: { activeRates: RatePeriod[]; rates: RatePeriod[]; onEditRate: (rate: RatePeriod) => void }) {
+function RatePeriodsList({ rates, onEditRate }: { rates: RatePeriod[]; onEditRate: (rate: RatePeriod) => void }) {
   const [showArchived, setShowArchived] = useState(false);
-  const archived = rates.filter((rate) => !rate.active);
-  const visible = showArchived ? [...activeRates, ...archived] : activeRates;
+  const { width } = useWindowDimensions();
+  const archivedCount = rates.filter((rate) => !rate.active).length;
+  const visible = rates
+    .filter((rate) => rate.active || showArchived)
+    .sort((a, b) => a.start.localeCompare(b.start) || a.endInclusive.localeCompare(b.endInclusive) || a.mealPlan.localeCompare(b.mealPlan));
+
   return <View style={styles.list}>
-    {visible.map((rate) => <RateCard key={rate.id} rate={rate} onPress={() => onEditRate(rate)} />)}
-    {archived.length ? <Button signalAction="ui.RatePeriodsList.showArchived.press" signalPlacement="RatePeriodsList.showArchived"
+    {visible.length > 0 ? <View style={styles.rateGrid}>
+      {visible.map((rate) => (
+        <View key={rate.id} style={styles.rateCell}>
+          <RateCard rate={rate} compact={width < 600} onPress={() => onEditRate(rate)} />
+        </View>
+      ))}
+    </View> : null}
+    {archivedCount ? <Button signalAction="ui.RatePeriodsList.showArchived.press" signalPlacement="RatePeriodsList.showArchived"
       variant="secondary" onPress={() => setShowArchived(!showArchived)}>
-      {showArchived ? t("Hide archived rates") : t("Show archived rates ({{count}})", { count: archived.length })}
+      {showArchived ? t("Hide archived rates") : t("Show archived rates ({{count}})", { count: archivedCount })}
     </Button> : null}
   </View>;
 }
@@ -1415,31 +1427,73 @@ function ratePage(rate: RatePeriod): RoomPage {
   return { kind: "room", id: rate.roomId, rateId: rate.id, view: canPreviewImportedRate(rate) ? "preview" : "rate-edit" };
 }
 
-function RateCard({ rate, onPress }: { rate: RatePeriod; onPress: () => void }) {
+function RateCard({ rate, compact, onPress }: { rate: RatePeriod; compact: boolean; onPress: () => void }) {
   const pricing = rate.packagePricing;
   const price = pricing ? ratePackagePrice(pricing) : null;
-  const firstChartPrice = rate.weeklyPrices?.[0];
   const opensPreview = canPreviewImportedRate(rate);
-  const basis = pricing
-    ? (pricing.period.type === "custom" ? t("{{count}} night", { count: pricing.period.nights }) : t(pricing.period.type === "weekly" ? "Weekly" : "Daily"))
-    : t(rate.weeklyPrices ? "Weekly" : "Daily");
+  const ActionIcon = opensPreview ? ChevronRight : Edit3;
+  const status = <Text style={[styles.rateConditions, compact ? styles.rateStatusCompact : styles.rateStatus]}>{rate.active ? t("Active") : t("Inactive")}</Text>;
   return (
-    <NavigationLink href={href(ratePage(rate))} signalAction="ui.RateCard.onPress.press" signalPlacement="RateCard.onPress" accessibilityRole="button"
+    <NavigationLink href={href(ratePage(rate))}
+      signalAction="ui.RateCard.onPress.press"
+      signalPlacement="RateCard.onPress"
+      accessibilityRole="button"
       accessibilityLabel={t(opensPreview ? "Preview {{v0}} rate from {{v1}} to {{v2}}" : "Edit {{v0}} rate from {{v1}} to {{v2}}", { v0: rate.mealPlan, v1: rate.start, v2: rate.endInclusive })}
-      onPress={onPress} style={({ pressed }) => [uiStyles.card, styles.rateCard, pressed && styles.pressed]}>
+      onPress={onPress}
+      style={({ pressed }) => [uiStyles.card, styles.rateCard, compact && styles.rateCardCompact, pressed && styles.pressed]}
+    >
       <View style={styles.rateTop}>
         <BoardBadge mealPlan={rate.mealPlan} />
-        <View style={{ flex: 1 }}><Text style={styles.rateName}>{formatDate(rate.start)} — {formatDate(rate.endInclusive)}</Text><Text style={styles.rateCode}>{basis} · {rate.active ? t("Active") : t("Inactive")}</Text></View>
-        {opensPreview ? <ChevronRight size={17} color={theme.colors.action} /> : <Edit3 size={17} color={theme.colors.action} />}
+        {compact ? null : status}
+        <ActionIcon size={compact ? 14 : 17} color={theme.colors.action} />
       </View>
-      {pricing && price ? <View style={styles.supplements}>
-        <Text style={styles.rateConditions}>{t("Room price before discount")} · {formatCents(price.roomCents)}</Text>
-        {price.discountPercent > 0 ? <Text style={styles.rateConditions}>{t("Discount ({{v0}}%)", { v0: price.discountPercent })} · {formatCents(price.finalCents - price.roomCents)}</Text> : null}
-        <Text style={styles.rateName}>{t("Room price after discount")} · {formatCents(price.finalCents)}</Text>
-      </View> : firstChartPrice ? <Text style={styles.rateName}>{t("From {{v0}} per week", { v0: formatCents(firstChartPrice.saleCents) })}</Text>
-        : <Text style={styles.rateName}>{formatCents(rate.nightlyBaseCents)} {t("/ night")}</Text>}
+      <View style={compact ? styles.rateSummaryCompact : styles.rateSummaryRow}>
+        <Text style={compact ? styles.rateDatesCompact : styles.rateName}>{formatRateRange(rate.start, rate.endInclusive)}</Text>
+        {pricing ? <Text style={styles.rateConditions}>{pricing.period.type === "custom"
+          ? t("{{count}} night", { count: pricing.period.nights }) : t(pricing.period.type === "weekly" ? "Weekly" : "Daily")}</Text>
+          : rate.weeklyPrices ? <Text style={styles.rateConditions}>{t("Weekly prices")}</Text>
+          : <Text style={compact ? styles.rateName : styles.ratePrice}>{formatCents(rate.nightlyBaseCents, compact)}</Text>}
+      </View>
+      {price ? <View style={styles.rateTier}>
+        <Text style={styles.rateConditions}>{t("Room price before discount")} · {formatCents(price.roomCents, compact)}</Text>
+        {price.discountPercent > 0 ? <Text style={styles.rateConditions}>{t("Discount ({{v0}}%)", { v0: price.discountPercent })} · {formatCents(price.finalCents - price.roomCents, compact)}</Text> : null}
+        <Text style={styles.rateName}>{t("Room price after discount")} · {formatCents(price.finalCents, compact)}</Text>
+      </View> : rate.weeklyPrices ? rate.weeklyPrices.map(({ listCents, saleCents }, index) =>
+        <View key={index} style={styles.rateTier}>
+          <Text style={compact ? styles.rateConditions : styles.rateName}>{t("{{count}} paying", { count: index + 1 })}</Text>
+          {compact ? <>
+            <Text style={styles.rateName}>{formatCents(saleCents, true)}</Text>
+            {listCents > saleCents ? <>
+              <Text style={[styles.rateConditions, styles.rateListPrice]}>{formatCents(listCents, true)}</Text>
+              <Text style={styles.rateConditions}>{weeklyDiscount(listCents, saleCents, true)}</Text>
+            </> : null}
+          </> : <View style={styles.weeklyAmounts}>
+            <Text style={styles.rateConditions}>{t("List price")} · {formatCents(listCents)}</Text>
+            <Text style={styles.rateConditions}>{t("Discount")} · {weeklyDiscount(listCents, saleCents)}</Text>
+            <Text style={styles.rateName}>{t("Final weekly price")} · {formatCents(saleCents)}</Text>
+          </View>}
+        </View>
+      ) : <View style={styles.rateTier}>
+        <Text style={styles.rateConditions}>{t("{{count}} adult", { count: rate.includedAdults })} {t("included · min.")} {t("{{count}} night", { count: rate.minNights })}</Text>
+        {compact ? (rate.boardAdultCents > 0 || rate.boardChildCents > 0) && <>
+          <Text style={styles.rateConditions}>{t("Board")}</Text>
+          <Text style={styles.rateConditions}>+{formatCents(rate.boardAdultCents, true)} / {t("adult")}</Text>
+          <Text style={styles.rateConditions}>+{formatCents(rate.boardChildCents, true)} / {t("child")}</Text>
+        </> : <Text style={styles.rateConditions}>
+          {t("{{v0}} · {{v1}}/adult · {{v2}}/child additional board charge", { v0: rate.mealPlan, v1: formatCents(rate.boardAdultCents), v2: formatCents(rate.boardChildCents) })}
+        </Text>}
+      </View>}
+      {compact ? status : null}
     </NavigationLink>
   );
+}
+
+function weeklyDiscount(listCents: number, saleCents: number, compact = false): string {
+  const discount = listCents - saleCents;
+  const fraction = listCents > 0 ? discount / listCents : 0;
+  const percent = new Intl.NumberFormat(uiLocale(), { style: "percent", maximumFractionDigits: 2 }).format(fraction);
+  const amount = formatCents(saleCents - listCents, compact);
+  return compact ? `−${percent}\n${amount}` : `${percent} (${amount})`;
 }
 
 function RoomPhoto({ uri, variant }: { uri?: string | undefined; variant: "card" | "hero" | "preview" }) {
@@ -1509,8 +1563,16 @@ function imageMimeType(asset: ImagePicker.ImagePickerAsset): "image/jpeg" | "ima
   return null;
 }
 function moneyInput(cents: number): string { return (cents / 100).toFixed(2).replace(/\.00$/, ""); }
-function formatCents(cents: number): string { return new Intl.NumberFormat(uiLocale(), { style: "currency", currency: "EUR", maximumFractionDigits: 2 }).format(cents / 100); }
+function formatCents(cents: number, compact = false): string {
+  return new Intl.NumberFormat(uiLocale(), {
+    style: "currency", currency: "EUR", minimumFractionDigits: compact && cents % 100 === 0 ? 0 : 2, maximumFractionDigits: 2,
+  }).format(cents / 100);
+}
 function formatDate(date: string): string { return new Intl.DateTimeFormat(uiLocale(), { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`)); }
+function formatRateRange(start: string, end: string): string {
+  const formatter = new Intl.DateTimeFormat(uiLocale(), { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  return formatter.formatRange?.(new Date(start), new Date(end)) ?? `${formatDate(start)} — ${formatDate(end)}`;
+}
 function bedSummary(room: Room): string {
   if (room.beds.length === 0) return t("beds not specified");
   return room.beds.map((bed) => {
@@ -1606,14 +1668,24 @@ const styles = StyleSheet.create({
   detailMeta: { flexDirection: "row", alignItems: "center", gap: theme.spacing[2], backgroundColor: theme.colors.actionTint, borderRadius: theme.radii.pill, paddingHorizontal: theme.spacing[3], minHeight: 36 },
   detailMetaText: { ...theme.typography.captionMedium, color: theme.colors.action },
   amenities: { ...theme.typography.caption, color: theme.colors.textMuted },
-  rateCard: { gap: theme.spacing[3] },
-  rateTop: { flexDirection: "row", alignItems: "center", gap: theme.spacing[3] },
-  rateIcon: { width: 40, height: 40, borderRadius: theme.radii.md, backgroundColor: theme.colors.actionTint, alignItems: "center", justifyContent: "center" },
+  rateGrid: { flexDirection: "row", flexWrap: "wrap", marginHorizontal: -theme.spacing[1], rowGap: theme.spacing[2] },
+  rateCell: { width: "33.3333%", paddingHorizontal: theme.spacing[1] },
+  rateCard: { flexGrow: 1, gap: theme.spacing[2] },
+  rateCardCompact: { padding: theme.spacing[2], borderRadius: theme.radii.md },
+  rateTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: theme.spacing[2] },
+  rateSummaryRow: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: theme.spacing[1] },
+  rateSummaryCompact: { gap: theme.spacing[1] },
   rateName: { ...theme.typography.bodySmallMedium, color: theme.colors.text },
-  rateCode: { ...theme.typography.caption, color: theme.colors.textMuted },
-  rateConditions: { ...theme.typography.caption, color: theme.colors.textMuted },
   supplements: { gap: theme.spacing[2] },
   supplementRow: { flexDirection: "row", alignItems: "flex-end", gap: theme.spacing[2] },
+  rateDatesCompact: { ...theme.typography.captionMedium, minHeight: theme.typography.captionMedium.lineHeight * 2, color: theme.colors.text },
+  rateStatus: { flex: 1 },
+  rateStatusCompact: { marginTop: "auto" },
+  ratePrice: { ...theme.typography.h4, color: theme.colors.text },
+  rateListPrice: { textDecorationLine: "line-through" },
+  rateConditions: { ...theme.typography.caption, color: theme.colors.textMuted },
+  rateTier: { gap: theme.spacing[1], borderTopWidth: 1, borderTopColor: theme.colors.border, paddingTop: theme.spacing[2] },
+  weeklyAmounts: { flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", columnGap: theme.spacing[3], rowGap: theme.spacing[1] },
   rateRuleCard: { flexDirection: "row", alignItems: "flex-start", gap: theme.spacing[3], backgroundColor: theme.colors.actionTint, borderRadius: theme.radii.lg, padding: theme.spacing[4] },
   rateRuleIcon: { width: 40, height: 40, alignItems: "center", justifyContent: "center", borderRadius: theme.radii.md, backgroundColor: theme.colors.surface },
   rateRuleTitle: { ...theme.typography.bodySmallMedium, color: theme.colors.text },
