@@ -1,7 +1,8 @@
 import { RefreshControl, Switch } from "../monitoring/controls";
 import { monitoredAction } from "../monitoring/actions";
 import { scopedApiClient } from "../api/client";
-import { locale as uiLocale, t, translateLabel } from "../i18n";
+import { getLanguage, locale as uiLocale, t, translateLabel } from "../i18n";
+import { normalizeRoomAmenities, roomAmenityLabel, roomAmenityOptions } from "@hotel/i18n";
 import { templateLanguageOptions } from "../i18n/template-languages";
 import { BoardBadge, BoardFilter, BoardSelector } from "@/components/BoardBadge";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -436,7 +437,7 @@ function RoomForm({ room, onBack, onSaved }: { room: Room | null; onBack: () => 
   const [maxChildren, setMaxChildren] = useState(String(room?.maxChildren ?? 0));
   const [maxGuests, setMaxGuests] = useState(String(room?.maxGuests ?? 2));
   const [bedCounts, setBedCounts] = useState<BedCounts>(() => initialBedCounts(room));
-  const [amenities, setAmenities] = useState<string[]>(room?.amenities ?? [t("Wi-Fi"), t("Air conditioning")]);
+  const [amenities, setAmenities] = useState(() => normalizeRoomAmenities(room?.amenities ?? ["Wi-Fi", "Air conditioning"]));
   const [photos, setPhotos] = useState<RoomPhotoDraft[]>(() =>
     (room?.photoUrls ?? []).map((url, index) => ({ id: `saved-${index}-${url}`, uri: url, uploadedUrl: url })),
   );
@@ -714,14 +715,14 @@ function BedPicker({
 
 function AmenityPicker({ selected, onChange, disabled }: { selected: string[]; onChange: (next: string[]) => void; disabled: boolean }) {
   const [customFeature, setCustomFeature] = useState("");
-  const options = [...amenityOptions, ...selected.filter((value) => !amenityOptions.includes(value))];
+  const language = getLanguage();
+  const options = [...new Set([...roomAmenityOptions, ...selected])];
   const featureLimitReached = selected.length >= 100;
   const addFeature = () => {
     const value = customFeature.trim();
     if (disabled || featureLimitReached || !value) return;
-    const existing = options.find((option) => option.toLowerCase() === value.toLowerCase());
     if (!selected.some((feature) => feature.toLowerCase() === value.toLowerCase())) {
-      onChange([...selected, existing ?? value]);
+      onChange(normalizeRoomAmenities([...selected, value]));
     }
     setCustomFeature("");
   };
@@ -734,7 +735,7 @@ function AmenityPicker({ selected, onChange, disabled }: { selected: string[]; o
           const choiceDisabled = disabled || (featureLimitReached && !isSelected);
           return (
             <Pressable signalAction="ui.AmenityPicker.onChange.press" signalPlacement="AmenityPicker.onChange"
-              key={t(amenity)}
+              key={amenity}
               accessibilityRole="checkbox"
               accessibilityState={{ checked: isSelected, disabled: choiceDisabled }}
               disabled={choiceDisabled}
@@ -742,7 +743,7 @@ function AmenityPicker({ selected, onChange, disabled }: { selected: string[]; o
               style={({ pressed }) => [styles.amenityChoice, isSelected && styles.amenityChoiceSelected, pressed && styles.pressed]}
             >
               {isSelected ? <Check size={15} color={theme.colors.onAction} /> : null}
-              <Text style={[styles.choiceText, isSelected && styles.choiceTextSelected]}>{t(amenity)}</Text>
+              <Text style={[styles.choiceText, styles.amenityText, isSelected && styles.choiceTextSelected]}>{roomAmenityLabel(amenity, language)}</Text>
             </Pressable>
           );
         })}
@@ -897,6 +898,8 @@ function RoomDetail({ room, onBack, onEdit, onCopy, onAddRate, onEditRate }: { r
 }
 
 function RoomOverview({ room }: { room: Room }) {
+  const language = getLanguage();
+  const amenities = normalizeRoomAmenities(room.amenities).map((value) => roomAmenityLabel(value, language));
   return <View style={styles.detailHero}>
     <RoomPhoto uri={room.photoUrls[0]} variant="hero" />
     <Text style={styles.detailDescription}>{room.description || t("No description added yet")}</Text>
@@ -906,7 +909,7 @@ function RoomOverview({ room }: { room: Room }) {
       <View style={styles.detailMeta}><BedDouble size={18} color={theme.colors.action} /><Text style={styles.detailMetaText}>{bedSummary(room)}</Text></View>
     </View>
     {room.roomNumbers?.length ? <Text selectable style={styles.detailMetaText}>{t("Room numbers")} · {room.roomNumbers.join(", ")}</Text> : null}
-    {room.amenities.length ? <Text style={styles.amenities}>{room.amenities.join(" · ")}</Text> : null}
+    {amenities.length ? <Text style={styles.amenities}>{amenities.join(" · ")}</Text> : null}
   </View>;
 }
 
@@ -1433,28 +1436,6 @@ const bedOptions = [
   { value: "sofa_bed", label: "Sofa bed" }, { value: "bunk", label: "Bunk bed" }, { value: "crib", label: "Cot" },
 ] satisfies Array<{ value: BedType; label: string }>;
 
-const amenityOptions = [
-  "Wi-Fi",
-  "Air conditioning",
-  "Private bathroom",
-  "Breakfast",
-  "Balcony",
-  "Sea view",
-  "City view",
-  "Cort view",
-  "Kitchen",
-  "Minibar",
-  "Coffee machine",
-  "TV",
-  "Sky TV",
-  "Beach service",
-  "Safe",
-  "Workspace",
-  "Soundproofing",
-  "Accessible",
-  "Parking",
-];
-
 function parseInteger(value: string): number | null { const parsed = Number(value); return Number.isInteger(parsed) ? parsed : null; }
 function initialBedCounts(room: Room | null): BedCounts {
   const counts = Object.fromEntries(bedOptions.map(({ value }) => [value, 0])) as BedCounts;
@@ -1556,7 +1537,8 @@ const styles = StyleSheet.create({
   choices: { flexDirection: "row", flexWrap: "wrap", gap: theme.spacing[2] },
   choice: { minHeight: 40, justifyContent: "center", borderRadius: theme.radii.pill, borderWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.surface, paddingHorizontal: theme.spacing[3] },
   choiceSelected: { backgroundColor: theme.colors.action, borderColor: theme.colors.action },
-  amenityChoice: { minHeight: 42, flexDirection: "row", alignItems: "center", gap: theme.spacing[1], borderRadius: theme.radii.pill, borderWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.surface, paddingHorizontal: theme.spacing[3] },
+  amenityChoice: { minHeight: 42, maxWidth: "100%", flexDirection: "row", alignItems: "center", gap: theme.spacing[1], borderRadius: theme.radii.pill, borderWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.surface, paddingHorizontal: theme.spacing[3], paddingVertical: theme.spacing[1] },
+  amenityText: { flexShrink: 1 },
   amenityChoiceSelected: { backgroundColor: theme.colors.action, borderColor: theme.colors.action },
   choiceText: { ...theme.typography.bodySmallMedium, color: theme.colors.textSecondary },
   choiceTextSelected: { color: theme.colors.onAction },

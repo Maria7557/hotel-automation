@@ -1,0 +1,25 @@
+import { describe, expect, it } from "vitest";
+import { normalizeRoomAmenities, roomAmenityLabel, roomAmenityOptions } from "../src/index.js";
+
+describe("room features", () => {
+  it("provides an Italian hotel label for every option and keeps the English selection stable", () => {
+    const labels = roomAmenityOptions.map((key) => roomAmenityLabel(key, "it"));
+    expect(labels).toEqual([
+      "Wi-Fi", "Aria condizionata", "Bagno privato", "Colazione", "Balcone",
+      "Vista mare", "Vista sulla città", "Vista sul cortile", "Cucina", "Minibar", "Macchina da caffè",
+      "TV", "TV con canali Sky", "Servizio spiaggia", "Cassaforte", "Postazione di lavoro",
+      "Camera insonorizzata", "Camera accessibile alle persone con disabilità", "Parcheggio",
+    ]);
+    expect(normalizeRoomAmenities(labels)).toEqual(roomAmenityOptions);
+    expect(labels.map((label) => roomAmenityLabel(label, "en"))).toEqual(roomAmenityOptions);
+  });
+
+  it("merges legacy selections in order and leaves custom features alone", () => {
+    const saved = ["wifi", "Aria condizionata", "Wi-Fi", "air_conditioning", "Air conditioning",
+      "Cort view", "Vista cortile", "Settings", "Caffè del porto"];
+    const features = normalizeRoomAmenities(saved);
+    expect(features).toEqual(["Wi-Fi", "Air conditioning", "Courtyard view", "Settings", "Caffè del porto"]);
+    expect(features.map((key) => roomAmenityLabel(key, "it")))
+      .toEqual(["Wi-Fi", "Aria condizionata", "Vista sul cortile", "Settings", "Caffè del porto"]);
+  });
+});
