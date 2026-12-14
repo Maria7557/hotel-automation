@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { roomImportExample } from "../../mobile/src/screens/room-import-example.js";
 import { createApp } from "../src/app.js";
 import { createMemoryRepositories } from "./helpers/memory-repositories.js";
 
@@ -143,6 +144,20 @@ describe("inventory API", () => {
     expect((await create(token, ["028"])).statusCode).toBe(201);
     expect((await app.inject({ method: "DELETE", url: `/v1/rooms/${first.id}`, headers })).statusCode).toBe(204);
     expect((await create(token, ["2A"])).statusCode).toBe(201);
+  });
+
+  it("accepts the exact JSON example shown on the room import screen", async () => {
+    const example = JSON.parse(roomImportExample);
+    const headers = auth(await onboardedOwner(app, "owner@example.com", example.hotelName));
+    const result = await app.inject({
+      method: "POST", url: "/v1/rooms/import-categories",
+      headers: { ...headers, "content-type": "application/json" }, payload: roomImportExample,
+    });
+    expect(result.statusCode, result.body).toBe(201);
+    const rooms = result.json().data.rooms;
+    expect(rooms).toMatchObject(example.categories);
+    const rates = await app.inject({ method: "GET", url: `/v1/rooms/${rooms[0].id}/rates`, headers });
+    expect(rates.json().data.ratePeriods[0].weeklyPrices).toEqual(example.periods[0].weeklyPrices);
   });
 
   it("imports categories with one tariff per capacity, including copies, and rejects repeats", async () => {

@@ -27,6 +27,7 @@ import {
   Trash2,
   Users,
 } from "lucide-react-native";
+import * as Clipboard from "expo-clipboard";
 import * as ImagePicker from "expo-image-picker";
 import { DEFAULT_ROOM_COUNT, mealPlanSchema, packagePricingSchema, roomChartImportSchema, roomCountSchema, type PackagePricing, type RoomNameTranslations } from "@hotel/contracts";
 import { RoomNameTranslationFields } from "@/components/RoomNameTranslationFields";
@@ -52,6 +53,7 @@ import { NumberSelectField } from "@/components/NumberSelectField";
 import { ChildAgeField } from "@/components/ChildAgeField";
 import { screenViewed } from "@/monitoring";
 
+import { roomImportExample } from "./room-import-example";
 import { NavigationLink } from "../components/NavigationLink";
 import { href, type InventoryPage, type Navigate, type RoomPage } from "../navigation/routes";
 
@@ -241,19 +243,19 @@ export function InventoryScreen({ initialRoom, onRoomChanged, page, navigate, on
         <>
           <View style={styles.summaryCard}>
             <View style={styles.summaryIcon}><BedDouble size={22} color={theme.colors.action} /></View>
-            <View style={{ flex: 1 }}>
+            <View style={styles.summaryCount}>
               <Text style={styles.summaryValue}>{rooms.length}</Text>
               <Text style={styles.summaryLabel}>{rooms.length === 1 ? t("room category") : t("room categories")}</Text>
             </View>
-            <Button href={href("settings/rooms/new")} signalAction="ui.InventoryScreen.setSelectedRoom.press" signalPlacement="InventoryScreen.setSelectedRoom"
-              variant="tertiary"
-              icon={Plus}
-              onPress={() => navigate("settings/rooms/new")}
-            >
-              {t("Add")}{" "}</Button>
+            <View style={styles.summaryActions}>
+              <Button href={href("settings/rooms/new")} signalAction="ui.InventoryScreen.setSelectedRoom.press" signalPlacement="InventoryScreen.setSelectedRoom"
+                variant="tertiary" size="compact" icon={Plus}
+                onPress={() => navigate("settings/rooms/new")}>{t("Add")}</Button>
+              <Button href={href("settings/rooms/import")} signalAction="ui.InventoryScreen.importChart.press" signalPlacement="InventoryScreen.importChart"
+                variant="tertiary" size="compact" icon={Plus} accessibilityHint={t("Import room categories")}
+                onPress={() => navigate("settings/rooms/import")}>{t("Import")}</Button>
+            </View>
           </View>
-          <Button href={href("settings/rooms/import")} signalAction="ui.InventoryScreen.importChart.press" signalPlacement="InventoryScreen.importChart" variant="secondary"
-            onPress={() => navigate("settings/rooms/import")}>{t("Import room categories")}</Button>
 
           <View style={styles.section}>
             <SectionTitle>{t("Catalogue")}</SectionTitle>
@@ -310,6 +312,28 @@ export function InventoryScreen({ initialRoom, onRoomChanged, page, navigate, on
   );
 }
 
+function RoomImportExample() {
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
+  useEffect(() => {
+    if (copyState === "idle") return;
+    const timer = setTimeout(() => setCopyState("idle"), 3000);
+    return () => clearTimeout(timer);
+  }, [copyState]);
+  const copy = monitoredAction("action.RoomImportExample.copy", "RoomImportExample.copy", async (signalScope) => {
+    try { setCopyState(await Clipboard.setStringAsync(roomImportExample) ? "copied" : "failed"); }
+    catch { signalScope.fail(undefined); setCopyState("failed"); }
+  });
+  const copied = copyState === "copied";
+  return <View style={styles.importExample}>
+    <SectionTitle action={<HeaderAction icon={copied ? Check : Copy} label={copied ? t("Copied") : t("Copy")} onPress={() => void copy()} />}>
+      {t("JSON example")}
+    </SectionTitle>
+    <Text style={styles.exampleHelp}>{t("Use the hotel name from your profile. Set mealPlan to BB, HB or FB. List weekly prices in euro cents for 1 guest, 2 guests and so on up to the highest capacity.")}</Text>
+    {copyState === "failed" ? <InlineState tone="danger">{t("Could not copy. Select the text manually.")}</InlineState> : null}
+    <Text selectable style={[styles.jsonText, styles.exampleCode]}>{roomImportExample}</Text>
+  </View>;
+}
+
 function RoomChartImportForm({ onBack, onImported }: { onBack: () => void; onImported: (rooms: Room[]) => void }) {
   const [source, setSource] = useState("");
   const [saving, setSaving] = useState(false);
@@ -328,9 +352,10 @@ function RoomChartImportForm({ onBack, onImported }: { onBack: () => void; onImp
     finally { setSaving(false); }
   });
   return <ScrollView style={uiStyles.screen} contentContainerStyle={styles.screenContent} keyboardShouldPersistTaps="handled">
-    <ScreenHeader title={t("Import room categories")} onBack={onBack} backDisabled={saving} />
+    <ScreenHeader title={t("Import room categories")} titleLines={2} onBack={onBack} backDisabled={saving} />
     <Field label={t("Room and rate import")} multiline value={source} onChangeText={(value) => { setSource(value); setError(null); }}
-      editable={!saving} helper={t("Paste the room and weekly rate data. Categories with the same capacity share a copy of the rates.")}
+      editable={!saving} autoCapitalize="none" autoCorrect={false} spellCheck={false} style={[styles.textArea, styles.jsonText]}
+      helper={t("Paste your room categories and weekly rates as JSON. Categories with the same capacity use the same rates.")}
       error={source.trim() && !parsed?.success ? translateLabel(parsed?.error.issues[0]?.message ?? t("Enter valid room and rate data.")) : undefined} />
     {parsed?.success ? <View style={styles.section}>
       <SectionTitle>{parsed.data.hotelName}</SectionTitle>
@@ -341,6 +366,7 @@ function RoomChartImportForm({ onBack, onImported }: { onBack: () => void; onImp
     {error ? <InlineState tone="danger">{translateLabel(error)}</InlineState> : null}
     <Button signalAction="ui.RoomChartImportForm.save.press" signalPlacement="RoomChartImportForm.save" icon={Check}
       disabled={!parsed?.success} loading={saving} onPress={() => void save()}>{t("Import categories and rates")}</Button>
+    <RoomImportExample />
   </ScrollView>;
 }
 
@@ -1055,13 +1081,11 @@ function RateForm(props: RateFormProps) {
 function WeeklyChartFields({ prices, maxChildAge }: { prices: NonNullable<RatePeriod["weeklyPrices"]>; maxChildAge: number }) {
   return <>
     <Field label={t("Children stay free up to age")} value={String(maxChildAge)} editable={false} />
-    <SectionTitle>{t("Weekly prices")}</SectionTitle>
-    {prices.map(({ listCents, saleCents }, index) => (
-      <View key={index} style={styles.supplementRow}>
-        <View style={styles.fieldHalf}><Field label={t("List price, {{count}} paying", { count: index + 1 })}
-          value={formatCents(listCents)} editable={false} /></View>
-        <View style={styles.fieldHalf}><Field label={t("Final weekly price, {{count}} paying", { count: index + 1 })}
-          value={formatCents(saleCents)} editable={false} /></View>
+    <SectionTitle>{t("Weekly price")}</SectionTitle>
+    {prices.map(({ listCents: priceCents, saleCents }, index) => (
+      <View key={index} style={styles.rateTier}>
+        <Text style={styles.rateName}>{t("{{count}} guest", { count: index + 1 })}</Text>
+        <RateAmounts priceCents={priceCents} totalCents={saleCents} />
       </View>
     ))}
   </>;
@@ -1176,7 +1200,7 @@ function RatePricingFields({ value, onChange, maxGuests, saving, minimumStayFiel
     {value.period === "custom" ? <NumberSelectField label={t("Nights per pricing period")} min={2} max={365}
       value={value.customNights} disabled={disabled} onChange={(customNights) => change({ customNights })} /> : null}
     {minimumStayField}
-    <Field label={t("Room price before discount, EUR")} keyboardType="decimal-pad"
+    <Field label={t("Price, EUR")} keyboardType="decimal-pad"
       value={value.roomPrice} helper={afterDiscount(value.roomPrice)} editable={!disabled} onChangeText={(roomPrice) => change({ roomPrice })} />
     <View style={styles.supplements}>
       <SectionTitle action={onChange && <HeaderAction icon={Plus} label={t("Add discount")} disabled={disabled || value.discounts.length >= 20}
@@ -1346,23 +1370,29 @@ function PreviewCalculator({ room, rates, selectedRate }: { room: Room; rates: R
 function RatePeriodsList({ rates, onEditRate }: { rates: RatePeriod[]; onEditRate: (rate: RatePeriod) => void }) {
   const [showArchived, setShowArchived] = useState(false);
   const { width } = useWindowDimensions();
-  const archivedCount = rates.filter((rate) => !rate.active).length;
-  const visible = rates
-    .filter((rate) => rate.active || showArchived)
-    .sort((a, b) => a.start.localeCompare(b.start) || a.endInclusive.localeCompare(b.endInclusive) || a.mealPlan.localeCompare(b.mealPlan));
+  const plans = mealPlanSchema.options;
+  const ordered = [...rates].sort((a, b) => a.start.localeCompare(b.start) ||
+    a.endInclusive.localeCompare(b.endInclusive) || plans.indexOf(a.mealPlan) - plans.indexOf(b.mealPlan));
+  const current = ordered.filter((rate) => rate.active);
+  const archived = ordered.filter((rate) => !rate.active);
+  const grid = (items: RatePeriod[]) => <View style={styles.rateGrid}>
+    {items.map((rate) => (
+      <View key={rate.id} style={styles.rateCell}>
+        <RateCard rate={rate} compact={width < 600} onPress={() => onEditRate(rate)} />
+      </View>
+    ))}
+  </View>;
 
   return <View style={styles.list}>
-    {visible.length > 0 ? <View style={styles.rateGrid}>
-      {visible.map((rate) => (
-        <View key={rate.id} style={styles.rateCell}>
-          <RateCard rate={rate} compact={width < 600} onPress={() => onEditRate(rate)} />
-        </View>
-      ))}
-    </View> : null}
-    {archivedCount ? <Button signalAction="ui.RatePeriodsList.showArchived.press" signalPlacement="RatePeriodsList.showArchived"
+    {current.length > 0 ? grid(current) : null}
+    {archived.length > 0 ? <Button signalAction="ui.RatePeriodsList.showArchived.press" signalPlacement="RatePeriodsList.showArchived"
       variant="secondary" onPress={() => setShowArchived(!showArchived)}>
-      {showArchived ? t("Hide archived rates") : t("Show archived rates ({{count}})", { count: archivedCount })}
+      {showArchived ? t("Hide archived rates") : t("Show archived rates ({{count}})", { count: archived.length })}
     </Button> : null}
+    {showArchived && archived.length > 0 ? <>
+      <SectionTitle>{t("Archived rates")}</SectionTitle>
+      {grid(archived)}
+    </> : null}
   </View>;
 }
 
@@ -1379,7 +1409,6 @@ function RateCard({ rate, compact, onPress }: { rate: RatePeriod; compact: boole
   const price = pricing ? ratePackagePrice(pricing) : null;
   const opensPreview = canPreviewImportedRate(rate);
   const ActionIcon = opensPreview ? ChevronRight : Edit3;
-  const status = <Text style={[styles.rateConditions, compact ? styles.rateStatusCompact : styles.rateStatus]}>{rate.active ? t("Active") : t("Inactive")}</Text>;
   return (
     <NavigationLink href={href(ratePage(rate))}
       signalAction="ui.RateCard.onPress.press"
@@ -1391,34 +1420,21 @@ function RateCard({ rate, compact, onPress }: { rate: RatePeriod; compact: boole
     >
       <View style={styles.rateTop}>
         <BoardBadge mealPlan={rate.mealPlan} />
-        {compact ? null : status}
         <ActionIcon size={compact ? 14 : 17} color={theme.colors.action} />
       </View>
       <View style={compact ? styles.rateSummaryCompact : styles.rateSummaryRow}>
         <Text style={compact ? styles.rateDatesCompact : styles.rateName}>{formatRateRange(rate.start, rate.endInclusive)}</Text>
         {pricing ? <Text style={styles.rateConditions}>{pricing.period.type === "custom"
-          ? t("{{count}} night", { count: pricing.period.nights }) : t(pricing.period.type === "weekly" ? "Weekly" : "Daily")}</Text>
-          : rate.weeklyPrices ? <Text style={styles.rateConditions}>{t("Weekly prices")}</Text>
+          ? t("{{count}} night", { count: pricing.period.nights }) : t(pricing.period.type === "weekly" ? "Weekly price" : "Daily")}</Text>
+          : rate.weeklyPrices ? <Text style={styles.rateConditions}>{t("Weekly price")}</Text>
           : <Text style={compact ? styles.rateName : styles.ratePrice}>{formatCents(rate.nightlyBaseCents, compact)}</Text>}
       </View>
       {price ? <View style={styles.rateTier}>
-        <Text style={styles.rateConditions}>{t("Room price before discount")} · {formatCents(price.roomCents, compact)}</Text>
-        {price.discountPercent > 0 ? <Text style={styles.rateConditions}>{t("Discount ({{v0}}%)", { v0: price.discountPercent })} · {formatCents(price.finalCents - price.roomCents, compact)}</Text> : null}
-        <Text style={styles.rateName}>{t("Room price after discount")} · {formatCents(price.finalCents, compact)}</Text>
-      </View> : rate.weeklyPrices ? rate.weeklyPrices.map(({ listCents, saleCents }, index) =>
+        <RateAmounts priceCents={price.roomCents} totalCents={price.finalCents} discountPercent={price.discountPercent} compact={compact} />
+      </View> : rate.weeklyPrices ? rate.weeklyPrices.map(({ listCents: priceCents, saleCents }, index) =>
         <View key={index} style={styles.rateTier}>
-          <Text style={compact ? styles.rateConditions : styles.rateName}>{t("{{count}} paying", { count: index + 1 })}</Text>
-          {compact ? <>
-            <Text style={styles.rateName}>{formatCents(saleCents, true)}</Text>
-            {listCents > saleCents ? <>
-              <Text style={[styles.rateConditions, styles.rateListPrice]}>{formatCents(listCents, true)}</Text>
-              <Text style={styles.rateConditions}>{weeklyDiscount(listCents, saleCents, true)}</Text>
-            </> : null}
-          </> : <View style={styles.weeklyAmounts}>
-            <Text style={styles.rateConditions}>{t("List price")} · {formatCents(listCents)}</Text>
-            <Text style={styles.rateConditions}>{t("Discount")} · {weeklyDiscount(listCents, saleCents)}</Text>
-            <Text style={styles.rateName}>{t("Final weekly price")} · {formatCents(saleCents)}</Text>
-          </View>}
+          <Text style={compact ? styles.rateConditions : styles.rateName}>{t("{{count}} guest", { count: index + 1 })}</Text>
+          <RateAmounts priceCents={priceCents} totalCents={saleCents} compact={compact} />
         </View>
       ) : <View style={styles.rateTier}>
         <Text style={styles.rateConditions}>{t("{{count}} adult", { count: rate.includedAdults })} {t("included · min.")} {t("{{count}} night", { count: rate.minNights })}</Text>
@@ -1430,17 +1446,32 @@ function RateCard({ rate, compact, onPress }: { rate: RatePeriod; compact: boole
           {t("{{v0}} · {{v1}}/adult · {{v2}}/child additional board charge", { v0: rate.mealPlan, v1: formatCents(rate.boardAdultCents), v2: formatCents(rate.boardChildCents) })}
         </Text>}
       </View>}
-      {compact ? status : null}
     </NavigationLink>
   );
 }
 
-function weeklyDiscount(listCents: number, saleCents: number, compact = false): string {
-  const discount = listCents - saleCents;
-  const fraction = listCents > 0 ? discount / listCents : 0;
+function RateAmounts({ priceCents, totalCents, discountPercent, compact = false }: {
+  priceCents: number;
+  totalCents: number;
+  discountPercent?: number;
+  compact?: boolean;
+}) {
+  const total = <Text style={styles.rateName}>{formatCents(totalCents, compact)}</Text>;
+  if (priceCents === totalCents && !discountPercent) return total;
+  const fraction = discountPercent === undefined ? (priceCents - totalCents) / priceCents : discountPercent / 100;
   const percent = new Intl.NumberFormat(uiLocale(), { style: "percent", maximumFractionDigits: 2 }).format(fraction);
-  const amount = formatCents(saleCents - listCents, compact);
-  return compact ? `−${percent}\n${amount}` : `${percent} (${amount})`;
+  const discount = formatCents(totalCents - priceCents, compact);
+  return compact ? <>
+    {total}
+    <Text style={[styles.rateConditions, styles.previousRatePrice]}>{formatCents(priceCents, true)}</Text>
+    <Text style={styles.rateConditions}>{`−${percent}\n${discount}`}</Text>
+  </> : <>
+    <View style={styles.rateAmounts}>
+      <Text style={styles.rateConditions}>{t("Price")} · {formatCents(priceCents)}</Text>
+      <Text style={styles.rateConditions}>{t("Discount")} · {percent} ({discount})</Text>
+    </View>
+    {total}
+  </>;
 }
 
 function RoomPhoto({ uri, variant }: { uri?: string | undefined; variant: "card" | "hero" | "preview" }) {
@@ -1542,10 +1573,16 @@ const styles = StyleSheet.create({
   loading: { minHeight: 320, alignItems: "center", justifyContent: "center", gap: theme.spacing[3] },
   loadingCompact: { minHeight: 140 },
   loadingText: { ...theme.typography.bodySmall, color: theme.colors.textSecondary },
-  summaryCard: { minHeight: 96, flexDirection: "row", alignItems: "center", gap: theme.spacing[3], backgroundColor: theme.colors.actionTint, borderRadius: theme.radii.lg, paddingHorizontal: theme.spacing[4] },
+  summaryCard: { minHeight: 96, flexDirection: "row", flexWrap: "wrap", alignItems: "center", alignContent: "center", columnGap: theme.spacing[2], backgroundColor: theme.colors.actionTint, borderRadius: theme.radii.lg, paddingHorizontal: theme.spacing[3], paddingVertical: theme.spacing[2] },
   summaryIcon: { width: 44, height: 44, borderRadius: theme.radii.md, backgroundColor: theme.colors.surface, alignItems: "center", justifyContent: "center" },
+  summaryCount: { flexGrow: 1, flexBasis: 68 },
+  summaryActions: { flexDirection: "row", flexWrap: "wrap", marginLeft: "auto" },
   summaryValue: { ...theme.typography.h2, color: theme.colors.action },
   summaryLabel: { ...theme.typography.caption, color: theme.colors.textSecondary },
+  importExample: { gap: theme.spacing[2] },
+  exampleHelp: { ...theme.typography.bodySmall, color: theme.colors.textSecondary },
+  jsonText: { ...theme.typography.caption, fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace", color: theme.colors.text },
+  exampleCode: { padding: theme.spacing[3], borderRadius: theme.radii.md, backgroundColor: theme.colors.surfaceMuted },
   section: { gap: theme.spacing[3], marginTop: theme.spacing[3] },
   list: { gap: theme.spacing[3] },
   ratesEmpty: { ...theme.typography.bodySmall, color: theme.colors.textSecondary },
@@ -1626,13 +1663,11 @@ const styles = StyleSheet.create({
   supplements: { gap: theme.spacing[2] },
   supplementRow: { flexDirection: "row", alignItems: "flex-end", gap: theme.spacing[2] },
   rateDatesCompact: { ...theme.typography.captionMedium, minHeight: theme.typography.captionMedium.lineHeight * 2, color: theme.colors.text },
-  rateStatus: { flex: 1 },
-  rateStatusCompact: { marginTop: "auto" },
   ratePrice: { ...theme.typography.h4, color: theme.colors.text },
-  rateListPrice: { textDecorationLine: "line-through" },
+  previousRatePrice: { textDecorationLine: "line-through" },
   rateConditions: { ...theme.typography.caption, color: theme.colors.textMuted },
   rateTier: { gap: theme.spacing[1], borderTopWidth: 1, borderTopColor: theme.colors.border, paddingTop: theme.spacing[2] },
-  weeklyAmounts: { flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", columnGap: theme.spacing[3], rowGap: theme.spacing[1] },
+  rateAmounts: { flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", columnGap: theme.spacing[3], rowGap: theme.spacing[1] },
   rateRuleCard: { flexDirection: "row", alignItems: "flex-start", gap: theme.spacing[3], backgroundColor: theme.colors.actionTint, borderRadius: theme.radii.lg, padding: theme.spacing[4] },
   rateRuleIcon: { width: 40, height: 40, alignItems: "center", justifyContent: "center", borderRadius: theme.radii.md, backgroundColor: theme.colors.surface },
   rateRuleTitle: { ...theme.typography.bodySmallMedium, color: theme.colors.text },

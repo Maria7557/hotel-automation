@@ -1,3 +1,4 @@
+import { memoryReservationSchedule, memoryRoomAvailability } from "./calendar-repositories.js";
 import { isMailConnection, selectMailConnection } from "../../src/repositories/mail-selection.js";
 import { randomUUID } from "node:crypto";
 import { sentMessagesForDelivery } from "../../src/lib/offer-message-history.js";
@@ -1503,6 +1504,8 @@ export function createMemoryRepositories(): MemoryRepositories {
     auth,
     hotels,
     inventory,
+    roomAvailability: memoryRoomAvailability(inventory.rooms),
+    reservationSchedule: memoryReservationSchedule(automation.inquiries, automation.offers),
     automation,
     channels,
     platformAdmin: new MemoryPlatformAdminRepository(hotels, automation, channels),

@@ -3,7 +3,7 @@ import { detailFromHash, detailHref, type DetailPage } from "./detail-href";
 const authPages = ["welcome", "login", "register", "forgot-password", "setup"] as const;
 const inventoryPages = ["settings/rooms", "settings/rooms/new", "settings/rooms/import"] as const;
 const pages = [
-  "requests", "requests/all", "requests/new", "clients", "clients/new", "settings",
+  "requests", "requests/all", "requests/new", "schedule", "availability", "clients", "clients/new", "settings",
   "settings/profile", ...inventoryPages, "settings/offers", "settings/payment", "settings/expirations",
   "settings/messages", "settings/messages/whatsapp", "settings/messages/public-offers", "settings/connections",
   "settings/website", "settings/notifications", "settings/support",
