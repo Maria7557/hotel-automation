@@ -28,6 +28,7 @@ export const errors = {
   hotelExists: () => new AppError(409, "HOTEL_EXISTS", "This account already belongs to a hotel."),
   hotelNotFound: () => new AppError(404, "HOTEL_NOT_FOUND", "Hotel profile was not found."),
   roomNotFound: () => new AppError(404, "ROOM_NOT_FOUND", "Room was not found."),
+  roomNumberConflict: () => new AppError(409, "ROOM_NUMBER_CONFLICT", "A room number is already assigned to another category at this hotel."),
   roomImportHotelMismatch: () => new AppError(409, "ROOM_IMPORT_HOTEL_MISMATCH", "The import hotel name does not match your current hotel."),
   roomImportConflict: () => new AppError(409, "ROOM_IMPORT_CONFLICT", "A category name or room number in this import already exists."),
   inquiryNotFound: () => new AppError(404, "INQUIRY_NOT_FOUND", "Request was not found or is not waiting for a payment link."),

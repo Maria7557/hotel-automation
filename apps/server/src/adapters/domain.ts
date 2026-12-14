@@ -29,6 +29,7 @@ export function toDomainRoom(room: RoomProfile): Room {
     ...(room.nameTranslations ? { nameTranslations: room.nameTranslations } : {}),
     description: room.description ?? "",
     roomCount: room.roomCount,
+    roomNumbers: room.roomNumbers,
     maxAdults: room.maxAdults,
     maxChildren: room.maxChildren,
     maxGuests: room.maxGuests,

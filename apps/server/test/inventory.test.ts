@@ -61,6 +61,50 @@ describe("inventory API", () => {
     expect(update.json().data.room).toMatchObject({ roomCount: 1, roomNumbers: ["26"] });
   });
 
+  it("requires individual alphanumeric room numbers in creates, updates, copies and imports", async () => {
+    const token = await onboardedOwner(app, "numbers@example.com", "Casa Blu");
+    const headers = auth(token);
+    const room = (await createRoom(app, token)).json().data.room;
+    for (const roomNumbers of ["101,102", ["101,102"], ["12 34"], ["1\n2"], ["a-2"], ["!"], [""], [" 101"], ["a".repeat(25)], ["2a", "2A"], [102]]) {
+      const request = await app.inject({ method: "POST", url: "/v1/rooms", headers, payload: { ...roomPayload(), roomNumbers } });
+      expect(request.statusCode, JSON.stringify(roomNumbers)).toBe(400);
+    }
+    const bad = { roomNumbers: ["101;102"] };
+    const url = `/v1/rooms/${room.id}`;
+    expect((await app.inject({ method: "PATCH", url, headers, payload: bad })).statusCode).toBe(400);
+    expect((await app.inject({ method: "POST", url: url + "/copy", headers, payload: { name: "Copy", ...bad } })).statusCode).toBe(400);
+    const data = { hotelName: "Casa Blu", maxChildAge: 2, minNights: 7,
+      categories: [{ name: "Single", maxGuests: 1, ...bad }],
+      periods: [{ mealPlan: "BB", start: "2027-05-01", endInclusive: "2027-05-07", weeklyPrices: [{ listCents: 500, saleCents: 400 }] }],
+    };
+    expect((await app.inject({ method: "POST", url: "/v1/rooms/import-categories", headers, payload: data })).statusCode).toBe(400);
+  });
+
+  it("reserves each number once per hotel, including across copies, until it is released", async () => {
+    const token = await onboardedOwner(app, "numbers@example.com", "Casa Blu");
+    const other = await onboardedOwner(app, "numbers2@example.com", "Casa Verde");
+    const headers = auth(token);
+    const create = (user: string, roomNumbers: string[]) =>
+      app.inject({ method: "POST", url: "/v1/rooms", headers: auth(user), payload: { ...roomPayload(), roomNumbers } });
+    const first = (await create(token, ["2A", "028", "28"])).json().data.room;
+    expect(first).toMatchObject({ roomCount: 3, roomNumbers: ["2A", "028", "28"] });
+    const second = (await create(token, ["C"])).json().data.room;
+    expect((await create(other, ["2a"])).statusCode).toBe(201);
+    for (const result of [
+      await create(token, ["2a"]),
+      await app.inject({ method: "POST", url: `/v1/rooms/${first.id}/copy`, headers, payload: { name: "Copy", roomNumbers: ["2A"] } }),
+      await app.inject({ method: "PATCH", url: `/v1/rooms/${second.id}`, headers, payload: { roomNumbers: ["2a"] } }),
+    ]) {
+      expect(result.statusCode).toBe(409);
+      expect(result.json().error.code).toBe("ROOM_NUMBER_CONFLICT");
+    }
+    const edited = await app.inject({ method: "PATCH", url: `/v1/rooms/${first.id}`, headers, payload: { roomNumbers: ["2a"] } });
+    expect(edited.json().data.room).toMatchObject({ roomNumbers: ["2a"], roomCount: 1 });
+    expect((await create(token, ["028"])).statusCode).toBe(201);
+    expect((await app.inject({ method: "DELETE", url: `/v1/rooms/${first.id}`, headers })).statusCode).toBe(204);
+    expect((await create(token, ["2A"])).statusCode).toBe(201);
+  });
+
   it("imports categories with one tariff per capacity, including copies, and rejects repeats", async () => {
     const token = await onboardedOwner(app, "owner@example.com", "Casa Blu");
     const headers = auth(token);

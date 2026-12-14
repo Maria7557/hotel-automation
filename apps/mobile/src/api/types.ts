@@ -124,7 +124,7 @@ export type Room = {
   name: string;
   description: string | null;
   roomCount: number;
-  roomNumbers?: string[];
+  roomNumbers?: string[] | undefined;
   nameTranslations?: RoomNameTranslations | undefined;
   maxAdults: number;
   maxChildren: number;
