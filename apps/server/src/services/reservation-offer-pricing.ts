@@ -45,7 +45,7 @@ export function quoteReservationOffer(
   if (choice.quotedTotalCents !== undefined && pricing.totalCents !== choice.quotedTotalCents) throw errors.offerPriceChanged();
   return {
     roomId: room.id, roomName: room.name,
-    roomSnapshot: { description: domainRoom.description, maxAdults: room.maxAdults, maxChildren: room.maxChildren,
+    roomSnapshot: { ...(room.nameTranslations ? { nameTranslations: room.nameTranslations } : {}), description: domainRoom.description, maxAdults: room.maxAdults, maxChildren: room.maxChildren,
       maxGuests: room.maxGuests, beds: room.beds, amenities: room.amenities, photos: domainRoom.photos },
     planCode: calculated?.planCode ?? "personal", planName: choice.planName ?? calculated?.planName ?? "Personal offer",
     mealPlan: stay.mealPlan, checkIn: stay.checkIn, checkOut: stay.checkOut, occupancy: stay.occupancy,

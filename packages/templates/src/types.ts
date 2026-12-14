@@ -1,4 +1,4 @@
-import type { OfferExtraLine, OfferNight } from "@hotel/contracts";
+import type { OfferExtraLine, OfferNight, RoomNameTranslations } from "@hotel/contracts";
 import type { HotelEmailProfile } from "./hotel-email-footer.js";
 import type { GuestPageHotel } from "./guest-page-header.js";
 export type OfferPageState = "active" | "expired" | "accepted" | "revoked";
@@ -38,6 +38,7 @@ export type OfferSnapshot = Readonly<{
     roomId: string;
     roomName: string;
     roomSnapshot?: Readonly<{
+      nameTranslations?: Readonly<RoomNameTranslations>;
       description?: string;
       maxAdults?: number;
       maxChildren?: number;

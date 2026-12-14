@@ -2,7 +2,7 @@ import { isMailConnection, selectMailConnection } from "../../src/repositories/m
 import { randomUUID } from "node:crypto";
 import { sentMessagesForDelivery } from "../../src/lib/offer-message-history.js";
 import { dashboardIncludesRequest, requestStatusLabels } from "@hotel/contracts";
-import type { DashboardQuery, OfferSettings, RequestStatus } from "@hotel/contracts";
+import type { DashboardQuery, OfferSettings, RequestStatus, RoomNameTranslationUpdate } from "@hotel/contracts";
 import { AUTOMATIC_SENDING_TIMEOUT_MS, proposalExpiresAt } from "@hotel/contracts";
 import { translate } from "@hotel/i18n";
 import { BANK_TRANSFER_CONFIRMATION_KIND, CONFIRMATION_SUPPRESSED_BY_PROPOSAL_STATES, HOTEL_PAYMENT_NOTICE_KIND, INQUIRY_CONFIRMATION_KIND, PAYMENT_LINK_KIND, PAYMENT_REMINDER_KIND, PENDING_PROPOSAL_DELIVERY_STATES } from "../../src/repositories/types.js";
@@ -813,7 +813,7 @@ class MemoryInventoryRepository implements InventoryRepository {
     const source = await this.findRoomForUser(userId, roomId);
     if (!source) return null;
     const now = new Date();
-    const room = { ...structuredClone(source), id: randomUUID(), name: input.name, roomNumbers: input.roomNumbers,
+    const room = { ...structuredClone(source), id: randomUUID(), name: input.name, nameTranslations: {}, roomNumbers: input.roomNumbers,
       roomCount: input.roomNumbers.length || source.roomCount, photoUrls: input.copyPhotos ? [...source.photoUrls] : [],
       createdAt: now, updatedAt: now };
     const rates = [...this.rates.values()].filter((rate) => rate.roomId === roomId).map((rate) => ({
@@ -853,6 +853,20 @@ class MemoryInventoryRepository implements InventoryRepository {
     const hotelId = this.hotels.memberships.get(userId);
     const room = this.rooms.get(roomId) ?? (includeArchived ? this.archivedRooms.get(roomId) : undefined);
     return hotelId && room?.hotelId === hotelId ? room : null;
+  }
+
+  async updateRoomNameTranslationsForUser(userId: string, input: RoomNameTranslationUpdate): Promise<RoomProfile[] | null> {
+    const hotelId = this.hotels.memberships.get(userId);
+    if (!hotelId || input.names.some(({ roomId }) => this.rooms.get(roomId)?.hotelId !== hotelId)) return null;
+    return input.names.map(({ roomId, name }) => {
+      const current = this.rooms.get(roomId)!;
+      const nameTranslations = { ...current.nameTranslations };
+      if (name === null) delete nameTranslations[input.language];
+      else nameTranslations[input.language] = name;
+      const room = { ...current, nameTranslations, updatedAt: new Date() };
+      this.rooms.set(roomId, room);
+      return room;
+    });
   }
 
   async updateRoomForUser(userId: string, roomId: string, input: RoomUpdate): Promise<RoomProfile | null> {

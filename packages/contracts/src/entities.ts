@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { DEFAULT_GUEST_LANGUAGE } from "./languages.js";
+import { DEFAULT_GUEST_LANGUAGE, templateLanguageFor, templateLanguages, type TemplateLanguage } from "./languages.js";
 import {
   currencySchema,
   idSchema,
@@ -38,6 +38,22 @@ export const bedTypeSchema = z.enum([
   "crib",
 ]);
 
+export type RoomNameTranslations = Partial<Record<TemplateLanguage, string>>;
+
+const roomNameSchema = z.string().trim().min(1).max(160);
+export const roomNameTranslationsSchema = z.partialRecord(z.enum(templateLanguages), roomNameSchema);
+export const roomNameTranslationUpdateSchema = z.object({
+  language: z.enum(templateLanguages),
+  names: z.array(z.object({ roomId: z.uuid(), name: roomNameSchema.nullable() }).strict()).min(1).max(500),
+}).strict().refine(({ names }) => new Set(names.map(({ roomId }) => roomId)).size === names.length,
+  { path: ["names"], message: "Each room category must appear once." });
+export type RoomNameTranslationUpdate = z.infer<typeof roomNameTranslationUpdateSchema>;
+
+export function localizedRoomName(name: string, translations: Readonly<RoomNameTranslations> | undefined, locale?: string): string {
+  const language = templateLanguageFor(locale) ?? DEFAULT_GUEST_LANGUAGE;
+  return translations?.[language] ?? translations?.[DEFAULT_GUEST_LANGUAGE] ?? name;
+}
+
 export const DEFAULT_ROOM_COUNT = 1;
 export const roomCountSchema = z.int32().positive();
 export const roomNumbersSchema = z.array(z.string().trim().min(1).max(24)).max(500)
@@ -47,7 +63,8 @@ export const roomSchema = z
   .object({
     id: idSchema,
     hotelId: idSchema,
-    name: z.string().trim().min(1).max(160),
+    name: roomNameSchema,
+    nameTranslations: roomNameTranslationsSchema.optional(),
     description: z.string().trim().max(3_000).default(""),
     roomCount: roomCountSchema.default(DEFAULT_ROOM_COUNT),
     maxAdults: z.number().int().positive(),
@@ -135,6 +152,7 @@ export const packagePricingSchema = z.object({
     z.object({ type: z.literal("custom"), nights: z.number().int().min(2).max(365) }).strict(),
   ]),
   roomPriceCents: nonNegativeCentsSchema.max(100_000_000),
+  roundDiscountOnTotal: z.literal(true).optional(),
   extraAdults: z.array(nonNegativeCentsSchema.max(100_000_000)).max(20),
   extraChildren: z.array(childSupplementSchema).max(40),
   guestsIncluded: z.number().int().min(1).max(40),

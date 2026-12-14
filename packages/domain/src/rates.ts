@@ -73,8 +73,32 @@ export function ratePackagePrice(pricing: PackagePricing, occupancy?: Occupancy)
   }
   const discountPercent = rateDiscountPercent(pricing.discounts);
   const roomCents = amounts.reduce((sum, cents) => sum + cents, 0);
-  const finalCents = amounts.reduce((sum, cents) => sum + discountedRateAmount(cents, discountPercent), 0);
+  const finalCents = pricing.roundDiscountOnTotal
+    ? discountedRateAmount(roomCents, discountPercent)
+    : amounts.reduce((sum, cents) => sum + discountedRateAmount(cents, discountPercent), 0);
   return { roomCents, discountPercent, discountCents: roomCents - finalCents, finalCents };
+}
+
+const weeklyChartDiscounts: Record<MealPlan, number> = { BB: 30, HB: 25, FB: 20 };
+
+export function weeklyChartPricing(rate: Pick<RatePeriod, "mealPlan" | "weeklyPrices" | "maxChildAge">): PackagePricing | undefined {
+  const tiers = rate.weeklyPrices;
+  const first = tiers?.[0];
+  if (!first || !tiers || tiers.length > 21) return;
+  const percent = weeklyChartDiscounts[rate.mealPlan];
+  const extraAdults = tiers.slice(1).map(({ listCents }, index) => listCents - tiers[index]!.listCents);
+  if (extraAdults.some((cents) => cents < 0) || tiers.some(({ listCents, saleCents }) =>
+    discountedRateAmount(listCents, percent) !== saleCents)) return;
+  return {
+    period: { type: "weekly" },
+    roomPriceCents: first.listCents,
+    guestsIncluded: 1,
+    freeChildrenUnder: rate.maxChildAge + 1,
+    extraAdults,
+    extraChildren: [],
+    discounts: [{ reason: rate.mealPlan, percent }],
+    roundDiscountOnTotal: true,
+  };
 }
 
 export function rateDiscountPercent(discounts: readonly { percent: number }[]): number {

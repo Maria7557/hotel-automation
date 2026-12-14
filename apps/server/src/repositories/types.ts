@@ -1,4 +1,4 @@
-import type { DashboardCounts, DashboardPagination, DashboardQuery, ExpirationSettings, MealPlan, MessageTemplateSettings, OfferSettings, OfferSettingsUpdate, PackagePricing, PaymentAvailabilitySettings, TemplateLanguage, WeeklyPrices } from "@hotel/contracts";
+import type { DashboardCounts, DashboardPagination, DashboardQuery, ExpirationSettings, MealPlan, MessageTemplateSettings, OfferSettings, OfferSettingsUpdate, PackagePricing, PaymentAvailabilitySettings, RoomNameTranslationUpdate, RoomNameTranslations, TemplateLanguage, WeeklyPrices } from "@hotel/contracts";
 
 export type StoredOfferSettings = Partial<OfferSettingsUpdate> & { expirations?: ExpirationSettings; paymentAvailability?: PaymentAvailabilitySettings };
 export type { MessageTemplates } from "@hotel/contracts";
@@ -62,6 +62,7 @@ export type RoomProfile = {
   description: string | null;
   roomCount: number;
   roomNumbers: string[];
+  nameTranslations?: RoomNameTranslations;
   maxAdults: number;
   maxChildren: number;
   maxGuests: number;
@@ -386,6 +387,7 @@ export interface InventoryRepository {
   importRoomGroupsForUser(userId: string, hotelName: string, groups: RoomRateGroupImport[]): Promise<RoomProfile[] | null>;
   listRoomsForUser(userId: string): Promise<RoomProfile[]>;
   findRoomForUser(userId: string, roomId: string, includeArchived?: boolean): Promise<RoomProfile | null>;
+  updateRoomNameTranslationsForUser(userId: string, input: RoomNameTranslationUpdate): Promise<RoomProfile[] | null>;
   updateRoomForUser(userId: string, roomId: string, input: RoomUpdate): Promise<RoomProfile | null>;
   softDeleteRoomForUser(userId: string, roomId: string): Promise<boolean>;
   createRatePeriodForUser(

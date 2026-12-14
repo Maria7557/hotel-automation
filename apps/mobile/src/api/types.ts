@@ -1,7 +1,7 @@
 export type { DashboardQuery, DashboardPagination, RequestStatus } from "@hotel/contracts";
 export type { ClientFilters, ClientFilterOptions } from "@hotel/contracts";
 export type { ManualInquiryInput, ManualInquiryResult, ManualRequestSource } from "@hotel/contracts";
-import type { ReceivedEnquiryDetails, ManualRequestSource, MessageTemplateSettings, OfferReactivationDetails, ProposalLinks, RequestStatus, ReservationOffer, ReservationProposal, TemplateLanguage } from "@hotel/contracts";
+import type { ReceivedEnquiryDetails, ManualRequestSource, MessageTemplateSettings, OfferReactivationDetails, ProposalLinks, RequestStatus, ReservationOffer, ReservationProposal, RoomNameTranslations, TemplateLanguage } from "@hotel/contracts";
 export type { MessageTemplates } from "@hotel/contracts";
 
 export type DeliverySummary = {
@@ -125,6 +125,7 @@ export type Room = {
   description: string | null;
   roomCount: number;
   roomNumbers?: string[];
+  nameTranslations?: RoomNameTranslations | undefined;
   maxAdults: number;
   maxChildren: number;
   maxGuests: number;
@@ -134,7 +135,7 @@ export type Room = {
   active: boolean;
 };
 
-export type RoomInput = Omit<Room, "id">;
+export type RoomInput = Omit<Room, "id" | "nameTranslations">;
 export type LinkedRoom = Room & { archived?: boolean; sample?: true };
 
 export type MealPlan = "BB" | "HB" | "FB";

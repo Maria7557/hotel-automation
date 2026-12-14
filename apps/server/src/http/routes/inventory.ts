@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { roomChartImportSchema } from "@hotel/contracts";
+import { roomChartImportSchema, roomNameTranslationUpdateSchema } from "@hotel/contracts";
 
 import { errors } from "../../lib/errors.js";
 import type { RatePeriodUpdate, RoomUpdate } from "../../repositories/types.js";
@@ -57,6 +57,12 @@ export async function registerInventoryRoutes(
     const { includeArchived } = roomLookupQuerySchema.parse(request.query);
     const room = await inventoryService.getRoom(authenticatedUserId(request.currentUser?.id), roomId, includeArchived === "true");
     return { data: { room: serializeRoom(room) } };
+  });
+
+  app.patch("/v1/rooms/name-translations", { preHandler: authenticate }, async (request) => {
+    const input = roomNameTranslationUpdateSchema.parse(request.body);
+    const rooms = await inventoryService.updateRoomNameTranslations(authenticatedUserId(request.currentUser?.id), input);
+    return { data: { rooms: rooms.map(serializeRoom) } };
   });
 
   app.patch("/v1/rooms/:roomId", { preHandler: authenticate }, async (request) => {
