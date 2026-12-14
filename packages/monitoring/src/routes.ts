@@ -79,6 +79,8 @@ const routes = [
   "/v1/inquiries",
   "/v1/offer-settings",
   "/v1/expiration-settings",
+  "/v1/reservation-schedule",
+  "/v1/room-availability",
   "/v1/rooms",
   "/media/:fileName",
   "/proposal/:token",

@@ -20,6 +20,8 @@ import { registerEmbedRoutes } from "./http/routes/embed.js";
 import { registerHotelRoutes } from "./http/routes/hotels.js";
 import { registerPublicOfferPreviewRoutes } from "./http/routes/public-offer-previews.js";
 import { registerInventoryRoutes } from "./http/routes/inventory.js";
+import { registerRoomAvailabilityRoutes } from "./http/routes/room-availability.js";
+import { registerReservationScheduleRoutes } from "./http/routes/reservation-schedule.js";
 import { registerMediaRoutes } from "./http/routes/media.js";
 import { registerPlatformWhatsAppAdminRoutes } from "./http/routes/platform-whatsapp-admin.js";
 import { safeRequest, safeResponse, safeError, safeLogFields } from "./safe-logging.js";
@@ -234,6 +236,10 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
   await registerHotelRoutes(app, authService, hotelService);
   await registerPublicOfferPreviewRoutes(app, authService, hotelService, options.env.AUTH_SECRET, publicBaseUrl);
   await registerInventoryRoutes(app, authService, inventoryService);
+  await registerRoomAvailabilityRoutes(app, authService, hotelService, monitoredService(
+    signalMonitor, options.repositories.roomAvailability, { update: "room_availability.update" }, "roomAvailability",
+  ));
+  await registerReservationScheduleRoutes(app, authService, hotelService, options.repositories.reservationSchedule);
   await registerMediaRoutes(app, authService, options.env.PUBLIC_BASE_URL);
   await registerAutomationRoutes(app, authService, automationService, payments, publicBaseUrl);
   await registerEmbedRoutes(app, options.repositories.automation);

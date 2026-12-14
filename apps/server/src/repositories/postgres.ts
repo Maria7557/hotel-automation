@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { PostgresRoomAvailabilityRepository } from "./room-availability.js";
+import { PostgresReservationScheduleRepository } from "./reservation-schedule.js";
 import { MailConnectionLostError, MailConnectionBusyError, mailKinds, selectMailConnection } from "./mail-selection.js";
 import { and, asc, desc, eq, getTableColumns, gt, gte, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -2353,6 +2355,8 @@ export function createPostgresRepositories(db: Database): Repositories {
     auth: new PostgresAuthRepository(db),
     hotels: new PostgresHotelRepository(db),
     inventory: new PostgresInventoryRepository(db),
+    roomAvailability: new PostgresRoomAvailabilityRepository(db),
+    reservationSchedule: new PostgresReservationScheduleRepository(db),
     automation: new PostgresAutomationRepository(db),
     channels: new PostgresChannelRepository(db),
     platformAdmin: new PostgresPlatformAdminRepository(db),

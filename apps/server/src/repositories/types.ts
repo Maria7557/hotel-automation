@@ -586,6 +586,8 @@ export type Repositories = {
   auth: AuthRepository;
   hotels: HotelRepository;
   inventory: InventoryRepository;
+  roomAvailability: import("./room-availability.js").RoomAvailabilityRepository;
+  reservationSchedule: import("./reservation-schedule.js").ReservationScheduleRepository;
   automation: AutomationRepository;
   channels: ChannelRepository;
   platformAdmin: PlatformAdminRepository;

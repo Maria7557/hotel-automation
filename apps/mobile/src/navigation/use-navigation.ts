@@ -44,7 +44,7 @@ export function useNavigation() {
       setStack([next]);
     } else {
       setStack(old => {
-        if (replace || page === "requests" || page === "clients" || page === "settings") return [entry(page)];
+        if (replace || page === "requests" || page === "schedule" || page === "availability" || page === "clients" || page === "settings") return [entry(page)];
         const last = old.at(-1)!;
         return href(last.page) === url ? old : [...old, entry(page, last)];
       });

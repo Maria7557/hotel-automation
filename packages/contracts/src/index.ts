@@ -12,3 +12,4 @@ export * from "./dashboard.js";
 export * from "./ui-diagnostics.js";
 
 export * from "./payment-availability.js";
+export * from "./calendar.js";

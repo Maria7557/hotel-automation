@@ -28,6 +28,7 @@ import {
   Trash2,
   Users,
 } from "lucide-react-native";
+import * as Clipboard from "expo-clipboard";
 import * as ImagePicker from "expo-image-picker";
 import { DEFAULT_GUEST_LANGUAGE, DEFAULT_ROOM_COUNT, localizedRoomName, mealPlanSchema, packagePricingSchema, roomChartImportSchema, roomCountSchema, type PackagePricing, type TemplateLanguage } from "@hotel/contracts";
 import { RoomNumberFields, RoomNumberList, useRoomNumbers } from "@/components/RoomNumbers";
@@ -52,6 +53,7 @@ import { NumberSelectField } from "@/components/NumberSelectField";
 import { ChildAgeField } from "@/components/ChildAgeField";
 import { screenViewed } from "@/monitoring";
 
+import { roomImportExample } from "./room-import-example";
 import { NavigationLink } from "../components/NavigationLink";
 import { href, type InventoryPage, type Navigate, type RoomPage } from "../navigation/routes";
 
@@ -249,19 +251,19 @@ export function InventoryScreen({ initialRoom, onRoomChanged, page, navigate, on
         <>
           <View style={styles.summaryCard}>
             <View style={styles.summaryIcon}><BedDouble size={22} color={theme.colors.action} /></View>
-            <View style={{ flex: 1 }}>
+            <View style={styles.summaryCount}>
               <Text style={styles.summaryValue}>{rooms.length}</Text>
               <Text style={styles.summaryLabel}>{rooms.length === 1 ? t("room category") : t("room categories")}</Text>
             </View>
-            <Button href={href("settings/rooms/new")} signalAction="ui.InventoryScreen.setSelectedRoom.press" signalPlacement="InventoryScreen.setSelectedRoom"
-              variant="tertiary"
-              icon={Plus}
-              onPress={() => navigate("settings/rooms/new")}
-            >
-              {t("Add")}{" "}</Button>
+            <View style={styles.summaryActions}>
+              <Button href={href("settings/rooms/new")} signalAction="ui.InventoryScreen.setSelectedRoom.press" signalPlacement="InventoryScreen.setSelectedRoom"
+                variant="tertiary" size="compact" icon={Plus}
+                onPress={() => navigate("settings/rooms/new")}>{t("Add")}</Button>
+              <Button href={href("settings/rooms/import")} signalAction="ui.InventoryScreen.importChart.press" signalPlacement="InventoryScreen.importChart"
+                variant="tertiary" size="compact" icon={Plus} accessibilityHint={t("Import room categories")}
+                onPress={() => navigate("settings/rooms/import")}>{t("Import")}</Button>
+            </View>
           </View>
-          <Button href={href("settings/rooms/import")} signalAction="ui.InventoryScreen.importChart.press" signalPlacement="InventoryScreen.importChart" variant="secondary"
-            onPress={() => navigate("settings/rooms/import")}>{t("Import room categories")}</Button>
           {rooms.length > 0 ? <Button href={href("settings/rooms/translations")} signalAction="ui.InventoryScreen.roomTranslations.press" signalPlacement="InventoryScreen.roomTranslations"
             variant="secondary" onPress={() => navigate("settings/rooms/translations")}>{t("Room name translations")}</Button> : null}
 
@@ -369,6 +371,28 @@ function RoomNameTranslationsForm({ rooms, onBack, onSaved }: { rooms: Room[]; o
   </ScrollView>;
 }
 
+function RoomImportExample() {
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
+  useEffect(() => {
+    if (copyState === "idle") return;
+    const timer = setTimeout(() => setCopyState("idle"), 3000);
+    return () => clearTimeout(timer);
+  }, [copyState]);
+  const copy = monitoredAction("action.RoomImportExample.copy", "RoomImportExample.copy", async (signalScope) => {
+    try { setCopyState(await Clipboard.setStringAsync(roomImportExample) ? "copied" : "failed"); }
+    catch { signalScope.fail(undefined); setCopyState("failed"); }
+  });
+  const copied = copyState === "copied";
+  return <View style={styles.importExample}>
+    <SectionTitle action={<HeaderAction icon={copied ? Check : Copy} label={copied ? t("Copied") : t("Copy")} onPress={() => void copy()} />}>
+      {t("JSON example")}
+    </SectionTitle>
+    <Text style={styles.exampleHelp}>{t("Use the hotel name from your profile. Set mealPlan to BB, HB or FB. List weekly prices in euro cents for 1 guest, 2 guests and so on up to the highest capacity.")}</Text>
+    {copyState === "failed" ? <InlineState tone="danger">{t("Could not copy. Select the text manually.")}</InlineState> : null}
+    <Text selectable style={[styles.jsonText, styles.exampleCode]}>{roomImportExample}</Text>
+  </View>;
+}
+
 function RoomChartImportForm({ onBack, onImported }: { onBack: () => void; onImported: (rooms: Room[]) => void }) {
   const [source, setSource] = useState("");
   const [saving, setSaving] = useState(false);
@@ -387,9 +411,10 @@ function RoomChartImportForm({ onBack, onImported }: { onBack: () => void; onImp
     finally { setSaving(false); }
   });
   return <ScrollView style={uiStyles.screen} contentContainerStyle={styles.screenContent} keyboardShouldPersistTaps="handled">
-    <ScreenHeader title={t("Import room categories")} onBack={onBack} backDisabled={saving} />
+    <ScreenHeader title={t("Import room categories")} titleLines={2} onBack={onBack} backDisabled={saving} />
     <Field label={t("Room and rate import")} multiline value={source} onChangeText={(value) => { setSource(value); setError(null); }}
-      editable={!saving} helper={t("Paste the room and weekly rate data. Categories with the same capacity share a copy of the rates.")}
+      editable={!saving} autoCapitalize="none" autoCorrect={false} spellCheck={false} style={[styles.textArea, styles.jsonText]}
+      helper={t("Paste your room categories and weekly rates as JSON. Categories with the same capacity use the same rates.")}
       error={source.trim() && !parsed?.success ? translateLabel(parsed?.error.issues[0]?.message ?? t("Enter valid room and rate data.")) : undefined} />
     {parsed?.success ? <View style={styles.section}>
       <SectionTitle>{parsed.data.hotelName}</SectionTitle>
@@ -400,6 +425,7 @@ function RoomChartImportForm({ onBack, onImported }: { onBack: () => void; onImp
     {error ? <InlineState tone="danger">{translateLabel(error)}</InlineState> : null}
     <Button signalAction="ui.RoomChartImportForm.save.press" signalPlacement="RoomChartImportForm.save" icon={Check}
       disabled={!parsed?.success} loading={saving} onPress={() => void save()}>{t("Import categories and rates")}</Button>
+    <RoomImportExample />
   </ScrollView>;
 }
 
@@ -1600,10 +1626,16 @@ const styles = StyleSheet.create({
   loading: { minHeight: 320, alignItems: "center", justifyContent: "center", gap: theme.spacing[3] },
   loadingCompact: { minHeight: 140 },
   loadingText: { ...theme.typography.bodySmall, color: theme.colors.textSecondary },
-  summaryCard: { minHeight: 96, flexDirection: "row", alignItems: "center", gap: theme.spacing[3], backgroundColor: theme.colors.actionTint, borderRadius: theme.radii.lg, paddingHorizontal: theme.spacing[4] },
+  summaryCard: { minHeight: 96, flexDirection: "row", flexWrap: "wrap", alignItems: "center", alignContent: "center", columnGap: theme.spacing[2], backgroundColor: theme.colors.actionTint, borderRadius: theme.radii.lg, paddingHorizontal: theme.spacing[3], paddingVertical: theme.spacing[2] },
   summaryIcon: { width: 44, height: 44, borderRadius: theme.radii.md, backgroundColor: theme.colors.surface, alignItems: "center", justifyContent: "center" },
+  summaryCount: { flexGrow: 1, flexBasis: 68 },
+  summaryActions: { flexDirection: "row", flexWrap: "wrap", marginLeft: "auto" },
   summaryValue: { ...theme.typography.h2, color: theme.colors.action },
   summaryLabel: { ...theme.typography.caption, color: theme.colors.textSecondary },
+  importExample: { gap: theme.spacing[2] },
+  exampleHelp: { ...theme.typography.bodySmall, color: theme.colors.textSecondary },
+  jsonText: { ...theme.typography.caption, fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace", color: theme.colors.text },
+  exampleCode: { padding: theme.spacing[3], borderRadius: theme.radii.md, backgroundColor: theme.colors.surfaceMuted },
   section: { gap: theme.spacing[3], marginTop: theme.spacing[3] },
   list: { gap: theme.spacing[3] },
   ratesEmpty: { ...theme.typography.bodySmall, color: theme.colors.textSecondary },
