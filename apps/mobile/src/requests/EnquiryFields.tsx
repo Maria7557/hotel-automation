@@ -51,14 +51,14 @@ export function enquiryFieldError(errors: Record<string, string>, path: string):
   return errors[path] ?? Object.entries(errors).find(([key]) => key.startsWith(path + "."))?.[1];
 }
 
-export function RoomGuestFields({ value, onChange, errors = {}, prefix = "", disabled = false }: {
-  value: RoomDraft; onChange: (patch: Partial<RoomDraft>) => void; errors?: Record<string, string>; prefix?: string; disabled?: boolean;
+export function RoomGuestFields({ value, onChange, errors = {}, prefix = "", disabled = false, showMealPlan = true }: {
+  value: RoomDraft; onChange: (patch: Partial<RoomDraft>) => void; errors?: Record<string, string>; prefix?: string; disabled?: boolean; showMealPlan?: boolean;
 }) {
   const [width, setWidth] = useState(0);
   const stacked = width < 480;
   return <View style={styles.fields} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
     <View style={[styles.row, stacked && styles.stacked]}>
-      <View style={[styles.column, !stacked && styles.mealPlanColumn]}><MealPlanField value={value.mealPlan} onChange={(mealPlan) => onChange({ mealPlan })} disabled={disabled} error={enquiryFieldError(errors, prefix + "mealPlan")} /></View>
+      {showMealPlan ? <View style={[styles.column, !stacked && styles.mealPlanColumn]}><MealPlanField value={value.mealPlan} onChange={(mealPlan) => onChange({ mealPlan })} disabled={disabled} error={enquiryFieldError(errors, prefix + "mealPlan")} /></View> : null}
       <View style={styles.column}><NumberSelectField label={t("Adults")} value={value.adults} onChange={(adults) => onChange({ adults })} disabled={disabled} error={enquiryFieldError(errors, prefix + "occupancy.adults")} /></View>
       <View style={styles.column}><ChildrenCountField value={value.childAges} onChange={(childAges) => onChange({ childAges })} disabled={disabled} /></View>
     </View>
