@@ -1,0 +1,75 @@
+import { useCallback, useEffect, useState } from "react";
+import { BackHandler, Platform } from "react-native";
+import { actions } from "../monitoring/actions";
+import { basePage, fromHash, href, isAuthPage, parentPage, type Detail, type MainPage, type Navigate, type Page } from "./routes";
+
+const web = Platform.OS === "web";
+type Entry = { page: Page; base: MainPage; source?: Detail | undefined; previous?: string | undefined };
+
+function entry(page: Page, previous?: Entry): Entry {
+  const overlay = typeof page !== "string" && (page.kind === "room" || page.kind === "messageTemplate");
+  return {
+    page,
+    base: typeof page !== "string" && previous && !isAuthPage(previous.page) ? previous.base : basePage(page),
+    source: overlay ? previous?.source : typeof page !== "string" ? page : undefined,
+    previous: previous && href(previous.page),
+  };
+}
+
+function readEntry(): Entry {
+  if (!web) return entry("welcome");
+  const page = fromHash(window.location.hash) ?? "welcome";
+  const current = entry(page);
+  const state = window.history.state?.ospio;
+  if (state?.url !== href(page) || typeof state.previous !== "string") return current;
+  const base = typeof state.base === "string" ? fromHash(state.base) : null;
+  const source = typeof state.source === "string" ? fromHash(state.source) : null;
+  if (typeof base === "string" && !isAuthPage(base)) current.base = base;
+  if (source && typeof source === "object" && (source.kind === "reservation" || source.kind === "client")
+    && typeof page !== "string" && (page.kind === "room" || page.kind === "messageTemplate")) current.source = source;
+  current.previous = state.previous;
+  return current;
+}
+
+export function useNavigation() {
+  const [stack, setStack] = useState(() => [readEntry()]);
+  const current = stack[stack.length - 1]!;
+  const navigate: Navigate = useCallback((page: Page, replace = false) => {
+    const url = href(page);
+    if (web) {
+      if (url === window.location.hash) return;
+      const next = entry(page, replace ? undefined : readEntry());
+      const ospio = { url, previous: next.previous, base: href(next.base), source: next.source && href(next.source) };
+      window.history[replace ? "replaceState" : "pushState"]({ ospio }, "", url);
+      setStack([next]);
+    } else {
+      setStack(old => {
+        if (replace || page === "requests" || page === "clients" || page === "settings") return [entry(page)];
+        const last = old.at(-1)!;
+        return href(last.page) === url ? old : [...old, entry(page, last)];
+      });
+    }
+  }, []);
+  const back = useCallback(() => {
+    if (web && current.previous) window.history.back();
+    else if (!web && stack.length > 1) setStack(old => old.slice(0, -1));
+    else navigate(parentPage(current.page), true);
+  }, [current, stack.length, navigate]);
+
+  useEffect(() => {
+    if (!web) return;
+    const update = () => actions.run("ui.navigation.history", "navigation.history", () => setStack([readEntry()]), "manual");
+    window.addEventListener("popstate", update);
+    window.addEventListener("hashchange", update);
+    return () => {
+      window.removeEventListener("popstate", update);
+      window.removeEventListener("hashchange", update);
+    };
+  }, []);
+  useEffect(() => {
+    if (web || stack.length === 1) return;
+    const subscription = BackHandler.addEventListener("hardwareBackPress", () => { back(); return true; });
+    return () => subscription.remove();
+  }, [stack.length, back]);
+  return { ...current, navigate, back };
+}

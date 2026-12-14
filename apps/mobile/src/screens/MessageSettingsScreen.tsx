@@ -16,17 +16,20 @@ import { messageTemplateTitle } from "../i18n/message-template-titles";
 import { templateLanguageOptions } from "../i18n/template-languages";
 import { monitoredAction } from "../monitoring/actions";
 import { Pressable } from "../monitoring/Pressable";
+import { href, type MainPage, type Navigate } from "../navigation/routes";
+import { NavigationLink } from "../components/NavigationLink";
+import { messageTemplateId } from "../navigation/detail-href";
 import { PublicOfferPreviews } from "./PublicOfferPreviews";
 
 type TemplateRow = (HotelEmailTemplate & { channel: "email" }) | (HotelWhatsAppTemplate & { channel: "whatsapp" });
 const templateSections = [
-  { id: "email", label: "Email", icon: Mail },
-  { id: "whatsapp", label: "WhatsApp", icon: MessageCircle },
-  { id: "public-offers", label: "Public offers", icon: Globe2 },
+  { id: "email", path: "settings/messages", label: "Email", icon: Mail },
+  { id: "whatsapp", path: "settings/messages/whatsapp", label: "WhatsApp", icon: MessageCircle },
+  { id: "public-offers", path: "settings/messages/public-offers", label: "Public offers", icon: Globe2 },
 ] as const;
 
-export function MessageSettingsScreen({ onBack, demo, hotel, initialTemplate }: { onBack: () => void; demo: boolean; hotel: HotelProfile; initialTemplate?: MessageTemplateReference }) {
-  const [section, setSection] = useState<typeof templateSections[number]["id"]>(initialTemplate?.channel ?? "email");
+export function MessageSettingsScreen({ onBack, demo, hotel, initialTemplate, page, navigate }: { page?: MainPage; navigate: Navigate; onBack: () => void; demo: boolean; hotel: HotelProfile; initialTemplate?: MessageTemplateReference }) {
+  const section = initialTemplate?.channel ?? templateSections.find(tab => tab.path === page)?.id ?? "email";
   const [language, setLanguage] = useState<TemplateLanguage>(initialTemplate?.language ?? DEFAULT_GUEST_LANGUAGE);
   const [templates, setTemplates] = useState<TemplateRow[]>([]);
   const [expanded, setExpanded] = useState<string | null>(initialTemplate ? `${initialTemplate.channel}:${initialTemplate.kind}` : null);
@@ -74,14 +77,14 @@ export function MessageSettingsScreen({ onBack, demo, hotel, initialTemplate }: 
       </View>
 
       {!initialTemplate ? <View accessibilityRole="tablist" style={styles.tabs}>
-        {templateSections.map(({ id, label, icon: Icon }) => {
+        {templateSections.map(({ id, path, label, icon: Icon }) => {
           const selected = id === section;
-          return <Pressable key={id} signalAction="ui.MessageSettingsScreen.section.press" signalPlacement="MessageSettingsScreen.section"
-            accessibilityRole="tab" accessibilityState={{ selected }} onPress={() => setSection(id)}
+          return <NavigationLink href={href(path)} key={id} signalAction="ui.MessageSettingsScreen.section.press" signalPlacement="MessageSettingsScreen.section"
+            accessibilityRole="tab" accessibilityState={{ selected }} onPress={() => navigate(path)}
             style={({ pressed }) => [styles.tab, selected && styles.selectedTab, pressed && styles.pressed]}>
             <Icon size={16} color={selected ? theme.colors.action : theme.colors.textSecondary} />
             <Text style={[styles.tabLabel, selected && styles.selectedTabLabel]}>{t(label)}</Text>
-          </Pressable>;
+          </NavigationLink>;
         })}
       </View> : null}
 
@@ -89,8 +92,12 @@ export function MessageSettingsScreen({ onBack, demo, hotel, initialTemplate }: 
         <SelectField label={t("Guest message language")} value={language} options={templateLanguageOptions()}
           onChange={(value) => {
             if (value === language) return;
-            setLoading(true);
-            setLanguage(value as TemplateLanguage);
+            if (initialTemplate) {
+              navigate({ kind: "messageTemplate", id: messageTemplateId({ ...initialTemplate, language: value as TemplateLanguage }) });
+            } else {
+              setLoading(true);
+              setLanguage(value as TemplateLanguage);
+            }
           }} />
 
         {loading ? <ActivityIndicator size="large" color={theme.colors.action} accessibilityLabel={t("Loading templates…")} />

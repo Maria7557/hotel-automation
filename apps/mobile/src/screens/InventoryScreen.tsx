@@ -52,8 +52,10 @@ import { NumberSelectField } from "@/components/NumberSelectField";
 import { ChildAgeField } from "@/components/ChildAgeField";
 import { screenViewed } from "@/monitoring";
 
-type InventoryView = "list" | "roomForm" | "copyRoom" | "roomImport" | "roomTranslations" | "detail" | "rates" | "rateForm" | "ratePreview";
+import { NavigationLink } from "../components/NavigationLink";
+import { href, type InventoryPage, type Navigate, type RoomPage } from "../navigation/routes";
 
+type InventoryNavigation = { navigate: Navigate; onBack: () => void };
 type RoomPhotoDraft = {
   id: string;
   uri: string;
@@ -64,7 +66,8 @@ type RoomPhotoDraft = {
 
 type BedCounts = Record<BedType, number>;
 
-export function LinkedRoomScreen({ id, demo, onBack }: { id: string; demo: boolean; onBack: () => void }) {
+export function LinkedRoomScreen({ page, demo, onBack, navigate }: InventoryNavigation & { page: RoomPage; demo: boolean }) {
+  const { id } = page;
   const [room, setRoom] = useState<LinkedRoom | null>(null);
   const [error, setError] = useState<string | null>(null);
   const loadRoom = useCallback(monitoredAction("action.LinkedRoomScreen.loadRoom", "LinkedRoomScreen.loadRoom", async (signalScope) => {
@@ -75,7 +78,7 @@ export function LinkedRoomScreen({ id, demo, onBack }: { id: string; demo: boole
 
   useEffect(() => { void loadRoom(); }, [loadRoom]);
 
-  if (room && !room.sample && !room.archived) return <InventoryScreen initialRoom={room} onBack={onBack} />;
+  if (room && !room.sample && !room.archived) return <InventoryScreen page={page} navigate={navigate} initialRoom={room} onRoomChanged={setRoom} onBack={onBack} />;
   return <ScrollView style={uiStyles.screen} contentContainerStyle={styles.screenContent}>
     <ScreenHeader title={room?.name ?? t("Room")} onBack={onBack} />
     {room ? <>
@@ -88,13 +91,43 @@ export function LinkedRoomScreen({ id, demo, onBack }: { id: string; demo: boole
   </ScrollView>;
 }
 
-export function InventoryScreen({ initialRoom, onBack }: { initialRoom?: Room; onBack: () => void }) {
-  const [view, setView] = useState<InventoryView>(initialRoom ? "detail" : "list");
-  useEffect(() => { screenViewed(({ list: "Inventory", roomForm: "RoomEditor", copyRoom: "RoomCopy", roomImport: "RoomImport", roomTranslations: "RoomNameTranslations", detail: "Room", rates: "Rates", rateForm: "RateEditor", ratePreview: "RatePreview" } as const)[view]); }, [view]);
+export function InventoryScreen({ initialRoom, onRoomChanged, page, navigate, onBack }: InventoryNavigation & {
+  page: InventoryPage | RoomPage;
+  initialRoom?: Room;
+  onRoomChanged?: (room: Room) => void;
+}) {
+  const view = typeof page !== "string" ? page.view ?? "detail"
+    : page === "settings/rooms/new" ? "edit" : page === "settings/rooms/import" ? "import"
+    : page === "settings/rooms/translations" ? "translations" : "list";
+  useEffect(() => {
+    screenViewed(({ list: "Inventory", edit: "RoomEditor", copy: "RoomCopy", import: "RoomImport", translations: "RoomNameTranslations",
+      detail: "Room", rates: "Rates", "rates/new": "RateEditor", "rate-edit": "RateEditor", preview: "RatePreview" } as const)[view]);
+  }, [view]);
   const [rooms, setRooms] = useState<Room[]>([]);
-  const [selectedRoom, setSelectedRoom] = useState<Room | null>(initialRoom ?? null);
+  const selectedRoom = initialRoom ?? null;
+  const rateId = typeof page === "object" && "rateId" in page ? page.rateId : null;
   const [selectedRate, setSelectedRate] = useState<RatePeriod | null>(null);
-  const [rateReturnView, setRateReturnView] = useState<"detail" | "rates">("detail");
+  const [rateError, setRateError] = useState<string | null>(null);
+  useEffect(() => {
+    let current = true;
+    setRateError(null);
+    setSelectedRate(null);
+    if (!selectedRoom || !rateId) return;
+    const loadRate = monitoredAction("action.InventoryScreen.loadRate", "InventoryScreen.loadRate", async (scope) => {
+      try {
+        const rates = await scopedApiClient(scope).listRates(selectedRoom.id);
+        if (!current) return;
+        const rate = rates.find(item => item.id === rateId && item.roomId === selectedRoom.id);
+        if (rate) setSelectedRate(rate);
+        else setRateError(t("Rate unavailable"));
+      } catch (error) {
+        scope.fail(error);
+        if (current) setRateError(authErrorMessage(error));
+      }
+    });
+    void loadRate();
+    return () => { current = false; };
+  }, [selectedRoom, rateId, view]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -113,59 +146,57 @@ export function InventoryScreen({ initialRoom, onBack }: { initialRoom?: Room; o
     }
   }), []);
 
-  useEffect(() => { if (!initialRoom) void loadRooms(); }, [initialRoom, loadRooms]);
+  const needsRooms = !initialRoom || view === "copy" || view === "edit";
+  useEffect(() => { if (needsRooms) void loadRooms(); }, [needsRooms, loadRooms]);
 
   const handleRoomSaved = (room: Room) => {
-    setRooms((current) => {
-      const exists = current.some((item) => item.id === room.id);
-      return exists ? current.map((item) => item.id === room.id ? room : item) : [room, ...current];
-    });
-    setSelectedRoom(room);
-    setView("detail");
+    if (room.id === selectedRoom?.id) {
+      onRoomChanged?.(room);
+      onBack();
+    } else {
+      navigate({ kind: "room", id: room.id }, true);
+    }
   };
 
-  const openRate = (rate: RatePeriod, source: "detail" | "rates") => {
-    setSelectedRate(rate);
-    setRateReturnView(source);
-    setView(canPreviewImportedRate(rate) ? "ratePreview" : "rateForm");
+  const openRate = (rate: RatePeriod) => {
+    navigate(ratePage(rate));
   };
 
-  if (view === "roomForm") {
-    return (
-      <RoomForm
-        room={selectedRoom}
-        rooms={rooms}
-        onBack={() => setView(selectedRoom ? "detail" : "list")}
-        onSaved={handleRoomSaved}
-      />
-    );
+  if (view === "edit") {
+    return <RoomForm room={selectedRoom} rooms={rooms} onBack={onBack} onSaved={handleRoomSaved} />;
   }
 
-  if (view === "roomImport") {
-    return <RoomChartImportForm onBack={() => setView("list")} onImported={(added) => {
+  if (view === "import") {
+    return <RoomChartImportForm onBack={onBack} onImported={(added) => {
       setRooms((current) => [...current, ...added].sort((a, b) => a.name.localeCompare(b.name)));
       setImportedCount(added.length);
-      setView("list");
+      onBack();
     }} />;
   }
 
-  if (view === "roomTranslations") {
-    return <RoomNameTranslationsForm rooms={rooms} onBack={() => setView("list")} onSaved={(updated) => {
+  if (view === "translations") {
+    return <RoomNameTranslationsForm rooms={rooms} onBack={onBack} onSaved={(updated) => {
       const byId = new Map(updated.map((room) => [room.id, room]));
       setRooms((current) => current.map((room) => byId.get(room.id) ?? room));
     }} />;
   }
 
-  if (view === "rateForm" && selectedRoom) {
-    return <RateForm room={selectedRoom} rate={selectedRate}
-      onBack={() => setView(selectedRate && canPreviewImportedRate(selectedRate) ? "ratePreview" : rateReturnView)}
-      onSaved={() => setView(rateReturnView)} />;
+  if (rateId && selectedRate?.id !== rateId) {
+    return <ScrollView style={uiStyles.screen} contentContainerStyle={styles.screenContent}>
+      <ScreenHeader title={t("Rates")} onBack={onBack} />
+      {rateError ? <InlineState tone="danger">{rateError}</InlineState> : <LoadingState label={t("Loading rates…")} />}
+    </ScrollView>;
   }
 
-  if (view === "ratePreview" && selectedRoom && selectedRate) {
+  if ((view === "rate-edit" || view === "rates/new") && selectedRoom) {
+    return <RateForm key={rateId ?? "new"} room={selectedRoom} rate={rateId ? selectedRate : null}
+      onBack={onBack} onSaved={onBack} />;
+  }
+
+  if (view === "preview" && selectedRoom && selectedRate) {
     return <ScrollView style={uiStyles.screen} contentContainerStyle={styles.screenContent} keyboardShouldPersistTaps="handled">
-      <ScreenHeader title={t("Rate preview")} onBack={() => setView(rateReturnView)}
-        action={<HeaderAction icon={Edit3} label={t("Edit rate")} onPress={() => setView("rateForm")} />} />
+      <ScreenHeader title={t("Rate preview")} onBack={onBack}
+        action={<HeaderAction target={{ kind: "room", id: selectedRoom.id, rateId: selectedRate.id, view: "rate-edit" }} icon={Edit3} label={t("Edit rate")} onPress={() => navigate({ kind: "room", id: selectedRoom.id, rateId: selectedRate.id, view: "rate-edit" })} />} />
       <View style={styles.rateTop}>
         <BoardBadge mealPlan={selectedRate.mealPlan} />
         <View>
@@ -177,17 +208,17 @@ export function InventoryScreen({ initialRoom, onBack }: { initialRoom?: Room; o
     </ScrollView>;
   }
 
-  if (view === "copyRoom" && selectedRoom) {
-    return <CopyRoomForm room={selectedRoom} rooms={rooms} onBack={() => setView("detail")} onSaved={handleRoomSaved} />;
+  if (view === "copy" && selectedRoom) {
+    return <CopyRoomForm room={selectedRoom} rooms={rooms} onBack={onBack} onSaved={handleRoomSaved} />;
   }
 
   if (view === "rates" && selectedRoom) {
     return (
       <RoomRatesView
         room={selectedRoom}
-        onBack={() => { setSelectedRoom(null); setView("list"); }}
-        onAddRate={() => { setSelectedRate(null); setRateReturnView("rates"); setView("rateForm"); }}
-        onEditRate={(rate) => openRate(rate, "rates")}
+        onBack={onBack}
+        onAddRate={() => navigate({ kind: "room", id: selectedRoom.id, view: "rates/new" })}
+        onEditRate={openRate}
       />
     );
   }
@@ -196,11 +227,11 @@ export function InventoryScreen({ initialRoom, onBack }: { initialRoom?: Room; o
     return (
       <RoomDetail
         room={selectedRoom}
-        onBack={initialRoom ? onBack : () => { setSelectedRoom(null); setView("list"); }}
-        onEdit={() => setView("roomForm")}
-        onCopy={() => setView("copyRoom")}
-        onAddRate={() => { setSelectedRate(null); setRateReturnView("detail"); setView("rateForm"); }}
-        onEditRate={(rate) => openRate(rate, "detail")}
+        onBack={onBack}
+        onEdit={() => navigate({ kind: "room", id: selectedRoom.id, view: "edit" })}
+        onCopy={() => navigate({ kind: "room", id: selectedRoom.id, view: "copy" })}
+        onAddRate={() => navigate({ kind: "room", id: selectedRoom.id, view: "rates/new" })}
+        onEditRate={openRate}
       />
     );
   }
@@ -231,37 +262,37 @@ export function InventoryScreen({ initialRoom, onBack }: { initialRoom?: Room; o
               <Text style={styles.summaryValue}>{rooms.length}</Text>
               <Text style={styles.summaryLabel}>{rooms.length === 1 ? t("room category") : t("room categories")}</Text>
             </View>
-            <Button signalAction="ui.InventoryScreen.setSelectedRoom.press" signalPlacement="InventoryScreen.setSelectedRoom"
+            <Button href={href("settings/rooms/new")} signalAction="ui.InventoryScreen.setSelectedRoom.press" signalPlacement="InventoryScreen.setSelectedRoom"
               variant="tertiary"
               icon={Plus}
-              onPress={() => { setSelectedRoom(null); setView("roomForm"); }}
+              onPress={() => navigate("settings/rooms/new")}
             >
               {t("Add")}{" "}</Button>
           </View>
-          <Button signalAction="ui.InventoryScreen.importChart.press" signalPlacement="InventoryScreen.importChart" variant="secondary"
-            onPress={() => setView("roomImport")}>{t("Import room categories")}</Button>
-          {rooms.length > 0 ? <Button signalAction="ui.InventoryScreen.roomTranslations.press" signalPlacement="InventoryScreen.roomTranslations"
-            variant="secondary" onPress={() => setView("roomTranslations")}>{t("Room name translations")}</Button> : null}
+          <Button href={href("settings/rooms/import")} signalAction="ui.InventoryScreen.importChart.press" signalPlacement="InventoryScreen.importChart" variant="secondary"
+            onPress={() => navigate("settings/rooms/import")}>{t("Import room categories")}</Button>
+          {rooms.length > 0 ? <Button href={href("settings/rooms/translations")} signalAction="ui.InventoryScreen.roomTranslations.press" signalPlacement="InventoryScreen.roomTranslations"
+            variant="secondary" onPress={() => navigate("settings/rooms/translations")}>{t("Room name translations")}</Button> : null}
 
           <View style={styles.section}>
             <SectionTitle>{t("Catalogue")}</SectionTitle>
             {rooms.length === 0 ? (
               <View style={styles.emptyWrap}>
                 <EmptyState title={t("Add your first room")} description={t("Set its capacity and beds, then add date-based rates.")} />
-                <Button signalAction="ui.InventoryScreen.setSelectedRoom.press" signalPlacement="InventoryScreen.setSelectedRoom" onPress={() => { setSelectedRoom(null); setView("roomForm"); }} icon={Plus}>{t("Create room")}</Button>
+                <Button href={href("settings/rooms/new")} signalAction="ui.InventoryScreen.setSelectedRoom.press" signalPlacement="InventoryScreen.setSelectedRoom" onPress={() => navigate("settings/rooms/new")} icon={Plus}>{t("Create room")}</Button>
               </View>
             ) : (
               <View style={styles.list}>
                 {rooms.map((room) => (
                   <View key={room.id} style={[uiStyles.card, styles.roomCardShell]}>
-                    <Pressable signalAction="ui.InventoryScreen.setSelectedRoom.press" signalPlacement="InventoryScreen.setSelectedRoom"
+                    <NavigationLink href={href({ kind: "room", id: room.id })} signalAction="ui.InventoryScreen.setSelectedRoom.press" signalPlacement="InventoryScreen.setSelectedRoom"
                       accessibilityRole="button"
                       accessibilityLabel={t("{{v0}}, up to {{v1}} guests, {{v2}}", {
                         v0: room.name,
                         v1: room.maxGuests,
                         v2: t("{{count}} room", { count: room.roomCount }),
                       })}
-                      onPress={() => { setSelectedRoom(room); setView("detail"); }}
+                      onPress={() => navigate({ kind: "room", id: room.id })}
                       style={({ pressed }) => [styles.roomCardMain, pressed && styles.pressed]}
                     >
                       <RoomPhoto uri={room.photoUrls[0]} variant="card" />
@@ -275,16 +306,16 @@ export function InventoryScreen({ initialRoom, onBack }: { initialRoom?: Room; o
                         <RoomNumberList numbers={room.roomNumbers} />
                       </View>
                       <ChevronRight size={20} color={theme.colors.textMuted} />
-                    </Pressable>
-                    <Pressable signalAction="ui.InventoryScreen.setSelectedRoom.press" signalPlacement="InventoryScreen.setSelectedRoom"
+                    </NavigationLink>
+                    <NavigationLink href={href({ kind: "room", id: room.id, view: "rates" })} signalAction="ui.InventoryScreen.setSelectedRoom.press" signalPlacement="InventoryScreen.setSelectedRoom"
                       accessibilityRole="button"
                       accessibilityLabel={t("Open rates calendar for {{v0}}", { v0: room.name })}
-                      onPress={() => { setSelectedRoom(room); setRateReturnView("rates"); setView("rates"); }}
+                      onPress={() => navigate({ kind: "room", id: room.id, view: "rates" })}
                       style={({ pressed }) => [styles.roomRatesButton, pressed && styles.pressed]}
                     >
                       <CalendarDays size={21} color={theme.colors.action} />
                       <Text style={styles.roomRatesButtonText}>{t("Rates")}</Text>
-                    </Pressable>
+                    </NavigationLink>
                   </View>
                 ))}
               </View>
@@ -822,7 +853,7 @@ function RoomRatesView({ room, onBack, onAddRate, onEditRate }: { room: Room; on
 
   return (
     <ScrollView style={uiStyles.screen} contentContainerStyle={styles.screenContent} showsVerticalScrollIndicator={false}>
-      <ScreenHeader title={t("{{v0}} rates", { v0: room.name })} onBack={onBack} action={<HeaderAction icon={Plus} label={t("Add rate")} onPress={onAddRate} />} />
+      <ScreenHeader title={t("{{v0}} rates", { v0: room.name })} onBack={onBack} action={<HeaderAction icon={Plus} label={t("Add rate")} target={{ kind: "room", id: room.id, view: "rates/new" }} onPress={onAddRate} />} />
       <View style={styles.calendarRoomSummary}>
         <RoomPhoto uri={room.photoUrls[0]} variant="card" />
         <View style={{ flex: 1 }}>
@@ -838,7 +869,7 @@ function RoomRatesView({ room, onBack, onAddRate, onEditRate }: { room: Room; on
         {!loading && !error && activeRates.length === 0 ? (
           <View style={styles.emptyWrap}>
             <EmptyState title={t("No rates yet")} description={t("Choose a free date range and add the first nightly price.")} />
-            <Button signalAction="ui.RoomRatesView.onAddRate.press" signalPlacement="RoomRatesView.onAddRate" onPress={onAddRate} icon={Plus}>{t("Add first rate")}</Button>
+            <Button signalAction="ui.RoomRatesView.onAddRate.press" signalPlacement="RoomRatesView.onAddRate" href={href({ kind: "room", id: room.id, view: "rates/new" })} onPress={onAddRate} icon={Plus}>{t("Add first rate")}</Button>
           </View>
         ) : null}
       </View>
@@ -868,21 +899,21 @@ function RoomDetail({ room, onBack, onEdit, onCopy, onAddRate, onEditRate }: { r
     <ScrollView style={uiStyles.screen} contentContainerStyle={styles.screenContent} showsVerticalScrollIndicator={false}>
       <ScreenHeader title={room.name} onBack={onBack} action={
         <View style={styles.roomActions}>
-          <HeaderAction icon={Copy} label={t("Copy")} onPress={onCopy} />
-          <HeaderAction icon={Edit3} label={t("Edit")} onPress={onEdit} />
+          <HeaderAction icon={Copy} label={t("Copy")} target={{ kind: "room", id: room.id, view: "copy" }} onPress={onCopy} />
+          <HeaderAction icon={Edit3} label={t("Edit")} target={{ kind: "room", id: room.id, view: "edit" }} onPress={onEdit} />
         </View>
       } />
       <RoomOverview room={room} />
 
       <View style={styles.section}>
-        <SectionTitle action={<HeaderAction icon={Plus} label={t("Add rate")} onPress={onAddRate} />}>{t("Rates calendar")}</SectionTitle>
+        <SectionTitle action={<HeaderAction icon={Plus} label={t("Add rate")} target={{ kind: "room", id: room.id, view: "rates/new" }} onPress={onAddRate} />}>{t("Rates calendar")}</SectionTitle>
         {error ? <InlineState tone="danger">{translateLabel(error)}</InlineState> : loading ? <LoadingState label={t("Loading rates…")} compact /> : (
           <RoomRatePeriods rates={rates} onEditRate={onEditRate} />
         )}
         {!loading && !error && activeRates.length === 0 ? (
           <View style={styles.emptyWrap}>
             <EmptyState title={t("No rates yet")} description={t("Choose a free date range and add the first nightly price.")} />
-            <Button signalAction="ui.RoomDetail.onAddRate.press" signalPlacement="RoomDetail.onAddRate" onPress={onAddRate} icon={Plus}>{t("Add first rate")}</Button>
+            <Button signalAction="ui.RoomDetail.onAddRate.press" signalPlacement="RoomDetail.onAddRate" href={href({ kind: "room", id: room.id, view: "rates/new" })} onPress={onAddRate} icon={Plus}>{t("Add first rate")}</Button>
           </View>
         ) : null}
       </View>
@@ -1355,6 +1386,10 @@ function canPreviewImportedRate(rate: RatePeriod): boolean {
   return rate.active && !rate.packagePricing && !!rate.weeklyPrices;
 }
 
+function ratePage(rate: RatePeriod): RoomPage {
+  return { kind: "room", id: rate.roomId, rateId: rate.id, view: canPreviewImportedRate(rate) ? "preview" : "rate-edit" };
+}
+
 function RateCard({ rate, onPress }: { rate: RatePeriod; onPress: () => void }) {
   const pricing = rate.packagePricing;
   const price = pricing ? ratePackagePrice(pricing) : null;
@@ -1364,7 +1399,7 @@ function RateCard({ rate, onPress }: { rate: RatePeriod; onPress: () => void }) 
     ? (pricing.period.type === "custom" ? t("{{count}} night", { count: pricing.period.nights }) : t(pricing.period.type === "weekly" ? "Weekly" : "Daily"))
     : t(rate.weeklyPrices ? "Weekly" : "Daily");
   return (
-    <Pressable signalAction="ui.RateCard.onPress.press" signalPlacement="RateCard.onPress" accessibilityRole="button"
+    <NavigationLink href={href(ratePage(rate))} signalAction="ui.RateCard.onPress.press" signalPlacement="RateCard.onPress" accessibilityRole="button"
       accessibilityLabel={t(opensPreview ? "Preview {{v0}} rate from {{v1}} to {{v2}}" : "Edit {{v0}} rate from {{v1}} to {{v2}}", { v0: rate.mealPlan, v1: rate.start, v2: rate.endInclusive })}
       onPress={onPress} style={({ pressed }) => [uiStyles.card, styles.rateCard, pressed && styles.pressed]}>
       <View style={styles.rateTop}>
@@ -1378,7 +1413,7 @@ function RateCard({ rate, onPress }: { rate: RatePeriod; onPress: () => void }) 
         <Text style={styles.rateName}>{t("Room price after discount")} · {formatCents(price.finalCents)}</Text>
       </View> : firstChartPrice ? <Text style={styles.rateName}>{t("From {{v0}} per week", { v0: formatCents(firstChartPrice.saleCents) })}</Text>
         : <Text style={styles.rateName}>{formatCents(rate.nightlyBaseCents)} {t("/ night")}</Text>}
-    </Pressable>
+    </NavigationLink>
   );
 }
 
@@ -1402,12 +1437,12 @@ function ScreenHeader({ title, onBack, action, backDisabled = false }: { title: 
   );
 }
 
-function HeaderAction({ icon: Icon, label, onPress, disabled = false }: { icon: typeof Plus; label: string; onPress: () => void; disabled?: boolean }) {
+function HeaderAction({ icon: Icon, label, onPress, disabled = false, target }: { target?: RoomPage; icon: typeof Plus; label: string; onPress: () => void; disabled?: boolean }) {
   return (
-    <Pressable signalAction="ui.HeaderAction.onPress.press" signalPlacement="HeaderAction.onPress" accessibilityRole="button"
+    <NavigationLink href={target && href(target)} signalAction="ui.HeaderAction.onPress.press" signalPlacement="HeaderAction.onPress" accessibilityRole="button"
       disabled={disabled} onPress={onPress} style={({ pressed }) => [styles.headerActionButton, (pressed || disabled) && styles.pressed]}>
       <Icon size={17} color={theme.colors.action} /><Text style={styles.headerActionLabel}>{translateLabel(label)}</Text>
-    </Pressable>
+    </NavigationLink>
   );
 }
 

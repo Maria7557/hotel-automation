@@ -72,12 +72,34 @@ infrastructure, and workflows. The release requires passing automated checks.
 
 Password recovery requires migration `0016_password_reset_tokens`, the rebuilt API/web app, `APP_BASE_URL=https://hotel.chatsocials.app` (or the deployment's actual public web origin), and the platform `NOTIFICATION_SMTP_*` / `NOTIFICATION_FROM_EMAIL` values in `server.env`. Verify a reset email, the link's web form, a fresh login and rejection of the old password after deployment. Guest mail OAuth and WAHA settings do not provide the platform recovery sender.
 
-The host template enables gzip for the JavaScript bundle and returns 404 for
-missing bundles. Apply this location block to the existing Ospio HTTPS host when
-releasing; this checked-in HTTP template does not replace its live TLS
-configuration. Validate the edited configuration with `nginx -t` before reload.
-Preserve the separately maintained `privacy.html`, `terms.html`, and `terms-it.html`
-in the web directory.
+### Hotel-only web routes
+
+The staff app uses links such as `/#/clients`, `/#/settings/profile` and
+`/#/rooms/<id>/rates`. The fragment stays in the browser. The server only needs
+to serve the app at the root and `/index.html`. Guest proposals and payments
+continue through the API. A protected link opens sign-in if necessary and keeps
+the requested destination. Keep guest contact data and form inputs out of URLs.
+
+The release packager checks the Expo export against the allowed hotel files.
+When changing assets, update both `validate_web` and [the nginx include](ospio-web-routes.inc).
+The deployment account cannot edit nginx. Apply the include once on the Ospio host.
+
+1. Back up `/etc/nginx/conf.d/ospio.online.conf` outside the nginx include directories.
+   Install `deploy/ospio-web-routes.inc` at `/etc/nginx/ospio-web-routes.inc` with
+   owner root and mode 0644.
+2. In the Ospio HTTPS server block, replace the old `location /` fallback,
+   `/_expo/static/` handler and any general static-file handlers with
+   `include /etc/nginx/ospio-web-routes.inc;`. Remove any unrelated preview
+   locations on this host. Retain TLS, certificate renewal, API, health, media,
+   proposal, embed and signal routes. Keep all three existing legal pages.
+3. Run `nginx -t` before `systemctl reload nginx`. Verify the root, scripts,
+   fonts, legal documents, `/health`, `/release.json` and `/proposal/preview`.
+   Check that a nonexistent URL and a non-hotel directory both return 404 on
+   the canonical host. Restore the saved config and retest before reloading
+   if any check fails.
+
+On a host still serving the catch-all HTML, the startup script replaces unknown
+paths with the clean homepage. An HTTP 404 requires the nginx change above.
 
 The exported HTML now displays a loading screen before the application JavaScript
 runs. A failed bundle download or a 20-second startup delay displays an English or

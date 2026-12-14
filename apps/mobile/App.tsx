@@ -24,7 +24,9 @@ import { ReservationScreen } from "@/screens/ReservationScreen";
 import { RequestClientStatusProvider } from "@/components/RequestClientStatus";
 import { RoomNavigation } from "@/components/RoomLink";
 import { TooltipProvider } from "@/components/Tooltip";
-import { useDetailPages } from "@/navigation/detail-pages";
+import { NavigationLink } from "@/components/NavigationLink";
+import { useNavigation } from "@/navigation/use-navigation";
+import { href, isAuthPage, isInventoryPage } from "@/navigation/routes";
 import { messageTemplateFromId } from "@/navigation/detail-href";
 import { RequestsScreen } from "@/screens/RequestsScreen";
 import { SettingsScreen } from "@/screens/SettingsScreen";
@@ -61,7 +63,6 @@ function AppContent() {
   useTranslation();
   const readResetToken = () => Platform.OS === "web" ? passwordResetTokenFromHash(window.location.hash) : null;
   const [resetToken, setResetToken] = useState(readResetToken);
-  const [startWithLogin, setStartWithLogin] = useState(false);
   useEffect(() => {
     if (resetToken !== null) screenViewed("PasswordRecovery");
     else if (isDemoOfferPreview()) screenViewed("DemoOfferPreview");
@@ -80,16 +81,15 @@ function AppContent() {
     return <SafeAreaProvider><SafeAreaView style={styles.safeArea}>
       <StatusBar style="dark" />
       <PasswordRecoveryScreen key={resetToken} token={resetToken} onBack={() => {
-        window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
-        setStartWithLogin(true);
+        window.history.replaceState(null, "", href("login"));
         setResetToken(null);
       }} />
     </SafeAreaView></SafeAreaProvider>;
   }
-  return isDemoOfferPreview() ? <DemoOfferPreviewScreen /> : <HotelApp startWithLogin={startWithLogin} />;
+  return isDemoOfferPreview() ? <DemoOfferPreviewScreen /> : <HotelApp />;
 }
 
-function HotelApp({ startWithLogin = false }: { startWithLogin?: boolean }) {
+function HotelApp() {
   const [fontsLoaded, fontError] = useFonts({
     Inter_400Regular: { uri: Inter_400Regular, display: FontDisplay.SWAP },
     Inter_500Medium: { uri: Inter_500Medium, display: FontDisplay.SWAP },
@@ -98,38 +98,34 @@ function HotelApp({ startWithLogin = false }: { startWithLogin?: boolean }) {
   });
   const [appState, setAppState] = useState<AppState>({ status: "booting" });
   const [sessionAttempt, setSessionAttempt] = useState(0);
-  const [tab, setTab] = useState<Tab>("requests");
   const [logoutLoading, setLogoutLoading] = useState(false);
   const [logoutError, setLogoutError] = useState<string | null>(null);
-  const [inventoryOpen, setInventoryOpen] = useState(false);
-  const [profileOpen, setProfileOpen] = useState(false);
-  const [messagesOpen, setMessagesOpen] = useState(false);
-  const [connectionsOpen, setConnectionsOpen] = useState(false);
-  const [siteIntegrationOpen, setSiteIntegrationOpen] = useState(false);
-  const [notificationsOpen, setNotificationsOpen] = useState(false);
-  const [expirationSettingsOpen, setExpirationSettingsOpen] = useState(false);
-  const [paymentAvailabilityOpen, setPaymentAvailabilityOpen] = useState(false);
-  const [offerSettingsOpen, setOfferSettingsOpen] = useState(false);
-  const [supportOpen, setSupportOpen] = useState(false);
-  const details = useDetailPages();
+  const { page, base, source: sourceDetail, navigate, back } = useNavigation();
+  const tab: Tab = base.startsWith("settings") ? "settings" : base.startsWith("clients") ? "clients" : "requests";
+  const detail = typeof page !== "string" ? page : null;
+  const roomPage = detail?.kind === "room" ? detail : null;
+  const templatePage = detail?.kind === "messageTemplate" ? messageTemplateFromId(detail.id) : null;
+  const ready = appState.status === "demo" || (appState.status === "authenticated" && !!appState.profile);
+  useEffect(() => {
+    if (ready && isAuthPage(page)) navigate("requests", true);
+    else if (appState.status === "authenticated" && !appState.profile && page !== "setup") navigate("setup", true);
+    else if (appState.status === "signedOut" && page === "welcome" && Platform.OS === "web" && window.location.hash) navigate("welcome", true);
+  }, [ready, page, appState, navigate]);
   const [requestRevision, setRequestRevision] = useState(0);
   const refreshRequests = useCallback(() => setRequestRevision((value) => value + 1), []);
-  const openRequest = (id: string) => details.open({ kind: "reservation", id });
-  const openClient = (id: string) => details.open({ kind: "client", id });
-  const roomPage = details.page?.kind === "room" ? details.page : undefined;
-  const templatePage = details.page?.kind === "messageTemplate" ? messageTemplateFromId(details.page.id) : null;
-  const sourceDetail = details.source;
+  const openRequest = (id: string) => navigate({ kind: "reservation", id });
+  const openClient = (id: string) => navigate({ kind: "client", id });
   const currentScreen = appState.status === "booting" ? "Bootstrap"
     : appState.status === "signedOut" ? "Authentication"
     : appState.status === "authenticated" && !appState.profile ? "HotelSetup"
-    : details.page ? ({ client: "Client", reservation: "Reservation", room: "Room", messageTemplate: "MessageSettings" } as const)[details.page.kind]
-    : profileOpen ? "HotelProfile" : inventoryOpen ? "Inventory" : offerSettingsOpen ? "OfferSettings"
-    : paymentAvailabilityOpen ? "PaymentAvailability" : expirationSettingsOpen ? "ExpirationSettings" : messagesOpen ? "MessageSettings" : connectionsOpen ? "Connections" : siteIntegrationOpen ? "SiteIntegration"
-    : notificationsOpen ? "Notifications" : supportOpen ? "Support"
+    : detail ? ({ client: "Client", reservation: "Reservation", room: "Room", messageTemplate: "MessageSettings" } as const)[detail.kind]
+    : base === "settings/profile" ? "HotelProfile" : isInventoryPage(base) ? "Inventory" : base === "settings/offers" ? "OfferSettings"
+    : base === "settings/payment" ? "PaymentAvailability" : base === "settings/expirations" ? "ExpirationSettings" : base.startsWith("settings/messages") ? "MessageSettings" : base === "settings/connections" ? "Connections" : base === "settings/website" ? "SiteIntegration"
+    : base === "settings/notifications" ? "Notifications" : base === "settings/support" ? "Support"
     : ({ requests: "Requests", clients: "Clients", settings: "Settings" } as const)[tab];
   useEffect(() => {
     if (currentScreen !== "Authentication" && currentScreen !== "Inventory") screenViewed(currentScreen);
-  }, [currentScreen, details.page]);
+  }, [currentScreen, detail]);
   const monitoringUser = appState.status === "authenticated" ? appState.user.id : "";
   const monitoringUserName = appState.status === "authenticated" ? appState.user.displayName ?? "" : "";
   const monitoringCompany = appState.status === "authenticated" ? appState.profile?.id ?? "" : "";
@@ -178,21 +174,20 @@ function HotelApp({ startWithLogin = false }: { startWithLogin?: boolean }) {
 
   const handleLogout = monitoredAction("action.HotelApp.handleLogout", "HotelApp.handleLogout", async (signalScope) => {
     const apiClient = scopedApiClient(signalScope);
-    details.clear();
     if (appState.status === "demo") {
       setAppState({ status: "signedOut", error: null });
-      setTab("requests");
+      navigate("welcome", true);
       return;
     }
     setLogoutLoading(true);
     setLogoutError(null);
     try {
       await apiClient.logout();
-      setTab("requests");
+      navigate("welcome", true);
       setAppState({ status: "signedOut", error: null });
     } catch (error) { signalScope.fail(error);
       setLogoutError(t("{{v0}} The local session was cleared.", { v0: authErrorMessage(error) }));
-      setTab("requests");
+      navigate("welcome", true);
       setAppState({ status: "signedOut", error: t("{{v0}} The local session was cleared.", { v0: authErrorMessage(error) }) });
     } finally {
       setLogoutLoading(false);
@@ -218,21 +213,6 @@ function HotelApp({ startWithLogin = false }: { startWithLogin?: boolean }) {
   if (Platform.OS !== "web" && !fontsLoaded && !fontError) return <View style={styles.loadingCanvas} />;
 
   const profile = appState.status === "authenticated" ? appState.profile : appState.status === "demo" ? appState.profile : null;
-  const openTab = (nextTab: Tab) => {
-    details.clear();
-    setProfileOpen(false);
-    setInventoryOpen(false);
-    setMessagesOpen(false);
-    setConnectionsOpen(false);
-    setSiteIntegrationOpen(false);
-    setNotificationsOpen(false);
-    setOfferSettingsOpen(false);
-    setExpirationSettingsOpen(false);
-    setPaymentAvailabilityOpen(false);
-    setSupportOpen(false);
-    setTab(nextTab);
-  };
-
   return (
     <SafeAreaProvider>
       <StatusBar style="dark" />
@@ -258,7 +238,9 @@ function HotelApp({ startWithLogin = false }: { startWithLogin?: boolean }) {
               </View>
             ) : null}
             <AuthFlow
-              startWithLogin={startWithLogin}
+              page={isAuthPage(page) ? page : "login"}
+              navigate={navigate}
+              onBack={isAuthPage(page) ? back : () => navigate("welcome", true)}
               initialUser={appState.status === "authenticated" ? appState.user : undefined}
               onSocialAuth={handleSocialAuth}
               onAuthenticated={(user, nextProfile) => {
@@ -267,42 +249,42 @@ function HotelApp({ startWithLogin = false }: { startWithLogin?: boolean }) {
                 setAppState({ status: "authenticated", user, profile: nextProfile });
               }}
               onDemo={(demoProfile) => {
-                setTab("requests");
+                navigate("requests", true);
                 setAppState({ status: "demo", profile: demoProfile });
               }}
             />
           </View>
         ) : profile ? (
           <RequestClientStatusProvider key={`${profile.id ?? "demo"}:${appState.status}`} demo={appState.status === "demo"}>
-          <RoomNavigation.Provider value={{ openRoom: (id) => details.open({ kind: "room", id }), roomOpen: !!roomPage }}><View style={styles.shell}>
-            <View style={[styles.route, details.page && styles.hiddenRoute]}>
-              {profileOpen ? (
+          <RoomNavigation.Provider value={{ openRoom: (id) => navigate({ kind: "room", id }), roomOpen: !!roomPage }}><View style={styles.shell}>
+            <View style={[styles.route, detail && styles.hiddenRoute]}>
+              {base === "settings/profile" ? (
                 <HotelProfileScreen
-                  onBack={() => setProfileOpen(false)}
+                  onBack={back}
                   initialProfile={profile}
                   demo={appState.status === "demo"}
                   onSaved={(nextProfile) => {
                     setAppState((current) => current.status === "authenticated" ? { ...current, profile: nextProfile } : current.status === "demo" ? { ...current, profile: nextProfile } : current);
-                    setProfileOpen(false);
+                    back();
                   }}
                 />
-              ) : inventoryOpen ? (
-                <InventoryScreen onBack={() => setInventoryOpen(false)} />
-              ) : offerSettingsOpen ? (
-                <OfferSettingsScreen demo={appState.status === "demo"} currency={profile.currency} onBack={() => setOfferSettingsOpen(false)} />
-              ) : paymentAvailabilityOpen ? (
-                <PaymentAvailabilityScreen demo={appState.status === "demo"} onBack={() => setPaymentAvailabilityOpen(false)} />
-              ) : expirationSettingsOpen ? (
-                <ExpirationSettingsScreen demo={appState.status === "demo"} onBack={() => setExpirationSettingsOpen(false)} />
-              ) : messagesOpen ? (
-                <MessageSettingsScreen hotel={profile} onBack={() => setMessagesOpen(false)} demo={appState.status === "demo"} />
-              ) : connectionsOpen ? (
-                <ConnectionsScreen onBack={() => setConnectionsOpen(false)} demo={appState.status === "demo"} />
-              ) : siteIntegrationOpen ? (
+              ) : isInventoryPage(base) ? (
+                !roomPage && <InventoryScreen page={base} navigate={navigate} onBack={back} />
+              ) : base === "settings/offers" ? (
+                <OfferSettingsScreen demo={appState.status === "demo"} currency={profile.currency} onBack={back} />
+              ) : base === "settings/payment" ? (
+                <PaymentAvailabilityScreen demo={appState.status === "demo"} onBack={back} />
+              ) : base === "settings/expirations" ? (
+                <ExpirationSettingsScreen demo={appState.status === "demo"} onBack={back} />
+              ) : base.startsWith("settings/messages") ? (
+                <MessageSettingsScreen hotel={profile} page={base} navigate={navigate} onBack={back} demo={appState.status === "demo"} />
+              ) : base === "settings/connections" ? (
+                <ConnectionsScreen onBack={back} demo={appState.status === "demo"} />
+              ) : base === "settings/website" ? (
                 <SiteIntegrationScreen
                   initialProfile={profile}
                   demo={appState.status === "demo"}
-                  onBack={() => setSiteIntegrationOpen(false)}
+                  onBack={back}
                   onSaved={(settings) => {
                     setAppState((current) => current.status === "authenticated"
                       ? { ...current, profile: current.profile ? { ...current.profile, ...settings } : null }
@@ -311,24 +293,25 @@ function HotelApp({ startWithLogin = false }: { startWithLogin?: boolean }) {
                         : current);
                   }}
                 />
-              ) : notificationsOpen ? (
-                <NotificationSettingsScreen onBack={() => setNotificationsOpen(false)} demo={appState.status === "demo"} />
-              ) : supportOpen ? (
-                <SupportScreen onBack={() => setSupportOpen(false)} />
+              ) : base === "settings/notifications" ? (
+                <NotificationSettingsScreen onBack={back} demo={appState.status === "demo"} />
+              ) : base === "settings/support" ? (
+                <SupportScreen onBack={back} />
               ) : tab === "requests" ? (
                 <RequestsScreen
+                  page={base} navigate={navigate} onBack={back}
                   reloadVersion={requestRevision}
                   onOpenRequest={openRequest}
                   onOpenClient={openClient}
                   profile={profile}
                   demo={appState.status === "demo"}
-                  onOpenProfile={() => setProfileOpen(true)}
-                  onOpenInventory={() => setInventoryOpen(true)}
-                  onOpenConnections={() => setConnectionsOpen(true)}
-                  onOpenSiteIntegration={() => setSiteIntegrationOpen(true)}
+                  onOpenProfile={() => navigate("settings/profile")}
+                  onOpenInventory={() => navigate("settings/rooms")}
+                  onOpenConnections={() => navigate("settings/connections")}
+                  onOpenSiteIntegration={() => navigate("settings/website")}
                 />
               ) : tab === "clients" ? (
-                <ClientsScreen reloadVersion={requestRevision} demo={appState.status === "demo"} onOpenClient={openClient} />
+                <ClientsScreen creating={base === "clients/new"} navigate={navigate} onBack={back} reloadVersion={requestRevision} demo={appState.status === "demo"} onOpenClient={openClient} />
               ) : (
                 <SettingsScreen
                   profile={profile}
@@ -336,31 +319,22 @@ function HotelApp({ startWithLogin = false }: { startWithLogin?: boolean }) {
                   onLogout={handleLogout}
                   logoutLoading={logoutLoading}
                   logoutError={logoutError}
-                  onOpenInventory={() => setInventoryOpen(true)}
-                  onOpenProfile={() => setProfileOpen(true)}
-                  onOpenMessages={() => setMessagesOpen(true)}
-                  onOpenConnections={() => setConnectionsOpen(true)}
-                  onOpenSiteIntegration={() => setSiteIntegrationOpen(true)}
-                  onOpenNotifications={() => setNotificationsOpen(true)}
-                  onOpenOfferSettings={() => setOfferSettingsOpen(true)}
-                  onOpenExpirationSettings={() => setExpirationSettingsOpen(true)}
-                  onOpenPaymentAvailability={() => setPaymentAvailabilityOpen(true)}
-                  onOpenSupport={() => setSupportOpen(true)}
+                  navigate={navigate}
                 />
               )}
             </View>
             {sourceDetail ? <View style={[styles.route, (roomPage || templatePage) && styles.hiddenRoute]}>
-              {sourceDetail.kind === "reservation" ? <ReservationScreen key={`reservation:${sourceDetail.id}`} id={sourceDetail.id} hotel={profile} demo={appState.status === "demo"} onBack={details.back} onOpenClient={openClient} onOpenRequest={openRequest}
-                onOpenMessageTemplate={(id) => details.open({ kind: "messageTemplate", id })} onChanged={refreshRequests} />
-                : <ClientScreen key={`client:${sourceDetail.id}`} id={sourceDetail.id} hotel={profile} demo={appState.status === "demo"} onBack={details.back} onOpenRequest={openRequest} onOpenClient={openClient} />}
+              {sourceDetail.kind === "reservation" ? <ReservationScreen key={`reservation:${sourceDetail.id}`} id={sourceDetail.id} hotel={profile} demo={appState.status === "demo"} onBack={back} onOpenClient={openClient} onOpenRequest={openRequest}
+                onOpenMessageTemplate={(id) => navigate({ kind: "messageTemplate", id })} onChanged={refreshRequests} />
+                : <ClientScreen key={`client:${sourceDetail.id}`} id={sourceDetail.id} hotel={profile} demo={appState.status === "demo"} onBack={back} onOpenRequest={openRequest} onOpenClient={openClient} />}
             </View> : null}
-            {roomPage ? <View style={styles.route}><LinkedRoomScreen key={roomPage.id} id={roomPage.id} demo={appState.status === "demo"} onBack={details.back} /></View> : null}
-            {templatePage ? <View style={styles.route}><MessageSettingsScreen key={details.page?.id} hotel={profile} initialTemplate={templatePage} demo={appState.status === "demo"} onBack={details.back} /></View> : null}
+            {roomPage ? <View style={styles.route}><LinkedRoomScreen key={roomPage.id} page={roomPage} navigate={navigate} demo={appState.status === "demo"} onBack={back} /></View> : null}
+            {templatePage ? <View style={styles.route}><MessageSettingsScreen key={detail?.id} navigate={navigate} hotel={profile} initialTemplate={templatePage} demo={appState.status === "demo"} onBack={back} /></View> : null}
             <SafeAreaView edges={["bottom"]} style={styles.navSafeArea}>
               <View style={styles.nav} accessibilityRole="tablist">
-                <NavItem label={t("Requests")} icon={ClipboardList} selected={tab === "requests"} onPress={() => openTab("requests")} />
-                <NavItem label={t("Clients")} icon={Users} selected={tab === "clients"} onPress={() => openTab("clients")} />
-                <NavItem label={t("Settings")} icon={Settings} selected={tab === "settings"} onPress={() => openTab("settings")} />
+                <NavItem label={t("Requests")} icon={ClipboardList} selected={tab === "requests"} target="requests" onPress={() => navigate("requests")} />
+                <NavItem label={t("Clients")} icon={Users} selected={tab === "clients"} target="clients" onPress={() => navigate("clients")} />
+                <NavItem label={t("Settings")} icon={Settings} selected={tab === "settings"} target="settings" onPress={() => navigate("settings")} />
               </View>
             </SafeAreaView>
           </View></RoomNavigation.Provider></RequestClientStatusProvider>
@@ -371,9 +345,9 @@ function HotelApp({ startWithLogin = false }: { startWithLogin?: boolean }) {
   );
 }
 
-function NavItem({ label, icon: Icon, selected, onPress }: { label: string; icon: LucideIcon; selected: boolean; onPress: () => void }) {
+function NavItem({ label, icon: Icon, selected, target, onPress }: { target: Tab; label: string; icon: LucideIcon; selected: boolean; onPress: () => void }) {
   return (
-    <Pressable signalAction="ui.NavItem.onPress.press" signalPlacement="NavItem.onPress"
+    <NavigationLink href={href(target)} signalAction="ui.NavItem.onPress.press" signalPlacement="NavItem.onPress"
       accessibilityRole="tab"
       accessibilityState={{ selected }}
       accessibilityLabel={translateLabel(label)}
@@ -382,7 +356,7 @@ function NavItem({ label, icon: Icon, selected, onPress }: { label: string; icon
     >
       <Icon size={22} color={selected ? theme.colors.action : theme.colors.textMuted} strokeWidth={selected ? 2.5 : 2} />
       <Text style={[styles.navLabel, selected && styles.navLabelSelected]}>{translateLabel(label)}</Text>
-    </Pressable>
+    </NavigationLink>
   );
 }
 

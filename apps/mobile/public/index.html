@@ -2,6 +2,13 @@
 <html lang="%LANG_ISO_CODE%">
   <head>
     <meta charset="utf-8" />
+    <script id="ospio-entry">
+      // Older hosts can still serve this file for an unknown URL. Drop that
+      // address, including its query and fragment, before loading the app.
+      if (!/^\/(?:index\.html|proposal\/preview\/?)?$/.test(location.pathname)) {
+        location.replace("/");
+      }
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" />
     <title>Ospio</title>
     <meta name="description" content="Ospio helps hotels collect booking enquiries from their websites, send offers to guests, and track requests and bookings in one workspace." />

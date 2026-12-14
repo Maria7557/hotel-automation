@@ -19,6 +19,9 @@ from typing import Callable
 MAX_BYTES = 128 * 1024 * 1024
 MAX_FILES = 20_000
 LEGAL = ("privacy.html", "terms.html", "terms-it.html")
+WEB_FILES = {"index.html", "favicon.ico", "metadata.json", "signal.js", *LEGAL}
+WEB_BUNDLE = re.compile(r"_expo/static/js/web/index-[a-f0-9]{32}\.js")
+WEB_FONT = re.compile(r"assets/__node_modules/@expo-google-fonts/inter/[A-Za-z0-9]+/Inter_[A-Za-z0-9]+\.[a-f0-9]{32}\.ttf")
 COMMIT = re.compile(r"[0-9a-f]{40}")
 CHECKSUM = re.compile(r"[0-9a-f]{64}")
 
@@ -60,6 +63,24 @@ def safe_extract(path: Path, destination: Path, allowed: Callable[[str], bool]) 
             target.chmod(0o644)
 
 
+def validate_web(web: Path) -> None:
+    """Keep the published web directory limited to the hotel's Expo export."""
+    index = (web / "index.html").read_text(encoding="utf-8")
+    bundles = set()
+    for path in web.rglob("*"):
+        if path.is_dir():
+            continue
+        name = path.relative_to(web).as_posix()
+        if name in WEB_FILES or WEB_FONT.fullmatch(name):
+            continue
+        if WEB_BUNDLE.fullmatch(name) and f'src="/{name}"' in index:
+            bundles.add(name)
+            continue
+        raise ValueError(f"Unexpected public file: {name}")
+    if len(bundles) != 1:
+        raise ValueError("Expected one browser bundle referenced by index.html")
+
+
 def prepare(bundle: Path, destination: Path, commit: str, digest: str) -> None:
     if not COMMIT.fullmatch(commit) or not CHECKSUM.fullmatch(digest):
         raise ValueError("Invalid release commit or SHA-256")
@@ -86,8 +107,7 @@ def prepare(bundle: Path, destination: Path, commit: str, digest: str) -> None:
         for filename in ("apps/server/dist/index.js", "apps/server/dist/client-worker.js", "apps/mobile/dist/index.html"):
             if not (built / filename).is_file() or not (built / filename).stat().st_size:
                 raise ValueError(f"Missing output: {filename}")
-        if not list((built / "apps/mobile/dist/_expo/static/js/web").glob("*.js")):
-            raise ValueError("Missing browser bundle")
+        validate_web(built / "apps/mobile/dist")
         os.rename(built / "apps/server/dist", source / "apps/server/dist")
         os.rename(built / "apps/mobile/dist", tree / "web")
         shutil.rmtree(built)
