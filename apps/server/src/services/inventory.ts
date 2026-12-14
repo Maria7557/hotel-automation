@@ -1,5 +1,5 @@
-import type { MealPlan, Occupancy } from "@hotel/contracts";
-import { calculateStayPrice, ratePackageNights, ratePackagePrice, roomFitsOccupancy } from "@hotel/domain";
+import type { MealPlan, Occupancy, RoomChartImport } from "@hotel/contracts";
+import { calculateStayPrice, dateToEpochDay, epochDayToDate, ratePackageNights, ratePackagePrice, roomFitsOccupancy } from "@hotel/domain";
 
 import { toDomainRatePeriod, toDomainRoom } from "../adapters/domain.js";
 import { errors } from "../lib/errors.js";
@@ -9,8 +9,10 @@ import type {
   RatePeriodCreate,
   RatePeriodProfile,
   RatePeriodUpdate,
+  RoomCopy,
   RoomCreate,
   RoomProfile,
+  RoomRateGroupImport,
   RoomUpdate,
 } from "../repositories/types.js";
 
@@ -22,15 +24,42 @@ export class InventoryService {
 
   async createRoom(userId: string, input: RoomCreate): Promise<RoomProfile> {
     assertRoomCapacity(input);
-    const room = await this.repository.createRoomForUser(userId, input);
+    const room = await this.repository.createRoomForUser(userId, { ...input, roomCount: input.roomNumbers.length || input.roomCount });
     if (!room) throw errors.hotelNotFound();
     return room;
   }
 
-  async copyRoom(userId: string, roomId: string, name: string): Promise<RoomProfile> {
-    const room = await this.repository.copyRoomForUser(userId, roomId, name);
+  async copyRoom(userId: string, roomId: string, input: RoomCopy): Promise<RoomProfile> {
+    const room = await this.repository.copyRoomForUser(userId, roomId, input);
     if (!room) throw errors.roomNotFound();
     return room;
+  }
+
+  async importRoomChart(userId: string, input: RoomChartImport): Promise<RoomProfile[]> {
+    const groups = new Map<number, RoomRateGroupImport>();
+    for (const { name, roomNumbers, maxGuests } of input.categories) {
+      const group = groups.get(maxGuests);
+      if (group) {
+        group.copies.push({ name, roomNumbers, copyPhotos: false });
+        continue;
+      }
+      groups.set(maxGuests, {
+        source: {
+          name, roomNumbers, roomCount: roomNumbers.length,
+          maxAdults: maxGuests, maxChildren: maxGuests - 1, maxGuests,
+          description: null, photoUrls: [], beds: [], amenities: [], active: true,
+        },
+        copies: [],
+        rates: weeklyRateInputs(input, maxGuests),
+      });
+    }
+    const rooms = await this.repository.importRoomGroupsForUser(userId, input.hotelName, [...groups.values()]);
+    if (!rooms) throw errors.hotelNotFound();
+    return rooms;
+  }
+
+  importWeeklyRates(userId: string, roomId: string, input: Pick<RoomChartImport, "periods" | "maxChildAge" | "minNights">) {
+    return this.createRatePeriods(userId, roomId, weeklyRateInputs(input));
   }
 
   listRooms(userId: string): Promise<RoomProfile[]> {
@@ -46,7 +75,11 @@ export class InventoryService {
   async updateRoom(userId: string, roomId: string, input: RoomUpdate): Promise<RoomProfile> {
     const current = await this.getRoom(userId, roomId);
     assertRoomCapacity({ ...current, ...input });
-    const room = await this.repository.updateRoomForUser(userId, roomId, input);
+    const numberedCount = (input.roomNumbers ?? current.roomNumbers).length;
+    const room = await this.repository.updateRoomForUser(userId, roomId, {
+      ...input,
+      ...(numberedCount && (input.roomNumbers || input.roomCount) ? { roomCount: numberedCount } : {}),
+    });
     if (!room) throw errors.roomNotFound();
     return room;
   }
@@ -184,6 +217,27 @@ function assertRoomCapacity(input: Pick<RoomCreate, "maxAdults" | "maxChildren" 
   if (input.maxGuests < input.maxAdults || input.maxGuests > input.maxAdults + input.maxChildren) {
     throw errors.invalidRoomCapacity();
   }
+}
+
+function weeklyRateInputs(input: Pick<RoomChartImport, "periods" | "maxChildAge" | "minNights">, maxGuests?: number): RatePeriodCreate[] {
+  return input.periods.map(({ endInclusive, weeklyPrices, ...period }) => ({
+    ...period,
+    weeklyPrices: weeklyPrices.slice(0, maxGuests),
+    endExclusive: epochDayToDate(dateToEpochDay(endInclusive) + 1),
+    planCode: "standard",
+    planName: "Standard",
+    nightlyBaseCents: Math.round(weeklyPrices[0]!.saleCents / 7),
+    currency: "EUR",
+    includedAdults: 1,
+    includedChildren: 0,
+    extraAdultCents: 0,
+    extraChildCents: 0,
+    boardAdultCents: 0,
+    boardChildCents: 0,
+    maxChildAge: input.maxChildAge,
+    minNights: input.minNights,
+    active: true,
+  }));
 }
 
 function assertRateOccupancy(

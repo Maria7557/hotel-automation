@@ -63,8 +63,10 @@ import type {
   RatePeriodProfile,
   RatePeriodUpdate,
   Repositories,
+  RoomCopy,
   RoomCreate,
   RoomProfile,
+  RoomRateGroupImport,
   RoomUpdate,
   PushDeviceRecord,
   SystemRepository,
@@ -211,6 +213,7 @@ function mapRoom(row: typeof rooms.$inferSelect): RoomProfile {
     name: row.name,
     description: row.description,
     roomCount: row.roomCount,
+    roomNumbers: row.roomNumbers,
     maxAdults: row.maxAdults,
     maxChildren: row.maxChildren,
     maxGuests: row.maxGuests,
@@ -1337,29 +1340,68 @@ class PostgresInventoryRepository implements InventoryRepository {
     return mapRoom(requireRow(rows, "create room"));
   }
 
-  async copyRoomForUser(userId: string, roomId: string, name: string): Promise<RoomProfile | null> {
+  async copyRoomForUser(userId: string, roomId: string, input: RoomCopy): Promise<RoomProfile | null> {
     return this.db.transaction(async (transaction) => {
       const source = await this.findRoomRowForUser(transaction, userId, roomId);
-      if (!source) return null;
-
-      const { id, deletedAt, createdAt, updatedAt, ...fields } = source;
-      const rows = await transaction.insert(rooms).values({ ...fields, name }).returning();
-      const room = requireRow(rows, "copy room");
-
-      await transaction.insert(ratePeriods).select(
-        transaction.select({
-          ...getTableColumns(ratePeriods),
-          id: sql`gen_random_uuid()`.as("id"),
-          roomId: sql`${room.id}::uuid`.as("room_id"),
-          deletedAt: sql`null`.as("deleted_at"),
-          createdAt: sql`now()`.as("created_at"),
-          updatedAt: sql`now()`.as("updated_at"),
-        }).from(ratePeriods)
-          .where(and(eq(ratePeriods.roomId, id), isNull(ratePeriods.deletedAt))),
-      );
-
-      return mapRoom(room);
+      return source ? mapRoom(await this.copyRoomAndRates(transaction, source, input)) : null;
     }, { isolationLevel: "repeatable read" });
+  }
+
+  async importRoomGroupsForUser(userId: string, hotelName: string, groups: RoomRateGroupImport[]): Promise<RoomProfile[] | null> {
+    try {
+      return await this.db.transaction(async (transaction) => {
+        const hotelId = await this.findActiveHotelId(userId, transaction);
+        if (!hotelId) return null;
+        const [hotel] = await transaction.select({ name: hotels.name }).from(hotels)
+          .where(and(eq(hotels.id, hotelId), isNull(hotels.deletedAt))).for("update");
+        if (!hotel) return null;
+        if (hotel.name.toLowerCase() !== hotelName.toLowerCase()) throw errors.roomImportHotelMismatch();
+
+        const existing = await transaction.select({ name: rooms.name, roomNumbers: rooms.roomNumbers }).from(rooms)
+          .where(and(eq(rooms.hotelId, hotelId), isNull(rooms.deletedAt)));
+        const names = new Set(existing.map(({ name }) => name.toLowerCase()));
+        const numbers = new Set(existing.flatMap(({ roomNumbers }) => roomNumbers.map((number) => number.toLowerCase())));
+        if (groups.some(({ source, copies }) => [source, ...copies].some(({ name, roomNumbers }) =>
+          names.has(name.toLowerCase()) || roomNumbers.some((number) => numbers.has(number.toLowerCase()))))) throw errors.roomImportConflict();
+
+        const added: RoomProfile[] = [];
+        for (const { source, rates, copies } of groups) {
+          const created = await transaction.insert(rooms).values({ hotelId, ...source }).returning();
+          const room = requireRow(created, "import room category");
+          await transaction.insert(ratePeriods).values(rates.map((rate) => ratePeriodValues(room.id, rate)));
+          added.push(mapRoom(room));
+          for (const copy of copies) added.push(mapRoom(await this.copyRoomAndRates(transaction, room, copy)));
+        }
+        return added;
+      });
+    } catch (error) {
+      throwRateOverlap(error);
+    }
+  }
+
+  private async copyRoomAndRates(
+    db: Pick<Database, "insert" | "select">, source: typeof rooms.$inferSelect, input: RoomCopy,
+  ) {
+    const { id, deletedAt, createdAt, updatedAt, ...fields } = source;
+    const copied = await db.insert(rooms).values({
+      ...fields, name: input.name, roomNumbers: input.roomNumbers,
+      roomCount: input.roomNumbers.length || source.roomCount,
+      photoUrls: input.copyPhotos ? source.photoUrls : [],
+    }).returning();
+    const room = requireRow(copied, "copy room");
+
+    await db.insert(ratePeriods).select(
+      db.select({
+        ...getTableColumns(ratePeriods),
+        id: sql`gen_random_uuid()`.as("id"),
+        roomId: sql`${room.id}::uuid`.as("room_id"),
+        deletedAt: sql`null`.as("deleted_at"),
+        createdAt: sql`now()`.as("created_at"),
+        updatedAt: sql`now()`.as("updated_at"),
+      }).from(ratePeriods)
+        .where(and(eq(ratePeriods.roomId, id), isNull(ratePeriods.deletedAt))),
+    );
+    return room;
   }
 
   async listRoomsForUser(userId: string): Promise<RoomProfile[]> {
@@ -1421,27 +1463,7 @@ class PostgresInventoryRepository implements InventoryRepository {
     try {
       const rows = await this.db
         .insert(ratePeriods)
-        .values(inputs.map((input) => ({
-          roomId,
-          planKey: input.planCode,
-          planName: input.planName,
-          mealPlan: input.mealPlan,
-          startDate: input.start,
-          endDateExclusive: input.endExclusive,
-          nightlyPriceCents: input.nightlyBaseCents,
-          weeklyPrices: input.weeklyPrices ?? null,
-          packagePricing: input.packagePricing ?? null,
-          currency: input.currency,
-          includedAdults: input.includedAdults,
-          includedChildren: input.includedChildren,
-          extraAdultCents: input.extraAdultCents,
-          extraChildCents: input.extraChildCents,
-          boardAdultCents: input.boardAdultCents,
-          boardChildCents: input.boardChildCents,
-          childMaxAge: input.maxChildAge,
-          minimumNights: input.minNights,
-          active: input.active,
-        })))
+        .values(inputs.map((input) => ratePeriodValues(roomId, input)))
         .returning();
       return rows.map((row) => mapRatePeriod(row, room.hotelId));
     } catch (error) {
@@ -2252,6 +2274,18 @@ class PostgresNotificationRepository implements NotificationRepository {
       devices: deviceRows.filter(({ userId }) => userId === user.id).map(mapPushDevice),
     }));
   }
+}
+
+function ratePeriodValues(roomId: string, input: RatePeriodCreate): typeof ratePeriods.$inferInsert {
+  return {
+    roomId, planKey: input.planCode, planName: input.planName, mealPlan: input.mealPlan,
+    startDate: input.start, endDateExclusive: input.endExclusive, nightlyPriceCents: input.nightlyBaseCents,
+    weeklyPrices: input.weeklyPrices ?? null, packagePricing: input.packagePricing ?? null,
+    currency: input.currency, includedAdults: input.includedAdults, includedChildren: input.includedChildren,
+    extraAdultCents: input.extraAdultCents, extraChildCents: input.extraChildCents,
+    boardAdultCents: input.boardAdultCents, boardChildCents: input.boardChildCents,
+    childMaxAge: input.maxChildAge, minimumNights: input.minNights, active: input.active,
+  };
 }
 
 function throwRateOverlap(error: unknown): never {

@@ -47,6 +47,8 @@ import type {
   RatePeriodUpdate,
   Repositories,
   RoomCreate,
+  RoomCopy,
+  RoomRateGroupImport,
   RoomProfile,
   RoomUpdate,
   SocialProvider,
@@ -807,17 +809,39 @@ class MemoryInventoryRepository implements InventoryRepository {
     return room;
   }
 
-  async copyRoomForUser(userId: string, roomId: string, name: string): Promise<RoomProfile | null> {
+  async copyRoomForUser(userId: string, roomId: string, input: RoomCopy): Promise<RoomProfile | null> {
     const source = await this.findRoomForUser(userId, roomId);
     if (!source) return null;
     const now = new Date();
-    const room = { ...structuredClone(source), id: randomUUID(), name, createdAt: now, updatedAt: now };
+    const room = { ...structuredClone(source), id: randomUUID(), name: input.name, roomNumbers: input.roomNumbers,
+      roomCount: input.roomNumbers.length || source.roomCount, photoUrls: input.copyPhotos ? [...source.photoUrls] : [],
+      createdAt: now, updatedAt: now };
     const rates = [...this.rates.values()].filter((rate) => rate.roomId === roomId).map((rate) => ({
       ...rate, id: randomUUID(), roomId: room.id, createdAt: now, updatedAt: now,
     }));
     this.rooms.set(room.id, room);
     for (const rate of rates) this.rates.set(rate.id, rate);
     return room;
+  }
+
+  async importRoomGroupsForUser(userId: string, hotelName: string, groups: RoomRateGroupImport[]): Promise<RoomProfile[] | null> {
+    const hotelId = this.hotels.memberships.get(userId);
+    const hotel = hotelId && this.hotels.hotels.get(hotelId);
+    if (!hotel) return null;
+    if (hotel.name.toLowerCase() !== hotelName.toLowerCase()) throw errors.roomImportHotelMismatch();
+    const existing = [...this.rooms.values()].filter((room) => room.hotelId === hotelId);
+    if (groups.some(({ source, copies }) => [source, ...copies].some(({ name, roomNumbers }) => existing.some((room) =>
+      room.name.toLowerCase() === name.toLowerCase() || room.roomNumbers.some((existingNumber) =>
+        roomNumbers.some((number) => number.toLowerCase() === existingNumber.toLowerCase())))))) throw errors.roomImportConflict();
+
+    const imported: RoomProfile[] = [];
+    for (const { source, rates, copies } of groups) {
+      const room = (await this.createRoomForUser(userId, source))!;
+      await this.createRatePeriodsForUser(userId, room.id, rates);
+      imported.push(room);
+      for (const copy of copies) imported.push((await this.copyRoomForUser(userId, room.id, copy))!);
+    }
+    return imported;
   }
 
   async listRoomsForUser(userId: string): Promise<RoomProfile[]> {

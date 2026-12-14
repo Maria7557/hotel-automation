@@ -480,11 +480,19 @@ return {
     return response.data.room;
   },
 
-  async copyRoom(roomId: string, name: string): Promise<Room> {
+  async importRoomChart(input: import("@hotel/contracts").RoomChartImport): Promise<Room[]> {
+    const token = await requireToken();
+    const response = await apiRequest<{ data: { rooms: Room[] } }>(
+      "/v1/rooms/import-categories", { method: "POST", body: JSON.stringify(input) }, token,
+    );
+    return response.data.rooms;
+  },
+
+  async copyRoom(roomId: string, input: { name: string; roomNumbers?: string[]; copyPhotos?: boolean }): Promise<Room> {
     const token = await requireToken();
     const response = await apiRequest<{ data: { room: Room } }>(
       `/v1/rooms/${encodeURIComponent(roomId)}/copy`,
-      { method: "POST", body: JSON.stringify({ name }) },
+      { method: "POST", body: JSON.stringify(input) },
       token,
     );
     return response.data.room;

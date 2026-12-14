@@ -61,6 +61,7 @@ export type RoomProfile = {
   name: string;
   description: string | null;
   roomCount: number;
+  roomNumbers: string[];
   maxAdults: number;
   maxChildren: number;
   maxGuests: number;
@@ -75,6 +76,7 @@ export type RoomProfile = {
 
 export type RoomCreate = Omit<RoomProfile, "id" | "hotelId" | "archived" | "createdAt" | "updatedAt">;
 export type RoomUpdate = Partial<RoomCreate>;
+export type RoomCopy = Pick<RoomCreate, "name" | "roomNumbers"> & { copyPhotos: boolean };
 
 export type RatePeriodProfile = {
   id: string;
@@ -107,6 +109,11 @@ export type RatePeriodCreate = Omit<
   "id" | "hotelId" | "roomId" | "createdAt" | "updatedAt"
 >;
 export type RatePeriodUpdate = Partial<RatePeriodCreate>;
+export type RoomRateGroupImport = {
+  source: RoomCreate;
+  copies: RoomCopy[];
+  rates: RatePeriodCreate[];
+};
 
 export type RateOverlap = Pick<RatePeriodProfile, "id" | "start" | "endExclusive">;
 
@@ -375,7 +382,8 @@ export interface AutomationRepository extends PaymentRepository {
 
 export interface InventoryRepository {
   createRoomForUser(userId: string, input: RoomCreate): Promise<RoomProfile | null>;
-  copyRoomForUser(userId: string, roomId: string, name: string): Promise<RoomProfile | null>;
+  copyRoomForUser(userId: string, roomId: string, input: RoomCopy): Promise<RoomProfile | null>;
+  importRoomGroupsForUser(userId: string, hotelName: string, groups: RoomRateGroupImport[]): Promise<RoomProfile[] | null>;
   listRoomsForUser(userId: string): Promise<RoomProfile[]>;
   findRoomForUser(userId: string, roomId: string, includeArchived?: boolean): Promise<RoomProfile | null>;
   updateRoomForUser(userId: string, roomId: string, input: RoomUpdate): Promise<RoomProfile | null>;
