@@ -210,6 +210,23 @@ export const rooms = pgTable(
   ],
 );
 
+// Each physical room keeps its identity when its category changes. A null
+// roomId means the number is currently unassigned and cannot be booked.
+export const roomUnits = pgTable(
+  "room_units",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    hotelId: uuid("hotel_id").notNull().references(() => hotels.id, { onDelete: "cascade" }),
+    roomId: uuid("room_id").references(() => rooms.id, { onDelete: "set null" }),
+    number: varchar("number", { length: 24 }).notNull(),
+  },
+  (table) => [
+    uniqueIndex("room_units_hotel_number_unique").on(table.hotelId, sql`lower(${table.number} COLLATE "C")`),
+    index("room_units_room_idx").on(table.roomId),
+    check("room_units_number_format", sql`${table.number} COLLATE "C" ~ '^[A-Za-z0-9]{1,24}$'`),
+  ],
+);
+
 export const ratePeriods = pgTable(
   "rate_periods",
   {

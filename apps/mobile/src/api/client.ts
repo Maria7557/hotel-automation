@@ -1286,6 +1286,8 @@ export function authErrorMessage(error: unknown): string {
     NO_SESSION: "Your session has ended. Sign in again.",
     UNAUTHORIZED: "Your session has ended. Sign in again.",
     ROOM_NOT_FOUND: "This room was not found or has been deleted.",
+    ROOM_NUMBER_CONFLICT: "A room number is already assigned to another category at this hotel.",
+    ROOM_IMPORT_CONFLICT: "A category name or room number in this import already exists.",
     INVALID_ROOM_CAPACITY: "Check capacity: total guests must include all adults and stay within the room limit.",
     RATE_PERIOD_OVERLAP: "This room already has a rate for part of this period.",
     INVALID_RATE_RANGE: "Check the rate period dates.",

@@ -1331,13 +1331,22 @@ class PostgresAutomationRepository implements AutomationRepository {
   }
 }
 
+function throwRoomNumberConflict(error: unknown): never {
+  const cause = error instanceof Error ? error.cause ?? error : error;
+  if (typeof cause === "object" && cause && "code" in cause && cause.code === "23505"
+    && "constraint_name" in cause && cause.constraint_name === "room_units_hotel_number_unique") {
+    throw errors.roomNumberConflict();
+  }
+  throw error;
+}
+
 class PostgresInventoryRepository implements InventoryRepository {
   constructor(private readonly db: Database) {}
 
   async createRoomForUser(userId: string, input: RoomCreate): Promise<RoomProfile | null> {
     const hotelId = await this.findActiveHotelId(userId);
     if (!hotelId) return null;
-    const rows = await this.db.insert(rooms).values({ hotelId, ...input }).returning();
+    const rows = await this.db.insert(rooms).values({ hotelId, ...input }).returning().catch(throwRoomNumberConflict);
     return mapRoom(requireRow(rows, "create room"));
   }
 
@@ -1345,7 +1354,7 @@ class PostgresInventoryRepository implements InventoryRepository {
     return this.db.transaction(async (transaction) => {
       const source = await this.findRoomRowForUser(transaction, userId, roomId);
       return source ? mapRoom(await this.copyRoomAndRates(transaction, source, input)) : null;
-    }, { isolationLevel: "repeatable read" });
+    }, { isolationLevel: "repeatable read" }).catch(throwRoomNumberConflict);
   }
 
   async importRoomGroupsForUser(userId: string, hotelName: string, groups: RoomRateGroupImport[]): Promise<RoomProfile[] | null> {
@@ -1374,7 +1383,7 @@ class PostgresInventoryRepository implements InventoryRepository {
           for (const copy of copies) added.push(mapRoom(await this.copyRoomAndRates(transaction, room, copy)));
         }
         return added;
-      });
+      }).catch(throwRoomNumberConflict);
     } catch (error) {
       throwRateOverlap(error);
     }
@@ -1452,7 +1461,7 @@ class PostgresInventoryRepository implements InventoryRepository {
       .update(rooms)
       .set({ ...input, updatedAt: new Date() })
       .where(and(eq(rooms.id, roomId), eq(rooms.hotelId, current.hotelId), isNull(rooms.deletedAt)))
-      .returning();
+      .returning().catch(throwRoomNumberConflict);
     const row = rows[0];
     return row ? mapRoom(row) : null;
   }

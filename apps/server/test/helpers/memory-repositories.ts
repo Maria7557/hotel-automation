@@ -800,9 +800,19 @@ class MemoryInventoryRepository implements InventoryRepository {
 
   constructor(private readonly hotels: MemoryHotelRepository) {}
 
+  private checkRoomNumbers(hotelId: string, numbers: string[], excludeRoomId?: string) {
+    const requested = new Set(numbers.map((value) => value.toLowerCase()));
+    for (const room of this.rooms.values()) {
+      if (room.hotelId === hotelId && room.id !== excludeRoomId && room.roomNumbers.some((value) => requested.has(value.toLowerCase()))) {
+        throw errors.roomNumberConflict();
+      }
+    }
+  }
+
   async createRoomForUser(userId: string, input: RoomCreate): Promise<RoomProfile | null> {
     const hotelId = this.hotels.memberships.get(userId);
     if (!hotelId) return null;
+    this.checkRoomNumbers(hotelId, input.roomNumbers);
     const now = new Date();
     const room = { id: randomUUID(), hotelId, ...input, createdAt: now, updatedAt: now };
     this.rooms.set(room.id, room);
@@ -812,6 +822,7 @@ class MemoryInventoryRepository implements InventoryRepository {
   async copyRoomForUser(userId: string, roomId: string, input: RoomCopy): Promise<RoomProfile | null> {
     const source = await this.findRoomForUser(userId, roomId);
     if (!source) return null;
+    this.checkRoomNumbers(source.hotelId, input.roomNumbers);
     const now = new Date();
     const room = { ...structuredClone(source), id: randomUUID(), name: input.name, nameTranslations: {}, roomNumbers: input.roomNumbers,
       roomCount: input.roomNumbers.length || source.roomCount, photoUrls: input.copyPhotos ? [...source.photoUrls] : [],
@@ -872,6 +883,7 @@ class MemoryInventoryRepository implements InventoryRepository {
   async updateRoomForUser(userId: string, roomId: string, input: RoomUpdate): Promise<RoomProfile | null> {
     const current = await this.findRoomForUser(userId, roomId);
     if (!current) return null;
+    if (input.roomNumbers) this.checkRoomNumbers(current.hotelId, input.roomNumbers, roomId);
     const room = { ...current, ...input, updatedAt: new Date() };
     this.rooms.set(roomId, room);
     return room;

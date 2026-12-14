@@ -50,7 +50,7 @@ infrastructure, and workflows. The release requires passing automated checks.
    `npm run build --workspace @hotel/server`, and
    `EXPO_PUBLIC_API_URL=https://ospio.online npm run export --workspace @hotel/mobile`.
    Integration tests require separate disposable PostgreSQL databases configured via
-   `CONTACTS_TEST_DATABASE_URL`, `DASHBOARD_TEST_DATABASE_URL`, and `OFFERS_TEST_DATABASE_URL`
+   `CONTACTS_TEST_DATABASE_URL`, `DASHBOARD_TEST_DATABASE_URL`, `INVENTORY_TEST_DATABASE_URL`, and `OFFERS_TEST_DATABASE_URL`
    (plus any additional test database variable introduced by the release). Never use
    the production database for these tests.
 3. Verify the live source has no unaccounted-for changes. Prepare a new release
