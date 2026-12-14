@@ -36,7 +36,7 @@ function periodLabel(view: CalendarView, start: string, last: string) {
 type StaffCalendarProps<T> = CalendarProps & {
   title: string;
   description?: string;
-  fit?: boolean;
+  wide?: boolean;
   allowDay?: boolean;
   active?: boolean;
   filters?: (view: CalendarView, data: T[]) => ReactNode;
@@ -45,7 +45,7 @@ type StaffCalendarProps<T> = CalendarProps & {
   children: (data: T[], calendar: CalendarDaysProps, refresh: () => void) => ReactNode;
 };
 
-export function StaffCalendar<T>({ timezone, demo, title, description, allowDay, fit = false, active = true, filters, load, pinned, children }: StaffCalendarProps<T>) {
+export function StaffCalendar<T>({ timezone, demo, title, description, allowDay, wide = false, active = true, filters, load, pinned, children }: StaffCalendarProps<T>) {
   const { width } = useWindowDimensions();
   const today = new Intl.DateTimeFormat("sv-SE", { timeZone: timezone }).format(new Date());
   const [period, setPeriod] = useState(() => periodFor("week", today));
@@ -79,9 +79,9 @@ export function StaffCalendar<T>({ timezone, demo, title, description, allowDay,
   const calendar = { view, dates, day, today, selectDay: (date: string) => setPeriod({ ...period, day: date }) };
   const header = result && "data" in result && pinned?.(result.data, calendar);
   const filter = filters?.(view, result && "data" in result ? result.data : []);
-  return <ScrollView style={uiStyles.screen} contentContainerStyle={[styles.content, fit && styles.fit, width < 360 && styles.narrow]} keyboardShouldPersistTaps="handled"
+  return <ScrollView style={uiStyles.screen} contentContainerStyle={[styles.content, wide && styles.wide, width < 360 && styles.narrow]} keyboardShouldPersistTaps="handled"
     stickyHeaderIndices={header ? [1] : []}>
-    <View style={[styles.intro, fit && styles.dense]}>
+    <View style={[styles.intro, wide && styles.dense]}>
       <View style={styles.heading}>
         <Text accessibilityRole="header" style={[width < 420 ? uiStyles.h2 : uiStyles.h1, styles.grow]}>{title}</Text>
         <Pressable signalPlacement="Calendar.refresh" accessibilityRole="button" accessibilityLabel={t("Refresh")}
@@ -130,7 +130,7 @@ export function StaffCalendar<T>({ timezone, demo, title, description, allowDay,
     {!result ? <ActivityIndicator color={theme.colors.action} /> : "error" in result ? <>
       <InlineState tone="danger">{result.error}</InlineState>
       <Button signalPlacement="Calendar.retry" variant="secondary" onPress={refresh}>{t("Try again")}</Button>
-    </> : <View style={[styles.body, fit && styles.grow, refreshing && styles.refreshing]} pointerEvents={refreshing ? "none" : "auto"}>
+    </> : <View style={[styles.body, refreshing && styles.refreshing]} pointerEvents={refreshing ? "none" : "auto"}>
       {children(result.data, calendar, refresh)}
     </View>}
   </ScrollView>;
@@ -138,7 +138,7 @@ export function StaffCalendar<T>({ timezone, demo, title, description, allowDay,
 
 const styles = StyleSheet.create({
   content: { alignSelf: "center", width: "100%", maxWidth: 1120, padding: 16, paddingBottom: 40 },
-  fit: { height: "100%", maxWidth: 1320, paddingTop: 10, paddingBottom: 10 },
+  wide: { maxWidth: 1320, paddingTop: 10, paddingBottom: 10 },
   narrow: { paddingHorizontal: 8, paddingTop: 6 },
   intro: { gap: 16, marginBottom: 16 },
   dense: { gap: 8, marginBottom: 12 },
