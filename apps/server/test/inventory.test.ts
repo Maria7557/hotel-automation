@@ -21,6 +21,56 @@ describe("inventory API", () => {
     await app.close();
   });
 
+  it("counts room numbers and copies the list only when new numbers are supplied", async () => {
+    const token = await onboardedOwner(app, "owner@example.com", "Casa Blu");
+    const headers = auth(token);
+    const created = await app.inject({ method: "POST", url: "/v1/rooms", headers, payload: {
+      ...roomPayload(), roomNumbers: ["26", "028", "30"], photoUrls: ["https://example.com/room.jpg"],
+    } });
+    expect(created.statusCode).toBe(201);
+    const room = created.json().data.room;
+    expect(room).toMatchObject({ roomCount: 3, roomNumbers: ["26", "028", "30"] });
+    const copy = await app.inject({ method: "POST", url: `/v1/rooms/${room.id}/copy`, headers, payload: {
+      name: "Another category", roomNumbers: ["32", "34"], copyPhotos: false,
+    } });
+    expect(copy.statusCode).toBe(201);
+    expect(copy.json().data.room).toMatchObject({ roomCount: 2, roomNumbers: ["32", "34"], photoUrls: [] });
+    const defaultCopy = await app.inject({ method: "POST", url: `/v1/rooms/${room.id}/copy`, headers, payload: { name: "Copy" } });
+    expect(defaultCopy.json().data.room).toMatchObject({ roomCount: 3, roomNumbers: [], photoUrls: ["https://example.com/room.jpg"] });
+    const update = await app.inject({ method: "PATCH", url: `/v1/rooms/${room.id}`, headers, payload: { roomNumbers: ["26"] } });
+    expect(update.json().data.room).toMatchObject({ roomCount: 1, roomNumbers: ["26"] });
+  });
+
+  it("imports categories with one tariff per capacity, including copies, and rejects repeats", async () => {
+    const token = await onboardedOwner(app, "owner@example.com", "Casa Blu");
+    const headers = auth(token);
+    const weeklyPrices = [{ listCents: 103_429, saleCents: 72_400 }, { listCents: 136_714, saleCents: 95_700 },
+      { listCents: 185_286, saleCents: 129_700 }];
+    const categories = [
+      { name: "Double basic", maxGuests: 2, roomNumbers: ["26", "28"] },
+      { name: "Triple", maxGuests: 3, roomNumbers: ["104"] },
+      { name: "Double balcony", maxGuests: 2, roomNumbers: ["32", "34", "36"] },
+    ];
+    const payload = {
+      hotelName: "Casa Blu", categories, maxChildAge: 2, minNights: 7,
+      periods: [{ mealPlan: "BB", start: "2027-05-29", endInclusive: "2027-06-12", weeklyPrices }],
+    };
+    const submit = (body: object) => app.inject({ method: "POST", url: "/v1/rooms/import-categories", headers, payload: body });
+    const created = await submit(payload);
+    expect(created.statusCode, created.body).toBe(201);
+    const rooms = created.json().data.rooms as { id: string; name: string }[];
+    expect(rooms).toHaveLength(3);
+    for (const category of categories) {
+      const room = rooms.find(({ name }) => name === category.name)!;
+      expect(room).toMatchObject({ ...category, roomCount: category.roomNumbers.length, photoUrls: [] });
+      const rates = await app.inject({ method: "GET", url: `/v1/rooms/${room.id}/rates`, headers });
+      expect(rates.json().data.ratePeriods).toMatchObject([{ weeklyPrices: weeklyPrices.slice(0, category.maxGuests), minNights: 7 }]);
+    }
+    expect((await submit(payload)).json().error.code).toBe("ROOM_IMPORT_CONFLICT");
+    expect((await submit({ ...payload, hotelName: "Another Hotel" })).json().error.code).toBe("ROOM_IMPORT_HOTEL_MISMATCH");
+    expect((await app.inject({ method: "GET", url: "/v1/rooms", headers })).json().data.rooms).toHaveLength(3);
+  });
+
   it("requires authentication and an onboarded hotel", async () => {
     expect((await app.inject({ method: "GET", url: "/v1/rooms" })).statusCode).toBe(401);
 

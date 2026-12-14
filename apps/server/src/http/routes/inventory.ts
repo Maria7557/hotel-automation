@@ -1,7 +1,8 @@
 import type { FastifyInstance } from "fastify";
+import { roomChartImportSchema } from "@hotel/contracts";
 
 import { errors } from "../../lib/errors.js";
-import type { RatePeriodCreate, RatePeriodUpdate, RoomUpdate } from "../../repositories/types.js";
+import type { RatePeriodUpdate, RoomUpdate } from "../../repositories/types.js";
 import type { AuthService } from "../../services/auth.js";
 import type { InventoryService } from "../../services/inventory.js";
 import { requireAuthentication } from "../authenticate.js";
@@ -35,14 +36,20 @@ export async function registerInventoryRoutes(
 
   app.post("/v1/rooms/:roomId/copy", { preHandler: authenticate }, async (request, reply) => {
     const { roomId } = roomParamsSchema.parse(request.params);
-    const { name } = copyRoomSchema.parse(request.body);
-    const room = await inventoryService.copyRoom(authenticatedUserId(request.currentUser?.id), roomId, name);
+    const input = copyRoomSchema.parse(request.body);
+    const room = await inventoryService.copyRoom(authenticatedUserId(request.currentUser?.id), roomId, input);
     return reply.code(201).send({ data: { room: serializeRoom(room) } });
   });
 
   app.get("/v1/rooms", { preHandler: authenticate }, async (request) => {
     const rooms = await inventoryService.listRooms(authenticatedUserId(request.currentUser?.id));
     return { data: { rooms: rooms.map(serializeRoom) } };
+  });
+
+  app.post("/v1/rooms/import-categories", { preHandler: authenticate }, async (request, reply) => {
+    const input = roomChartImportSchema.parse(request.body);
+    const rooms = await inventoryService.importRoomChart(authenticatedUserId(request.currentUser?.id), input);
+    return reply.code(201).send({ data: { rooms: rooms.map(serializeRoom) } });
   });
 
   app.get("/v1/rooms/:roomId", { preHandler: authenticate }, async (request) => {
@@ -86,25 +93,8 @@ export async function registerInventoryRoutes(
 
   app.post("/v1/rooms/:roomId/rates/import-weekly", { preHandler: authenticate }, async (request, reply) => {
     const { roomId } = roomParamsSchema.parse(request.params);
-    const { periods, maxChildAge, minNights } = importWeeklyRatesSchema.parse(request.body);
-    const inputs: RatePeriodCreate[] = periods.map(({ endInclusive, ...period }) => ({
-      ...period,
-      endExclusive: inclusiveToExclusive(endInclusive),
-      planCode: "standard",
-      planName: "Standard",
-      nightlyBaseCents: Math.round(period.weeklyPrices[0]!.saleCents / 7),
-      currency: "EUR",
-      includedAdults: 1,
-      includedChildren: 0,
-      extraAdultCents: 0,
-      extraChildCents: 0,
-      boardAdultCents: 0,
-      boardChildCents: 0,
-      maxChildAge,
-      minNights,
-      active: true,
-    }));
-    const rates = await inventoryService.createRatePeriods(authenticatedUserId(request.currentUser?.id), roomId, inputs);
+    const input = importWeeklyRatesSchema.parse(request.body);
+    const rates = await inventoryService.importWeeklyRates(authenticatedUserId(request.currentUser?.id), roomId, input);
     return reply.code(201).send({ data: { ratePeriods: rates.map(serializeRatePeriod) } });
   });
 

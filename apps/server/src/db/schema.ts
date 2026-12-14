@@ -191,6 +191,7 @@ export const rooms = pgTable(
     name: varchar("name", { length: 120 }).notNull(),
     description: text("description"),
     roomCount: integer("room_count").notNull().default(1),
+    roomNumbers: jsonb("room_numbers").$type<string[]>().notNull().default([]),
     maxAdults: integer("max_adults").notNull(),
     maxChildren: integer("max_children").notNull().default(0),
     maxGuests: integer("max_guests").notNull(),
@@ -204,6 +205,7 @@ export const rooms = pgTable(
   (table) => [
     index("rooms_hotel_idx").on(table.hotelId),
     check("rooms_room_count_positive", sql`${table.roomCount} > 0`),
+    check("rooms_numbers_match_count", sql`jsonb_array_length(${table.roomNumbers}) IN (0, ${table.roomCount})`),
   ],
 );
 

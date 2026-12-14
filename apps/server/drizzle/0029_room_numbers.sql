@@ -1,0 +1,2 @@
+ALTER TABLE "rooms" ADD COLUMN "room_numbers" jsonb DEFAULT '[]'::jsonb NOT NULL;--> statement-breakpoint
+ALTER TABLE "rooms" ADD CONSTRAINT "rooms_numbers_match_count" CHECK (jsonb_array_length("rooms"."room_numbers") IN (0, "rooms"."room_count"));

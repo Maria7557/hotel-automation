@@ -1,4 +1,4 @@
-import { RefreshControl } from "../monitoring/controls";
+import { RefreshControl, Switch } from "../monitoring/controls";
 import { monitoredAction } from "../monitoring/actions";
 import { scopedApiClient } from "../api/client";
 import { locale as uiLocale, t, translateLabel } from "../i18n";
@@ -27,7 +27,7 @@ import {
   Users,
 } from "lucide-react-native";
 import * as ImagePicker from "expo-image-picker";
-import { DEFAULT_ROOM_COUNT, mealPlanSchema, packagePricingSchema, roomCountSchema, type PackagePricing } from "@hotel/contracts";
+import { DEFAULT_ROOM_COUNT, mealPlanSchema, packagePricingSchema, roomChartImportSchema, roomCountSchema, roomNumbersSchema, type PackagePricing } from "@hotel/contracts";
 import { dateToEpochDay, discountedRateAmount, epochDayToDate, rateDiscountPercent, ratePackageNights, ratePackagePrice } from "@hotel/domain";
 import { SelectField } from "@/components/SelectField";
 import { theme } from "@hotel/design";
@@ -49,7 +49,7 @@ import { NumberSelectField } from "@/components/NumberSelectField";
 import { ChildAgeField } from "@/components/ChildAgeField";
 import { screenViewed } from "@/monitoring";
 
-type InventoryView = "list" | "roomForm" | "copyRoom" | "detail" | "rates" | "rateForm" | "ratePreview";
+type InventoryView = "list" | "roomForm" | "copyRoom" | "roomImport" | "detail" | "rates" | "rateForm" | "ratePreview";
 
 type RoomPhotoDraft = {
   id: string;
@@ -87,7 +87,7 @@ export function LinkedRoomScreen({ id, demo, onBack }: { id: string; demo: boole
 
 export function InventoryScreen({ initialRoom, onBack }: { initialRoom?: Room; onBack: () => void }) {
   const [view, setView] = useState<InventoryView>(initialRoom ? "detail" : "list");
-  useEffect(() => { screenViewed(({ list: "Inventory", roomForm: "RoomEditor", copyRoom: "RoomCopy", detail: "Room", rates: "Rates", rateForm: "RateEditor", ratePreview: "RatePreview" } as const)[view]); }, [view]);
+  useEffect(() => { screenViewed(({ list: "Inventory", roomForm: "RoomEditor", copyRoom: "RoomCopy", roomImport: "RoomImport", detail: "Room", rates: "Rates", rateForm: "RateEditor", ratePreview: "RatePreview" } as const)[view]); }, [view]);
   const [rooms, setRooms] = useState<Room[]>([]);
   const [selectedRoom, setSelectedRoom] = useState<Room | null>(initialRoom ?? null);
   const [selectedRate, setSelectedRate] = useState<RatePeriod | null>(null);
@@ -95,6 +95,7 @@ export function InventoryScreen({ initialRoom, onBack }: { initialRoom?: Room; o
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [importedCount, setImportedCount] = useState(0);
 
   const loadRooms = useCallback(monitoredAction("action.InventoryScreen.loadRooms", "InventoryScreen.loadRooms", async (signalScope, refresh: boolean = false) => {
     const apiClient = scopedApiClient(signalScope);
@@ -134,6 +135,14 @@ export function InventoryScreen({ initialRoom, onBack }: { initialRoom?: Room; o
         onSaved={handleRoomSaved}
       />
     );
+  }
+
+  if (view === "roomImport") {
+    return <RoomChartImportForm onBack={() => setView("list")} onImported={(added) => {
+      setRooms((current) => [...current, ...added].sort((a, b) => a.name.localeCompare(b.name)));
+      setImportedCount(added.length);
+      setView("list");
+    }} />;
   }
 
   if (view === "rateForm" && selectedRoom) {
@@ -194,6 +203,7 @@ export function InventoryScreen({ initialRoom, onBack }: { initialRoom?: Room; o
     >
       <ScreenHeader title={t("Rooms and rates")} onBack={onBack} />
       <Text style={styles.lead}>{t("Room categories, capacity and date-based pricing.")}</Text>
+      {importedCount > 0 ? <InlineState tone="success">{t("Imported categories · {{v0}}", { v0: importedCount })}</InlineState> : null}
 
       {error ? (
         <View style={styles.stateGap}>
@@ -217,6 +227,8 @@ export function InventoryScreen({ initialRoom, onBack }: { initialRoom?: Room; o
             >
               {t("Add")}{" "}</Button>
           </View>
+          <Button signalAction="ui.InventoryScreen.importChart.press" signalPlacement="InventoryScreen.importChart" variant="secondary"
+            onPress={() => setView("roomImport")}>{t("Import room categories")}</Button>
 
           <View style={styles.section}>
             <SectionTitle>{t("Catalogue")}</SectionTitle>
@@ -247,6 +259,7 @@ export function InventoryScreen({ initialRoom, onBack }: { initialRoom?: Room; o
                           <Users size={14} color={theme.colors.textMuted} />
                           <Text style={styles.compactMetaText}>{t("up to")}{" "}{room.maxGuests} · {bedSummary(room)} · {t("{{count}} room", { count: room.roomCount })}</Text>
                         </View>
+                        {room.roomNumbers?.length ? <Text style={styles.compactMetaText}>{t("Room numbers")} · {room.roomNumbers.join(", ")}</Text> : null}
                       </View>
                       <ChevronRight size={20} color={theme.colors.textMuted} />
                     </Pressable>
@@ -270,20 +283,61 @@ export function InventoryScreen({ initialRoom, onBack }: { initialRoom?: Room; o
   );
 }
 
+function RoomChartImportForm({ onBack, onImported }: { onBack: () => void; onImported: (rooms: Room[]) => void }) {
+  const [source, setSource] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const parsed = useMemo(() => {
+    try { return roomChartImportSchema.safeParse(JSON.parse(source)); }
+    catch { return null; }
+  }, [source]);
+
+  const save = monitoredAction("action.RoomChartImportForm.save", "RoomChartImportForm.save", async (signalScope) => {
+    if (!parsed?.success) return;
+    setSaving(true);
+    setError(null);
+    try { onImported(await scopedApiClient(signalScope).importRoomChart(parsed.data)); }
+    catch (nextError) { signalScope.fail(nextError); setError(authErrorMessage(nextError)); }
+    finally { setSaving(false); }
+  });
+  return <ScrollView style={uiStyles.screen} contentContainerStyle={styles.screenContent} keyboardShouldPersistTaps="handled">
+    <ScreenHeader title={t("Import room categories")} onBack={onBack} backDisabled={saving} />
+    <Field label={t("Room and rate import")} multiline value={source} onChangeText={(value) => { setSource(value); setError(null); }}
+      editable={!saving} helper={t("Paste the room and weekly rate data. Categories with the same capacity share a copy of the rates.")}
+      error={source.trim() && !parsed?.success ? translateLabel(parsed?.error.issues[0]?.message ?? t("Enter valid room and rate data.")) : undefined} />
+    {parsed?.success ? <View style={styles.section}>
+      <SectionTitle>{parsed.data.hotelName}</SectionTitle>
+      {parsed.data.categories.map(({ name, roomNumbers }) => (
+        <Text key={name} style={styles.sectionHelper}>{name} · {t("{{count}} room", { count: roomNumbers.length })}</Text>
+      ))}
+    </View> : null}
+    {error ? <InlineState tone="danger">{translateLabel(error)}</InlineState> : null}
+    <Button signalAction="ui.RoomChartImportForm.save.press" signalPlacement="RoomChartImportForm.save" icon={Check}
+      disabled={!parsed?.success} loading={saving} onPress={() => void save()}>{t("Import categories and rates")}</Button>
+  </ScrollView>;
+}
+
+function parseRoomNumbers(value: string) {
+  return roomNumbersSchema.safeParse(value.split(/[,;\r\n]/).map((part) => part.trim()).filter(Boolean));
+}
+
 function CopyRoomForm({ room, onBack, onSaved }: { room: Room; onBack: () => void; onSaved: (room: Room) => void }) {
   const [name, setName] = useState(() => t("Copy of {{v0}}", { v0: room.name }).slice(0, 120).replace(/[\uD800-\uDBFF]$/, "").trimEnd());
+  const [roomNumbers, setRoomNumbers] = useState("");
+  const [copyPhotos, setCopyPhotos] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const inFlight = useRef(false);
+  const parsedNumbers = parseRoomNumbers(roomNumbers);
 
   const copyRoom = monitoredAction("action.CopyRoomForm.copyRoom", "CopyRoomForm.copyRoom", async (signalScope) => {
     const copyName = name.trim();
-    if (!copyName || inFlight.current) return;
+    if (!copyName || !parsedNumbers.success || inFlight.current) return;
     inFlight.current = true;
     setSaving(true);
     setError(null);
     try {
-      onSaved(await scopedApiClient(signalScope).copyRoom(room.id, copyName));
+      onSaved(await scopedApiClient(signalScope).copyRoom(room.id, { name: copyName, roomNumbers: parsedNumbers.data, copyPhotos }));
     } catch (nextError) {
       signalScope.fail(nextError);
       setError(authErrorMessage(nextError));
@@ -300,7 +354,13 @@ function CopyRoomForm({ room, onBack, onSaved }: { room: Room; onBack: () => voi
         <Text style={styles.lead}>{t("Room details and all rates will be copied.")}</Text>
         {error ? <InlineState tone="danger">{error}</InlineState> : null}
         <Field label={t("Name")} value={name} onChangeText={setName} maxLength={120} editable={!saving} />
-        <Button signalAction="ui.CopyRoomForm.copyRoom.press" signalPlacement="CopyRoomForm.copyRoom" icon={Copy} loading={saving} disabled={!name.trim()} onPress={() => void copyRoom()}>
+        <Field label={t("Room numbers")} value={roomNumbers} onChangeText={setRoomNumbers} multiline editable={!saving}
+          helper={t("Separate room numbers with commas or line breaks.")} error={parsedNumbers.success ? undefined : t("Enter distinct room numbers of up to 24 characters.")} />
+        {!!room.photoUrls.length && <View style={styles.fieldRow}>
+          <Text style={styles.fieldLabel}>{t("Copy photos")}</Text>
+          <Switch signalPlacement="CopyRoomForm.copyPhotos" accessibilityLabel={t("Copy photos")} value={copyPhotos} onValueChange={setCopyPhotos} disabled={saving} />
+        </View>}
+        <Button signalAction="ui.CopyRoomForm.copyRoom.press" signalPlacement="CopyRoomForm.copyRoom" icon={Copy} loading={saving} disabled={!name.trim() || !parsedNumbers.success} onPress={() => void copyRoom()}>
           {t("Copy room")}
         </Button>
       </ScrollView>
@@ -312,6 +372,7 @@ function RoomForm({ room, onBack, onSaved }: { room: Room | null; onBack: () => 
   const [name, setName] = useState(room?.name ?? "");
   const [description, setDescription] = useState(room?.description ?? "");
   const [roomCount, setRoomCount] = useState(String(room?.roomCount ?? DEFAULT_ROOM_COUNT));
+  const [roomNumbers, setRoomNumbers] = useState(room?.roomNumbers?.join(", ") ?? "");
   const [maxAdults, setMaxAdults] = useState(String(room?.maxAdults ?? 2));
   const [maxChildren, setMaxChildren] = useState(String(room?.maxChildren ?? 0));
   const [maxGuests, setMaxGuests] = useState(String(room?.maxGuests ?? 2));
@@ -325,7 +386,9 @@ function RoomForm({ room, onBack, onSaved }: { room: Room | null; onBack: () => 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const parsedRoomCount = roomCountSchema.safeParse(/^\d+$/.test(roomCount.trim()) ? Number(roomCount) : undefined);
+  const parsedNumbers = parseRoomNumbers(roomNumbers);
+  const numberedCount = parsedNumbers.success ? parsedNumbers.data.length : 0;
+  const parsedRoomCount = roomCountSchema.safeParse(numberedCount || (/^\d+$/.test(roomCount.trim()) ? Number(roomCount) : undefined));
   const adults = parseInteger(maxAdults);
   const children = parseInteger(maxChildren);
   const guests = parseInteger(maxGuests);
@@ -334,7 +397,8 @@ function RoomForm({ room, onBack, onSaved }: { room: Room | null; onBack: () => 
     .filter((bed) => bed.count > 0);
   const bedCount = beds.reduce((total, bed) => total + bed.count, 0);
   const capacityValid = adults !== null && adults > 0 && children !== null && children >= 0 && guests !== null && guests >= adults && guests <= adults + children;
-  const valid = name.trim().length > 0 && capacityValid && bedCount > 0 && photos.length <= 30;
+  const bedsValid = bedCount > 0 || room?.beds.length === 0;
+  const valid = name.trim().length > 0 && capacityValid && bedsValid && photos.length <= 30;
 
   const pickPhotos = monitoredAction("action.RoomForm.pickPhotos", "RoomForm.pickPhotos", async (signalScope) => {
     const apiClient = scopedApiClient(signalScope);
@@ -399,7 +463,7 @@ function RoomForm({ room, onBack, onSaved }: { room: Room | null; onBack: () => 
     const apiClient = scopedApiClient(signalScope);
     setSubmitted(true);
     setError(null);
-    if (!valid || !parsedRoomCount.success || adults === null || children === null || guests === null) return;
+    if (!valid || !parsedNumbers.success || !parsedRoomCount.success || adults === null || children === null || guests === null) return;
     setSaving(true);
     try {
       const uploadedPhotos: RoomPhotoDraft[] = [];
@@ -426,6 +490,7 @@ function RoomForm({ room, onBack, onSaved }: { room: Room | null; onBack: () => 
         name: name.trim(),
         description: description.trim() || null,
         roomCount: parsedRoomCount.data,
+        roomNumbers: parsedNumbers.data,
         maxAdults: adults,
         maxChildren: children,
         maxGuests: guests,
@@ -451,12 +516,15 @@ function RoomForm({ room, onBack, onSaved }: { room: Room | null; onBack: () => 
         {error ? <InlineState tone="danger">{translateLabel(error)}</InlineState> : null}
         <View style={styles.formSection}>
           <Field label={t("Name")} placeholder={t("Deluxe Room")} value={name} onChangeText={setName} editable={!saving} error={submitted && !name.trim() ? t("Enter a name") : undefined} />
+          <Field label={t("Room numbers")} value={roomNumbers} onChangeText={setRoomNumbers} multiline editable={!saving}
+            helper={t("Separate room numbers with commas or line breaks.")}
+            error={parsedNumbers.success ? undefined : t("Enter distinct room numbers of up to 24 characters.")} />
           <Field
             label={t("Rooms of this type")}
-            value={roomCount}
+            value={numberedCount ? String(numberedCount) : roomCount}
             onChangeText={setRoomCount}
             inputMode="numeric"
-            editable={!saving}
+            editable={!saving && !numberedCount}
             error={submitted && !parsedRoomCount.success ? t("Enter a valid whole number of rooms (at least 1).") : undefined}
           />
           <Field label={t("Description")} placeholder={t("Spacious room with a garden view")} value={description} onChangeText={setDescription} multiline numberOfLines={4} style={styles.textArea} editable={!saving} />
@@ -484,7 +552,7 @@ function RoomForm({ room, onBack, onSaved }: { room: Room | null; onBack: () => 
             disabled={saving}
             onChange={setBedCounts}
           />
-          {submitted && bedCount < 1 ? <Text style={styles.validationSummary}>{t("Add at least one bed.")}</Text> : null}
+          {submitted && !bedsValid ? <Text style={styles.validationSummary}>{t("Add at least one bed.")}</Text> : null}
         </View>
         <View style={styles.formSection}>
           <SectionTitle>{t("Features and amenities")}</SectionTitle>
@@ -778,6 +846,7 @@ function RoomOverview({ room }: { room: Room }) {
       <View style={styles.detailMeta}><Users size={18} color={theme.colors.action} /><Text style={styles.detailMetaText}>{t("up to")}{" "}{room.maxGuests} {" "}{t("guests")}</Text></View>
       <View style={styles.detailMeta}><BedDouble size={18} color={theme.colors.action} /><Text style={styles.detailMetaText}>{bedSummary(room)}</Text></View>
     </View>
+    {room.roomNumbers?.length ? <Text selectable style={styles.detailMetaText}>{t("Room numbers")} · {room.roomNumbers.join(", ")}</Text> : null}
     {room.amenities.length ? <Text style={styles.amenities}>{room.amenities.join(" · ")}</Text> : null}
   </View>;
 }

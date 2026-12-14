@@ -40,6 +40,8 @@ export const bedTypeSchema = z.enum([
 
 export const DEFAULT_ROOM_COUNT = 1;
 export const roomCountSchema = z.int32().positive();
+export const roomNumbersSchema = z.array(z.string().trim().min(1).max(24)).max(500)
+  .refine((numbers) => new Set(numbers.map((number) => number.toLowerCase())).size === numbers.length, "Each room number must be unique.");
 
 export const roomSchema = z
   .object({
@@ -83,6 +85,42 @@ export const weeklyPricesSchema = z.array(z.object({
   path: ["saleCents"],
 })).min(1).max(40);
 export type WeeklyPrices = z.infer<typeof weeklyPricesSchema>;
+
+const roomCategoryImportSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  roomNumbers: roomNumbersSchema.refine((numbers) => numbers.length > 0, "Enter at least one room number."),
+  maxGuests: z.number().int().min(1).max(20),
+}).strict();
+
+export const roomChartImportSchema = z.object({
+  hotelName: z.string().trim().min(1).max(120),
+  categories: z.array(roomCategoryImportSchema).min(1).max(40),
+  maxChildAge: z.number().int().min(0).max(17),
+  minNights: z.number().int().min(1).max(365),
+  periods: z.array(z.object({
+    mealPlan: mealPlanSchema,
+    start: isoDateSchema,
+    endInclusive: isoDateSchema,
+    weeklyPrices: weeklyPricesSchema,
+  }).strict()).min(1).max(100),
+}).strict().superRefine(({ categories, periods }, context) => {
+  const names = categories.map(({ name }) => name.toLowerCase());
+  const numbers = categories.flatMap(({ roomNumbers }) => roomNumbers.map((number) => number.toLowerCase()));
+  if (new Set(names).size !== names.length || new Set(numbers).size !== numbers.length) {
+    context.addIssue({ code: "custom", path: ["categories"], message: "Use each category name and room number once." });
+  }
+  const highestCapacity = Math.max(...categories.map(({ maxGuests }) => maxGuests));
+  for (const [index, period] of periods.entries()) {
+    if (period.start > period.endInclusive || period.weeklyPrices.length < highestCapacity) {
+      context.addIssue({ code: "custom", path: ["periods", index], message: "Each period needs valid dates and a price for every guest count." });
+    }
+    if (periods.slice(0, index).some((other) => other.mealPlan === period.mealPlan &&
+      other.start <= period.endInclusive && period.start <= other.endInclusive)) {
+      context.addIssue({ code: "custom", path: ["periods", index], message: "Periods for the same meal plan cannot overlap." });
+    }
+  }
+});
+export type RoomChartImport = z.infer<typeof roomChartImportSchema>;
 
 const childSupplementSchema = z.object({
   fromAge: z.number().int().min(0).max(17),
