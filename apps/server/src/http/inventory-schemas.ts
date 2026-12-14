@@ -1,4 +1,4 @@
-import { DEFAULT_ROOM_COUNT, bedTypeSchema, isoDateSchema, mealPlanSchema, occupancySchema, packagePricingSchema, roomCountSchema, roomNumbersSchema, weeklyPricesSchema } from "@hotel/contracts";
+import { DEFAULT_ROOM_COUNT, bedTypeSchema, isoDateSchema, mealPlanSchema, occupancySchema, packagePricingSchema, roomCountSchema, roomNameTranslationsSchema, roomNumbersSchema, weeklyPricesSchema } from "@hotel/contracts";
 import { dateToEpochDay, epochDayToDate } from "@hotel/domain";
 import { z } from "zod";
 
@@ -11,6 +11,7 @@ const bedSchema = z.object({
 
 const roomFields = {
   name: z.string().trim().min(1).max(120),
+  nameTranslations: roomNameTranslationsSchema,
   description: z.string().trim().max(3_000).nullable(),
   roomCount: roomCountSchema,
   roomNumbers: roomNumbersSchema,
@@ -26,6 +27,7 @@ const roomFields = {
 export const createRoomSchema = z
   .object({
     name: roomFields.name,
+    nameTranslations: roomFields.nameTranslations.default({}),
     description: roomFields.description.default(null),
     roomCount: roomFields.roomCount.default(DEFAULT_ROOM_COUNT),
     roomNumbers: roomFields.roomNumbers.default([]),

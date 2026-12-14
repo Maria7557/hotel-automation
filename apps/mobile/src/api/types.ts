@@ -135,7 +135,7 @@ export type Room = {
   active: boolean;
 };
 
-export type RoomInput = Omit<Room, "id" | "nameTranslations">;
+export type RoomInput = Omit<Room, "id">;
 export type LinkedRoom = Room & { archived?: boolean; sample?: true };
 
 export type MealPlan = "BB" | "HB" | "FB";

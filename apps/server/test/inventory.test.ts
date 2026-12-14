@@ -21,6 +21,46 @@ describe("inventory API", () => {
     await app.close();
   });
 
+  it("saves and clears translations with just the selected room’s settings", async () => {
+    const token = await onboardedOwner(app, "owner@example.com", "Casa Blu");
+    const headers = auth(token);
+    const create = (name: string) => app.inject({ method: "POST", url: "/v1/rooms", headers, payload: {
+      ...roomPayload(), name, nameTranslations: { en: "  Sea view  ", it: "Vista mare" },
+    } });
+    const created = await create("Mare");
+    expect(created.statusCode).toBe(201);
+    const room = created.json().data.room;
+    expect(room.nameTranslations).toEqual({ en: "Sea view", it: "Vista mare" });
+    const other = (await create("Mare Plus")).json().data.room;
+    const url = `/v1/rooms/${room.id}`;
+    const update = (payload: object) => app.inject({ method: "PATCH", url, headers, payload });
+
+    const renamed = await update({ name: "Mare Deluxe" });
+    expect(renamed.json().data.room.nameTranslations).toEqual(room.nameTranslations);
+    const changed = await update({ description: "Balcone", nameTranslations: { en: "Sea view deluxe", fr: "Vue mer" } });
+    expect(changed.statusCode).toBe(200);
+    const saved = (await app.inject({ method: "GET", url, headers })).json().data.room;
+    expect(saved).toMatchObject({ name: "Mare Deluxe", description: "Balcone" });
+    expect(saved.nameTranslations).toEqual({ en: "Sea view deluxe", fr: "Vue mer" });
+    expect((await update({ nameTranslations: {} })).json().data.room.nameTranslations).toEqual({});
+    const untouched = await app.inject({ method: "GET", url: `/v1/rooms/${other.id}`, headers });
+    expect(untouched.json().data.room.nameTranslations).toEqual(other.nameTranslations);
+  });
+
+  it("rejects invalid translated names without saving other room changes", async () => {
+    const token = await onboardedOwner(app, "owner@example.com", "Casa Blu");
+    const headers = auth(token);
+    const room = (await createRoom(app, token)).json().data.room;
+    const url = `/v1/rooms/${room.id}`;
+    for (const nameTranslations of [{ xx: "Unknown" }, { de: "  " }, { en: "a".repeat(161) }, { fr: null }]) {
+      const payload = { ...roomPayload(), name: "Changed", nameTranslations };
+      expect((await app.inject({ method: "POST", url: "/v1/rooms", headers, payload })).statusCode).toBe(400);
+      expect((await app.inject({ method: "PATCH", url, headers, payload })).statusCode).toBe(400);
+    }
+    const saved = await app.inject({ method: "GET", url, headers });
+    expect(saved.json().data.room.name).toBe(room.name);
+  });
+
   it("saves each room-name language independently and rejects a batch containing another hotel's room", async () => {
     const owner = await onboardedOwner(app, "owner@example.com", "Casa Blu");
     const foreign = await onboardedOwner(app, "another@example.com", "Casa Verde");

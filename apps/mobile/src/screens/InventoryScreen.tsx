@@ -3,7 +3,6 @@ import { monitoredAction } from "../monitoring/actions";
 import { scopedApiClient } from "../api/client";
 import { getLanguage, locale as uiLocale, t, translateLabel } from "../i18n";
 import { normalizeRoomAmenities, roomAmenityLabel, roomAmenityOptions } from "@hotel/i18n";
-import { templateLanguageOptions } from "../i18n/template-languages";
 import { BoardBadge, BoardFilter, BoardSelector } from "@/components/BoardBadge";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -29,7 +28,8 @@ import {
   Users,
 } from "lucide-react-native";
 import * as ImagePicker from "expo-image-picker";
-import { DEFAULT_GUEST_LANGUAGE, DEFAULT_ROOM_COUNT, localizedRoomName, mealPlanSchema, packagePricingSchema, roomChartImportSchema, roomCountSchema, type PackagePricing, type TemplateLanguage } from "@hotel/contracts";
+import { DEFAULT_ROOM_COUNT, mealPlanSchema, packagePricingSchema, roomChartImportSchema, roomCountSchema, type PackagePricing, type RoomNameTranslations } from "@hotel/contracts";
+import { RoomNameTranslationFields } from "@/components/RoomNameTranslationFields";
 import { RoomNumberFields, RoomNumberList, useRoomNumbers } from "@/components/RoomNumbers";
 import { dateToEpochDay, discountedRateAmount, epochDayToDate, rateDiscountPercent, ratePackageNights, ratePackagePrice, weeklyChartPricing } from "@hotel/domain";
 import { SelectField } from "@/components/SelectField";
@@ -97,10 +97,9 @@ export function InventoryScreen({ initialRoom, onRoomChanged, page, navigate, on
   onRoomChanged?: (room: Room) => void;
 }) {
   const view = typeof page !== "string" ? page.view ?? "detail"
-    : page === "settings/rooms/new" ? "edit" : page === "settings/rooms/import" ? "import"
-    : page === "settings/rooms/translations" ? "translations" : "list";
+    : page === "settings/rooms/new" ? "edit" : page === "settings/rooms/import" ? "import" : "list";
   useEffect(() => {
-    screenViewed(({ list: "Inventory", edit: "RoomEditor", copy: "RoomCopy", import: "RoomImport", translations: "RoomNameTranslations",
+    screenViewed(({ list: "Inventory", edit: "RoomEditor", copy: "RoomCopy", import: "RoomImport",
       detail: "Room", rates: "Rates", "rates/new": "RateEditor", "rate-edit": "RateEditor", preview: "RatePreview" } as const)[view]);
   }, [view]);
   const [rooms, setRooms] = useState<Room[]>([]);
@@ -171,13 +170,6 @@ export function InventoryScreen({ initialRoom, onRoomChanged, page, navigate, on
       setRooms((current) => [...current, ...added].sort((a, b) => a.name.localeCompare(b.name)));
       setImportedCount(added.length);
       onBack();
-    }} />;
-  }
-
-  if (view === "translations") {
-    return <RoomNameTranslationsForm rooms={rooms} onBack={onBack} onSaved={(updated) => {
-      const byId = new Map(updated.map((room) => [room.id, room]));
-      setRooms((current) => current.map((room) => byId.get(room.id) ?? room));
     }} />;
   }
 
@@ -262,8 +254,6 @@ export function InventoryScreen({ initialRoom, onRoomChanged, page, navigate, on
           </View>
           <Button href={href("settings/rooms/import")} signalAction="ui.InventoryScreen.importChart.press" signalPlacement="InventoryScreen.importChart" variant="secondary"
             onPress={() => navigate("settings/rooms/import")}>{t("Import room categories")}</Button>
-          {rooms.length > 0 ? <Button href={href("settings/rooms/translations")} signalAction="ui.InventoryScreen.roomTranslations.press" signalPlacement="InventoryScreen.roomTranslations"
-            variant="secondary" onPress={() => navigate("settings/rooms/translations")}>{t("Room name translations")}</Button> : null}
 
           <View style={styles.section}>
             <SectionTitle>{t("Catalogue")}</SectionTitle>
@@ -318,55 +308,6 @@ export function InventoryScreen({ initialRoom, onRoomChanged, page, navigate, on
       )}
     </ScrollView>
   );
-}
-
-function RoomNameTranslationsForm({ rooms, onBack, onSaved }: { rooms: Room[]; onBack: () => void; onSaved: (updated: Room[]) => void }) {
-  const languageOptions = templateLanguageOptions();
-  const [language, setLanguage] = useState<TemplateLanguage>("en");
-  const [drafts, setDrafts] = useState<Partial<Record<TemplateLanguage, Record<string, string>>>>({});
-  const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const names = rooms.flatMap(({ id, nameTranslations }) => {
-    const draft = drafts[language]?.[id]?.trim();
-    return draft === undefined || draft === (nameTranslations?.[language] ?? "")
-      ? [] : [{ roomId: id, name: draft || null }];
-  });
-
-  const save = monitoredAction("action.RoomNameTranslations.save", "RoomNameTranslations.save", async (signalScope) => {
-    setSaving(true);
-    setError(null);
-    setSaved(false);
-    try {
-      onSaved(await scopedApiClient(signalScope).updateRoomNameTranslations({ language, names }));
-      setDrafts((current) => ({ ...current, [language]: {} }));
-      setSaved(true);
-    } catch (nextError) {
-      signalScope.fail(nextError);
-      setError(authErrorMessage(nextError));
-    } finally { setSaving(false); }
-  });
-
-  return <ScrollView style={uiStyles.screen} contentContainerStyle={styles.screenContent} keyboardShouldPersistTaps="handled">
-    <ScreenHeader title={t("Room name translations")} onBack={onBack} backDisabled={saving} />
-    <SelectField label={t("Language")} value={language} options={languageOptions} disabled={saving}
-      onChange={(value) => {
-        const chosen = languageOptions.find((item) => item.value === value);
-        if (chosen) { setLanguage(chosen.value); setSaved(false); setError(null); }
-      }} />
-    <Text style={styles.sectionHelper}>{t("Leave a name blank to use the Italian room name.")}</Text>
-    {rooms.map((room) => <Field key={room.id} label={room.name} editable={!saving} maxLength={160}
-      placeholder={localizedRoomName(room.name, room.nameTranslations, DEFAULT_GUEST_LANGUAGE)}
-      value={drafts[language]?.[room.id] ?? room.nameTranslations?.[language] ?? ""}
-      onChangeText={(name) => {
-        setSaved(false);
-        setDrafts((current) => ({ ...current, [language]: { ...current[language], [room.id]: name } }));
-      }} />)}
-    {error ? <InlineState tone="danger">{translateLabel(error)}</InlineState> : null}
-    {saved ? <InlineState tone="success">{t("Room names saved.")}</InlineState> : null}
-    <Button signalAction="ui.RoomNameTranslations.save.press" signalPlacement="RoomNameTranslations.save"
-      disabled={!names.length} loading={saving} onPress={() => void save()}>{t("Save translations")}</Button>
-  </ScrollView>;
 }
 
 function RoomChartImportForm({ onBack, onImported }: { onBack: () => void; onImported: (rooms: Room[]) => void }) {
@@ -451,6 +392,7 @@ function CopyRoomForm({ room, rooms, onBack, onSaved }: { room: Room; rooms: Roo
 
 function RoomForm({ room, rooms, onBack, onSaved }: { room: Room | null; rooms: Room[]; onBack: () => void; onSaved: (room: Room) => void }) {
   const [name, setName] = useState(room?.name ?? "");
+  const [translationDraft, setTranslationDraft] = useState<RoomNameTranslations>();
   const [description, setDescription] = useState(room?.description ?? "");
   const [roomCount, setRoomCount] = useState(String(room?.roomCount ?? DEFAULT_ROOM_COUNT));
   const numbers = useRoomNumbers(rooms, room);
@@ -569,6 +511,9 @@ function RoomForm({ room, rooms, onBack, onSaved }: { room: Room | null; rooms: 
       setPhotos(uploadedPhotos);
       const input: RoomInput = {
         name: name.trim(),
+        ...(translationDraft && {
+          nameTranslations: Object.fromEntries(Object.entries(translationDraft).filter(([, text]) => text.trim())),
+        }),
         description: description.trim() || null,
         roomCount: parsedRoomCount.data,
         roomNumbers: parsedNumbers.data,
@@ -597,6 +542,8 @@ function RoomForm({ room, rooms, onBack, onSaved }: { room: Room | null; rooms: 
         {error ? <InlineState tone="danger">{translateLabel(error)}</InlineState> : null}
         <View style={styles.formSection}>
           <Field label={t("Name")} placeholder={t("Deluxe Room")} value={name} onChangeText={setName} editable={!saving} error={submitted && !name.trim() ? t("Enter a name") : undefined} />
+          <RoomNameTranslationFields roomName={name} value={translationDraft ?? room?.nameTranslations ?? {}}
+            onChange={setTranslationDraft} disabled={saving} />
           <RoomNumberFields numbers={numbers} disabled={saving} />
           <Field
             label={t("Rooms of this type")}

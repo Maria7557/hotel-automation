@@ -1,7 +1,7 @@
 import { detailFromHash, detailHref, type DetailPage } from "./detail-href";
 
 const authPages = ["welcome", "login", "register", "forgot-password", "setup"] as const;
-const inventoryPages = ["settings/rooms", "settings/rooms/new", "settings/rooms/import", "settings/rooms/translations"] as const;
+const inventoryPages = ["settings/rooms", "settings/rooms/new", "settings/rooms/import"] as const;
 const pages = [
   "requests", "requests/all", "requests/new", "clients", "clients/new", "settings",
   "settings/profile", ...inventoryPages, "settings/offers", "settings/payment", "settings/expirations",
@@ -37,6 +37,7 @@ export function href(page: Page): string {
 }
 
 export function fromHash(hash: string): Page | null {
+  if (hash === "#/settings/rooms/translations") return "settings/rooms";
   const page = namedPages.find(name => href(name) === hash);
   if (page) return page;
   const room = /^#\/rooms\/([^/]+)\/(edit|copy|rates|rates\/new|rates\/([^/]+)\/(edit|preview))$/.exec(hash);

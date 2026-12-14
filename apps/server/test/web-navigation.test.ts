@@ -8,7 +8,7 @@ describe("Ospio web navigation", () => {
   const pages: Page[] = [
     "welcome", "register", "login", "forgot-password", "setup",
     "requests", "requests/all", "requests/new", "clients", "clients/new", "settings",
-    "settings/rooms", "settings/rooms/import", "settings/rooms/translations", "settings/rooms/new",
+    "settings/rooms", "settings/rooms/import", "settings/rooms/new",
     "settings/profile", "settings/messages", "settings/messages/whatsapp", "settings/messages/public-offers",
     "settings/website", "settings/offers", "settings/payment", "settings/expirations",
     "settings/connections", "settings/notifications", "settings/support",
@@ -30,6 +30,7 @@ describe("Ospio web navigation", () => {
   });
 
   it("returns pasted links to their hotel section", () => {
+    expect(fromHash("#/settings/rooms/translations")).toBe("settings/rooms");
     expect(parentPage("settings/profile")).toBe("settings");
     expect(parentPage("settings/rooms/new")).toBe("settings/rooms");
     expect(parentPage({ kind: "room", id: "r", view: "rate-edit", rateId: "p" })).toEqual({ kind: "room", id: "r", view: "rates" });
