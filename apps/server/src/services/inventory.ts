@@ -1,4 +1,4 @@
-import type { MealPlan, Occupancy, RoomChartImport } from "@hotel/contracts";
+import type { MealPlan, Occupancy, RoomChartImport, RoomNameTranslationUpdate } from "@hotel/contracts";
 import { calculateStayPrice, dateToEpochDay, epochDayToDate, ratePackageNights, ratePackagePrice, roomFitsOccupancy } from "@hotel/domain";
 
 import { toDomainRatePeriod, toDomainRoom } from "../adapters/domain.js";
@@ -70,6 +70,12 @@ export class InventoryService {
     const room = await this.repository.findRoomForUser(userId, roomId, includeArchived);
     if (!room) throw errors.roomNotFound();
     return room;
+  }
+
+  async updateRoomNameTranslations(userId: string, input: RoomNameTranslationUpdate): Promise<RoomProfile[]> {
+    const rooms = await this.repository.updateRoomNameTranslationsForUser(userId, input);
+    if (!rooms) throw errors.roomNotFound();
+    return rooms;
   }
 
   async updateRoom(userId: string, roomId: string, input: RoomUpdate): Promise<RoomProfile> {

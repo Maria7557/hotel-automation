@@ -1,4 +1,4 @@
-import { templateLanguageFor, type TemplateLanguage } from "@hotel/contracts";
+import { localizedRoomName, templateLanguageFor, type TemplateLanguage } from "@hotel/contracts";
 import { requestStatusAppearance } from "@hotel/design";
 import { translate } from "@hotel/i18n";
 import { copyFor, languageFor, localeFor } from "./content.js";
@@ -64,21 +64,22 @@ function roomGallery(
     </span>${lightboxes}`;
 }
 
-function optionCards(snapshot: OfferSnapshot, context: PageRenderContext): string {
+function optionCards(snapshot: OfferSnapshot, context: PageRenderContext, roomNameLanguage: TemplateLanguage): string {
   const copy = copyFor(context.locale);
   if (snapshot.options.length === 0) return `<p class="empty">${escapeHtml(copy.noOptions)}</p>`;
   const selectedIndex = context.selectedOptionIndex ?? 0;
 
   return snapshot.options
     .map((option, index) => {
-      const gallery = roomGallery(option.roomSnapshot?.photos, option.roomName, index, context);
+      const roomName = localizedRoomName(option.roomName, option.roomSnapshot?.nameTranslations, roomNameLanguage);
+      const gallery = roomGallery(option.roomSnapshot?.photos, roomName, index, context);
       const meal = renderBoardBadge(option.mealPlan, context.locale);
       const showRateName = option.planName.trim() !== guestBoardLabel(option.mealPlan, context.locale);
       return `<article class="option-card" id="option-${index}">
         ${gallery}
         <div class="option-content">
           <div class="option-header">
-            <div><h3 class="room-name" id="option-name-${index}">${escapeHtml(option.roomName)}</h3>${showRateName ? `<p class="rate-name" id="option-rate-${index}">${escapeHtml(option.planName)}</p>` : ""}</div>
+            <div><h3 class="room-name" id="option-name-${index}">${escapeHtml(roomName)}</h3>${showRateName ? `<p class="rate-name" id="option-rate-${index}">${escapeHtml(option.planName)}</p>` : ""}</div>
             <label class="option-select"><input type="radio" name="option" value="${index}"${index === selectedIndex ? " checked" : ""}${context.state === "active" && !context.previewMode ? "" : " disabled"} aria-labelledby="option-select-${index} option-name-${index}${showRateName ? ` option-rate-${index}` : ""} option-board-${index}"><span id="option-select-${index}">${escapeHtml(copy.select)}</span></label>
           </div>
           <div class="option-board" id="option-board-${index}">${meal}</div>
@@ -101,6 +102,10 @@ function acceptedProposal(snapshot: OfferSnapshot, context: PageRenderContext): 
   const guestName = snapshot.guestSnapshot.name;
   const language = languageFor(locale);
   const board = guestBoardLabel(stay.mealPlan, locale);
+  const translations = option?.roomSnapshot?.nameTranslations;
+  const roomName = !option ? "" : translations
+    ? localizedRoomName(option.roomName, translations, locale)
+    : translate(language, option.roomName);
   const rateName = option ? translate(language, option.planName) : "";
   const payment = context.payment;
   const showBookingStatus = bookingFinalised || !payment || payment.paid || payment.expired;
@@ -118,9 +123,9 @@ function acceptedProposal(snapshot: OfferSnapshot, context: PageRenderContext): 
     ${option ? `
       <h2 id="selected-stay-title"><span aria-hidden="true">✓</span> ${escapeHtml(additionalLanguage ? copy.stay : copy.selectedStay)}</h2>
       <section class="option-card accepted-stay" id="option-${selectedIndex}" aria-labelledby="selected-stay-title">
-        ${roomGallery(option.roomSnapshot?.photos, option.roomName, selectedIndex, context)}
+        ${roomGallery(option.roomSnapshot?.photos, roomName, selectedIndex, context)}
         <div class="option-content">
-          <div><h3 class="room-name">${escapeHtml(translate(language, option.roomName))}</h3>${rateName.trim() !== board ? `<p class="rate-name">${escapeHtml(rateName)}</p>` : ""}</div>
+          <div><h3 class="room-name">${escapeHtml(roomName)}</h3>${rateName.trim() !== board ? `<p class="rate-name">${escapeHtml(rateName)}</p>` : ""}</div>
           ${offerSections(option, locale, { guestTerms: snapshot.hotelSnapshot.termsText, showPayments: !payment?.paid })}
         </div>
       </section>` : ""}
@@ -214,7 +219,7 @@ export function renderPublicOfferPage(snapshot: OfferSnapshot, context: PageRend
   </section>
   ${staySummary()}`;
   const standardContent = () => {
-    const cards = optionCards(snapshot, context);
+    const cards = optionCards(snapshot, context, acceptanceLanguage);
     const offerId = context.offerId ? `<input type="hidden" name="offerId" value="${escapeHtml(context.offerId)}">` : "";
     const acceptButton = context.previewMode ? 'type="button" disabled'
       : context.readOnly ? 'type="button" aria-disabled="true"' : 'type="submit"';
@@ -326,7 +331,7 @@ ${context.previewMode ? `    .preview-banner{display:flex;align-items:center;jus
 ` : ""}  </style>
 </head>
 <body><main>
-  ${renderGuestPageHeader({ hotel, language: lang, guestLanguage: context.state === "accepted" ? guestLanguage : undefined, languageHref, mediaBaseUrl: context.mediaBaseUrl })}
+  ${renderGuestPageHeader({ hotel, language: acceptanceLanguage, guestLanguage, languageHref, mediaBaseUrl: context.mediaBaseUrl })}
   ${banner ? `${banner}\n  ` : ""}${context.state === "accepted" ? acceptedProposal(snapshot, context) : context.state === "expired" || context.state === "revoked" ? expiredContent() : standardContent()}
   ${paymentAction ? `${paymentAction}\n  ` : ""}${terms ? `${terms}\n  ` : ""}${expiry ? `${expiry}\n  ` : ""}${renderHotelEmailFooter(hotel, lang, { guestPage: true }).html}
 </main></body>

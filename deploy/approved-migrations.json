@@ -70,6 +70,11 @@
       "created_at": 1797257697347,
       "sha256": "6f91a865e97599d3b80b68243afcb5bb74b3df7f9ae496ebef1b30a36716339a",
       "kind": "additive"
+    },
+    "0030_room_name_translations": {
+      "created_at": 1797260073579,
+      "sha256": "a2fbe7f7e37dbee0d38b8814bb9100081eb5a931e383f272d57a3d2c2bcd9395",
+      "kind": "additive"
     }
   }
 }

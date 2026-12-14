@@ -30,6 +30,23 @@ describe("message renderers", () => {
     expect(renderBoardBadge(undefined)).toContain("Trattamento: da confermare");
   });
 
+  it("uses the guest's room name translation and falls back to the Italian room name", () => {
+    const original = offerSnapshot();
+    const snapshot = { ...original, options: original.options.map((option) => ({
+      ...option, roomSnapshot: { ...option.roomSnapshot, nameTranslations: { en: "Double Room", it: "Camera matrimoniale", fr: "Chambre double" } },
+    })) };
+    const english = { ...messageContext, locale: "en-GB" };
+    expect(renderEmailText(snapshot, english)).toContain("Double Room");
+    expect(renderEmailHtml(snapshot, english)).toContain("Double Room");
+    expect(renderWhatsAppText(snapshot, english)).toContain("Double Room");
+    expect(renderPublicOfferPage(snapshot, { state: "active", acceptActionPath: "/o/token/accept", locale: "en-GB" }))
+      .toContain("Double Room");
+    expect(renderPublicOfferPage(snapshot, { state: "active", acceptActionPath: "/o/token/accept", locale: "fr-FR" }))
+      .toContain("Chambre double");
+    expect(renderPublicOfferPage(snapshot, { state: "accepted", acceptActionPath: "/o/token/accept", locale: "de" }))
+      .toContain("Camera matrimoniale");
+  });
+
   it("uses the saved guest language when no rendering locale is supplied", () => {
     const original = offerSnapshot();
     const snapshot = { ...original, guestSnapshot: { ...original.guestSnapshot, language: "en-GB" } };

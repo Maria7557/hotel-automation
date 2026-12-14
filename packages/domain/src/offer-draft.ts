@@ -29,6 +29,7 @@ export type OfferDraftOption = {
   roomId: string;
   roomName: string;
   roomSnapshot: {
+    nameTranslations?: NonNullable<Room["nameTranslations"]>;
     description: string;
     maxAdults: number;
     maxChildren: number;
@@ -215,6 +216,7 @@ export function buildOfferDraft(input: BuildOfferDraftInput): BuildOfferDraftRes
           roomId: room.id,
           roomName: room.name,
           roomSnapshot: {
+            ...(room.nameTranslations ? { nameTranslations: { ...room.nameTranslations } } : {}),
             description: room.description,
             maxAdults: room.maxAdults,
             maxChildren: room.maxChildren,

@@ -2,6 +2,7 @@ import { RefreshControl, Switch } from "../monitoring/controls";
 import { monitoredAction } from "../monitoring/actions";
 import { scopedApiClient } from "../api/client";
 import { locale as uiLocale, t, translateLabel } from "../i18n";
+import { templateLanguageOptions } from "../i18n/template-languages";
 import { BoardBadge, BoardFilter, BoardSelector } from "@/components/BoardBadge";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -27,8 +28,8 @@ import {
   Users,
 } from "lucide-react-native";
 import * as ImagePicker from "expo-image-picker";
-import { DEFAULT_ROOM_COUNT, mealPlanSchema, packagePricingSchema, roomChartImportSchema, roomCountSchema, roomNumbersSchema, type PackagePricing } from "@hotel/contracts";
-import { dateToEpochDay, discountedRateAmount, epochDayToDate, rateDiscountPercent, ratePackageNights, ratePackagePrice } from "@hotel/domain";
+import { DEFAULT_GUEST_LANGUAGE, DEFAULT_ROOM_COUNT, localizedRoomName, mealPlanSchema, packagePricingSchema, roomChartImportSchema, roomCountSchema, roomNumbersSchema, type PackagePricing, type TemplateLanguage } from "@hotel/contracts";
+import { dateToEpochDay, discountedRateAmount, epochDayToDate, rateDiscountPercent, ratePackageNights, ratePackagePrice, weeklyChartPricing } from "@hotel/domain";
 import { SelectField } from "@/components/SelectField";
 import { theme } from "@hotel/design";
 import { ApiError, apiClient, authErrorMessage } from "@/api/client";
@@ -49,7 +50,7 @@ import { NumberSelectField } from "@/components/NumberSelectField";
 import { ChildAgeField } from "@/components/ChildAgeField";
 import { screenViewed } from "@/monitoring";
 
-type InventoryView = "list" | "roomForm" | "copyRoom" | "roomImport" | "detail" | "rates" | "rateForm" | "ratePreview";
+type InventoryView = "list" | "roomForm" | "copyRoom" | "roomImport" | "roomTranslations" | "detail" | "rates" | "rateForm" | "ratePreview";
 
 type RoomPhotoDraft = {
   id: string;
@@ -87,7 +88,7 @@ export function LinkedRoomScreen({ id, demo, onBack }: { id: string; demo: boole
 
 export function InventoryScreen({ initialRoom, onBack }: { initialRoom?: Room; onBack: () => void }) {
   const [view, setView] = useState<InventoryView>(initialRoom ? "detail" : "list");
-  useEffect(() => { screenViewed(({ list: "Inventory", roomForm: "RoomEditor", copyRoom: "RoomCopy", roomImport: "RoomImport", detail: "Room", rates: "Rates", rateForm: "RateEditor", ratePreview: "RatePreview" } as const)[view]); }, [view]);
+  useEffect(() => { screenViewed(({ list: "Inventory", roomForm: "RoomEditor", copyRoom: "RoomCopy", roomImport: "RoomImport", roomTranslations: "RoomNameTranslations", detail: "Room", rates: "Rates", rateForm: "RateEditor", ratePreview: "RatePreview" } as const)[view]); }, [view]);
   const [rooms, setRooms] = useState<Room[]>([]);
   const [selectedRoom, setSelectedRoom] = useState<Room | null>(initialRoom ?? null);
   const [selectedRate, setSelectedRate] = useState<RatePeriod | null>(null);
@@ -142,6 +143,13 @@ export function InventoryScreen({ initialRoom, onBack }: { initialRoom?: Room; o
       setRooms((current) => [...current, ...added].sort((a, b) => a.name.localeCompare(b.name)));
       setImportedCount(added.length);
       setView("list");
+    }} />;
+  }
+
+  if (view === "roomTranslations") {
+    return <RoomNameTranslationsForm rooms={rooms} onBack={() => setView("list")} onSaved={(updated) => {
+      const byId = new Map(updated.map((room) => [room.id, room]));
+      setRooms((current) => current.map((room) => byId.get(room.id) ?? room));
     }} />;
   }
 
@@ -229,6 +237,8 @@ export function InventoryScreen({ initialRoom, onBack }: { initialRoom?: Room; o
           </View>
           <Button signalAction="ui.InventoryScreen.importChart.press" signalPlacement="InventoryScreen.importChart" variant="secondary"
             onPress={() => setView("roomImport")}>{t("Import room categories")}</Button>
+          {rooms.length > 0 ? <Button signalAction="ui.InventoryScreen.roomTranslations.press" signalPlacement="InventoryScreen.roomTranslations"
+            variant="secondary" onPress={() => setView("roomTranslations")}>{t("Room name translations")}</Button> : null}
 
           <View style={styles.section}>
             <SectionTitle>{t("Catalogue")}</SectionTitle>
@@ -281,6 +291,55 @@ export function InventoryScreen({ initialRoom, onBack }: { initialRoom?: Room; o
       )}
     </ScrollView>
   );
+}
+
+function RoomNameTranslationsForm({ rooms, onBack, onSaved }: { rooms: Room[]; onBack: () => void; onSaved: (updated: Room[]) => void }) {
+  const languageOptions = templateLanguageOptions();
+  const [language, setLanguage] = useState<TemplateLanguage>("en");
+  const [drafts, setDrafts] = useState<Partial<Record<TemplateLanguage, Record<string, string>>>>({});
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const names = rooms.flatMap(({ id, nameTranslations }) => {
+    const draft = drafts[language]?.[id]?.trim();
+    return draft === undefined || draft === (nameTranslations?.[language] ?? "")
+      ? [] : [{ roomId: id, name: draft || null }];
+  });
+
+  const save = monitoredAction("action.RoomNameTranslations.save", "RoomNameTranslations.save", async (signalScope) => {
+    setSaving(true);
+    setError(null);
+    setSaved(false);
+    try {
+      onSaved(await scopedApiClient(signalScope).updateRoomNameTranslations({ language, names }));
+      setDrafts((current) => ({ ...current, [language]: {} }));
+      setSaved(true);
+    } catch (nextError) {
+      signalScope.fail(nextError);
+      setError(authErrorMessage(nextError));
+    } finally { setSaving(false); }
+  });
+
+  return <ScrollView style={uiStyles.screen} contentContainerStyle={styles.screenContent} keyboardShouldPersistTaps="handled">
+    <ScreenHeader title={t("Room name translations")} onBack={onBack} backDisabled={saving} />
+    <SelectField label={t("Language")} value={language} options={languageOptions} disabled={saving}
+      onChange={(value) => {
+        const chosen = languageOptions.find((item) => item.value === value);
+        if (chosen) { setLanguage(chosen.value); setSaved(false); setError(null); }
+      }} />
+    <Text style={styles.sectionHelper}>{t("Leave a name blank to use the Italian room name.")}</Text>
+    {rooms.map((room) => <Field key={room.id} label={room.name} editable={!saving} maxLength={160}
+      placeholder={localizedRoomName(room.name, room.nameTranslations, DEFAULT_GUEST_LANGUAGE)}
+      value={drafts[language]?.[room.id] ?? room.nameTranslations?.[language] ?? ""}
+      onChangeText={(name) => {
+        setSaved(false);
+        setDrafts((current) => ({ ...current, [language]: { ...current[language], [room.id]: name } }));
+      }} />)}
+    {error ? <InlineState tone="danger">{translateLabel(error)}</InlineState> : null}
+    {saved ? <InlineState tone="success">{t("Room names saved.")}</InlineState> : null}
+    <Button signalAction="ui.RoomNameTranslations.save.press" signalPlacement="RoomNameTranslations.save"
+      disabled={!names.length} loading={saving} onPress={() => void save()}>{t("Save translations")}</Button>
+  </ScrollView>;
 }
 
 function RoomChartImportForm({ onBack, onImported }: { onBack: () => void; onImported: (rooms: Room[]) => void }) {
@@ -878,8 +937,10 @@ function RateForm({ room, rate, onBack, onSaved }: { room: Room; rate: RatePerio
   const [mealPlan, setMealPlan] = useState<MealPlan>(rate?.mealPlan ?? "BB");
   const [start, setStart] = useState(rate?.start ?? "");
   const [endInclusive, setEndInclusive] = useState(rate?.endInclusive ?? "");
-  const [pricing, setPricing] = useState(() => initialRatePricing(room, rate));
-  const [retainedPricing, setRetainedPricing] = useState(() => !!rate && !rate.packagePricing && !canEditNightlyAsPackage(rate));
+  const chartPricing = rate ? weeklyChartPricing(rate) : undefined;
+  const [pricing, setPricing] = useState(() => initialRatePricing(room, rate, chartPricing));
+  const [retainedPricing, setRetainedPricing] = useState(() =>
+    !!rate && !rate.packagePricing && !chartPricing && !canEditNightlyAsPackage(rate));
   const [minNights, setMinNights] = useState(String(rate?.minNights ?? 1));
   const [existingRates, setExistingRates] = useState<RatePeriod[]>([]);
   const [ratesLoading, setRatesLoading] = useState(true);
@@ -943,6 +1004,9 @@ function RateForm({ room, rate, onBack, onSaved }: { room: Room; rate: RatePerio
     } finally { setSaving(false); }
   });
 
+  const minimumStayField = <NumberSelectField label={t("Minimum nights")} max={365} value={minNights}
+    onChange={setMinNights} disabled={saving} />;
+
   return (
     <KeyboardAvoidingView style={uiStyles.screen} behavior={Platform.OS === "ios" ? "padding" : undefined}>
       <ScrollView contentContainerStyle={styles.screenContent} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
@@ -977,19 +1041,18 @@ function RateForm({ room, rate, onBack, onSaved }: { room: Room; rate: RatePerio
           {submitted && !datesValid ? <Text style={styles.validationSummary}>{t("Choose the first and last night on the calendar.")}</Text> : null}
         </View>
         <View style={styles.formSection}>
-          {retainedPricing && !rate?.weeklyPrices ? <>
-            <SectionTitle>{t("Rate pricing")}</SectionTitle>
-            <Text style={styles.sectionHelper}>{t("This daily rate uses its saved guest charges.")}</Text>
-            <Button signalAction="ui.RateForm.editPricing.press" signalPlacement="RateForm.editPricing"
-              variant="secondary" disabled={saving} onPress={() => setRetainedPricing(false)}>
-              {t("Edit room price and guest charges")}
-            </Button>
-          </> : null}
-          {!retainedPricing ? <>
-            <SectionTitle>{t("Rate pricing")}</SectionTitle>
-            <RatePricingFields value={pricing} onChange={setPricing} maxGuests={room.maxGuests} disabled={saving} />
-          </> : null}
-          <NumberSelectField label={t("Minimum nights")} max={365} value={minNights} onChange={setMinNights} disabled={saving} />
+          <SectionTitle>{t("Rate pricing")}</SectionTitle>
+          {retainedPricing ? <>
+            {minimumStayField}
+            {!rate?.weeklyPrices ? <>
+              <Text style={styles.sectionHelper}>{t("This daily rate uses its saved guest charges.")}</Text>
+              <Button signalAction="ui.RateForm.editPricing.press" signalPlacement="RateForm.editPricing"
+                variant="secondary" disabled={saving} onPress={() => setRetainedPricing(false)}>
+                {t("Edit room price and guest charges")}
+              </Button>
+            </> : null}
+          </> : <RatePricingFields value={pricing} onChange={setPricing} maxGuests={room.maxGuests} disabled={saving}
+            minimumStayField={minimumStayField} />}
           {submitted && !retainedPricing && !pricingValid ? <InlineState tone="danger">{t("Check the prices, discounts and child age ranges.")}</InlineState> : null}
         </View>
         <Button signalAction="ui.RateForm.save.press" signalPlacement="RateForm.save" onPress={() => void save()} loading={saving} icon={Check}>{rate ? t("Save rate changes") : t("Add rate period")}</Button>
@@ -1006,6 +1069,7 @@ type RatePricingDraft = {
   period: PackagePricing["period"]["type"];
   customNights: string;
   roomPrice: string;
+  roundDiscountOnTotal: boolean;
   discounts: Array<{ reason: string; percent: string }>;
   guestsIncluded: string;
   freeChildrenUnder: string;
@@ -1018,11 +1082,12 @@ function canEditNightlyAsPackage(rate: RatePeriod): boolean {
     rate.boardAdultCents === 0 && rate.boardChildCents === 0;
 }
 
-function initialRatePricing(room: Room, rate: RatePeriod | null): RatePricingDraft {
-  const saved = rate?.packagePricing;
+function initialRatePricing(room: Room, rate: RatePeriod | null, chartPricing?: PackagePricing): RatePricingDraft {
+  const saved = rate?.packagePricing ?? chartPricing;
   return {
     period: saved?.period.type ?? (rate?.weeklyPrices ? "weekly" : "daily"),
     customNights: saved?.period.type === "custom" ? String(saved.period.nights) : "3",
+    roundDiscountOnTotal: saved?.roundDiscountOnTotal ?? false,
     roomPrice: moneyInput(saved?.roomPriceCents ?? rate?.nightlyBaseCents ?? 10_000),
     discounts: saved?.discounts.map(({ reason, percent }) => ({ reason, percent: String(percent) })) ?? [],
     guestsIncluded: String(saved?.guestsIncluded ?? Math.max(1, Math.min(rate?.includedAdults ?? 1, room.maxGuests))),
@@ -1039,6 +1104,7 @@ function parseRatePricing(draft: RatePricingDraft) {
   return packagePricingSchema.safeParse({
     period: draft.period === "custom" ? { type: "custom", nights: parseInteger(draft.customNights) } : { type: draft.period },
     roomPriceCents: rateMoneyCents(draft.roomPrice),
+    ...(draft.roundDiscountOnTotal ? { roundDiscountOnTotal: true } : {}),
     discounts: draft.discounts.map(({ reason, percent }) => ({ reason, percent: parseRatePercent(percent) })),
     guestsIncluded: parseInteger(draft.guestsIncluded),
     freeChildrenUnder: parseInteger(draft.freeChildrenUnder),
@@ -1070,7 +1136,8 @@ const pricingPeriods = [
   { value: "custom", label: "Custom" },
 ] as const;
 
-function RatePricingFields({ value, onChange, maxGuests, disabled }: {
+function RatePricingFields({ value, onChange, maxGuests, disabled, minimumStayField }: {
+  minimumStayField: ReactNode;
   value: RatePricingDraft;
   onChange: (value: RatePricingDraft) => void;
   maxGuests: number;
@@ -1105,6 +1172,7 @@ function RatePricingFields({ value, onChange, maxGuests, disabled }: {
       }} />
     {value.period === "custom" ? <NumberSelectField label={t("Nights per pricing period")} min={2} max={365}
       value={value.customNights} disabled={disabled} onChange={(customNights) => change({ customNights })} /> : null}
+    {minimumStayField}
     <Field label={t("Room price before discount, EUR")} keyboardType="decimal-pad"
       value={value.roomPrice} helper={afterDiscount(value.roomPrice)} editable={!disabled} onChangeText={(roomPrice) => change({ roomPrice })} />
     <View style={styles.supplements}>

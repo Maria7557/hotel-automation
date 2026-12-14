@@ -26,6 +26,7 @@ export function toDomainRoom(room: RoomProfile): Room {
     id: room.id,
     hotelId: room.hotelId,
     name: room.name,
+    ...(room.nameTranslations ? { nameTranslations: room.nameTranslations } : {}),
     description: room.description ?? "",
     roomCount: room.roomCount,
     maxAdults: room.maxAdults,

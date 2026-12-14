@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { MailConnectionLostError, MailConnectionBusyError, mailKinds, selectMailConnection } from "./mail-selection.js";
 import { and, asc, desc, eq, getTableColumns, gt, gte, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import type { DashboardQuery, MealPlan, OfferSettings } from "@hotel/contracts";
+import type { DashboardQuery, MealPlan, OfferSettings, RoomNameTranslationUpdate } from "@hotel/contracts";
 import { AUTOMATIC_SENDING_TIMEOUT_MS, dashboardActionStatuses, proposalExpiresAt, receivedEnquiryDetailsSchema, requestStatusLabels } from "@hotel/contracts";
 import { translate } from "@hotel/i18n";
 
@@ -214,6 +214,7 @@ function mapRoom(row: typeof rooms.$inferSelect): RoomProfile {
     description: row.description,
     roomCount: row.roomCount,
     roomNumbers: row.roomNumbers,
+    nameTranslations: row.nameTranslations,
     maxAdults: row.maxAdults,
     maxChildren: row.maxChildren,
     maxGuests: row.maxGuests,
@@ -1384,7 +1385,7 @@ class PostgresInventoryRepository implements InventoryRepository {
   ) {
     const { id, deletedAt, createdAt, updatedAt, ...fields } = source;
     const copied = await db.insert(rooms).values({
-      ...fields, name: input.name, roomNumbers: input.roomNumbers,
+      ...fields, name: input.name, nameTranslations: {}, roomNumbers: input.roomNumbers,
       roomCount: input.roomNumbers.length || source.roomCount,
       photoUrls: input.copyPhotos ? source.photoUrls : [],
     }).returning();
@@ -1419,6 +1420,29 @@ class PostgresInventoryRepository implements InventoryRepository {
     const row = await this.findRoomRowForUser(this.db, userId, roomId, includeArchived);
     if (!row) return null;
     return { ...mapRoom(row), ...(row.deletedAt ? { archived: true } : {}) };
+  }
+
+  async updateRoomNameTranslationsForUser(userId: string, input: RoomNameTranslationUpdate): Promise<RoomProfile[] | null> {
+    return this.db.transaction(async (transaction) => {
+      const hotelId = await this.findActiveHotelId(userId, transaction);
+      if (!hotelId) return null;
+      const names = new Map(input.names.map(({ roomId, name }) => [roomId, name]));
+      const selected = await transaction.select().from(rooms)
+        .where(and(eq(rooms.hotelId, hotelId), isNull(rooms.deletedAt), inArray(rooms.id, [...names.keys()])))
+        .orderBy(asc(rooms.id)).for("update");
+      if (selected.length !== names.size) return null;
+      const updated = [];
+      for (const room of selected) {
+        const name = names.get(room.id);
+        const nameTranslations = { ...room.nameTranslations };
+        if (name == null) delete nameTranslations[input.language];
+        else nameTranslations[input.language] = name;
+        const rows = await transaction.update(rooms).set({ nameTranslations, updatedAt: new Date() })
+          .where(eq(rooms.id, room.id)).returning();
+        updated.push(mapRoom(requireRow(rows, "update room translation")));
+      }
+      return updated;
+    });
   }
 
   async updateRoomForUser(userId: string, roomId: string, input: RoomUpdate): Promise<RoomProfile | null> {

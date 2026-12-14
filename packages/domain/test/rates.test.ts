@@ -3,6 +3,8 @@ import {
   calculateStayPrice,
   findRateIssues,
   selectRoomsByCapacity,
+  ratePackagePrice,
+  weeklyChartPricing,
 } from "../src/index.js";
 import { rate, room } from "./fixtures.js";
 
@@ -38,6 +40,28 @@ describe("rate coverage", () => {
       { type: "overlap", date: "2027-01-03", ratePeriodIds: ["a", "b"] },
     ]);
   });
+});
+
+it("converts weekly chart prices into editable guest supplements without changing prices", () => {
+  const weeklyPrices = [
+    { listCents: 103_429, saleCents: 72_400 },
+    { listCents: 136_714, saleCents: 95_700 },
+    { listCents: 185_286, saleCents: 129_700 },
+    { listCents: 219_571, saleCents: 153_700 },
+    { listCents: 256_714, saleCents: 179_700 },
+  ];
+  const pricing = weeklyChartPricing(rate({ mealPlan: "BB", maxChildAge: 2, weeklyPrices }));
+  expect(pricing).toMatchObject({ period: { type: "weekly" }, extraAdults: [33_285, 48_572, 34_285, 37_143] });
+  for (const [index, amounts] of weeklyPrices.entries()) {
+    for (const occupancy of [
+      { adults: index + 1, childAges: [] },
+      { adults: 1, childAges: [2, ...Array<number>(index).fill(3)] },
+    ]) {
+      expect(ratePackagePrice(pricing!, occupancy)).toMatchObject({
+        roomCents: amounts.listCents, finalCents: amounts.saleCents, discountPercent: 30,
+      });
+    }
+  }
 });
 
 describe("stay calculator", () => {
