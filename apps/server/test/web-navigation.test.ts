@@ -8,7 +8,7 @@ describe("Ospio web navigation", () => {
   const pages: Page[] = [
     "welcome", "register", "login", "forgot-password", "setup",
     "requests", "requests/all", "requests/new", "schedule", "availability", "clients", "clients/new", "settings",
-    "settings/rooms", "settings/rooms/import", "settings/rooms/translations", "settings/rooms/new",
+    "settings/rooms", "settings/rooms/import", "settings/rooms/new",
     "settings/profile", "settings/messages", "settings/messages/whatsapp", "settings/messages/public-offers",
     "settings/website", "settings/offers", "settings/payment", "settings/expirations",
     "settings/connections", "settings/notifications", "settings/support",
@@ -27,6 +27,12 @@ describe("Ospio web navigation", () => {
       expect(url.pathname).toBe("/");
       expect(fromHash(url.hash)).toEqual(page);
     }
+  });
+
+  it("maps old room translation bookmarks to the room catalogue", () => {
+    const page = fromHash("#/settings/rooms/translations");
+    expect(page).toBe("settings/rooms");
+    expect(href(page!)).toBe("#/settings/rooms");
   });
 
   it("returns pasted links to their hotel section", () => {

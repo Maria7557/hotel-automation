@@ -512,14 +512,6 @@ return {
     return response.data.rooms;
   },
 
-  async updateRoomNameTranslations(input: import("@hotel/contracts").RoomNameTranslationUpdate): Promise<Room[]> {
-    const token = await requireToken();
-    const response = await apiRequest<{ data: { rooms: Room[] } }>(
-      "/v1/rooms/name-translations", { method: "PATCH", body: JSON.stringify(input) }, token,
-    );
-    return response.data.rooms;
-  },
-
   async copyRoom(roomId: string, input: { name: string; roomNumbers?: string[]; copyPhotos?: boolean }): Promise<Room> {
     const token = await requireToken();
     const response = await apiRequest<{ data: { room: Room } }>(
