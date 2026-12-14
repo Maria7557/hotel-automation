@@ -47,6 +47,30 @@ describe("message renderers", () => {
       .toContain("Camera matrimoniale");
   });
 
+  it("shows Italian room names, beds and amenities together in proposals and HTML emails", () => {
+    const original = offerSnapshot();
+    const option = original.options[0]!;
+    const snapshot = { ...original, options: [{ ...option, roomName: "Basic double", roomSnapshot: {
+      ...option.roomSnapshot, nameTranslations: { it: "Camera matrimoniale Basic" },
+      beds: [{ type: "double", count: 1 }, { type: "bunk", count: 1 }, { type: "single", count: 1 }],
+      amenities: ["Private bathroom", "City view", "Wi-Fi", "Air conditioning", "Aria condizionata",
+        "Beach service", "Sky TV", "Coffee machine", "Accessible", "Spa & relax"],
+    } }] };
+    for (const html of [
+      renderEmailHtml(snapshot, messageContext),
+      renderPublicOfferPage(snapshot, { state: "active", acceptActionPath: "/o/test/accept", locale: "it-IT" }),
+      renderPublicOfferPage(snapshot, { state: "accepted", acceptActionPath: "/o/test/accept", locale: "it" }),
+    ]) {
+      expect(html).toContain("Camera matrimoniale Basic");
+      for (const label of ["Letto matrimoniale × 1", "Letto a castello × 1", "Letto singolo × 1",
+        "Bagno privato", "Vista sulla città", "Wi-Fi", "Aria condizionata", "Servizio spiaggia",
+        "TV con canali Sky", "Macchina da caffè", "Camera accessibile alle persone con disabilità", "Spa &amp; relax"]) {
+        expect(html.split(`>${label}</span>`)).toHaveLength(2);
+      }
+      expect(html).not.toContain(">Private bathroom<");
+    }
+  });
+
   it("uses the saved guest language when no rendering locale is supplied", () => {
     const original = offerSnapshot();
     const snapshot = { ...original, guestSnapshot: { ...original.guestSnapshot, language: "en-GB" } };

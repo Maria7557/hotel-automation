@@ -40,6 +40,7 @@ export function money(cents: number, currency: string, language: Language): stri
   return new Intl.NumberFormat(formatLocale(language), { style: "currency", currency }).format(cents / 100);
 }
 export { italian };
+export { normalizeRoomAmenities, roomAmenityLabel, roomAmenityOptions } from "./room-amenities.js";
 
 export function validationMessage(language: Language, issue: { code?: string; message: string; minimum?: number | bigint; maximum?: number | bigint; origin?: string }): string {
   if (issue.code === "custom") return translate(language, issue.message);

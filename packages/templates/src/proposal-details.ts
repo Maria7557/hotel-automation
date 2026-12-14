@@ -1,5 +1,5 @@
 import { guestEmailLanguageFor, type TemplateLanguage } from "@hotel/contracts";
-import { translate } from "@hotel/i18n";
+import { normalizeRoomAmenities, roomAmenityLabel } from "@hotel/i18n";
 import { copyFor, formatGuests, formatStay } from "./content.js";
 import { offerPricing, roomDescriptions } from "./offer-details.js";
 import { guestRoomFactLabels, roomDetailsLabels } from "./guest-offer-copy.js";
@@ -42,7 +42,10 @@ function roomDetails(option: Option, locale?: string): string {
   const detailMarkup = details.length
     ? `<div class="room-facts">${details.map((detail) => `<span style="${chipStyle}">${escapeHtml(detail)}</span>`).join("")}</div>`
     : "";
-  const amenities = (snapshot?.amenities ?? []).map((amenity) => language === "en" || language === "it" ? translate(language, amenity) : amenity);
+  const features = snapshot?.amenities ?? [];
+  const amenities = language === "en" || language === "it"
+    ? normalizeRoomAmenities(features).map((value) => roomAmenityLabel(value, language))
+    : features;
   const amenityMarkup = amenities.length
     ? `<div class="amenities">${amenities.map((amenity) => `<span style="${chipStyle}">${escapeHtml(amenity)}</span>`).join("")}</div>` : "";
 
