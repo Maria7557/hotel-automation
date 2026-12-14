@@ -309,6 +309,9 @@ export const inquiries = pgTable(
     currentOfferId: uuid("current_offer_id"),
     closedAt: timestamp("closed_at", { withTimezone: true }),
     bookingFinalisedAt: timestamp("booking_finalised_at", { withTimezone: true }),
+    bookingCancelledAt: timestamp("booking_cancelled_at", { withTimezone: true }),
+    bookingCancelledBy: uuid("booking_cancelled_by").references(() => users.id, { onDelete: "set null" }),
+    bookingCancellationNote: text("booking_cancellation_note"),
     ...timestamps,
   },
   (table) => [
@@ -316,6 +319,10 @@ export const inquiries = pgTable(
     uniqueIndex("inquiries_hotel_idempotency_unique").on(table.hotelId, table.idempotencyKey),
     index("inquiries_hotel_created_idx").on(table.hotelId, table.createdAt),
     check("inquiries_meal_plan_valid", sql`${table.mealPlan} IN ('BB', 'HB', 'FB')`),
+    check("inquiries_booking_cancellation_valid", sql`
+      (${table.bookingCancelledAt} is null and ${table.bookingCancellationNote} is null and ${table.bookingCancelledBy} is null)
+      or (${table.bookingCancelledAt} is not null and ${table.bookingFinalisedAt} is not null
+        and ${table.bookingCancellationNote} is not null and length(trim(${table.bookingCancellationNote})) between 1 and 1000)`),
     index("inquiries_client_pending_idx").on(table.hotelId, table.createdAt, table.id).where(sql`${table.clientSyncPending} = true`),
   ],
 );

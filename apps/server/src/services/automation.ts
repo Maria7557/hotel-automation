@@ -116,6 +116,7 @@ export class AutomationService {
       currentOfferId: null,
       closedAt: null,
       bookingFinalisedAt: null,
+      bookingCancelledAt: null, bookingCancellationNote: null,
       createdAt: now,
       updatedAt: now,
     };
@@ -452,11 +453,11 @@ export class AutomationService {
     const page = await this.repository.findOfferPageByTokenHash(hashPublicToken(rawToken));
     if (!page) throw errors.offerNotFound();
     const { offer, hotel } = page;
-    const state = offer.acceptedAt ? "accepted"
+    const state = page.bookingCancelled ? "cancelled" : offer.acceptedAt ? "accepted"
       : offer.revokedAt ? "revoked"
       : offer.state === "active" && offer.expiresAt <= new Date() ? "expired" : offer.state;
     const websiteUrl = hotel?.website || hotel?.allowedOrigins[0] || null;
-    return { ...page, state, websiteUrl };
+    return { ...page, state, websiteUrl } as const;
   }
 
   async acceptProposal(rawToken: string, selectedOptionIndex = 0, expectedOfferId?: string | null) {
@@ -519,6 +520,12 @@ export class AutomationService {
     return { inquiry: await this.request(userId, inquiryId) };
   }
 
+  async cancelBooking(userId: string, inquiryId: string, note: string) {
+    const inquiry = await this.repository.cancelBookingForUser(userId, inquiryId, note, new Date());
+    if (!inquiry) throw errors.bookingCancellationUnavailable();
+    return { inquiry: await this.request(userId, inquiryId) };
+  }
+
   async markManualOfferSent(userId: string, inquiryId: string, idempotencyKey: string, offerId: string, channel: "email" | "whatsapp", language: TemplateLanguage) {
     const delivery = await this.repository.recordManualOfferSentForUser({
       userId, inquiryId, idempotencyKey, offerId, channel, language, now: new Date(),
@@ -558,10 +565,12 @@ export class AutomationService {
     const history = offerMessageHistory(facts.hotel, record, offers, facts.deliveries, this.authSecret);
     const proposals = proposalHeads(offers).map((offer) => ({
       ...this.reservationProposal(offer, facts, offerDeadlineHours),
+      ...(record.bookingCancelledAt ? { links: null, reactivation: null } : {}),
       messageHistory: history.get(offer.proposalId ?? offer.id) ?? [],
     }));
     const primary = proposals.find(({ id }) => id === inquiry.currentOfferId);
-    return { ...inquiry, proposals, proposalLinks: primary?.links ?? null, offerReactivation: primary?.reactivation ?? null };
+    return { ...inquiry, ...(record.bookingCancelledAt ? { bookingCancellationNote: record.bookingCancellationNote } : {}),
+      proposals, proposalLinks: primary?.links ?? null, offerReactivation: primary?.reactivation ?? null };
   }
 
   private reservationProposal(offer: OfferRecord, facts: DashboardFacts, offerDeadlineHours: number): ReservationProposal {
@@ -588,6 +597,7 @@ export class AutomationService {
     if (!facts) throw errors.hotelNotFound();
     const inquiry = facts.inquiries.find(({ id }) => id === inquiryId);
     if (!inquiry) throw errors.inquiryNotFound();
+    if (inquiry.bookingCancelledAt) throw errors.offerRevoked();
     const offer = primaryProposal(proposalHeads(facts.offers.filter((item) => item.inquiryId === inquiryId)), new Date());
     if (!offer) throw errors.offerNotFound();
     this.ensurePublicOfferAvailable(offer, new Date());
@@ -658,7 +668,8 @@ export class AutomationService {
         .filter(({ state }) => state === "provider_accepted" || state === "delivered")
         .map((delivery) => delivery.processedAt ?? delivery.createdAt)
         .sort((left, right) => left.getTime() - right.getTime())[0];
-      const workflowState = inquiry.bookingFinalisedAt ? "booking_finalised"
+      const workflowState = inquiry.bookingCancelledAt ? "booking_cancelled"
+        : inquiry.bookingFinalisedAt ? "booking_finalised"
         : paymentLinkSentAt ? "payment_link_sent"
         : latest?.acceptedAt ? "requires_confirmation"
         : inquiry.attentionReason || offerUnavailable || sendingTimedOut ? "needs_attention"
@@ -701,6 +712,7 @@ export class AutomationService {
         bankTransferRequestedAt: depositPayment?.bankRequestedAt?.toISOString() ?? null,
         nexiRequestedAt: depositPayment?.nexiRequestedAt?.toISOString() ?? null,
         bookingFinalisedAt: inquiry.bookingFinalisedAt?.toISOString() ?? null,
+        bookingCancelledAt: inquiry.bookingCancelledAt?.toISOString() ?? null,
         createdAt: inquiry.createdAt.toISOString(),
       };
     });
@@ -783,6 +795,7 @@ export class AutomationService {
       occupancy: { adults: sample.adults, childAges: [] }, source: { test: true }, note: "",
       mealPlan: sample.mealPlan,
       attentionReason: null, currentOfferId: null, closedAt: null, bookingFinalisedAt: null, createdAt: now, updatedAt: now,
+      bookingCancelledAt: null, bookingCancellationNote: null,
     };
     const result = buildOfferDraft({
       hotel: toDomainHotel(hotel),

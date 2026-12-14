@@ -30,6 +30,7 @@ const routes = [
   "/v1/inquiries/:inquiryId/offers",
   "/v1/inquiries/:inquiryId/payment-link-sent",
   "/v1/inquiries/:inquiryId/finalise-booking",
+  "/v1/inquiries/:inquiryId/cancel-booking",
   "/v1/inquiries/:inquiryId/share-message",
   "/v1/public/offers/:token",
   "/v1/rooms/:roomId/rates",

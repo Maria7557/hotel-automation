@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { supportedLanguage } from "@hotel/i18n";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { DEMO_OFFER_PATH, demoOfferSnapshot, renderDemoOfferPage, renderPublicOfferPage, type OfferSnapshot } from "@hotel/templates";
-import { paymentAvailabilitySettingsSchema } from "@hotel/contracts";
+import { cancelBookingSchema, paymentAvailabilitySettingsSchema } from "@hotel/contracts";
 import { z } from "zod";
 import { dashboardQuerySchema, expirationSettingsSchema, inquiryFormInputSchema, manualInquiryInputSchema, offerSettingsUpdateSchema, reactivateReservationOfferSchema, reservationOfferInputSchema, sendReservationOffersSchema, templateLanguageFor, templateLanguages } from "@hotel/contracts";
 
@@ -311,6 +311,12 @@ export async function registerAutomationRoutes(
     const { inquiryId } = z.object({ inquiryId: z.uuid() }).parse(request.params);
     reply.header("Cache-Control", "private, no-store");
     return { data: await automationService.finaliseBooking(request.currentUser!.id, inquiryId) };
+  });
+  app.post("/v1/inquiries/:inquiryId/cancel-booking", { preHandler: authenticate }, async (request, reply) => {
+    const { inquiryId } = z.object({ inquiryId: z.uuid() }).parse(request.params);
+    const { note } = cancelBookingSchema.parse(request.body);
+    reply.header("Cache-Control", "private, no-store");
+    return { data: await automationService.cancelBooking(request.currentUser!.id, inquiryId, note) };
   });
 
   app.get("/v1/dashboard", { preHandler: authenticate }, async (request, reply) => {

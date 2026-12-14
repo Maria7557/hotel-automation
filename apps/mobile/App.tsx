@@ -315,7 +315,7 @@ function HotelApp() {
                   onOpenSiteIntegration={() => navigate("settings/website")}
                 />
               ) : tab === "schedule" ? (
-                <ReservationScheduleScreen demo={appState.status === "demo"} timezone={profile.timezone} onOpenStay={(id) => navigate({ kind: "scheduleItem", id })} />
+                <ReservationScheduleScreen demo={appState.status === "demo"} timezone={profile.timezone} reloadVersion={requestRevision} onOpenStay={(id) => navigate({ kind: "scheduleItem", id })} />
               ) : tab === "availability" ? (
                 <RoomAvailabilityScreen demo={appState.status === "demo"} timezone={profile.timezone} />
               ) : tab === "clients" ? (
@@ -332,7 +332,7 @@ function HotelApp() {
               )}
             </View>
             {sourceDetail ? <View style={[styles.route, (roomPage || templatePage) && styles.hiddenRoute]}>
-              {sourceDetail.kind === "scheduleItem" ? <ScheduleItemScreen key={sourceDetail.id} id={sourceDetail.id} hotel={profile} demo={appState.status === "demo"} onBack={back} onOpenClient={openClient} onOpenRequest={openRequest} />
+              {sourceDetail.kind === "scheduleItem" ? <ScheduleItemScreen key={sourceDetail.id} id={sourceDetail.id} hotel={profile} demo={appState.status === "demo"} onBack={back} onChanged={refreshRequests} onOpenClient={openClient} onOpenRequest={openRequest} />
                 : sourceDetail.kind === "reservation" ? <ReservationScreen key={`reservation:${sourceDetail.id}`} id={sourceDetail.id} hotel={profile} demo={appState.status === "demo"} onBack={back} onOpenClient={openClient} onOpenRequest={openRequest}
                 onOpenMessageTemplate={(id) => navigate({ kind: "messageTemplate", id })} onChanged={refreshRequests} />
                 : <ClientScreen key={`client:${sourceDetail.id}`} id={sourceDetail.id} hotel={profile} demo={appState.status === "demo"} onBack={back} onOpenRequest={openRequest} onOpenClient={openClient} />}

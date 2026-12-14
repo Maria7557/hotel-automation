@@ -2,7 +2,7 @@ import { localizedRoomName, templateLanguageFor, type TemplateLanguage } from "@
 import { requestStatusAppearance } from "@hotel/design";
 import { translate } from "@hotel/i18n";
 import { copyFor, languageFor, localeFor } from "./content.js";
-import { additionalAcceptanceCopy } from "./guest-acceptance-copy.js";
+import { additionalAcceptanceCopy, bookingCancelled } from "./guest-acceptance-copy.js";
 import { guestPageHeaderStyles, renderGuestPageHeader } from "./guest-page-header.js";
 import { guestPaymentCopy } from "./guest-payment-copy.js";
 import { offerPaymentStyles, renderOfferPayment } from "./payment-page.js";
@@ -14,11 +14,6 @@ import { guestBoardLabel, renderBoardBadge } from "./board.js";
 import { hasAlternativeStay, snapshotForOption } from "./offer-details.js";
 import { offerSections } from "./proposal-details.js";
 import { renderOfferTerms } from "./offer-terms.js";
-
-function statusText(context: PageRenderContext): string {
-  const copy = copyFor(context.locale);
-  return copy[context.state];
-}
 
 function roomGallery(
   photos: readonly Readonly<{ url: string; alt: string; sortOrder?: number }>[] | undefined,
@@ -151,7 +146,7 @@ function renderProposalExpiry(snapshot: OfferSnapshot, context: PageRenderContex
 export function renderPublicOfferPage(snapshot: OfferSnapshot, context: PageRenderContext): string {
   const requestedLocale = context.locale ?? snapshot.guestSnapshot.language;
   const acceptanceLanguage = templateLanguageFor(requestedLocale) ?? languageFor(requestedLocale);
-  const lang = context.state === "accepted" ? acceptanceLanguage : languageFor(requestedLocale);
+  const lang = context.state === "accepted" || context.state === "cancelled" ? acceptanceLanguage : languageFor(requestedLocale);
   context = { ...context, locale: lang };
   const copy = copyFor(context.locale);
   const action = requireAcceptActionPath(context.acceptActionPath);
@@ -214,7 +209,7 @@ export function renderPublicOfferPage(snapshot: OfferSnapshot, context: PageRend
     ${context.state === "revoked"
       ? `<h1 id="expired-title" class="status revoked">${escapeHtml(copy.revoked)}</h1>`
       : `<h1 id="expired-title">${escapeHtml(copy.expiredTitle)}</h1>
-    <p class="status expired">${escapeHtml(statusText(context))}</p>`}
+    <p class="status expired">${escapeHtml(copy.expired)}</p>`}
     ${websiteUrl ? `<p>${escapeHtml(copy.expiredNext)}</p>${bookingAction}` : ""}
   </section>
   ${staySummary()}`;
@@ -332,7 +327,9 @@ ${context.previewMode ? `    .preview-banner{display:flex;align-items:center;jus
 </head>
 <body><main>
   ${renderGuestPageHeader({ hotel, language: acceptanceLanguage, guestLanguage, languageHref, mediaBaseUrl: context.mediaBaseUrl })}
-  ${banner ? `${banner}\n  ` : ""}${context.state === "accepted" ? acceptedProposal(snapshot, context) : context.state === "expired" || context.state === "revoked" ? expiredContent() : standardContent()}
+  ${banner ? `${banner}\n  ` : ""}${context.state === "cancelled"
+    ? `<section class="confirmation"><h1 class="status revoked">${escapeHtml(bookingCancelled[lang])}</h1></section>`
+    : context.state === "accepted" ? acceptedProposal(snapshot, context) : context.state === "expired" || context.state === "revoked" ? expiredContent() : standardContent()}
   ${paymentAction ? `${paymentAction}\n  ` : ""}${terms ? `${terms}\n  ` : ""}${expiry ? `${expiry}\n  ` : ""}${renderHotelEmailFooter(hotel, lang, { guestPage: true }).html}
 </main></body>
 </html>`;

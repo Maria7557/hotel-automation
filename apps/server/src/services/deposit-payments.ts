@@ -139,6 +139,8 @@ export class DepositPaymentsService {
     const context = await this.repository.findDepositPaymentByOrder(hotelId, orderId);
     if (!context || context.payment.paidAt) return;
     if (type === "CHECKOUT.ORDER.APPROVED") {
+      // Do not initiate a new charge after cancellation. A completed capture still belongs in the payment history.
+      if (context.inquiry.bookingCancelledAt) return;
       const result = await this.confirmPayPal(context, provider, orderId);
       if (result === "cancelled") throw new AppError(503, "PAYPAL_CAPTURE_UNAVAILABLE", "PayPal confirmation is pending.");
       return;
@@ -196,7 +198,7 @@ export class DepositPaymentsService {
     const hash = hashPublicToken(token);
     const context = origin === "offer" ? await this.repository.findDepositPaymentByOfferToken(hash)
       : await this.repository.findDepositPaymentByToken(hash);
-    if (!context) throw new AppError(404, "PAYMENT_LINK_NOT_FOUND", "This payment link is unavailable.");
+    if (!context || context.inquiry.bookingCancelledAt) throw new AppError(404, "PAYMENT_LINK_NOT_FOUND", "This payment link is unavailable.");
     return context;
   }
 

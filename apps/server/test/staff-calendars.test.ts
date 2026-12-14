@@ -188,7 +188,7 @@ describe.each(databaseUrl ? ["memory", "postgres"] : ["memory"])("staff calendar
     expect((await nights())[13]).toMatchObject({ available: 2, reserved: 2 });
   });
 
-  it("lists only accepted stays through departure day, independently of manual closures", async () => {
+  it("lists only finalised stays through departure day and releases the room on cancellation", async () => {
     const a = await owner(), b = await owner();
     const roomId = await a.create("Double");
     const id = randomUUID(), offerId = randomUUID(), publicTokenHash = randomUUID();
@@ -204,10 +204,21 @@ describe.each(databaseUrl ? ["memory", "postgres"] : ["memory"])("staff calendar
     expect(await a.stays({ start: "2027-06-01", endExclusive: "2027-06-05" })).toEqual([]);
     expect(await a.change(roomId, 0)).toBe(204);
     await repositories.automation.acceptOfferByTokenHash(publicTokenHash, new Date(), 1, offerId);
+    const url = `/v1/inquiries/${id}`;
+    const cancel = (note: string, headers = a.headers) => app.inject({
+      method: "POST", url: `${url}/cancel-booking`, headers, payload: { note },
+    });
+    const finalise = () => app.inject({ method: "POST", url: `${url}/finalise-booking`, headers: a.headers });
+    expect(await a.stays()).toEqual([]);
+    expect((await cancel("Too early")).statusCode).toBe(404);
+    expect((await app.inject({ method: "POST", url: `${url}/payment-link-sent`, headers: a.headers })).statusCode).toBe(200);
+    expect(await a.stays()).toEqual([]);
+    const confirmed = await finalise();
+    expect(confirmed.statusCode, confirmed.body).toBe(200);
+    expect(confirmed.json().data.inquiry.workflowState).toBe("booking_finalised");
     const stays = await a.stays();
     expect(stays).toEqual([{ id, reservationNumber: inquiry.reservationNumber, guestName: "Ada", roomName: "Double",
       checkIn: "2027-03-26", checkOut: "2027-03-28" }]);
-    const url = `/v1/inquiries/${stays[0].id}`;
     const details = await app.inject({ method: "GET", headers: a.headers, url });
     expect(details.statusCode, details.body).toBe(200);
     expect(details.json().data.inquiry).toMatchObject({
@@ -216,13 +227,33 @@ describe.each(databaseUrl ? ["memory", "postgres"] : ["memory"])("staff calendar
     });
     expect((await app.inject({ method: "GET", headers: b.headers, url })).statusCode).toBe(404);
     expect(await b.stays()).toEqual([]);
-    await repositories.automation.finaliseBookingForUser(a.userId, id, new Date());
     expect(await a.stays({ ...range, start: "2027-03-28" })).toEqual(stays);
     expect(await a.stays({ ...range, start: "2027-03-29" })).toEqual([]);
     expect(await a.stays({ start: "2027-03-20", endExclusive: "2027-03-26" })).toEqual([]);
     expect((await a.rooms())[0]!.nights.map(({ available }) => available)).toEqual([0, 0, 0]);
     expect(await a.change(roomId, null)).toBe(204);
     expect((await a.rooms())[0]!.nights.map(({ available }) => available)).toEqual([3, 4, 4]);
+    expect((await app.inject({ method: "POST", url: `${url}/cancel-booking`, payload: { note: "test" } })).statusCode).toBe(401);
+    expect((await cancel("Another hotel", b.headers)).statusCode).toBe(404);
+    for (const note of ["", "  \n", "a".repeat(1001)]) expect((await cancel(note)).statusCode).toBe(400);
     expect(await a.stays()).toEqual(stays);
+    const cancelled = await cancel("  Called to cancel.  ");
+    expect(cancelled.statusCode, cancelled.body).toBe(200);
+    const { bookingCancelledAt } = cancelled.json().data.inquiry;
+    expect(Number.isFinite(Date.parse(bookingCancelledAt))).toBe(true);
+    const expected = { workflowState: "booking_cancelled", bookingCancellationNote: "Called to cancel.", bookingCancelledAt,
+      bookingFinalisedAt: confirmed.json().data.inquiry.bookingFinalisedAt, note: "" };
+    expect(cancelled.json().data.inquiry).toMatchObject(expected);
+    const summaries = await app.inject({ method: "POST", url: "/v1/inquiries/summaries", headers: a.headers, payload: { inquiryIds: [id] } });
+    expect(summaries.json().data.inquiries[0]).not.toHaveProperty("bookingCancellationNote");
+    expect((await cancel("Later retry")).json().data.inquiry).toMatchObject(expected);
+    expect((await finalise()).statusCode).toBe(404);
+    expect((await app.inject({ method: "GET", headers: a.headers, url })).json().data.inquiry).toMatchObject(expected);
+    expect(await a.stays()).toEqual([]);
+    expect((await a.rooms())[0]!.nights.map(({ available }) => available)).toEqual([4, 4, 4]);
+    if (db) {
+      const [row] = await db.client`SELECT booking_cancelled_by FROM inquiries WHERE id = ${id}`;
+      expect(row?.booking_cancelled_by).toBe(a.userId);
+    }
   });
 });

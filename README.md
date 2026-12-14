@@ -94,7 +94,11 @@ The authenticated editor endpoints are `GET /v1/inquiries/:inquiryId/offer-edito
 
 ## Staff calendars
 
-**Schedule** (`#/schedule`) offers Day, Week and Month views. Choose All or combine Arrivals, Departures and Stay over to filter both the counts and the selected day’s list. It reads the accepted offer and the stay dates on the reservation. The checkout day counts as a departure. Select a stay to see its details (`#/schedule/<inquiryId>`) and open the linked client or full reservation. Booking and delivery statuses stay on the reservation page.
+**Schedule** (`#/schedule`) shows only **Full confirmed** bookings. Verify receipt of the required payment, then select **Confirm booking** on the reservation. Guest acceptance, payment requests, sending a link and even a recorded PayPal deposit all leave final confirmation to hotel staff.
+
+Choose Day, Week or Month. Combine Arrivals, Departures and Stay over to filter both the counts and the selected day’s list. Checkout counts as a departure. Open a stay (`#/schedule/<inquiryId>`) to see the selected offer and visit the linked client or reservation.
+
+To cancel a confirmed stay, choose **Cancel booking** on the stay or reservation, enter a private staff note and select **Confirm cancellation**. The room is released, the guest link shows the cancellation and the booking moves to **Cancelled** under **All**. The reservation keeps its original confirmation and payment history. Staff handle refunds and guest communication separately. Migration `0033_booking_cancellation` stores the cancellation time, staff account and note.
 
 **Availability** (`#/availability`) shows available rooms by week or calendar month. Choose all rooms or one category, then select a date in Month to see the breakdown. The name, guest capacity, beds and room count link to the room’s settings. Select a night to set or remove a limit for one or more nights. Enter zero to close a category. Expand **Room numbers** to block or release a specific room. Each accepted stay consumes one room in the selected category from check-in through the night before checkout. The available count is the smaller of the nightly limit and the number of unblocked rooms, minus occupied rooms, with a minimum of zero. A block follows the physical room when its category changes. The first and last nights in the editor are both included.
 

@@ -16,7 +16,7 @@ const inventory = demoRooms.map(({ id, name, roomCount, maxGuests, beds }, index
 });
 
 export function demoRoomAvailability(range: CalendarRange) {
-  const stays = mockDashboard.requests.filter(hasAcceptedOffer).map(({ checkIn, checkOut, offers, roomLabel }) => ({
+  const stays = mockDashboard.requests.filter((item) => item.status !== "cancelled" && hasAcceptedOffer(item)).map(({ checkIn, checkOut, offers, roomLabel }) => ({
     checkIn, checkOut, roomId: offers?.find((offer) => offer.status === "accepted")?.roomId ?? demoRoomReference(roomLabel)?.roomId ?? null,
   }));
   return roomAvailabilityForRange(inventory, [...entries.values()], range, stays);

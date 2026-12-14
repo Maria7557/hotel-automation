@@ -87,7 +87,7 @@ export class DeliveryWorker {
     try {
       const confirmation = delivery.kind === INQUIRY_CONFIRMATION_KIND;
       const reminder = isGuestReminder(delivery.kind);
-      if ((confirmation && job.suppressConfirmation) || (reminder && job.suppressReminder)
+      if (inquiry?.bookingCancelledAt || (confirmation && job.suppressConfirmation) || (reminder && job.suppressReminder)
         || (delivery.kind === PAYMENT_LINK_KIND && job.payment && paymentLinkExpired(job.payment, now))) {
         await this.repository.settleClaimedDelivery({
           deliveryId: delivery.id,

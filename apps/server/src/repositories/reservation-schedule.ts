@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, isNotNull, lt, sql } from "drizzle-orm";
+import { and, asc, eq, gte, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import type { CalendarRange, ScheduledStay } from "@hotel/contracts";
 import type { Database } from "../db/client.js";
 import { inquiries, offerVersions } from "../db/schema.js";
@@ -22,6 +22,7 @@ export class PostgresReservationScheduleRepository implements ReservationSchedul
       .innerJoin(offerVersions, and(eq(offerVersions.id, inquiries.currentOfferId),
         eq(offerVersions.inquiryId, inquiries.id), eq(offerVersions.hotelId, hotelId)))
       .where(and(eq(inquiries.hotelId, hotelId), isNotNull(offerVersions.acceptedAt),
+        isNotNull(inquiries.bookingFinalisedAt), isNull(inquiries.bookingCancelledAt),
         lt(inquiries.checkIn, endExclusive), gte(inquiries.checkOut, start)))
       .orderBy(asc(inquiries.checkIn), asc(inquiries.reservationNumber));
   }

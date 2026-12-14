@@ -18,7 +18,7 @@ export function ReservationScheduleScreen({ onOpenStay, ...props }: CalendarProp
   const [types, setTypes] = useState<StayType[]>([]);
   return <StaffCalendar {...props} title={t("Reservation schedule")} load={apiClient.getReservationSchedule} allowDay
     filters={() => <StayTypeFilter value={types} onChange={setTypes} />}
-    description={t("Select a day to see arrivals, overnight stays and departures.")}>
+    description={t("Only fully confirmed bookings appear here. Select a day to see arrivals, overnight stays and departures.")}>
     {(stays, calendar) => <Agenda stays={stays} calendar={calendar} types={types} onOpenStay={onOpenStay} />}
   </StaffCalendar>;
 }

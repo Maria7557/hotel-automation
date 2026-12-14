@@ -1,10 +1,32 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { calendarQuerySchema } from "@hotel/contracts";
 import { enumerateNights } from "@hotel/domain";
 import { adjacentPeriod, monthRows, periodFor } from "../../mobile/src/calendar/period.js";
 import { scheduleForDay, toggleType } from "../../mobile/src/calendar/schedule.js";
 
+vi.mock("react-native", () => ({ Platform: { OS: "web" } }));
+vi.mock("expo-secure-store", () => ({}));
+vi.mock("../../mobile/src/monitoring", () => ({ monitor: null }));
+
 describe("staff calendar views", () => {
+  it("adds a demo stay only on manual confirmation and removes it on cancellation", async () => {
+    const modulePath = new URL("../../mobile/src/api/client.ts", import.meta.url).pathname;
+    const { apiClient } = await import(modulePath);
+    const demo = { demo: true };
+    const request = await apiClient.getRequest("req_1008", demo);
+    const stays = () => apiClient.getReservationSchedule({ start: request.checkIn, endExclusive: request.checkOut }, true);
+    expect(await stays()).toEqual([]);
+    await apiClient.markPaymentLinkSent(request.id, demo);
+    expect(await stays()).toEqual([]);
+    await apiClient.finaliseBooking(request.id, demo);
+    expect(await stays()).toMatchObject([{ id: request.id }]);
+    await expect(apiClient.cancelBooking(request.id, "  ", demo)).rejects.toThrow();
+    await apiClient.cancelBooking(request.id, " Guest called ", demo);
+    expect(await stays()).toEqual([]);
+    expect(await apiClient.getRequest(request.id, demo)).toMatchObject({ status: "cancelled", bookingCancellationNote: "Guest called" });
+    await expect(apiClient.finaliseBooking(request.id, demo)).rejects.toMatchObject({ code: "BOOKING_UNAVAILABLE" });
+  });
+
   it.each([
     ["2026-02-20", 28, 6], ["2028-02-29", 29, 1], ["2026-11-12", 30, 6], ["2026-12-31", 31, 1],
   ] as const)("shows exactly the calendar month for %s with Monday first", (day, length, offset) => {

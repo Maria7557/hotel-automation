@@ -16,7 +16,7 @@ describe("dashboard date scopes", () => {
   });
   it("includes every request status across dates in All", () => {
     const all = dashboardQuerySchema.parse({ scope: "all" });
-    for (const status of ["new", "payment", "attention", "waiting", "completed", "booked"] as const) {
+    for (const status of ["new", "payment", "attention", "waiting", "completed", "booked", "cancelled"] as const) {
       expect(dashboardIncludesRequest(all, status, false)).toBe(true);
     }
   });
@@ -25,7 +25,7 @@ describe("dashboard date scopes", () => {
       const actions = dashboardQuerySchema.parse({ scope: "actions", search });
       for (const today of [true, false]) {
         for (const status of ["payment", "attention"] as const) expect(dashboardIncludesRequest(actions, status, today)).toBe(true);
-        for (const status of ["new", "waiting", "completed", "booked"] as const) expect(dashboardIncludesRequest(actions, status, today)).toBe(false);
+        for (const status of ["new", "waiting", "completed", "booked", "cancelled"] as const) expect(dashboardIncludesRequest(actions, status, today)).toBe(false);
       }
     }
   });

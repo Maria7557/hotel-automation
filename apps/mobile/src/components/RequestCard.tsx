@@ -51,7 +51,7 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
     .some((state) => state === "provider_accepted" || state === "delivered");
   const primaryOfferRevoked = request.offers?.some(({ id, proposalVersionId, status }) =>
     (proposalVersionId ?? id.split(":")[0]) === request.currentOfferId && status === "revoked");
-  const offerContext: OfferContext | undefined = !isStay && request.currentOfferId && !primaryOfferRevoked ? {
+  const offerContext: OfferContext | undefined = !isStay && request.status !== "cancelled" && request.currentOfferId && !primaryOfferRevoked ? {
     inquiryId: request.id,
     demo,
     language: request.locale?.toLowerCase().startsWith("en") ? "en" : "it",
@@ -79,6 +79,11 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
       {request.bankTransferRequestedAt ? <AdditionalDetail icon={CreditCard}><Text selectable={selectable} style={styles.caption}>{t("Bank transfer requested")}{" · "}{formatTimestamp(request.bankTransferRequestedAt)}</Text></AdditionalDetail> : null}
       {request.nexiRequestedAt ? <AdditionalDetail icon={CreditCard}><Text selectable={selectable} style={styles.caption}>{t("Nexi payment requested")}{" · "}{formatTimestamp(request.nexiRequestedAt)}</Text></AdditionalDetail> : null}
       {request.bookingFinalisedAt ? <AdditionalDetail icon={Check}><Text selectable={selectable} style={styles.caption}>{t(requestStatusLabels.booked)}{" · "}{formatTimestamp(request.bookingFinalisedAt)}</Text></AdditionalDetail> : null}
+      {request.bookingCancelledAt ? <AdditionalDetail icon={X}>
+        <Text selectable={selectable} style={styles.caption}>{t(requestStatusLabels.cancelled)}{" · "}{formatTimestamp(request.bookingCancelledAt)}
+          {request.bookingCancellationNote ? `\n${t("Cancellation note")} · ${request.bookingCancellationNote}` : null}
+        </Text>
+      </AdditionalDetail> : null}
       {request.attentionReason ? <AdditionalDetail icon={CircleAlert}><Text selectable={selectable} style={styles.error}>{t("Issue:")}{" "}{request.attentionReason.replace(/_/g, " ").toLowerCase()}</Text></AdditionalDetail> : null}
       {([request.email, request.whatsapp]).map((delivery, index) => delivery.lastErrorCode ? <AdditionalDetail key={index} icon={CircleAlert}><Text selectable={selectable} style={styles.error}>{index ? "WhatsApp" : t("Email")}: {delivery.lastErrorCode.replace(/_/g, " ").toLowerCase()}</Text></AdditionalDetail> : null)}
       {request.nextAction ? <AdditionalDetail icon={ArrowRight}><Text selectable={selectable} style={styles.nextAction}>{t("Next:")}{" "}{translateLabel(request.nextAction)}</Text></AdditionalDetail> : null}

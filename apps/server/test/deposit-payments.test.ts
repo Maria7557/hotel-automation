@@ -70,6 +70,32 @@ describe("deposit payment links", () => {
     return { repositories, inquiryId, hotelId, roomId, headers, queue, depositLink, offerUrl, alternative, alternativeUrl };
   }
 
+  it("closes payment and guest actions after cancellation without exposing the internal note", async () => {
+    const { repositories, inquiryId, headers, offerUrl, queue } = await setup();
+    const path = new URL(offerUrl).pathname;
+    const url = `/v1/inquiries/${inquiryId}`;
+    expect((await queue()).statusCode).toBe(202);
+    expect((await app.inject({ method: "POST", url: `${url}/finalise-booking`, headers })).statusCode).toBe(200);
+    const note = "Private staff note";
+    const response = await app.inject({ method: "POST", url: `${url}/cancel-booking`, headers, payload: { note } });
+    expect(response.json().data.inquiry).toMatchObject({ bookingCancellationNote: note, proposalLinks: null });
+    expect([...repositories.automation.deliveries.values()].filter((row) => row.state === "scheduled")).toEqual([]);
+    const guest = await app.inject(path);
+    expect(guest.body).toContain("Cette réservation a été annulée.");
+    expect(guest.body).not.toContain(note);
+    expect(guest.body).not.toMatch(/payment-form|id="payment-methods"|id="booking-status-title"|<form /);
+    expect((await app.inject(`${path}?lang=en`)).body).toContain("This booking has been cancelled.");
+    expect((await app.inject(`${path}/preview?lang=it`)).body).toContain("Questa prenotazione è stata annullata.");
+    for (const link of [path, `/proposal/payment/${path.split("/").at(-1)}`]) {
+      for (const method of ["bank", "nexi", "paypal"]) {
+        const action = link === path ? `${path}/payment/${method}` : `${link}/${method}`;
+        expect((await app.inject({ method: "POST", url: action })).statusCode).toBe(404);
+      }
+    }
+    expect((await queue()).statusCode).toBe(404);
+    expect((await app.inject({ method: "GET", url: `${url}/share-message?channel=email`, headers })).statusCode).toBe(410);
+  });
+
   it("opens attached payment after acceptance and renews it using the same offer URL", async () => {
     const { repositories, offerUrl, queue } = await setup(true);
     const path = new URL(offerUrl).pathname;
@@ -526,5 +552,14 @@ describe("deposit payment links", () => {
     expect((await app.inject(`${path}?lang=en`)).body).toContain('<h2 id="payment-title">Paid successfully</h2>');
     const staffView = await app.inject({ method: "GET", url: `/v1/inquiries/${inquiryId}`, headers });
     expect(staffView.json().data.inquiry).toMatchObject({ depositPaidAt: paid!.toISOString(), bookingFinalisedAt: null });
+    const schedule = async () => (await app.inject({
+      method: "GET", url: "/v1/reservation-schedule?start=2027-01-10&endExclusive=2027-01-13", headers,
+    })).json().data.stays;
+    expect(await schedule()).toEqual([]);
+    expect((await app.inject({ method: "POST", url: `/v1/inquiries/${inquiryId}/finalise-booking`, headers })).statusCode).toBe(200);
+    expect(await schedule()).toMatchObject([{ id: inquiryId }]);
+    const cancelled = await app.inject({ method: "POST", url: `/v1/inquiries/${inquiryId}/cancel-booking`, headers, payload: { note: "Guest called" } });
+    expect(cancelled.json().data.inquiry).toMatchObject({ workflowState: "booking_cancelled", depositPaidAt: paid!.toISOString() });
+    expect(await schedule()).toEqual([]);
   });
 });

@@ -49,7 +49,7 @@ export class PostgresRoomAvailabilityRepository implements RoomAvailabilityRepos
       }).from(inquiries)
         .innerJoin(offerVersions, and(eq(offerVersions.id, inquiries.currentOfferId),
           eq(offerVersions.inquiryId, inquiries.id), eq(offerVersions.hotelId, hotelId)))
-        .where(and(eq(inquiries.hotelId, hotelId), isNotNull(offerVersions.acceptedAt),
+        .where(and(eq(inquiries.hotelId, hotelId), isNotNull(offerVersions.acceptedAt), isNull(inquiries.bookingCancelledAt),
           lt(inquiries.checkIn, range.endExclusive), gt(inquiries.checkOut, range.start)));
       return roomAvailabilityForRange([...inventory.values()], entries, range, stays);
     }, { isolationLevel: "repeatable read", accessMode: "read only" });

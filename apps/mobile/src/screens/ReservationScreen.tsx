@@ -4,6 +4,7 @@ import { Alert, confirmAction } from "../monitoring/dialogs";
 import { scopedApiClient } from "../api/client";
 import { t, translateLabel } from "../i18n";
 import { hasAcceptedOffer } from "../requests/status";
+import { CancelBooking } from "../requests/CancelBooking";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Pressable } from "@/monitoring/Pressable";
@@ -35,11 +36,12 @@ export function ReservationScreen({ id, hotel, demo, onBack, onOpenClient, onOpe
   const status = request?.status;
   const offerMessagesPending = request?.email.status === "pending" || request?.whatsapp.status === "pending";
   const paymentDeadline = Date.parse(request?.paymentLinkExpiresAt ?? "");
-  const paymentLinkExpired = paymentDeadline <= Date.now() && !request?.depositPaidAt && request?.status !== "booked";
+  const closed = status === "booked" || status === "cancelled";
+  const paymentLinkExpired = paymentDeadline <= Date.now() && !request?.depositPaidAt && !closed;
   const paymentChannels = Object.values(request?.paymentLinkChannels ?? {});
   const canRetryPayment = request?.status === "completed" && !request.depositPaidAt && paymentChannels.includes("failed");
   useEffect(() => {
-    if (!Number.isFinite(paymentDeadline) || paymentLinkExpired || request?.depositPaidAt || request?.status === "booked") return;
+    if (!Number.isFinite(paymentDeadline) || paymentLinkExpired || request?.depositPaidAt || closed) return;
     let timer: ReturnType<typeof setTimeout>;
     const check = () => {
       const remaining = paymentDeadline - Date.now();
@@ -48,7 +50,7 @@ export function ReservationScreen({ id, hotel, demo, onBack, onOpenClient, onOpe
     };
     check();
     return () => clearTimeout(timer);
-  }, [paymentDeadline, paymentLinkExpired, request?.depositPaidAt, request?.status, reload]);
+  }, [paymentDeadline, paymentLinkExpired, request?.depositPaidAt, closed, reload]);
   useEffect(() => {
     if ((!paymentLinkIsQueued && !offerMessagesPending) || demo || loading || saving) return;
     let active = true;
@@ -95,10 +97,11 @@ export function ReservationScreen({ id, hotel, demo, onBack, onOpenClient, onOpe
   });
   const confirmBooking = () => {
     const title = t("Confirm this booking?");
+    const message = t("Verify that you have received any required payment before adding this stay to the schedule.");
     if (Platform.OS === "web") {
-      if (confirmAction(title)) void finaliseBooking();
+      if (confirmAction(`${title}\n\n${message}`)) void finaliseBooking();
     } else {
-      Alert.alert(title, undefined, [
+      Alert.alert(title, message, [
         { text: t("Cancel"), style: "cancel" },
         { text: t("Confirm booking"), onPress: () => void finaliseBooking() },
       ]);
@@ -120,7 +123,9 @@ export function ReservationScreen({ id, hotel, demo, onBack, onOpenClient, onOpe
         signalPlacement="ReservationScreen.updatePaymentLink" icon={Send} disabled={loading || saving || paymentLinkIsQueued}
         onPress={() => void updatePaymentLink(true)}>{t("Retry payment link delivery")}</Button> : null}
       {request.status === "completed" && !paymentLinkExpired && !request.depositPaidAt ? <PaymentLinkDeliveryStatus request={request} /> : null}
-      {hasAcceptedOffer(request) && request.status !== "booked" ? <Button signalAction="ui.ReservationScreen.confirmBooking.press" signalPlacement="ReservationScreen.confirmBooking" variant="secondary" icon={Check} disabled={loading || saving} onPress={confirmBooking}>{t("Confirm booking")}</Button> : null}
+      {hasAcceptedOffer(request) && !closed ? <Button signalAction="ui.ReservationScreen.confirmBooking.press" signalPlacement="ReservationScreen.confirmBooking" variant="secondary" icon={Check} disabled={loading || saving} onPress={confirmBooking}>{t("Confirm booking")}</Button> : null}
+      <CancelBooking request={request} demo={demo} disabled={loading || saving}
+        onCancelled={(updated) => { setRequest(updated); setPaymentMessage(null); onChanged(); }} />
     </RequestCard> : null}
     {request ? <ReservationOffers request={request} demo={demo} createSignal={createOfferSignal} onOpenMessageTemplate={onOpenMessageTemplate} onChanged={(updated) => { setRequest(updated); onChanged(); }} /> : null}
   </ScrollView>{duplicating && request ? <ManualRequestModal demo={demo} initialRequest={request} onClose={() => setDuplicating(false)} onCreated={(result) => { setDuplicating(false); onChanged(); onOpenRequest(result.inquiryId); }} /> : null}</>;

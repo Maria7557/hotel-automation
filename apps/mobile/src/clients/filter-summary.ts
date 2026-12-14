@@ -8,6 +8,7 @@ export const statusOptions = [
   { value: "payment", label: requestStatusLabels.payment },
   { value: "completed", label: requestStatusLabels.completed },
   { value: "booked", label: requestStatusLabels.booked },
+  { value: "cancelled", label: requestStatusLabels.cancelled },
   { value: "attention", label: "Needs attention" },
 ];
 export const boardOptions = [

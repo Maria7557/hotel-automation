@@ -9,7 +9,7 @@ import { Button, EmptyState, InlineState, uiStyles } from "../components/ui";
 import { t, translateLabel } from "../i18n";
 import { RefreshControl } from "../monitoring/controls";
 import { Pressable } from "../monitoring/Pressable";
-import { hasAcceptedOffer } from "../requests/status";
+import { CancelBooking } from "../requests/CancelBooking";
 import { useReservation } from "../requests/use-reservation";
 
 type Props = {
@@ -17,13 +17,14 @@ type Props = {
   hotel: HotelProfile;
   demo: boolean;
   onBack: () => void;
+  onChanged: () => void;
   onOpenClient: (id: string) => void;
   onOpenRequest: (id: string) => void;
 };
 
-export function ScheduleItemScreen({ id, hotel, demo, onBack, onOpenClient, onOpenRequest }: Props) {
+export function ScheduleItemScreen({ id, hotel, demo, onBack, onChanged, onOpenClient, onOpenRequest }: Props) {
   const { request, loading, error, reload } = useReservation(id, demo);
-  const stay = request && hasAcceptedOffer(request) ? request : null;
+  const stay = request?.status === "booked" ? request : null;
   return <ScrollView style={uiStyles.screen} contentContainerStyle={styles.content}
     refreshControl={<RefreshControl signalPlacement="ScheduleItem" refreshing={loading && !!stay} onRefresh={reload} tintColor={theme.colors.action} />}>
     <View style={styles.heading}>
@@ -40,11 +41,16 @@ export function ScheduleItemScreen({ id, hotel, demo, onBack, onOpenClient, onOp
     </View>
     {loading && !stay ? <ActivityIndicator color={theme.colors.action} /> : null}
     {error ? <InlineState tone="danger">{translateLabel(error)}</InlineState> : null}
-    {!loading && !stay ? <>
+    {!loading && request?.status === "cancelled" ? <>
+      <InlineState tone="warning">{t("This booking has been cancelled.")}</InlineState>
+      <Button signalPlacement="ScheduleItem.reservation" variant="secondary" onPress={() => onOpenRequest(id)}>{t("View reservation")}</Button>
+    </> : !loading && !stay ? <>
       <EmptyState title={t("Reservation unavailable")} description={t("Try again or go back to the schedule.")} />
       <Button signalPlacement="ScheduleItem.retry" onPress={reload}>{t("Try again")}</Button>
     </> : null}
-    {stay ? <RequestCard variant="stay" request={stay} hotel={hotel} demo={demo} onOpenClient={onOpenClient} /> : null}
+    {stay ? <RequestCard variant="stay" request={stay} hotel={hotel} demo={demo} onOpenClient={onOpenClient}>
+      <CancelBooking request={stay} demo={demo} disabled={loading} onCancelled={() => { onChanged(); onBack(); }} />
+    </RequestCard> : null}
   </ScrollView>;
 }
 
