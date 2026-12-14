@@ -29,8 +29,13 @@ describe("Ospio web navigation", () => {
     }
   });
 
+  it("maps old room translation bookmarks to the room catalogue", () => {
+    const page = fromHash("#/settings/rooms/translations");
+    expect(page).toBe("settings/rooms");
+    expect(href(page!)).toBe("#/settings/rooms");
+  });
+
   it("returns pasted links to their hotel section", () => {
-    expect(fromHash("#/settings/rooms/translations")).toBe("settings/rooms");
     expect(parentPage("settings/profile")).toBe("settings");
     expect(parentPage("settings/rooms/new")).toBe("settings/rooms");
     expect(parentPage({ kind: "room", id: "r", view: "rate-edit", rateId: "p" })).toEqual({ kind: "room", id: "r", view: "rates" });

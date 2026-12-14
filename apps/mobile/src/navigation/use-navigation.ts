@@ -56,6 +56,16 @@ export function useNavigation() {
     else navigate(parentPage(current.page), true);
   }, [current, stack.length, navigate]);
 
+  // Replace retired bookmarks without adding another Back step.
+  useEffect(() => {
+    if (!web || typeof current.page !== "string") return;
+    const hash = window.location.hash;
+    const url = href(current.page);
+    if (hash !== url && fromHash(hash) === current.page) {
+      window.history.replaceState(window.history.state, "", url);
+    }
+  }, [current]);
+
   useEffect(() => {
     if (!web) return;
     const update = () => actions.run("ui.navigation.history", "navigation.history", () => setStack([readEntry()]), "manual");
