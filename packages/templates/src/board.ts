@@ -60,8 +60,7 @@ export function renderBoardBadge(value: unknown, locale?: string): string {
   const label = escapeHtml(guestBoardLabel(value, locale));
   if (!code) return label;
   const appearance = boardAppearance[code];
-  const coverage = appearance.segments / 3 * 100;
-  return `<span class="board-badge" data-board="${code}" style="display:inline-block;vertical-align:middle;background:${appearance.background};color:${appearance.text}"><strong style="display:block;padding:0 8px;font-size:14px;line-height:23px">${label}</strong><span aria-hidden="true" data-coverage="${appearance.segments}/3" style="display:block;height:3px;line-height:0;font-size:0;background:${appearance.track}"><span style="display:block;width:${coverage}%;height:3px;background:${appearance.fill}"></span></span></span>`;
+  return `<span class="board-badge" data-board="${code}" style="display:inline-block;vertical-align:middle;background:${appearance.background};color:${appearance.text}"><strong style="display:block;padding:0 8px;font-size:14px;line-height:23px">${label}</strong><span aria-hidden="true" data-coverage="${appearance.line.coverage}" style="display:block;height:3px;line-height:0;font-size:0;background:${appearance.track}"><span style="display:block;width:${appearance.line.width};height:3px;background:${appearance.fill}"></span></span></span>`;
 }
 
 export function renderOfferBoardBadge(snapshot: OfferSnapshot, locale?: string): string {

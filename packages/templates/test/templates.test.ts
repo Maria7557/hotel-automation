@@ -58,14 +58,14 @@ describe("message renderers", () => {
   });
 
   it.each([
-    ["BB", 1, "Bed & Breakfast", "Bed &amp; Breakfast"],
-    ["HB", 2, "Half Board", "Half Board"],
-    ["FB", 3, "All Inclusive", "All Inclusive"],
-  ] as const)("renders %s by its guest label while keeping its visual coverage", (board, filled, label, escapedLabel) => {
+    ["BB", "1/3", 1 / 3 * 100, "Bed & Breakfast", "Bed &amp; Breakfast"],
+    ["HB", "1/2", 50, "Half Board", "Half Board"],
+    ["FB", "3/3", 100, "All Inclusive", "All Inclusive"],
+  ] as const)("renders %s by its guest label while keeping its visual coverage", (board, coverage, width, label, escapedLabel) => {
     const html = renderBoardBadge(board, "en");
     expect(html).toContain(`data-board="${board}"`);
-    expect(html).toContain(`data-coverage="${filled}/3"`);
-    expect(html).toContain(`width:${filled / 3 * 100}%`);
+    expect(html).toContain(`data-coverage="${coverage}"`);
+    expect(html).toContain(`width:${width}%`);
     expect(html).toContain(`>${escapedLabel}</strong>`);
     expect(html).not.toContain(`>${board}<`);
     const original = offerSnapshot();
