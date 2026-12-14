@@ -194,18 +194,9 @@ export function InventoryScreen({ initialRoom, onRoomChanged, page, navigate, on
   }
 
   if (view === "preview" && selectedRoom && selectedRate) {
-    return <ScrollView style={uiStyles.screen} contentContainerStyle={styles.screenContent} keyboardShouldPersistTaps="handled">
-      <ScreenHeader title={t("Rate preview")} onBack={onBack}
-        action={<HeaderAction target={{ kind: "room", id: selectedRoom.id, rateId: selectedRate.id, view: "rate-edit" }} icon={Edit3} label={t("Edit rate")} onPress={() => navigate({ kind: "room", id: selectedRoom.id, rateId: selectedRate.id, view: "rate-edit" })} />} />
-      <View style={styles.rateTop}>
-        <BoardBadge mealPlan={selectedRate.mealPlan} />
-        <View>
-          <Text style={styles.rateName}>{selectedRoom.name}</Text>
-          <Text style={styles.rateConditions}>{formatDate(selectedRate.start)} — {formatDate(selectedRate.endInclusive)}</Text>
-        </View>
-      </View>
-      <PreviewCalculator room={selectedRoom} rates={[selectedRate]} selectedRate={selectedRate} />
-    </ScrollView>;
+    const target: RoomPage = { kind: "room", id: selectedRoom.id, rateId: selectedRate.id, view: "rate-edit" };
+    return <RateForm key={`preview:${selectedRate.id}`} readOnly room={selectedRoom} rate={selectedRate} onBack={onBack}
+      editAction={<HeaderAction target={target} icon={Edit3} label={t("Edit rate")} onPress={() => navigate(target)} />} />;
   }
 
   if (view === "copy" && selectedRoom) {
@@ -962,7 +953,13 @@ function RoomRatePeriods({ rates, onEditRate }: { rates: RatePeriod[]; onEditRat
   );
 }
 
-function RateForm({ room, rate, onBack, onSaved }: { room: Room; rate: RatePeriod | null; onBack: () => void; onSaved: () => void }) {
+type RateFormProps = { room: Room; onBack: () => void } & (
+  | { readOnly: true; rate: RatePeriod; editAction: ReactNode }
+  | { readOnly?: false; rate: RatePeriod | null; onSaved: () => void }
+);
+
+function RateForm(props: RateFormProps) {
+  const { room, rate, onBack, readOnly } = props;
   const [mealPlan, setMealPlan] = useState<MealPlan>(rate?.mealPlan ?? "BB");
   const [start, setStart] = useState(rate?.start ?? "");
   const [endInclusive, setEndInclusive] = useState(rate?.endInclusive ?? "");
@@ -977,6 +974,7 @@ function RateForm({ room, rate, onBack, onSaved }: { room: Room; rate: RatePerio
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [calendarError, setCalendarError] = useState<string | null>(null);
+  const disabled = readOnly || saving;
 
   useEffect(() => {
     let active = true;
@@ -994,6 +992,7 @@ function RateForm({ room, rate, onBack, onSaved }: { room: Room; rate: RatePerio
   const pricingValid = packageResult.success && packageResult.data.guestsIncluded <= room.maxGuests;
 
   const save = monitoredAction("action.RateForm.save", "RateForm.save", async (signalScope) => {
+    if (props.readOnly) return;
     const apiClient = scopedApiClient(signalScope);
     setSubmitted(true);
     setError(null);
@@ -1013,7 +1012,7 @@ function RateForm({ room, rate, onBack, onSaved }: { room: Room; rate: RatePerio
           planCode: existingPlan?.planCode ?? "standard", planName: existingPlan?.planName ?? "Standard",
         });
       }
-      onSaved();
+      props.onSaved();
     } catch (nextError) {
       signalScope.fail(nextError);
       setError(authErrorMessage(nextError));
@@ -1021,12 +1020,12 @@ function RateForm({ room, rate, onBack, onSaved }: { room: Room; rate: RatePerio
   });
 
   const setRateAvailability = monitoredAction("action.RateForm.setRateAvailability", "RateForm.setRateAvailability", async (signalScope) => {
-    if (!rate) return;
+    if (props.readOnly || !rate) return;
     setError(null);
     setSaving(true);
     try {
       await scopedApiClient(signalScope).updateRate(room.id, rate.id, { active: !rate.active });
-      onSaved();
+      props.onSaved();
     } catch (nextError) {
       signalScope.fail(nextError);
       setError(authErrorMessage(nextError));
@@ -1034,22 +1033,29 @@ function RateForm({ room, rate, onBack, onSaved }: { room: Room; rate: RatePerio
   });
 
   const minimumStayField = <NumberSelectField label={t("Minimum nights")} max={365} value={minNights}
-    onChange={setMinNights} disabled={saving} />;
+    onChange={setMinNights} disabled={disabled} />;
 
   return (
     <KeyboardAvoidingView style={uiStyles.screen} behavior={Platform.OS === "ios" ? "padding" : undefined}>
       <ScrollView contentContainerStyle={styles.screenContent} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-        <ScreenHeader title={rate ? t("Edit rate") : t("New rate")} onBack={onBack} />
-        <Text style={styles.lead}>{room.name}</Text>
+        <ScreenHeader title={readOnly ? t("Rate preview") : rate ? t("Edit rate") : t("New rate")} titleLines={2} onBack={onBack}
+          action={readOnly ? props.editAction : null} />
+        {readOnly ? <View style={styles.rateTop}>
+          <BoardBadge mealPlan={rate.mealPlan} />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.rateName}>{room.name}</Text>
+            <Text style={styles.rateConditions}>{formatDate(rate.start)} — {formatDate(rate.endInclusive)}</Text>
+          </View>
+        </View> : <Text style={styles.lead}>{room.name}</Text>}
         {error ? <InlineState tone="danger">{translateLabel(error)}</InlineState> : null}
         <View style={styles.formSection}>
           <SectionTitle>{t("Board basis")}</SectionTitle>
-          <BoardSelector value={mealPlan} disabled={saving} onChange={(value) => { setMealPlan(value); setCalendarError(null); }} />
+          <BoardSelector value={mealPlan} disabled={disabled} onChange={(value) => { setMealPlan(value); setCalendarError(null); }} />
           <View style={styles.boardPriceNotice}>
             <Info size={18} color={theme.colors.action} aria-hidden />
             <Text accessibilityLiveRegion="polite" style={styles.boardPriceNoticeText}>{t("This price applies only to {{board}} requests.", { board: mealPlan })}</Text>
           </View>
-          <SectionTitle>{t("Select dates")}</SectionTitle>
+          <SectionTitle>{readOnly ? t("Rate dates") : t("Select dates")}</SectionTitle>
           <Text style={styles.sectionHelper}>{t("Grey dates already have a price for this board. Other boards can use the same dates.")}</Text>
           {ratesLoading ? <LoadingState label={t("Loading calendar…")} compact /> : (
             <RateCalendar
@@ -1057,7 +1063,7 @@ function RateForm({ room, rate, onBack, onSaved }: { room: Room; rate: RatePerio
               selectedStart={start || undefined}
               selectedEndInclusive={endInclusive || undefined}
               editingRateId={rate?.id}
-              disabled={saving}
+              disabled={disabled}
               onRangeChange={(nextStart, nextEnd) => {
                 setStart(nextStart);
                 setEndInclusive(nextEnd ?? "");
@@ -1073,25 +1079,43 @@ function RateForm({ room, rate, onBack, onSaved }: { room: Room; rate: RatePerio
           <SectionTitle>{t("Rate pricing")}</SectionTitle>
           {retainedPricing ? <>
             {minimumStayField}
-            {!rate?.weeklyPrices ? <>
+            {rate?.weeklyPrices ? <WeeklyChartFields prices={rate.weeklyPrices} maxChildAge={rate.maxChildAge} /> : <>
               <Text style={styles.sectionHelper}>{t("This daily rate uses its saved guest charges.")}</Text>
-              <Button signalAction="ui.RateForm.editPricing.press" signalPlacement="RateForm.editPricing"
+              {!readOnly ? <Button signalAction="ui.RateForm.editPricing.press" signalPlacement="RateForm.editPricing"
                 variant="secondary" disabled={saving} onPress={() => setRetainedPricing(false)}>
                 {t("Edit room price and guest charges")}
-              </Button>
-            </> : null}
-          </> : <RatePricingFields value={pricing} onChange={setPricing} maxGuests={room.maxGuests} disabled={saving}
+              </Button> : null}
+            </>}
+          </> : <RatePricingFields value={pricing} onChange={readOnly ? null : setPricing} maxGuests={room.maxGuests} saving={saving}
             minimumStayField={minimumStayField} />}
           {submitted && !retainedPricing && !pricingValid ? <InlineState tone="danger">{t("Check the prices, discounts and child age ranges.")}</InlineState> : null}
         </View>
-        <Button signalAction="ui.RateForm.save.press" signalPlacement="RateForm.save" onPress={() => void save()} loading={saving} icon={Check}>{rate ? t("Save rate changes") : t("Add rate period")}</Button>
-        {rate ? <Button signalAction="ui.RateForm.setRateAvailability.press" signalPlacement="RateForm.setRateAvailability"
-          variant="secondary" disabled={saving} onPress={() => void setRateAvailability()}>
-          {rate.active ? t("Archive rate") : t("Restore rate")}
-        </Button> : null}
+        {readOnly ? <PreviewCalculator room={room} rates={[rate]} selectedRate={rate} /> : <>
+          <Button signalAction="ui.RateForm.save.press" signalPlacement="RateForm.save" onPress={() => void save()} loading={saving} icon={Check}>{rate ? t("Save rate changes") : t("Add rate period")}</Button>
+          {rate ? <Button signalAction="ui.RateForm.setRateAvailability.press" signalPlacement="RateForm.setRateAvailability"
+            variant="secondary" disabled={saving} onPress={() => void setRateAvailability()}>
+            {rate.active ? t("Archive rate") : t("Restore rate")}
+          </Button> : null}
+        </>}
       </ScrollView>
     </KeyboardAvoidingView>
   );
+}
+
+// Some imported charts have no equivalent set of package discounts and supplements.
+function WeeklyChartFields({ prices, maxChildAge }: { prices: NonNullable<RatePeriod["weeklyPrices"]>; maxChildAge: number }) {
+  return <>
+    <Field label={t("Children stay free up to age")} value={String(maxChildAge)} editable={false} />
+    <SectionTitle>{t("Weekly prices")}</SectionTitle>
+    {prices.map(({ listCents, saleCents }, index) => (
+      <View key={index} style={styles.supplementRow}>
+        <View style={styles.fieldHalf}><Field label={t("List price, {{count}} paying", { count: index + 1 })}
+          value={formatCents(listCents)} editable={false} /></View>
+        <View style={styles.fieldHalf}><Field label={t("Final weekly price, {{count}} paying", { count: index + 1 })}
+          value={formatCents(saleCents)} editable={false} /></View>
+      </View>
+    ))}
+  </>;
 }
 
 type RatePricingDraft = {
@@ -1165,14 +1189,15 @@ const pricingPeriods = [
   { value: "custom", label: "Custom" },
 ] as const;
 
-function RatePricingFields({ value, onChange, maxGuests, disabled, minimumStayField }: {
+function RatePricingFields({ value, onChange, maxGuests, saving, minimumStayField }: {
   minimumStayField: ReactNode;
   value: RatePricingDraft;
-  onChange: (value: RatePricingDraft) => void;
+  onChange: ((value: RatePricingDraft) => void) | null;
   maxGuests: number;
-  disabled: boolean;
+  saving: boolean;
 }) {
-  const change = (patch: Partial<RatePricingDraft>) => onChange({ ...value, ...patch });
+  const disabled = !onChange || saving;
+  const change = (patch: Partial<RatePricingDraft>) => onChange?.({ ...value, ...patch });
   const changeChild = (index: number, patch: Partial<RatePricingDraft["children"][number]>) =>
     change({ children: value.children.map((row, position) => position === index ? { ...row, ...patch } : row) });
   const changeDiscount = (index: number, patch: Partial<RatePricingDraft["discounts"][number]>) =>
@@ -1205,46 +1230,46 @@ function RatePricingFields({ value, onChange, maxGuests, disabled, minimumStayFi
     <Field label={t("Room price before discount, EUR")} keyboardType="decimal-pad"
       value={value.roomPrice} helper={afterDiscount(value.roomPrice)} editable={!disabled} onChangeText={(roomPrice) => change({ roomPrice })} />
     <View style={styles.supplements}>
-      <SectionTitle action={<HeaderAction icon={Plus} label={t("Add discount")} disabled={disabled || value.discounts.length >= 20}
+      <SectionTitle action={onChange && <HeaderAction icon={Plus} label={t("Add discount")} disabled={disabled || value.discounts.length >= 20}
         onPress={() => change({ discounts: [...value.discounts, { reason: "", percent: "" }] })} />}>{t("Discounts")}</SectionTitle>
       {value.discounts.map((item, index) => <View key={index} style={styles.supplementRow}>
         <View style={styles.fieldHalf}><Field label={t("Discount reason {{v0}}", { v0: index + 1 })} value={item.reason}
           editable={!disabled} maxLength={120} onChangeText={(reason) => changeDiscount(index, { reason })} /></View>
         <View style={styles.fieldHalf}><Field label={t("Discount {{v0}} (%)", { v0: index + 1 })} value={item.percent} keyboardType="decimal-pad"
           editable={!disabled} onChangeText={(percent) => changeDiscount(index, { percent })} /></View>
-        <HeaderAction icon={Minus} label={t("Remove discount {{v0}}", { v0: index + 1 })} disabled={disabled}
-          onPress={() => change({ discounts: value.discounts.filter((_, position) => position !== index) })} />
+        {onChange && <HeaderAction icon={Minus} label={t("Remove discount {{v0}}", { v0: index + 1 })} disabled={disabled}
+          onPress={() => change({ discounts: value.discounts.filter((_, position) => position !== index) })} />}
       </View>)}
       {totalDiscount > 100 ? <InlineState tone="danger">{t("Discounts cannot add up to more than 100%.")}</InlineState> :
         value.discounts.length ? <Text style={styles.rateConditions}>{t("Total discount · {{v0}}%", { v0: totalDiscount })}</Text> : null}
     </View>
-    <View style={styles.fieldRow}>
+    <View style={styles.supplementRow}>
       <View style={styles.fieldHalf}><NumberSelectField label={t("Guests included")} max={maxGuests}
         value={value.guestsIncluded} disabled={disabled} onChange={(guestsIncluded) => change({ guestsIncluded })} /></View>
       <View style={styles.fieldHalf}><NumberSelectField label={t("Children stay free under age")} min={0} max={18}
         value={value.freeChildrenUnder} disabled={disabled} onChange={(freeChildrenUnder) => change({ freeChildrenUnder })} /></View>
     </View>
-    <Text style={styles.sectionHelper}>{t("Enter amounts before discounts for the selected pricing period. The last amount repeats for additional guests.")}</Text>
+    {onChange && <Text style={styles.sectionHelper}>{t("Enter amounts before discounts for the selected pricing period. The last amount repeats for additional guests.")}</Text>}
     <View style={styles.supplements}>
-      <SectionTitle action={<HeaderAction icon={Plus} label={t("Add extra adult price")} disabled={disabled || value.adults.length >= 20}
+      <SectionTitle action={onChange && <HeaderAction icon={Plus} label={t("Add extra adult price")} disabled={disabled || value.adults.length >= 20}
         onPress={() => change({ adults: [...value.adults, ""] })} />}>{t("Extra adult, EUR")}</SectionTitle>
       {value.adults.map((amount, index) => <View key={index} style={styles.supplementRow}>
         <View style={styles.fieldHalf}><Field label={t("Adult {{v0}}", { v0: index + 1 })} keyboardType="decimal-pad" value={amount} helper={afterDiscount(amount)}
           editable={!disabled} onChangeText={(price) => change({ adults: value.adults.map((row, position) => position === index ? price : row) })} /></View>
-        <HeaderAction icon={Minus} label={t("Remove adult price {{v0}}", { v0: index + 1 })} disabled={disabled}
-          onPress={() => change({ adults: value.adults.filter((_, position) => position !== index) })} />
+        {onChange && <HeaderAction icon={Minus} label={t("Remove adult price {{v0}}", { v0: index + 1 })} disabled={disabled}
+          onPress={() => change({ adults: value.adults.filter((_, position) => position !== index) })} />}
       </View>)}
     </View>
     <View style={styles.supplements}>
-      <SectionTitle action={<HeaderAction icon={Plus} label={t("Add extra child price")} disabled={disabled || value.children.length >= 40}
+      <SectionTitle action={onChange && <HeaderAction icon={Plus} label={t("Add extra child price")} disabled={disabled || value.children.length >= 40}
         onPress={() => {
           const previous = value.children.at(-1);
           change({ children: [...value.children, { fromAge: previous?.fromAge ?? String(Math.min(Number(value.freeChildrenUnder), 17)), toAge: previous?.toAge ?? "17", price: "" }] });
         }} />}>{t("Extra child, EUR")}</SectionTitle>
-      <Text style={styles.sectionHelper}>{t("Children at or above the cutoff use the adult charge unless an age range has its own price.")}</Text>
-      {value.children.length > 1 ? <Text style={styles.sectionHelper}>{t("Repeat an age range to price another child in that range.")}</Text> : null}
+      <Text style={onChange ? styles.sectionHelper : styles.rateConditions}>{t("Children at or above the cutoff use the adult charge unless an age range has its own price.")}</Text>
+      {onChange && value.children.length > 1 ? <Text style={styles.sectionHelper}>{t("Repeat an age range to price another child in that range.")}</Text> : null}
       {value.children.map((row, index) => <View key={index} style={styles.supplements}>
-        <View style={styles.fieldRow}>
+        <View style={styles.supplementRow}>
           <View style={styles.fieldHalf}><ChildAgeField label={t("Child {{v0}} from age", { v0: index + 1 })} value={row.fromAge}
             disabled={disabled} onChange={(fromAge) => changeChild(index, { fromAge })} /></View>
           <View style={styles.fieldHalf}><ChildAgeField label={t("Child {{v0}} through age", { v0: index + 1 })} value={row.toAge}
@@ -1253,8 +1278,8 @@ function RatePricingFields({ value, onChange, maxGuests, disabled, minimumStayFi
         <View style={styles.supplementRow}>
           <View style={styles.fieldHalf}><Field label={t("Child {{v0}}", { v0: index + 1 })} keyboardType="decimal-pad" value={row.price} helper={afterDiscount(row.price)}
             editable={!disabled} onChangeText={(price) => changeChild(index, { price })} /></View>
-          <HeaderAction icon={Minus} label={t("Remove child price {{v0}}", { v0: index + 1 })} disabled={disabled}
-            onPress={() => change({ children: value.children.filter((_, position) => position !== index) })} />
+          {onChange && <HeaderAction icon={Minus} label={t("Remove child price {{v0}}", { v0: index + 1 })} disabled={disabled}
+            onPress={() => change({ children: value.children.filter((_, position) => position !== index) })} />}
         </View>
       </View>)}
     </View>
@@ -1324,10 +1349,10 @@ function PreviewCalculator({ room, rates, selectedRate }: { room: Room; rates: R
 
   return (
     <View style={styles.section}>
-      {selectedRate ? null : <>
-        <SectionTitle>{t("Test a stay price")}</SectionTitle>
+      <SectionTitle>{t("Test a stay price")}</SectionTitle>
+      {selectedRate ? null :
         <Text style={styles.previewIntro}>{t("Choose a board plan and sample stay. This does not create a request or change your rates.")}</Text>
-      </>}
+      }
       <View style={[uiStyles.card, styles.previewCard]}>
         <View style={styles.fieldRow}>
           <View style={styles.fieldHalf}>
@@ -1427,11 +1452,11 @@ function RoomPhoto({ uri, variant }: { uri?: string | undefined; variant: "card"
   return <Image source={{ uri }} resizeMode="cover" accessibilityLabel={t("Room photo")} onError={() => setFailed(true)} style={imageStyle} />;
 }
 
-function ScreenHeader({ title, onBack, action, backDisabled = false }: { title: string; onBack: () => void; action?: ReactNode; backDisabled?: boolean }) {
+function ScreenHeader({ title, titleLines = 1, onBack, action, backDisabled = false }: { title: string; titleLines?: number; onBack: () => void; action?: ReactNode; backDisabled?: boolean }) {
   return (
     <View style={styles.header}>
       <Pressable signalAction="ui.ScreenHeader.onBack.press" signalPlacement="ScreenHeader.onBack" accessibilityRole="button" accessibilityLabel={t("Back")} disabled={backDisabled} onPress={onBack} style={({ pressed }) => [styles.back, (pressed || backDisabled) && styles.pressed]}><ArrowLeft size={22} color={theme.colors.text} /></Pressable>
-      <Text numberOfLines={1} style={styles.headerTitle}>{translateLabel(title)}</Text>
+      <Text numberOfLines={titleLines} style={styles.headerTitle}>{translateLabel(title)}</Text>
       <View style={styles.headerAction}>{action}</View>
     </View>
   );
