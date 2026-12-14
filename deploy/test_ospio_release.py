@@ -5,10 +5,28 @@ import tarfile
 import tempfile
 import unittest
 from pathlib import Path
-from ospio_release import LEGAL, prepare, safe_extract, switch_pair
+from ospio_release import LEGAL, prepare, safe_extract, switch_pair, validate_web
 
 
 class ReleaseTest(unittest.TestCase):
+    def test_only_hotel_export_can_be_published(self):
+        with tempfile.TemporaryDirectory() as work:
+            web = Path(work)
+            bundle = "_expo/static/js/web/index-" + "a" * 32 + ".js"
+            font = "assets/__node_modules/@expo-google-fonts/inter/400Regular/Inter_400Regular." + "b" * 32 + ".ttf"
+            for name in (*LEGAL, bundle, font, "favicon.ico", "signal.js", "metadata.json"):
+                (web / name).parent.mkdir(parents=True, exist_ok=True)
+                (web / name).write_bytes(b"fixture")
+            (web / "index.html").write_text(f'<script src="/{bundle}"></script>')
+            validate_web(web)
+            for name in ("extra.html", "preview/index.html", "assets/preview.js", bundle.replace("a" * 32, "c" * 32)):
+                with self.subTest(name=name):
+                    (web / name).parent.mkdir(parents=True, exist_ok=True)
+                    (web / name).write_bytes(b"unexpected")
+                    with self.assertRaisesRegex(ValueError, "Unexpected public file"):
+                        validate_web(web)
+                    (web / name).unlink()
+
     def test_real_bundle_preparation_publishes_same_fe_and_be_commit(self):
         with tempfile.TemporaryDirectory() as work:
             root = Path(work)
@@ -25,8 +43,8 @@ class ReleaseTest(unittest.TestCase):
             archive(root / "build.tar.gz", {
                 "apps/server/dist/index.js": b"console.log('api')",
                 "apps/server/dist/client-worker.js": b"console.log('worker')",
-                "apps/mobile/dist/index.html": b'<script src="/_expo/static/js/web/index-fixture.js"></script>',
-                "apps/mobile/dist/_expo/static/js/web/index-fixture.js": b"console.log('web')",
+                "apps/mobile/dist/index.html": b'<script src="/_expo/static/js/web/index-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.js"></script>',
+                "apps/mobile/dist/_expo/static/js/web/index-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.js": b"console.log('web')",
             })
             commit = "a" * 40
             archive(root / "bundle.tar.gz", {

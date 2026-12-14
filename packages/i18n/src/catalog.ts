@@ -614,6 +614,7 @@ export const italian = {
   "Loading clients": "Caricamento clienti",
   "Loading hotel profile": "Caricamento profilo hotel",
   "Loading profile…": "Caricamento profilo…",
+  "Rate unavailable": "Tariffa non disponibile",
   "Loading rates…": "Caricamento tariffe…",
   "Loading requests": "Caricamento richieste",
   "Loading rooms and languages…": "Caricamento camere e lingue…",

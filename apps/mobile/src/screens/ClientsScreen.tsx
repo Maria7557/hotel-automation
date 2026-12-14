@@ -7,6 +7,8 @@ import { actionStyles } from "@/components/actionStyles";
 import { RequestCard, ContactDetail, CopyValue } from "@/components/RequestCard";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, FlatList, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
+import { NavigationLink } from "../components/NavigationLink";
+import { href, type Navigate } from "../navigation/routes";
 import { Pressable } from "@/monitoring/Pressable";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ArrowLeft, Mail, Phone, Plus, Search, SlidersHorizontal, Users, X } from "lucide-react-native";
@@ -21,14 +23,15 @@ import { clientFilterSummary } from "../clients/filter-summary";
 
 type NavigationProps = { onOpenRequest: (id: string) => void; onOpenClient: (id: string) => void };
 
-export function ClientsScreen({ demo, onOpenClient, reloadVersion }: { demo: boolean; reloadVersion: number; onOpenClient: (id: string) => void }) {
+export function ClientsScreen({ demo, onOpenClient, reloadVersion, creating, navigate, onBack }: {
+  creating: boolean; navigate: Navigate; onBack: () => void;
+  demo: boolean; reloadVersion: number; onOpenClient: (id: string) => void }) {
   const [page, setPage] = useState<ClientPage>({ clients: [], nextCursor: null });
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [moreLoading, setMoreLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
-  const [creating, setCreating] = useState(false);
   const [filters, setFilters] = useState<ClientFilters>({});
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [options, setOptions] = useState<ClientFilterOptions>({ rooms: [], locales: [] });
@@ -88,7 +91,7 @@ export function ClientsScreen({ demo, onOpenClient, reloadVersion }: { demo: boo
       keyboardShouldPersistTaps="handled"
       ListHeaderComponent={<>
         <View style={styles.heading}><View style={{ flex: 1 }}><Text style={styles.title}>{t("Clients")}</Text><Text style={styles.subtitle}>{t("Contacts and requests")}</Text></View>
-          <Pressable signalAction="ui.ClientsScreen.setSuccess.press" signalPlacement="ClientsScreen.setSuccess" accessibilityRole="button" accessibilityLabel={t("Create client")} onPress={() => { setSuccess(null); setCreating(true); }} style={styles.create}><Plus size={theme.controls.actionIconSize} color={theme.colors.onAction} /><Text style={styles.createText}>{t("Add client")}</Text></Pressable>
+          <NavigationLink href={href("clients/new")} signalAction="ui.ClientsScreen.setSuccess.press" signalPlacement="ClientsScreen.setSuccess" accessibilityRole="button" accessibilityLabel={t("Create client")} onPress={() => { setSuccess(null); navigate("clients/new"); }} style={styles.create}><Plus size={theme.controls.actionIconSize} color={theme.colors.onAction} /><Text style={styles.createText}>{t("Add client")}</Text></NavigationLink>
         </View>
         <View style={styles.search}><Search size={theme.controls.actionIconSize} color={theme.colors.textMuted} /><TextInput signalPlacement="ClientsScreen" accessibilityLabel={t("Search clients")} placeholder={t("Search name, email or phone")} placeholderTextColor={theme.colors.textMuted} value={search} onChangeText={setSearch} maxLength={160} style={styles.searchInput} />{search ? <Pressable signalAction="ui.ClientsScreen.setSearch.press" signalPlacement="ClientsScreen.setSearch" accessibilityRole="button" accessibilityLabel={t("Clear client search")} onPress={() => setSearch("")} style={actionStyles.iconButton}><X size={theme.controls.actionIconSize} color={theme.colors.textMuted} /></Pressable> : null}</View>
         <View style={styles.filterToolbar}>
@@ -108,7 +111,7 @@ export function ClientsScreen({ demo, onOpenClient, reloadVersion }: { demo: boo
       initialNumToRender={12} maxToRenderPerBatch={15} windowSize={7}
     />
     {filtersOpen ? <ClientFiltersModal filters={filters} options={options} optionsLoading={optionsLoading} optionsError={optionsError} onRetryOptions={() => setOptionsRetry((value) => value + 1)} onClose={() => setFiltersOpen(false)} onApply={(value) => { setFilters(value); setFiltersOpen(false); }} /> : null}
-    {creating ? <CreateClientModal demo={demo} onClose={() => setCreating(false)} onCreated={(created) => { setCreating(false); setSearch(""); setFilters({}); setSuccess(created ? t("Client added to contacts.") : t("This client is already in your contacts.")); setReload((v) => v + 1); }} /> : null}
+    {creating ? <CreateClientModal demo={demo} onClose={onBack} onCreated={(created) => { onBack(); setSearch(""); setFilters({}); setSuccess(created ? t("Client added to contacts.") : t("This client is already in your contacts.")); setReload((v) => v + 1); }} /> : null}
   </View>;
 }
 

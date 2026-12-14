@@ -2,6 +2,7 @@ import { TextInput } from "../monitoring/controls";
 import { t, translateLabel } from "../i18n";
 import type { ComponentRef, ReactNode, Ref } from "react";
 import { ActivityIndicator, StyleSheet, Text, type TextInputProps, View, type ViewStyle } from "react-native";
+import { NavigationLink } from "./NavigationLink";
 import { Pressable } from "@/monitoring/Pressable";
 import { AlertCircle, CheckCircle2, Clock3, Info, type LucideIcon } from "lucide-react-native";
 import { theme } from "@hotel/design";
@@ -9,6 +10,7 @@ import { actionStyles } from "./actionStyles";
 import { Tooltip } from "./Tooltip";
 
 type ButtonProps = {
+  href?: string;
   children: ReactNode;
   onPress: () => void;
   variant?: "primary" | "secondary" | "tertiary" | "create" | "danger";
@@ -22,6 +24,7 @@ type ButtonProps = {
 };
 
 export function Button({
+  href,
   children,
   onPress,
   variant = "primary",
@@ -36,7 +39,7 @@ export function Button({
   const blocked = disabled || loading;
   const filled = variant === "primary" || variant === "create" || variant === "danger";
   return (
-    <Pressable signalPlacement={signalPlacement} signalAction={signalAction}
+    <NavigationLink href={href} signalPlacement={signalPlacement} signalAction={signalAction}
       accessibilityRole="button"
       accessibilityState={{ disabled: blocked, busy: loading }}
       accessibilityHint={accessibilityHint}
@@ -76,7 +79,7 @@ export function Button({
           </Text>
         </View>
       )}
-    </Pressable>
+    </NavigationLink>
   );
 }
 

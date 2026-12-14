@@ -6,6 +6,8 @@ import { LanguageSelector } from "../i18n/LanguageSelector";
 import { useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Alert } from "../monitoring/dialogs";
+import { NavigationLink } from "../components/NavigationLink";
+import { href, type MainPage, type Navigate } from "../navigation/routes";
 import { Pressable } from "@/monitoring/Pressable";
 import {
   BedDouble,
@@ -35,33 +37,16 @@ export function SettingsScreen({
   onLogout,
   logoutLoading,
   logoutError,
-  onOpenInventory,
-  onOpenProfile,
-  onOpenMessages,
-  onOpenConnections,
-  onOpenSiteIntegration,
-  onOpenNotifications,
-  onOpenOfferSettings,
-  onOpenExpirationSettings,
-  onOpenPaymentAvailability,
-  onOpenSupport,
+  navigate,
 }: {
   profile: HotelProfile;
   demo: boolean;
   onLogout: () => Promise<void>;
   logoutLoading: boolean;
   logoutError: string | null;
-  onOpenInventory: () => void;
-  onOpenProfile: () => void;
-  onOpenMessages: () => void;
-  onOpenConnections: () => void;
-  onOpenSiteIntegration: () => void;
-  onOpenNotifications: () => void;
-  onOpenOfferSettings: () => void;
-  onOpenExpirationSettings: () => void;
-  onOpenPaymentAvailability: () => void;
-  onOpenSupport: () => void;
+  navigate: Navigate;
 }) {
+  const link = (target: MainPage) => ({ target, onPress: () => navigate(target) });
   const notReady = (title: string) => Alert.alert(title, t("This section will be connected to the API in the next iteration."));
   const [connections, setConnections] = useState<ConnectionStatus[]>([]);
   const [roomCount, setRoomCount] = useState(demo ? 2 : 0);
@@ -93,13 +78,13 @@ export function SettingsScreen({
     const mailConnected = demo || connections.some((connection) => connection.kind === "mail" && connection.state === "connected");
     const whatsappConnected = demo || connections.some((connection) => connection.kind === "waha" && connection.state === "connected");
     return [
-      { title: t("Hotel profile"), detail: t("Name, location and photos"), complete: Boolean(profile.name && profile.city && profile.countryCode), icon: Building2, onPress: onOpenProfile },
-      { title: t("Rooms & rates"), detail: roomCount > 0 ? t("Add prices for every room") : t("Add your first room and its prices"), complete: roomCount > 0 && hasRates, icon: BedDouble, onPress: onOpenInventory },
-      { title: t("Mail"), detail: t("Send offers from your hotel address"), complete: mailConnected, icon: Mail, onPress: onOpenConnections },
-      { title: "WhatsApp", detail: t("Send offers from your hotel number"), complete: whatsappConnected, icon: MessageCircle, onPress: onOpenConnections },
-      { title: t("Website form"), detail: t("Receive website requests"), complete: demo || profile.allowedOrigins.length > 0, icon: Code2, onPress: onOpenSiteIntegration },
+      { title: t("Hotel profile"), detail: t("Name, location and photos"), complete: Boolean(profile.name && profile.city && profile.countryCode), icon: Building2, target: "settings/profile" as const },
+      { title: t("Rooms & rates"), detail: roomCount > 0 ? t("Add prices for every room") : t("Add your first room and its prices"), complete: roomCount > 0 && hasRates, icon: BedDouble, target: "settings/rooms" as const },
+      { title: t("Mail"), detail: t("Send offers from your hotel address"), complete: mailConnected, icon: Mail, target: "settings/connections" as const },
+      { title: "WhatsApp", detail: t("Send offers from your hotel number"), complete: whatsappConnected, icon: MessageCircle, target: "settings/connections" as const },
+      { title: t("Website form"), detail: t("Receive website requests"), complete: demo || profile.allowedOrigins.length > 0, icon: Code2, target: "settings/website" as const },
     ];
-  }, [connections, demo, hasRates, onOpenConnections, onOpenInventory, onOpenProfile, onOpenSiteIntegration, profile, roomCount, getLanguage()]);
+  }, [connections, demo, hasRates, profile, roomCount, getLanguage()]);
   const completedSteps = setupSteps.filter((step) => step.complete).length;
   const setupProgress = `${Math.round((completedSteps / setupSteps.length) * 100)}%` as `${number}%`;
 
@@ -123,17 +108,17 @@ export function SettingsScreen({
         </View>
         <View style={styles.progressTrack}><View style={[styles.progressFill, { width: setupLoading ? "0%" : setupProgress }]} /></View>
         <View style={styles.setupCard}>
-          {setupSteps.map((step, index) => <SetupRow key={step.title} index={index + 1} {...step} last={index === setupSteps.length - 1} />)}
+          {setupSteps.map((step, index) => <SetupRow key={step.title} index={index + 1} {...step} onPress={() => navigate(step.target)} last={index === setupSteps.length - 1} />)}
         </View>
       </View>
 
       <View style={styles.section}>
         <SectionTitle>{t("Automation settings")}</SectionTitle>
         <View style={styles.menuCard}>
-          <SettingRow icon={FileText} title={t("Message templates")} subtitle={t("Email, WhatsApp and public offer previews")} onPress={onOpenMessages} />
-          <SettingRow icon={BedDouble} title={t("Extras & offer defaults")} subtitle={t("Services, prices and terms")} onPress={onOpenOfferSettings} />
-          <SettingRow icon={CreditCard} title={t("Payment & availability")} subtitle={t("Rules for attaching payment to offers")} onPress={onOpenPaymentAvailability} />
-          <SettingRow icon={Clock} title={t("Expirations")} subtitle={t("Offer and payment links and reminders")} onPress={onOpenExpirationSettings} last />
+          <SettingRow icon={FileText} title={t("Message templates")} subtitle={t("Email, WhatsApp and public offer previews")} {...link("settings/messages")} />
+          <SettingRow icon={BedDouble} title={t("Extras & offer defaults")} subtitle={t("Services, prices and terms")} {...link("settings/offers")} />
+          <SettingRow icon={CreditCard} title={t("Payment & availability")} subtitle={t("Rules for attaching payment to offers")} {...link("settings/payment")} />
+          <SettingRow icon={Clock} title={t("Expirations")} subtitle={t("Offer and payment links and reminders")} {...link("settings/expirations")} last />
         </View>
       </View>
 
@@ -141,7 +126,7 @@ export function SettingsScreen({
         <SectionTitle>{t("Platform settings")}</SectionTitle>
         <View style={styles.menuCard}>
           <View style={{ padding: 20, gap: 12 }}><Text style={uiStyles.h2}>{t("App language")}</Text><LanguageSelector authenticated={!demo} /></View>
-          <SettingRow icon={Bell} title={t("Notifications")} subtitle={t("Phone and email alerts")} onPress={onOpenNotifications} />
+          <SettingRow icon={Bell} title={t("Notifications")} subtitle={t("Phone and email alerts")} {...link("settings/notifications")} />
           <SettingRow icon={Users} title={t("Team members")} subtitle={t("Invitations will be added later")} onPress={() => notReady(t("Team members"))} last />
         </View>
       </View>
@@ -159,8 +144,8 @@ export function SettingsScreen({
       {logoutError ? <Text style={styles.logoutError} accessibilityRole="alert">{translateLabel(logoutError)}</Text> : null}
 
       <View style={styles.section}>
-        <Button signalAction="ui.SettingsScreen.onOpenSupport.press" signalPlacement="SettingsScreen.onOpenSupport"
-          variant="secondary" icon={Headphones} onPress={onOpenSupport}>
+        <Button href={href("settings/support")} signalAction="ui.SettingsScreen.onOpenSupport.press" signalPlacement="SettingsScreen.onOpenSupport"
+          variant="secondary" icon={Headphones} onPress={() => navigate("settings/support")}>
           {t("Support")}
         </Button>
       </View>
@@ -176,6 +161,7 @@ function SetupRow({
   detail,
   complete,
   onPress,
+  target,
   last,
 }: {
   index: number;
@@ -184,14 +170,15 @@ function SetupRow({
   detail: string;
   complete: boolean;
   onPress: () => void;
+  target: MainPage;
   last: boolean;
 }) {
-  return <Pressable signalAction="ui.SetupRow.onPress.press" signalPlacement="SetupRow.onPress" accessibilityRole="button" accessibilityLabel={`${title}. ${complete ? t("Completed") : t(detail)}`} onPress={onPress} style={({ pressed }) => [styles.setupRow, !last && styles.settingDivider, pressed && styles.rowPressed]}>
+  return <NavigationLink href={href(target)} signalAction="ui.SetupRow.onPress.press" signalPlacement="SetupRow.onPress" accessibilityRole="button" accessibilityLabel={`${title}. ${complete ? t("Completed") : t(detail)}`} onPress={onPress} style={({ pressed }) => [styles.setupRow, !last && styles.settingDivider, pressed && styles.rowPressed]}>
     <View style={[styles.setupNumber, complete && styles.setupNumberComplete]}>{complete ? <Check size={18} color={theme.colors.onAction} strokeWidth={3} /> : <Text style={styles.setupNumberText}>{index}</Text>}</View>
     <View style={styles.settingIcon}><Icon size={20} color={complete ? theme.colors.success : theme.colors.action} /></View>
     <View style={{ flex: 1 }}><Text style={styles.settingTitle}>{translateLabel(title)}</Text><Text style={styles.settingSubtitle}>{complete ? t("Completed") : t(detail)}</Text></View>
     <ChevronRight size={18} color={theme.colors.textMuted} />
-  </Pressable>;
+  </NavigationLink>;
 }
 
 function SettingRow({
@@ -200,6 +187,7 @@ function SettingRow({
   subtitle,
   badge,
   onPress,
+  target,
   last = false,
 }: {
   icon: typeof BedDouble;
@@ -207,10 +195,11 @@ function SettingRow({
   subtitle: string;
   badge?: string;
   onPress: () => void;
+  target?: MainPage;
   last?: boolean;
 }) {
   return (
-    <Pressable signalAction="ui.SettingRow.onPress.press" signalPlacement="SettingRow.onPress"
+    <NavigationLink href={target && href(target)} signalAction="ui.SettingRow.onPress.press" signalPlacement="SettingRow.onPress"
       accessibilityRole="button"
       accessibilityLabel={`${title}. ${subtitle}`}
       onPress={onPress}
@@ -225,7 +214,7 @@ function SettingRow({
       </View>
       {badge ? <Text style={styles.badge}>{badge}</Text> : null}
       <ChevronRight size={18} color={theme.colors.textMuted} />
-    </Pressable>
+    </NavigationLink>
   );
 }
 

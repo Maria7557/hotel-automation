@@ -28,7 +28,7 @@ import type { HotelProfile, SessionUser } from "@/api/types";
 import { Button, Field, InlineState, uiStyles } from "@/components/ui";
 import { SelectField } from "@/components/SelectField";
 
-type AuthStep = "welcome" | "account" | "hotel" | "forgotPassword";
+import { href, type AuthPage, type Navigate } from "../navigation/routes";
 type AuthMode = "register" | "login";
 type LogoDraft = { uri: string; base64: string; mimeType: "image/jpeg" | "image/png" };
 
@@ -59,18 +59,20 @@ export type SocialAuthProvider = "google" | "apple";
 export type SocialAuthResult = { user: SessionUser; profile?: HotelProfile | null };
 
 type AuthFlowProps = {
-  startWithLogin?: boolean;
+  page: AuthPage;
+  navigate: Navigate;
+  onBack: () => void;
   initialUser?: SessionUser | undefined;
   onAuthenticated: (user: SessionUser, profile: HotelProfile) => void;
   onDemo: (profile: HotelProfile) => void;
   onSocialAuth?: (provider: SocialAuthProvider) => Promise<SocialAuthResult>;
 };
 
-export function AuthFlow({ initialUser, onAuthenticated, onDemo, onSocialAuth, startWithLogin = false }: AuthFlowProps) {
-  const [step, setStep] = useState<AuthStep>(initialUser ? "hotel" : startWithLogin ? "account" : "welcome");
-  const [mode, setMode] = useState<AuthMode>(startWithLogin ? "login" : "register");
-  useEffect(() => { screenViewed(step === "welcome" ? "Welcome" : step === "hotel" ? "HotelSetup" : step === "forgotPassword" ? "PasswordRecovery" : mode === "login" ? "Login" : "Registration"); }, [step, mode]);
+export function AuthFlow({ initialUser, onAuthenticated, onDemo, onSocialAuth, page, navigate, onBack }: AuthFlowProps) {
   const [user, setUser] = useState<SessionUser | null>(initialUser ?? null);
+  const step = initialUser || (user && page === "setup") ? "hotel" : page === "forgot-password" ? "forgotPassword" : page === "welcome" ? "welcome" : "account";
+  const mode: AuthMode = page === "register" ? "register" : "login";
+  useEffect(() => { screenViewed(step === "welcome" ? "Welcome" : step === "hotel" ? "HotelSetup" : step === "forgotPassword" ? "PasswordRecovery" : mode === "login" ? "Login" : "Registration"); }, [step, mode]);
   const [name, setName] = useState(initialUser?.displayName ?? "");
   const [email, setEmail] = useState(initialUser?.email ?? "");
   const [password, setPassword] = useState("");
@@ -83,18 +85,19 @@ export function AuthFlow({ initialUser, onAuthenticated, onDemo, onSocialAuth, s
   const [socialLoading, setSocialLoading] = useState<SocialAuthProvider | null>(null);
   const [requestError, setRequestError] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (page === "setup" && !user) navigate("login", true);
+    setSubmitted(false);
+    setRequestError(null);
+  }, [page, user, navigate]);
+
   const accountValid =
     email.includes("@") && password.length >= (mode === "register" ? 10 : 1) &&
     (mode === "login" || name.trim().length >= 2);
   const hotelValid =
     hotelName.trim().length >= 2 && city.trim().length >= 2 && /^[A-Za-z]{2}$/.test(countryCode.trim());
 
-  const openAccount = (nextMode: AuthMode) => {
-    setMode(nextMode);
-    setSubmitted(false);
-    setRequestError(null);
-    setStep("account");
-  };
+  const openAccount = (nextMode: AuthMode) => navigate(nextMode);
 
   const submitSocial = monitoredAction("action.AuthFlow.submitSocial", "AuthFlow.submitSocial", async (signalScope, provider: SocialAuthProvider) => {
     const apiClient = scopedApiClient(signalScope);
@@ -115,7 +118,7 @@ export function AuthFlow({ initialUser, onAuthenticated, onDemo, onSocialAuth, s
         return;
       }
       setSubmitted(false);
-      setStep("hotel");
+      navigate("setup");
     } catch (error) { signalScope.fail(error);
       setRequestError(authErrorMessage(error));
     } finally {
@@ -137,7 +140,7 @@ export function AuthFlow({ initialUser, onAuthenticated, onDemo, onSocialAuth, s
       setUser(session.user);
 
       if (mode === "register") {
-        setStep("hotel");
+        navigate("setup");
         setSubmitted(false);
         return;
       }
@@ -147,7 +150,7 @@ export function AuthFlow({ initialUser, onAuthenticated, onDemo, onSocialAuth, s
         onAuthenticated(session.user, profile);
       } catch (error) { signalScope.fail(error);
         if (error instanceof ApiError && error.code === "HOTEL_NOT_FOUND") {
-          setStep("hotel");
+          navigate("setup");
           setSubmitted(false);
           return;
         }
@@ -214,7 +217,7 @@ export function AuthFlow({ initialUser, onAuthenticated, onDemo, onSocialAuth, s
     }
   });
   if (step === "forgotPassword") {
-    return <PasswordRecoveryScreen initialEmail={email} onBack={() => openAccount("login")} />;
+    return <PasswordRecoveryScreen initialEmail={email} onBack={onBack} />;
   }
 
   if (step === "welcome") {
@@ -270,8 +273,8 @@ export function AuthFlow({ initialUser, onAuthenticated, onDemo, onSocialAuth, s
             <Text style={styles.authDividerText}>{t("OR USE EMAIL")}</Text>
             <View style={styles.authDividerLine} />
           </View>
-          <Button signalAction="ui.AuthFlow.openAccount.press" signalPlacement="AuthFlow.openAccount" disabled={socialLoading !== null} onPress={() => openAccount("register")}>{t("Create account with email")}</Button>
-          <Button signalAction="ui.AuthFlow.openAccount.press" signalPlacement="AuthFlow.openAccount" disabled={socialLoading !== null} variant="secondary" icon={LogIn} onPress={() => openAccount("login")}>{t("Sign in with password")}</Button>
+          <Button href={href("register")} signalAction="ui.AuthFlow.openAccount.press" signalPlacement="AuthFlow.openAccount" disabled={socialLoading !== null} onPress={() => openAccount("register")}>{t("Create account with email")}</Button>
+          <Button href={href("login")} signalAction="ui.AuthFlow.openAccount.press" signalPlacement="AuthFlow.openAccount" disabled={socialLoading !== null} variant="secondary" icon={LogIn} onPress={() => openAccount("login")}>{t("Sign in with password")}</Button>
           <Button signalAction="ui.AuthFlow.onDemo.press" signalPlacement="AuthFlow.onDemo" disabled={socialLoading !== null} variant="tertiary" onPress={() => onDemo(mockProfile)}>{t("Open demo without an account")}</Button>
         </View>
         <View style={styles.legalLinks}>
@@ -311,7 +314,7 @@ export function AuthFlow({ initialUser, onAuthenticated, onDemo, onSocialAuth, s
             disabled={loading}
             onPress={() => {
               setRequestError(null);
-              setStep(step === "account" ? "welcome" : "account");
+              onBack();
             }}
             style={styles.backButton}
           >
@@ -371,22 +374,18 @@ export function AuthFlow({ initialUser, onAuthenticated, onDemo, onSocialAuth, s
               />
             </View>
             {mode === "login" ? (
-              <Button signalAction="ui.AuthFlow.setPassword.press" signalPlacement="AuthFlow.setPassword" variant="tertiary" disabled={loading} onPress={() => {
+              <Button href={href("forgot-password")} signalAction="ui.AuthFlow.setPassword.press" signalPlacement="AuthFlow.setPassword" variant="tertiary" disabled={loading} onPress={() => {
                 setPassword("");
-                setStep("forgotPassword");
+                navigate("forgot-password");
               }}>{t("Forgot password?")}</Button>
             ) : null}
             <Button signalAction="ui.AuthFlow.submitAccount.press" signalPlacement="AuthFlow.submitAccount" onPress={() => void submitAccount()} loading={loading}>
               {mode === "login" ? t("Sign in") : t("Create account")}
             </Button>
-            <Button signalAction="ui.AuthFlow.setMode.press" signalPlacement="AuthFlow.setMode"
+            <Button href={href(mode === "login" ? "register" : "login")} signalAction="ui.AuthFlow.setMode.press" signalPlacement="AuthFlow.setMode"
               variant="tertiary"
               disabled={loading}
-              onPress={() => {
-                setMode(mode === "login" ? "register" : "login");
-                setSubmitted(false);
-                setRequestError(null);
-              }}
+              onPress={() => openAccount(mode === "login" ? "register" : "login")}
             >
               {mode === "login" ? t("No account? Create one") : t("Already have an account? Sign in")}
             </Button>

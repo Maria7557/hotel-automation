@@ -10,6 +10,8 @@ import { PAYMENT_LINK_POLL_INTERVAL_MS, PaymentLinkActions, paymentLinkQueued } 
 import { Tooltip } from "@/components/Tooltip";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, FlatList, StyleSheet, Text, View } from "react-native";
+import { NavigationLink } from "../components/NavigationLink";
+import { href, type Navigate, type MainPage } from "../navigation/routes";
 import { Pressable } from "@/monitoring/Pressable";
 import { AlertTriangle, ArrowDown, ArrowUp, BedDouble, Building2, Check, CheckCircle2, ChevronRight, Code2, Mail, MessageCircle, Plus, Search, X } from "lucide-react-native";
 import { requestStatusAppearance, theme, type StatusColors } from "@hotel/design";
@@ -32,6 +34,9 @@ const filterGroups = [
 ] as const satisfies readonly { title: string; statuses: readonly RequestStatus[]; appearance: StatusColors }[];
 
 type RequestsScreenProps = {
+  page: MainPage;
+  navigate: Navigate;
+  onBack: () => void;
   profile: HotelProfile;
   demo: boolean;
   reloadVersion: number;
@@ -43,14 +48,14 @@ type RequestsScreenProps = {
   onOpenClient: (id: string) => void;
 };
 
-export function RequestsScreen({ profile, demo, reloadVersion, onOpenProfile, onOpenInventory, onOpenConnections, onOpenSiteIntegration, onOpenRequest, onOpenClient }: RequestsScreenProps) {
+export function RequestsScreen({ page: route, navigate, onBack, profile, demo, reloadVersion, onOpenProfile, onOpenInventory, onOpenConnections, onOpenSiteIntegration, onOpenRequest, onOpenClient }: RequestsScreenProps) {
   const [dashboard, setDashboard] = useState<DashboardSnapshot | null>(null);
   const [connections, setConnections] = useState<ConnectionStatus[]>([]);
   const [roomCount, setRoomCount] = useState(demo ? 2 : 0);
   const [hasRates, setHasRates] = useState(demo);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [viewMode, setViewMode] = useState<ViewMode>("actions");
+  const viewMode: ViewMode = route === "requests/all" ? "all" : "actions";
   const [actionFilter, setActionFilter] = useState<ActionFilter>("all");
   const [allFilter, setAllFilter] = useState<AllFilter>("all");
   const [searchQuery, setSearchQuery] = useState("");
@@ -63,7 +68,7 @@ export function RequestsScreen({ profile, demo, reloadVersion, onOpenProfile, on
   const [busyRequestId, setBusyRequestId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [creating, setCreating] = useState(false);
+  const creating = route === "requests/new";
   const [createdMessage, setCreatedMessage] = useState<string | null>(null);
 
   const scope: DashboardQuery["scope"] = viewMode;
@@ -167,9 +172,8 @@ export function RequestsScreen({ profile, demo, reloadVersion, onOpenProfile, on
     }
   });
 
-  const createForm = creating ? <ManualRequestModal demo={demo} onClose={() => setCreating(false)} onCreated={(result) => {
-    setCreating(false);
-    setViewMode("all");
+  const createForm = creating ? <ManualRequestModal demo={demo} onClose={onBack} onCreated={(result) => {
+    navigate("requests/all", true);
     setAllFilter("all");
     setSearchQuery(`#${result.reservationNumber}`);
     setDebouncedSearch(`#${result.reservationNumber}`);
@@ -201,7 +205,7 @@ export function RequestsScreen({ profile, demo, reloadVersion, onOpenProfile, on
       onOpenInventory={onOpenInventory}
       onOpenConnections={onOpenConnections}
       onOpenSiteIntegration={onOpenSiteIntegration}
-      onCreateRequest={() => setCreating(true)}
+      onCreateRequest={() => navigate("requests/new")}
     />{createForm}</>;
   }
 
@@ -221,7 +225,7 @@ export function RequestsScreen({ profile, demo, reloadVersion, onOpenProfile, on
         dashboard={dashboard}
         connectionIssues={connectionIssues}
         viewMode={viewMode}
-        setViewMode={(value) => { setViewMode(value); setPage(1); }}
+        setViewMode={(value) => { navigate(value === "all" ? "requests/all" : "requests"); setPage(1); }}
         actionFilter={actionFilter}
         setActionFilter={(value) => { setActionFilter(value); setPage(1); }}
         allFilter={allFilter}
@@ -230,7 +234,7 @@ export function RequestsScreen({ profile, demo, reloadVersion, onOpenProfile, on
         setSearchQuery={setSearchQuery}
         sort={sort}
         setSort={(value) => { setSort(value); setPage(1); }}
-        onCreateRequest={() => setCreating(true)}
+        onCreateRequest={() => navigate("requests/new")}
       />
       {createdMessage ? <View style={styles.requestAlert}><InlineState tone="success">{createdMessage}</InlineState></View> : null}
       {actionError ? <View style={styles.requestAlert}><InlineState tone="danger">{actionError}</InlineState></View> : null}
@@ -265,11 +269,11 @@ function SetupPath(props: {
   const mailConnected = connections.some((connection) => connection.kind === "mail" && connection.state === "connected");
   const whatsappConnected = connections.some((connection) => connection.kind === "waha" && connection.state === "connected");
   const steps = [
-    { title: t("Hotel profile"), detail: t("Name, location and photos"), complete: Boolean(profile.name && profile.city && profile.countryCode), icon: Building2, onPress: onOpenProfile },
-    { title: t("Rooms & rates"), detail: roomCount ? t("Add prices for your rooms") : t("Add your first room and its prices"), complete: roomCount > 0 && hasRates, icon: BedDouble, onPress: onOpenInventory },
-    { title: t("Mail"), detail: t("Send offers from your hotel address"), complete: mailConnected, icon: Mail, onPress: onOpenConnections },
-    { title: "WhatsApp", detail: t("Send offers from your hotel number"), complete: whatsappConnected, icon: MessageCircle, onPress: onOpenConnections },
-    { title: t("Website form"), detail: t("Receive website requests"), complete: profile.allowedOrigins.length > 0, icon: Code2, onPress: onOpenSiteIntegration },
+    { title: t("Hotel profile"), detail: t("Name, location and photos"), complete: Boolean(profile.name && profile.city && profile.countryCode), icon: Building2, target: "settings/profile" as const, onPress: onOpenProfile },
+    { title: t("Rooms & rates"), detail: roomCount ? t("Add prices for your rooms") : t("Add your first room and its prices"), complete: roomCount > 0 && hasRates, icon: BedDouble, target: "settings/rooms" as const, onPress: onOpenInventory },
+    { title: t("Mail"), detail: t("Send offers from your hotel address"), complete: mailConnected, icon: Mail, target: "settings/connections" as const, onPress: onOpenConnections },
+    { title: "WhatsApp", detail: t("Send offers from your hotel number"), complete: whatsappConnected, icon: MessageCircle, target: "settings/connections" as const, onPress: onOpenConnections },
+    { title: t("Website form"), detail: t("Receive website requests"), complete: profile.allowedOrigins.length > 0, icon: Code2, target: "settings/website" as const, onPress: onOpenSiteIntegration },
   ];
   const completed = steps.filter((step) => step.complete).length;
   const progress = `${Math.round((completed / steps.length) * 100)}%` as `${number}%`;
@@ -300,13 +304,13 @@ function SetupPath(props: {
   />;
 }
 
-function SetupStep({ index, title, detail, complete, icon: Icon, onPress }: { index: number; title: string; detail: string; complete: boolean; icon: typeof Building2; onPress: () => void }) {
-  return <Pressable signalAction="ui.SetupStep.onPress.press" signalPlacement="SetupStep.onPress" accessibilityRole="button" accessibilityLabel={`${index}. ${title}. ${complete ? t("Completed") : t(detail)}`} onPress={onPress} style={({ pressed }) => [styles.setupStep, pressed && styles.pressed]}>
+function SetupStep({ index, title, detail, complete, icon: Icon, target, onPress }: { target: MainPage; index: number; title: string; detail: string; complete: boolean; icon: typeof Building2; onPress: () => void }) {
+  return <NavigationLink href={href(target)} signalAction="ui.SetupStep.onPress.press" signalPlacement="SetupStep.onPress" accessibilityRole="button" accessibilityLabel={`${index}. ${title}. ${complete ? t("Completed") : t(detail)}`} onPress={onPress} style={({ pressed }) => [styles.setupStep, pressed && styles.pressed]}>
     <View style={[styles.setupStepNumber, complete && styles.setupStepNumberComplete]}>{complete ? <Check size={18} color={theme.colors.onAction} strokeWidth={3} /> : <Text style={styles.setupStepNumberText}>{index}</Text>}</View>
     <View style={styles.setupStepIcon}><Icon size={20} color={complete ? theme.colors.success : theme.colors.action} /></View>
     <View style={styles.setupStepCopy}><Text style={styles.setupStepTitle}>{translateLabel(title)}</Text><Text style={styles.setupStepDetail}>{complete ? t("Completed") : t(detail)}</Text></View>
     <ChevronRight size={20} color={theme.colors.textMuted} />
-  </Pressable>;
+  </NavigationLink>;
 }
 
 function DashboardHeader(props: {
@@ -337,8 +341,8 @@ function DashboardHeader(props: {
     </View>
     <View style={styles.createAction}><NewRequestButton onPress={onCreateRequest} /></View>
     <View style={styles.modeSwitch}>
-      <ModeButton selected={viewMode === "actions"} label={t("To do")} count={actionableCount} appearance={requestStatusAppearance.deliveryFailed} onPress={() => setViewMode("actions")} />
-      <ModeButton selected={viewMode === "all"} label={t("All")} count={allCount} appearance={requestStatusAppearance.bookingFinalised} onPress={() => setViewMode("all")} />
+      <ModeButton target="requests" selected={viewMode === "actions"} label={t("To do")} count={actionableCount} appearance={requestStatusAppearance.deliveryFailed} onPress={() => setViewMode("actions")} />
+      <ModeButton target="requests/all" selected={viewMode === "all"} label={t("All")} count={allCount} appearance={requestStatusAppearance.bookingFinalised} onPress={() => setViewMode("all")} />
     </View>
 
     {viewMode === "actions" ? <>
@@ -403,14 +407,14 @@ function RequestPagination({ shownCount, total, page, limit, loading, onPage }: 
   </View>;
 }
 
-function ModeButton({ selected, label, count, appearance, onPress }: { selected: boolean; label: string; count: number; appearance: StatusColors; onPress: () => void }) {
+function ModeButton({ target, selected, label, count, appearance, onPress }: { target: MainPage; selected: boolean; label: string; count: number; appearance: StatusColors; onPress: () => void }) {
   const formattedCount = new Intl.NumberFormat(locale()).format(count);
-  return <Pressable signalAction="ui.ModeButton.onPress.press" signalPlacement="ModeButton.onPress"
+  return <NavigationLink href={href(target)} signalAction="ui.ModeButton.onPress.press" signalPlacement="ModeButton.onPress"
     accessibilityRole="tab" accessibilityLabel={count > 0 ? t("{{v0}}: {{v1}}", { v0: label, v1: formattedCount }) : label} accessibilityState={{ selected }}
     onPress={onPress} style={({ pressed }) => [styles.modeButton, { backgroundColor: appearance.backgroundColor, borderColor: selected ? appearance.color : "transparent" }, pressed && styles.pressed]}>
     <Text style={[styles.modeLabel, { color: appearance.color }]}>{label}</Text>
     {count > 0 ? <View style={[styles.modeCount, { backgroundColor: selected ? appearance.color : theme.colors.surface }]}><Text style={[styles.countText, { color: selected ? theme.colors.surface : appearance.color }]}>{formattedCount}</Text></View> : null}
-  </Pressable>;
+  </NavigationLink>;
 }
 
 function ActionMetric({ selected, appearance, icon: Icon, count, label, onPress }: { selected: boolean; appearance: StatusColors; icon: typeof CheckCircle2; count: number; label: string; onPress: () => void }) {
@@ -423,10 +427,10 @@ function ActionMetric({ selected, appearance, icon: Icon, count, label, onPress 
 }
 
 function NewRequestButton({ onPress }: { onPress: () => void }) {
-  return <Pressable signalAction="ui.NewRequestButton.onPress.press" signalPlacement="NewRequestButton.onPress" accessibilityRole="button" accessibilityLabel={t("New request")} onPress={onPress} style={({ pressed }) => [styles.create, pressed && styles.pressed]}>
+  return <NavigationLink href={href("requests/new")} signalAction="ui.NewRequestButton.onPress.press" signalPlacement="NewRequestButton.onPress" accessibilityRole="button" accessibilityLabel={t("New request")} onPress={onPress} style={({ pressed }) => [styles.create, pressed && styles.pressed]}>
     <Plus size={theme.controls.actionIconSize} color={theme.colors.onAction} />
     <Text style={styles.createText}>{t("New request")}</Text>
-  </Pressable>;
+  </NavigationLink>;
 }
 
 function ActionEmptyState() {
