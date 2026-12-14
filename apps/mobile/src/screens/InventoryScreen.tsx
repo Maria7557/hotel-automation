@@ -28,7 +28,7 @@ import {
 } from "lucide-react-native";
 import * as ImagePicker from "expo-image-picker";
 import { DEFAULT_ROOM_COUNT, mealPlanSchema, packagePricingSchema, roomCountSchema, type PackagePricing } from "@hotel/contracts";
-import { discountedRateAmount, rateDiscountPercent, ratePackageNights, ratePackagePrice } from "@hotel/domain";
+import { dateToEpochDay, discountedRateAmount, epochDayToDate, rateDiscountPercent, ratePackageNights, ratePackagePrice } from "@hotel/domain";
 import { SelectField } from "@/components/SelectField";
 import { theme } from "@hotel/design";
 import { ApiError, apiClient, authErrorMessage } from "@/api/client";
@@ -49,7 +49,7 @@ import { NumberSelectField } from "@/components/NumberSelectField";
 import { ChildAgeField } from "@/components/ChildAgeField";
 import { screenViewed } from "@/monitoring";
 
-type InventoryView = "list" | "roomForm" | "copyRoom" | "detail" | "rates" | "rateForm";
+type InventoryView = "list" | "roomForm" | "copyRoom" | "detail" | "rates" | "rateForm" | "ratePreview";
 
 type RoomPhotoDraft = {
   id: string;
@@ -87,7 +87,7 @@ export function LinkedRoomScreen({ id, demo, onBack }: { id: string; demo: boole
 
 export function InventoryScreen({ initialRoom, onBack }: { initialRoom?: Room; onBack: () => void }) {
   const [view, setView] = useState<InventoryView>(initialRoom ? "detail" : "list");
-  useEffect(() => { screenViewed(({ list: "Inventory", roomForm: "RoomEditor", copyRoom: "RoomCopy", detail: "Room", rates: "Rates", rateForm: "RateEditor" } as const)[view]); }, [view]);
+  useEffect(() => { screenViewed(({ list: "Inventory", roomForm: "RoomEditor", copyRoom: "RoomCopy", detail: "Room", rates: "Rates", rateForm: "RateEditor", ratePreview: "RatePreview" } as const)[view]); }, [view]);
   const [rooms, setRooms] = useState<Room[]>([]);
   const [selectedRoom, setSelectedRoom] = useState<Room | null>(initialRoom ?? null);
   const [selectedRate, setSelectedRate] = useState<RatePeriod | null>(null);
@@ -120,6 +120,12 @@ export function InventoryScreen({ initialRoom, onBack }: { initialRoom?: Room; o
     setView("detail");
   };
 
+  const openRate = (rate: RatePeriod, source: "detail" | "rates") => {
+    setSelectedRate(rate);
+    setRateReturnView(source);
+    setView(canPreviewImportedRate(rate) ? "ratePreview" : "rateForm");
+  };
+
   if (view === "roomForm") {
     return (
       <RoomForm
@@ -131,7 +137,24 @@ export function InventoryScreen({ initialRoom, onBack }: { initialRoom?: Room; o
   }
 
   if (view === "rateForm" && selectedRoom) {
-    return <RateForm room={selectedRoom} rate={selectedRate} onBack={() => setView(rateReturnView)} onSaved={() => setView(rateReturnView)} />;
+    return <RateForm room={selectedRoom} rate={selectedRate}
+      onBack={() => setView(selectedRate && canPreviewImportedRate(selectedRate) ? "ratePreview" : rateReturnView)}
+      onSaved={() => setView(rateReturnView)} />;
+  }
+
+  if (view === "ratePreview" && selectedRoom && selectedRate) {
+    return <ScrollView style={uiStyles.screen} contentContainerStyle={styles.screenContent} keyboardShouldPersistTaps="handled">
+      <ScreenHeader title={t("Rate preview")} onBack={() => setView(rateReturnView)}
+        action={<HeaderAction icon={Edit3} label={t("Edit rate")} onPress={() => setView("rateForm")} />} />
+      <View style={styles.rateTop}>
+        <BoardBadge mealPlan={selectedRate.mealPlan} />
+        <View>
+          <Text style={styles.rateName}>{selectedRoom.name}</Text>
+          <Text style={styles.rateConditions}>{formatDate(selectedRate.start)} — {formatDate(selectedRate.endInclusive)}</Text>
+        </View>
+      </View>
+      <PreviewCalculator room={selectedRoom} rates={[selectedRate]} selectedRate={selectedRate} />
+    </ScrollView>;
   }
 
   if (view === "copyRoom" && selectedRoom) {
@@ -144,7 +167,7 @@ export function InventoryScreen({ initialRoom, onBack }: { initialRoom?: Room; o
         room={selectedRoom}
         onBack={() => { setSelectedRoom(null); setView("list"); }}
         onAddRate={() => { setSelectedRate(null); setRateReturnView("rates"); setView("rateForm"); }}
-        onEditRate={(rate) => { setSelectedRate(rate); setRateReturnView("rates"); setView("rateForm"); }}
+        onEditRate={(rate) => openRate(rate, "rates")}
       />
     );
   }
@@ -157,7 +180,7 @@ export function InventoryScreen({ initialRoom, onBack }: { initialRoom?: Room; o
         onEdit={() => setView("roomForm")}
         onCopy={() => setView("copyRoom")}
         onAddRate={() => { setSelectedRate(null); setRateReturnView("detail"); setView("rateForm"); }}
-        onEditRate={(rate) => { setSelectedRate(rate); setRateReturnView("detail"); setView("rateForm"); }}
+        onEditRate={(rate) => openRate(rate, "detail")}
       />
     );
   }
@@ -885,16 +908,18 @@ function RateForm({ room, rate, onBack, onSaved }: { room: Room; rate: RatePerio
           {submitted && !datesValid ? <Text style={styles.validationSummary}>{t("Choose the first and last night on the calendar.")}</Text> : null}
         </View>
         <View style={styles.formSection}>
-          <SectionTitle>{t("Rate pricing")}</SectionTitle>
-          {retainedPricing ? <>
-            <Text style={styles.sectionHelper}>{rate?.weeklyPrices
-              ? t("This weekly rate uses the imported chart. Use the stay calculator to see its exact price.")
-              : t("This daily rate uses its saved guest charges.")}</Text>
-            {!rate?.weeklyPrices ? <Button signalAction="ui.RateForm.editPricing.press" signalPlacement="RateForm.editPricing"
+          {retainedPricing && !rate?.weeklyPrices ? <>
+            <SectionTitle>{t("Rate pricing")}</SectionTitle>
+            <Text style={styles.sectionHelper}>{t("This daily rate uses its saved guest charges.")}</Text>
+            <Button signalAction="ui.RateForm.editPricing.press" signalPlacement="RateForm.editPricing"
               variant="secondary" disabled={saving} onPress={() => setRetainedPricing(false)}>
               {t("Edit room price and guest charges")}
-            </Button> : null}
-          </> : <RatePricingFields value={pricing} onChange={setPricing} maxGuests={room.maxGuests} disabled={saving} />}
+            </Button>
+          </> : null}
+          {!retainedPricing ? <>
+            <SectionTitle>{t("Rate pricing")}</SectionTitle>
+            <RatePricingFields value={pricing} onChange={setPricing} maxGuests={room.maxGuests} disabled={saving} />
+          </> : null}
           <NumberSelectField label={t("Minimum nights")} max={365} value={minNights} onChange={setMinNights} disabled={saving} />
           {submitted && !retainedPricing && !pricingValid ? <InlineState tone="danger">{t("Check the prices, discounts and child age ranges.")}</InlineState> : null}
         </View>
@@ -1070,11 +1095,16 @@ function RatePricingFields({ value, onChange, maxGuests, disabled }: {
   </>;
 }
 
-function PreviewCalculator({ room, rates }: { room: Room; rates: RatePeriod[] }) {
-  const [mealPlan, setMealPlan] = useState<MealPlan>(rates[0]?.mealPlan ?? "BB");
+function PreviewCalculator({ room, rates, selectedRate }: { room: Room; rates: RatePeriod[]; selectedRate?: RatePeriod }) {
+  const [mealPlan, setMealPlan] = useState<MealPlan>(selectedRate?.mealPlan ?? rates[0]?.mealPlan ?? "BB");
   const boardRates = rates.filter((rate) => rate.mealPlan === mealPlan);
-  const planCode = boardRates.find((rate) => rate.planCode === "standard")?.planCode ?? boardRates[0]?.planCode ?? "standard";
+  const planCode = selectedRate?.planCode ?? boardRates.find((rate) => rate.planCode === "standard")?.planCode ?? boardRates[0]?.planCode ?? "standard";
+  const initialDates = useMemo(() => selectedRate ? {
+    checkIn: selectedRate.start,
+    checkOut: epochDayToDate(dateToEpochDay(selectedRate.start) + 7 * Math.ceil(selectedRate.minNights / 7)),
+  } : null, [selectedRate]);
   const [{ checkIn, checkOut }, setStayDates] = useState(() => {
+    if (initialDates) return initialDates;
     const today = new Date();
     const year = today.getFullYear();
     const month = today.getMonth();
@@ -1084,7 +1114,7 @@ function PreviewCalculator({ room, rates }: { room: Room; rates: RatePeriod[] })
       checkOut: new Date(Date.UTC(year, month, day + 7)).toISOString().slice(0, 10),
     };
   });
-  const [adults, setAdults] = useState("2");
+  const [adults, setAdults] = useState(selectedRate ? "1" : String(Math.min(room.maxAdults, 2)));
   const [childAges, setChildAges] = useState<string[]>([]);
   const [preview, setPreview] = useState<RatePreview | null>(null);
   const [loading, setLoading] = useState(false);
@@ -1098,28 +1128,41 @@ function PreviewCalculator({ room, rates }: { room: Room; rates: RatePeriod[] })
     { room: 0, guests: 0, board: 0 },
   ) : null;
 
-  const calculate = monitoredAction("action.PreviewCalculator.calculate", "PreviewCalculator.calculate", async (signalScope) => {
+  const loadPrice = useCallback(monitoredAction("action.PreviewCalculator.calculate", "PreviewCalculator.calculate", async (
+    signalScope, input: Parameters<typeof apiClient.previewRate>[1],
+  ) => {
     const apiClient = scopedApiClient(signalScope);
     setError(null);
     setPreview(null);
+    setLoading(true);
+    try { setPreview(await apiClient.previewRate(room.id, input)); }
+    catch (nextError) { signalScope.fail(nextError); setError(authErrorMessage(nextError)); }
+    finally { setLoading(false); }
+  }), [room.id]);
+
+  useEffect(() => {
+    if (selectedRate && initialDates) void loadPrice({
+      ...initialDates, planCode: selectedRate.planCode, mealPlan: selectedRate.mealPlan, adults: 1, childAges: [],
+    });
+  }, [selectedRate, initialDates, loadPrice]);
+
+  const calculate = () => {
     const adultCount = parseInteger(adults);
     const ages = childAges.map((age) => age === "" ? NaN : Number(age));
     if (!isIsoDate(checkIn) || !isIsoDate(checkOut) || checkIn >= checkOut || !adultCount || ages.some((age) => !Number.isInteger(age) || age < 0 || age > 17)) {
       setError("Check the dates, adult count and child ages.");
       return;
     }
-    setLoading(true);
-    try { setPreview(await apiClient.previewRate(room.id, { planCode, mealPlan, checkIn, checkOut, adults: adultCount, childAges: ages })); }
-    catch (nextError) { signalScope.fail(nextError); setError(authErrorMessage(nextError)); }
-    finally { setLoading(false); }
-  });
+    void loadPrice({ planCode, mealPlan, checkIn, checkOut, adults: adultCount, childAges: ages });
+  };
 
   return (
     <View style={styles.section}>
-      <SectionTitle>{t("Test a stay price")}</SectionTitle>
-      <Text style={styles.previewIntro}>{t("Choose a board plan and sample stay. This does not create a request or change your rates.")}</Text>
+      {selectedRate ? null : <>
+        <SectionTitle>{t("Test a stay price")}</SectionTitle>
+        <Text style={styles.previewIntro}>{t("Choose a board plan and sample stay. This does not create a request or change your rates.")}</Text>
+      </>}
       <View style={[uiStyles.card, styles.previewCard]}>
-        <Text style={styles.previewStep}>{t("1. Stay dates")}</Text>
         <View style={styles.fieldRow}>
           <View style={styles.fieldHalf}>
             <FilterDateField label={t("Check-in")} value={checkIn} disabled={loading} onChange={(value) => {
@@ -1136,7 +1179,7 @@ function PreviewCalculator({ room, rates }: { room: Room; rates: RatePeriod[] })
             }} />
           </View>
         </View>
-        <RoomGuestFields value={{ mealPlan, adults, childAges }} disabled={loading} onChange={(patch) => { if (patch.mealPlan) setMealPlan(patch.mealPlan); if (patch.adults !== undefined) setAdults(patch.adults); if (patch.childAges !== undefined) setChildAges(patch.childAges); setPreview(null); }} />
+        <RoomGuestFields value={{ mealPlan, adults, childAges }} disabled={loading} showMealPlan={!selectedRate} onChange={(patch) => { if (patch.mealPlan) setMealPlan(patch.mealPlan); if (patch.adults !== undefined) setAdults(patch.adults); if (patch.childAges !== undefined) setChildAges(patch.childAges); setPreview(null); setError(null); }} />
         {error ? <InlineState tone="danger">{translateLabel(error)}</InlineState> : null}
         {preview?.ok && breakdown ? (
           <View style={styles.previewBreakdown}>
@@ -1154,7 +1197,7 @@ function PreviewCalculator({ room, rates }: { room: Room; rates: RatePeriod[] })
             ? t("Choose a stay of 7, 14, 21 nights or another multiple of 7.")
             : `${t("No complete rate coverage:")} ${preview.issues.map((issue) => issue.date ?? issue.type).join(", ")}`}</InlineState>
         ) : null}
-        <Button signalAction="ui.PreviewCalculator.calculate.press" signalPlacement="PreviewCalculator.calculate" variant="secondary" onPress={() => void calculate()} loading={loading}>{t("Calculate sample price")}</Button>
+        <Button signalAction="ui.PreviewCalculator.calculate.press" signalPlacement="PreviewCalculator.calculate" variant="secondary" onPress={calculate} loading={loading}>{t("Calculate sample price")}</Button>
       </View>
     </View>
   );
@@ -1173,30 +1216,33 @@ function RatePeriodsList({ activeRates, rates, onEditRate }: { activeRates: Rate
   </View>;
 }
 
+function canPreviewImportedRate(rate: RatePeriod): boolean {
+  return rate.active && !rate.packagePricing && !!rate.weeklyPrices;
+}
+
 function RateCard({ rate, onPress }: { rate: RatePeriod; onPress: () => void }) {
   const pricing = rate.packagePricing;
   const price = pricing ? ratePackagePrice(pricing) : null;
   const firstChartPrice = rate.weeklyPrices?.[0];
+  const opensPreview = canPreviewImportedRate(rate);
   const basis = pricing
     ? (pricing.period.type === "custom" ? t("{{count}} night", { count: pricing.period.nights }) : t(pricing.period.type === "weekly" ? "Weekly" : "Daily"))
     : t(rate.weeklyPrices ? "Weekly" : "Daily");
   return (
-    <Pressable signalAction="ui.RateCard.onPress.press" signalPlacement="RateCard.onPress" accessibilityRole="button" accessibilityLabel={t("Edit {{v0}} rate from {{v1}} to {{v2}}", { v0: rate.mealPlan, v1: rate.start, v2: rate.endInclusive })} onPress={onPress} style={({ pressed }) => [uiStyles.card, styles.rateCard, pressed && styles.pressed]}>
+    <Pressable signalAction="ui.RateCard.onPress.press" signalPlacement="RateCard.onPress" accessibilityRole="button"
+      accessibilityLabel={t(opensPreview ? "Preview {{v0}} rate from {{v1}} to {{v2}}" : "Edit {{v0}} rate from {{v1}} to {{v2}}", { v0: rate.mealPlan, v1: rate.start, v2: rate.endInclusive })}
+      onPress={onPress} style={({ pressed }) => [uiStyles.card, styles.rateCard, pressed && styles.pressed]}>
       <View style={styles.rateTop}>
         <BoardBadge mealPlan={rate.mealPlan} />
         <View style={{ flex: 1 }}><Text style={styles.rateName}>{formatDate(rate.start)} — {formatDate(rate.endInclusive)}</Text><Text style={styles.rateCode}>{basis} · {rate.active ? t("Active") : t("Inactive")}</Text></View>
-        <Edit3 size={17} color={theme.colors.action} />
+        {opensPreview ? <ChevronRight size={17} color={theme.colors.action} /> : <Edit3 size={17} color={theme.colors.action} />}
       </View>
       {pricing && price ? <View style={styles.supplements}>
         <Text style={styles.rateConditions}>{t("Room price before discount")} · {formatCents(price.roomCents)}</Text>
         {price.discountPercent > 0 ? <Text style={styles.rateConditions}>{t("Discount ({{v0}}%)", { v0: price.discountPercent })} · {formatCents(price.finalCents - price.roomCents)}</Text> : null}
         <Text style={styles.rateName}>{t("Room price after discount")} · {formatCents(price.finalCents)}</Text>
-      </View> : firstChartPrice ? (
-        <View style={styles.supplements}>
-          <Text style={styles.rateName}>{t("From {{v0}} per week", { v0: formatCents(firstChartPrice.saleCents) })}</Text>
-          <Text style={styles.rateConditions}>{t("Imported chart rate · Calculate a stay to see the total")}</Text>
-        </View>
-      ) : <Text style={styles.rateName}>{formatCents(rate.nightlyBaseCents)} {t("/ night")}</Text>}
+      </View> : firstChartPrice ? <Text style={styles.rateName}>{t("From {{v0}} per week", { v0: formatCents(firstChartPrice.saleCents) })}</Text>
+        : <Text style={styles.rateName}>{formatCents(rate.nightlyBaseCents)} {t("/ night")}</Text>}
     </Pressable>
   );
 }
@@ -1403,7 +1449,6 @@ const styles = StyleSheet.create({
   rateSummaryPrice: { ...theme.typography.bodySmallMedium, color: theme.colors.success },
   previewCard: { gap: theme.spacing[4] },
   previewIntro: { ...theme.typography.bodySmall, color: theme.colors.textSecondary },
-  previewStep: { ...theme.typography.bodySmallMedium, color: theme.colors.text, marginTop: theme.spacing[1] },
   previewBreakdown: { gap: theme.spacing[2], backgroundColor: theme.colors.successTint, borderRadius: theme.radii.md, padding: theme.spacing[3] },
   previewBreakdownHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: theme.spacing[3] },
   previewResultLabel: { ...theme.typography.bodySmallMedium, color: theme.colors.success },
