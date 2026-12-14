@@ -17,8 +17,8 @@ export function bedSummary(room: Pick<Room, "beds">): string {
   }).join(" · ");
 }
 
-export function RoomSummary({ room }: { room: Pick<Room, "maxGuests" | "beds" | "roomCount"> }) {
-  return <View style={styles.row}>
+export function RoomSummary({ room, compact = false }: { room: Pick<Room, "maxGuests" | "beds" | "roomCount">; compact?: boolean }) {
+  return <View style={[styles.row, compact && styles.compact]}>
     <Users size={14} color={theme.colors.textMuted} />
     <Text style={styles.text}>{t("up to")}{" "}{room.maxGuests} · {bedSummary(room)} · {t("{{count}} room", { count: room.roomCount })}</Text>
   </View>;
@@ -26,5 +26,6 @@ export function RoomSummary({ room }: { room: Pick<Room, "maxGuests" | "beds" | 
 
 const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: theme.spacing[1], marginTop: theme.spacing[2] },
+  compact: { marginTop: 2 },
   text: { ...theme.typography.captionMedium, color: theme.colors.textSecondary, flexShrink: 1 },
 });
