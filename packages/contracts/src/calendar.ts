@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { dateRangeSchema } from "./common.js";
+import type { Room } from "./entities.js";
 
 const calendarRange = dateRangeSchema.strict().refine(({ start }) => start >= "0100-01-01");
 const withinDays = (days: number) => ({ start, endExclusive }: CalendarRange) =>
@@ -17,19 +18,17 @@ export const availabilityUpdateSchema = calendarRange.safeExtend({
   !roomUnitId || availableCount === null || availableCount === 0);
 export type AvailabilityUpdate = z.infer<typeof availabilityUpdateSchema>;
 
-export type AvailabilityRoom = {
+export type AvailabilityRoom = Pick<Room, "name" | "roomCount" | "maxGuests" | "beds"> & {
   roomId: string;
-  name: string;
-  roomCount: number;
   units: Array<{ id: string; number: string }>;
-  nights: Array<{ date: string; available: number; limit: number | null; blockedUnitIds: string[] }>;
+  nights: Array<{ date: string; available: number; reserved: number; limit: number | null; blockedUnitIds: string[] }>;
 };
 
 export type ScheduledStay = {
+  id: string;
   reservationNumber: string;
   guestName: string;
   roomName: string | null;
   checkIn: string;
   checkOut: string;
-  confirmed: boolean;
 };

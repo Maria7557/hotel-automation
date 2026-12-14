@@ -25,7 +25,7 @@ function readEntry(): Entry {
   const base = typeof state.base === "string" ? fromHash(state.base) : null;
   const source = typeof state.source === "string" ? fromHash(state.source) : null;
   if (typeof base === "string" && !isAuthPage(base)) current.base = base;
-  if (source && typeof source === "object" && (source.kind === "reservation" || source.kind === "client")
+  if (source && typeof source === "object" && (source.kind === "reservation" || source.kind === "client" || source.kind === "scheduleItem")
     && typeof page !== "string" && (page.kind === "room" || page.kind === "messageTemplate")) current.source = source;
   current.previous = state.previous;
   return current;

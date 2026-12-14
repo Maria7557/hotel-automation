@@ -14,8 +14,10 @@ const timestamp = "2026-01-01T00:00:00Z";
 const hotel = hotelSchema.parse({ id: "demo", ownerUserId: "demo", name: "Casa Aurelia", currency: "EUR", createdAt: timestamp, updatedAt: timestamp });
 const rooms = ["Deluxe Room", "Junior Suite", "Family Room", "Classic Double"].map((name, index) => roomSchema.parse({
   id: `00000000-0000-4000-8000-00000000000${index + 1}`, hotelId: hotel.id, name,
+  roomCount: [4, 2, 3, 6][index], beds: [{ type: "double", count: 1 }],
   maxAdults: 4, maxChildren: 3, maxGuests: 6, createdAt: timestamp, updatedAt: timestamp,
 }));
+export { rooms as demoRooms };
 const rates = rooms.flatMap((room, index) => (["BB", "HB", "FB"] as const).map((mealPlan, boardIndex) => ratePeriodSchema.parse({
   id: `${room.id}:${mealPlan}`, hotelId: hotel.id, roomId: room.id, planCode: "standard", planName: "Flexible rate",
   mealPlan, start: "2026-01-01", endExclusive: "2032-01-01", nightlyBaseCents: [14000, 19000, 18000, 21000][index]! + boardIndex * 2000,

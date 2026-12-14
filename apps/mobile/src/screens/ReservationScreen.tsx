@@ -11,7 +11,8 @@ import { ArrowLeft, Check, CopyPlus, Plus, Send } from "lucide-react-native";
 import { theme } from "@hotel/design";
 import { MAX_RESERVATION_OFFERS } from "@hotel/contracts";
 import { apiClient } from "@/api/client";
-import type { HotelProfile, HotelRequest } from "@/api/types";
+import type { HotelProfile } from "@/api/types";
+import { useReservation } from "../requests/use-reservation";
 import { RequestCard } from "@/components/RequestCard";
 import { actionStyles } from "@/components/actionStyles";
 import { PAYMENT_LINK_POLL_INTERVAL_MS, PaymentLinkActions, PaymentLinkDeliveryStatus, paymentLinkQueued } from "@/components/PaymentLinkActions";
@@ -20,27 +21,16 @@ import { ReservationOffers } from "../requests/ReservationOffers";
 import { ManualRequestModal } from "../requests/ManualRequestModal";
 
 export function ReservationScreen({ id, hotel, demo, onBack, onOpenClient, onOpenRequest, onOpenMessageTemplate, onChanged }: { id: string; hotel: HotelProfile; demo: boolean; onBack: () => void; onOpenClient: (id: string) => void; onOpenRequest: (id: string) => void; onOpenMessageTemplate: (id: string) => void; onChanged: () => void }) {
-  const [request, setRequest] = useState<HotelRequest | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const { request, setRequest, loading, error, setError, reload } = useReservation(id, demo);
   const [saving, setSaving] = useState(false);
-  const [reload, setReload] = useState(0);
   const [duplicating, setDuplicating] = useState(false);
   const [createOfferSignal, setCreateOfferSignal] = useState(0);
   useEffect(() => {
-    let active = true;
-    setLoading(true); setError(null);
-    void apiClient.getRequest(id, { demo }).then((value) => { if (active) setRequest(value); })
-      .catch((e) => { if (active) setError(e instanceof Error ? e.message : t("Could not load request.")); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [id, demo, reload]);
-  useEffect(() => {
     const deadline = Date.parse(request?.processingDeadlineAt ?? "");
     if (request?.status !== "new" || !Number.isFinite(deadline)) return;
-    const timer = setTimeout(() => setReload((value) => value + 1), Math.max(250, deadline - Date.now() + 50));
+    const timer = setTimeout(reload, Math.max(250, deadline - Date.now() + 50));
     return () => clearTimeout(timer);
-  }, [request?.id, request?.status, request?.processingDeadlineAt]);
+  }, [request?.id, request?.status, request?.processingDeadlineAt, reload]);
   const paymentLinkIsQueued = paymentLinkQueued(request);
   const status = request?.status;
   const offerMessagesPending = request?.email.status === "pending" || request?.whatsapp.status === "pending";
@@ -53,12 +43,12 @@ export function ReservationScreen({ id, hotel, demo, onBack, onOpenClient, onOpe
     let timer: ReturnType<typeof setTimeout>;
     const check = () => {
       const remaining = paymentDeadline - Date.now();
-      if (remaining <= 0) setReload((value) => value + 1);
+      if (remaining <= 0) reload();
       else timer = setTimeout(check, Math.min(remaining, 2_147_483_647));
     };
     check();
     return () => clearTimeout(timer);
-  }, [paymentDeadline, paymentLinkExpired, request?.depositPaidAt, request?.status]);
+  }, [paymentDeadline, paymentLinkExpired, request?.depositPaidAt, request?.status, reload]);
   useEffect(() => {
     if ((!paymentLinkIsQueued && !offerMessagesPending) || demo || loading || saving) return;
     let active = true;
@@ -114,12 +104,12 @@ export function ReservationScreen({ id, hotel, demo, onBack, onOpenClient, onOpe
       ]);
     }
   };
-  return <><ScrollView style={uiStyles.screen} contentContainerStyle={styles.content} refreshControl={<RefreshControl signalPlacement="ReservationScreen" refreshing={loading && !!request} onRefresh={() => setReload((value) => value + 1)} tintColor={theme.colors.action} />}>
+  return <><ScrollView style={uiStyles.screen} contentContainerStyle={styles.content} refreshControl={<RefreshControl signalPlacement="ReservationScreen" refreshing={loading && !!request} onRefresh={reload} tintColor={theme.colors.action} />}>
     <View style={styles.heading}><Pressable signalAction="ui.ReservationScreen.onBack.press" signalPlacement="ReservationScreen.onBack" accessibilityRole="button" accessibilityLabel={t("Back")} onPress={onBack} style={styles.back}><ArrowLeft size={theme.controls.actionIconSize} color={theme.colors.text} /></Pressable><Text selectable accessibilityRole="header" style={styles.title}>{t("Request")}{request ? ` #${request.reservationNumber}` : ""}</Text>{request ? <View style={styles.actions}><Button signalAction="ui.ReservationScreen.setCreateOfferSignal.press" signalPlacement="ReservationScreen.setCreateOfferSignal" variant="create" icon={Plus} disabled={loading || saving || hasAcceptedOffer(request) || (request.offers?.length ?? 0) >= MAX_RESERVATION_OFFERS} onPress={() => setCreateOfferSignal((value) => value + 1)}>{t(request.offers?.length ? "Add offer" : "Create offer")}</Button><Button signalAction="ui.ReservationScreen.setDuplicating.press" signalPlacement="ReservationScreen.setDuplicating" variant="tertiary" icon={CopyPlus} disabled={loading || saving} onPress={() => setDuplicating(true)}>{t("Duplicate")}</Button></View> : null}</View>
     {loading && !request ? <ActivityIndicator color={theme.colors.action} /> : null}
     {error ? <InlineState tone="danger">{translateLabel(error)}</InlineState> : null}
     {paymentMessage ? <InlineState tone="success">{paymentMessage}</InlineState> : null}
-    {!loading && !request ? <><EmptyState title={t("Request unavailable")} description={t("Try again or go back to the request list.")} /><Button signalAction="ui.ReservationScreen.setReload.press" signalPlacement="ReservationScreen.setReload" onPress={() => setReload((value) => value + 1)}>{t("Try again")}</Button></> : null}
+    {!loading && !request ? <><EmptyState title={t("Request unavailable")} description={t("Try again or go back to the request list.")} /><Button signalAction="ui.ReservationScreen.setReload.press" signalPlacement="ReservationScreen.setReload" onPress={reload}>{t("Try again")}</Button></> : null}
     {request ? <RequestCard request={request} hotel={hotel} demo={demo} onOpenClient={onOpenClient} variant="page" onManualSent={(updated) => { setRequest(updated); onChanged(); }}>
       {paymentLinkExpired ? <View>
         <InlineState tone="warning">{t("The payment link has expired.")}</InlineState>

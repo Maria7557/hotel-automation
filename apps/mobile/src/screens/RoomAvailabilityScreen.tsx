@@ -6,7 +6,12 @@ import { theme } from "@hotel/design";
 import { apiClient, scopedApiClient } from "../api/client";
 import { FilterDateField } from "../clients/FilterDateField";
 import { actionStyles } from "../components/actionStyles";
-import { CalendarWeek, displayDate, shiftDate, type CalendarProps } from "../components/CalendarWeek";
+import { shiftDate } from "../calendar/period";
+import { CalendarGrid } from "../components/CalendarGrid";
+import { RoomLink, useRoomNavigation } from "../components/RoomLink";
+import { RoomSummary } from "../components/RoomSummary";
+import { SelectField } from "../components/SelectField";
+import { StaffCalendar, displayDate, type CalendarProps } from "../components/StaffCalendar";
 import { Button, EmptyState, Field, InlineState, uiStyles } from "../components/ui";
 import { t } from "../i18n";
 import { Pressable } from "../monitoring/Pressable";
@@ -15,91 +20,139 @@ import { monitoredAction } from "../monitoring/actions";
 type Night = AvailabilityRoom["nights"][number];
 type Edit = { room: AvailabilityRoom; night: Night; unit?: AvailabilityRoom["units"][number] };
 
+function availabilityTone(available: number, reserved: number, total: number) {
+  if (!available) return reserved >= total ? "info" : "danger";
+  return available < total ? "warning" : "success";
+}
+
+function Legend() {
+  return <View style={styles.legend}>
+    <KeyDot color={theme.colors.success} label={t("All open")} />
+    <KeyDot color={theme.colors.warning} label={t("Limited")} />
+    <KeyDot color={theme.colors.info} label={t("Fully booked")} />
+    <KeyDot color={theme.colors.danger} label={t("Closed")} />
+  </View>;
+}
+
 export function RoomAvailabilityScreen(props: CalendarProps) {
-  const { width } = useWindowDimensions();
-  const compact = width < 700;
+  const { width, height } = useWindowDimensions();
+  const split = width >= 820;
+  const shortMonth = !split && height < 820;
+  const { roomOpen } = useRoomNavigation();
+  const [category, setCategory] = useState("");
   const [expanded, setExpanded] = useState<string | null>(null);
   const [edit, setEdit] = useState<Edit | null>(null);
-  return <CalendarWeek {...props} title={t("Room availability")} load={apiClient.getRoomAvailability}
-    description={t("Select a night to adjust availability. Reservations do not change these counts automatically.")}
-    pinned={(rooms, dates, today) => rooms.length ? <View style={styles.pinned}>
-      <View style={styles.legend}>
-        <KeyDot color={theme.colors.success} label={t("All open")} />
-        <KeyDot color={theme.colors.warning} label={t("Limited")} />
-        <KeyDot color={theme.colors.danger} label={t("Closed")} />
-      </View>
-      <View style={styles.tableHeader}>
-        <View style={[styles.row, compact && styles.stacked]}>
-          <Text style={[styles.title, !compact && styles.first]}>{t("Available rooms")}</Text>
-          <View style={styles.cells}>
-            {dates.map((date, index) => <View key={date} style={[styles.day, date === today && styles.today]}>
-              <Text style={[styles.weekday, date === today && styles.action]}>{displayDate(date, { weekday: "short" })}</Text>
-              <Text style={[styles.title, date === today && styles.action]}>{Number(date.slice(-2))}</Text>
-              <Text style={styles.total}>{rooms.reduce((sum, room) => sum + room.nights[index]!.available, 0)}</Text>
-            </View>)}
+  const visibleRooms = (rooms: AvailabilityRoom[]) => {
+    const room = rooms.find(({ roomId }) => roomId === category);
+    return room ? [room] : rooms;
+  };
+  return <StaffCalendar {...props} fit active={!roomOpen} title={t("Room availability")} load={apiClient.getRoomAvailability}
+    filters={(_, rooms) => <SelectField label={t("Room category")} value={category} onChange={setCategory}
+      options={[{ value: "", label: t("All rooms") }, ...rooms.map((room) => ({ value: room.roomId, label: room.name }))]} />}
+    pinned={(data, { dates, today, view }) => {
+      if (view === "month" || !data.length) return null;
+      const rooms = visibleRooms(data);
+      const compact = width < 700;
+      return <View style={styles.pinned}>
+        <Legend />
+        <View style={styles.tableHeader}>
+          <View style={[styles.row, compact && styles.stacked]}>
+            <Text style={[styles.title, !compact && styles.first]}>{t("Available rooms")}</Text>
+            <View style={styles.cells}>
+              {dates.map((date, index) => <View key={date} style={[styles.day, date === today && styles.today]}>
+                <Text style={[styles.weekday, date === today && styles.action]}>{displayDate(date, { weekday: "short" })}</Text>
+                <Text style={[styles.title, date === today && styles.action]}>{Number(date.slice(-2))}</Text>
+                <Text style={styles.total}>{rooms.reduce((sum, room) => sum + room.nights[index]!.available, 0)}</Text>
+              </View>)}
+            </View>
           </View>
         </View>
-      </View>
-    </View> : null}>
-    {(rooms, _dates, _today, refresh) => rooms.length ? <>
-      <View style={styles.table}>
-        {rooms.map((room) => {
-          const open = room.roomId === expanded;
-          const Toggle = open ? ChevronUp : ChevronDown;
-          return <View key={room.roomId} style={styles.category}>
-            <View style={[styles.row, compact && styles.stacked]}>
-              <View style={[styles.name, !compact && styles.first]}>
-                <Text style={styles.title}>{room.name}</Text>
-                <Text style={styles.hint}>{t("Total rooms · {{v0}}", { v0: room.roomCount })}</Text>
-                {room.units.length ? <Pressable signalPlacement="RoomAvailability.numbers" accessibilityRole="button"
-                  accessibilityLabel={t("Room numbers for {{v0}}", { v0: room.name })} accessibilityState={{ expanded: open }}
-                  style={styles.toggle} onPress={() => setExpanded(open ? null : room.roomId)}>
-                  <Text style={styles.link}>{t("Room numbers")}</Text><Toggle size={15} color={theme.colors.action} />
-                </Pressable> : null}
-              </View>
-              <View style={styles.cells}>
-                {room.nights.map((night) => {
-                  const closed = night.available === 0;
-                  const limited = night.available < room.roomCount;
-                  return <Pressable key={night.date} signalPlacement="RoomAvailability.limit" accessibilityRole="button"
-                    accessibilityLabel={t("{{v0}} · {{v1}} · Available rooms: {{v2}}", { v0: room.name, v1: displayDate(night.date), v2: night.available })}
-                    onPress={() => setEdit({ room, night })}
-                    style={({ pressed }) => [styles.cell, closed ? styles.closed : limited ? styles.limited : styles.full, pressed && styles.pressed]}>
-                    <Text style={[styles.value, { color: closed ? theme.colors.danger : limited ? theme.colors.warning : theme.colors.success }]}>{night.available}</Text>
-                    {night.limit !== null ? <View style={styles.marker} /> : null}
-                  </Pressable>;
-                })}
-              </View>
-            </View>
-            {open ? <>
-              <Text style={styles.hint}>{t("Select a room and night to add or remove a block. Category limits still apply.")}</Text>
-              {room.units.map((unit) => <View key={unit.id} style={[styles.row, compact && styles.stacked]}>
-                <Text style={[styles.unit, !compact && styles.first]}>{t("Room {{v0}}", { v0: unit.number })}</Text>
-                <View style={styles.cells}>
-                  {room.nights.map((night) => {
-                    const blocked = night.blockedUnitIds.includes(unit.id);
-                    return <Pressable key={night.date} signalPlacement="RoomAvailability.block" accessibilityRole="button"
-                      accessibilityLabel={[t("Room {{v0}}", { v0: unit.number }), displayDate(night.date), blocked ? t("Remove block") : t("Block room")].join(" · ")}
-                      onPress={() => setEdit({ room, night, unit })}
-                      style={({ pressed }) => [styles.cell, blocked ? styles.closed : styles.neutral, pressed && styles.pressed]}>
-                      {blocked ? <Ban size={16} color={theme.colors.danger} /> : <Minus size={16} color={theme.colors.textMuted} />}
-                    </Pressable>;
-                  })}
+      </View>;
+    }}>
+    {(data, calendar, refresh) => {
+      if (!data.length) return <EmptyState title={t("No active rooms")} description={t("Add active rooms in Rooms & rates.")} />;
+      const rooms = visibleRooms(data);
+      const total = rooms.reduce((sum, room) => sum + room.roomCount, 0);
+      const month = calendar.view === "month";
+      const compact = !month && width < 700;
+      const selected = calendar.dates.indexOf(calendar.day);
+      return <View style={[styles.layout, month && (split ? styles.split : shortMonth ? styles.shortMonth : styles.narrowMonth)]}>
+        {month ? <View style={[styles.overview, split && styles.grow]}>
+          {split ? <Text accessibilityRole="header" style={uiStyles.h3}>{t("Available rooms")}</Text> : null}
+          <Legend />
+          <CalendarGrid calendar={calendar} compact={shortMonth} summary={(date, index) => {
+            const count = rooms.reduce((sum, room) => sum + room.nights[index]!.available, 0);
+            const reserved = rooms.reduce((sum, room) => sum + room.nights[index]!.reserved, 0);
+            return { count, tone: availabilityTone(count, reserved, total),
+              label: t("{{v0}} · Available rooms: {{v1}}", { v0: displayDate(date), v1: count }) };
+          }} />
+        </View> : null}
+        <View style={styles.details}>
+          {month ? <Text accessibilityRole="header" style={uiStyles.h3}>
+            {displayDate(calendar.day, { weekday: "long", day: "numeric", month: "long" })}
+          </Text> : null}
+          <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled" style={[styles.table, month && styles.monthTable]}
+            contentContainerStyle={styles.tableContent}>
+            {rooms.map((room) => {
+              const nights = month ? [room.nights[selected]!] : room.nights;
+              const open = room.roomId === expanded;
+              const Toggle = open ? ChevronUp : ChevronDown;
+              return <View key={room.roomId} style={styles.category}>
+                <View style={[styles.row, compact && styles.stacked]}>
+                  <View style={[styles.name, month ? styles.grow : !compact && styles.first]}>
+                    <RoomLink roomId={room.roomId} name={room.name} style={styles.title}>
+                      <RoomSummary room={room} />
+                    </RoomLink>
+                    {room.units.length ? <Pressable signalPlacement="RoomAvailability.numbers" accessibilityRole="button"
+                      accessibilityLabel={t("Room numbers for {{v0}}", { v0: room.name })} accessibilityState={{ expanded: open }}
+                      style={styles.toggle} onPress={() => setExpanded(open ? null : room.roomId)}>
+                      <Text style={styles.link}>{t("Room numbers")}</Text><Toggle size={15} color={theme.colors.action} />
+                    </Pressable> : null}
+                  </View>
+                  <View style={month ? styles.single : styles.cells}>
+                    {nights.map((night) => {
+                      const tone = availabilityTone(night.available, night.reserved, room.roomCount);
+                      return <Pressable key={night.date} signalPlacement="RoomAvailability.limit" accessibilityRole="button"
+                        accessibilityLabel={t("{{v0}} · {{v1}} · Available rooms: {{v2}}", { v0: room.name, v1: displayDate(night.date), v2: night.available })}
+                        onPress={() => setEdit({ room, night })}
+                        style={({ pressed }) => [styles.cell, { backgroundColor: theme.colors[`${tone}Tint`] }, pressed && styles.pressed]}>
+                        <Text style={[styles.value, { color: theme.colors[tone] }]}>{night.available}</Text>
+                        {night.limit !== null ? <View style={styles.marker} /> : null}
+                      </Pressable>;
+                    })}
+                  </View>
                 </View>
-              </View>)}
-            </> : null}
-          </View>;
-        })}
-      </View>
-      {edit ? <AvailabilityEditor {...edit} demo={props.demo} onClose={() => setEdit(null)}
-        onSaved={() => { setEdit(null); refresh(); }} /> : null}
-    </> : <EmptyState title={t("No active rooms")} description={t("Add active rooms in Rooms & rates.")} />}
-  </CalendarWeek>;
+                {open ? <>
+                  <Text style={styles.hint}>{t("Select a room and night to add or remove a block. Category limits still apply.")}</Text>
+                  {room.units.map((unit) => <View key={unit.id} style={[styles.row, compact && styles.stacked]}>
+                    <Text style={[styles.unit, month ? styles.grow : !compact && styles.first]}>{t("Room {{v0}}", { v0: unit.number })}</Text>
+                    <View style={month ? styles.single : styles.cells}>
+                      {nights.map((night) => {
+                        const blocked = night.blockedUnitIds.includes(unit.id);
+                        return <Pressable key={night.date} signalPlacement="RoomAvailability.block" accessibilityRole="button"
+                          accessibilityLabel={[t("Room {{v0}}", { v0: unit.number }), displayDate(night.date), blocked ? t("Remove block") : t("Block room")].join(" · ")}
+                          onPress={() => setEdit({ room, night, unit })}
+                          style={({ pressed }) => [styles.cell, blocked ? styles.closed : styles.neutral, pressed && styles.pressed]}>
+                          {blocked ? <Ban size={16} color={theme.colors.danger} /> : <Minus size={16} color={theme.colors.textMuted} />}
+                        </Pressable>;
+                      })}
+                    </View>
+                  </View>)}
+                </> : null}
+              </View>;
+            })}
+          </ScrollView>
+        </View>
+        {edit ? <AvailabilityEditor {...edit} demo={props.demo} onClose={() => setEdit(null)}
+          onSaved={() => { setEdit(null); refresh(); }} /> : null}
+      </View>;
+    }}
+  </StaffCalendar>;
 }
 
 function KeyDot({ color, label }: { color: string; label: string }) {
   return <View style={actionStyles.associated}><View style={[styles.dot, { backgroundColor: color }]} />
-    <Text style={styles.hint}>{label}</Text></View>;
+    <Text style={styles.legendText}>{label}</Text></View>;
 }
 
 function AvailabilityEditor({ room, night, unit, demo, onClose, onSaved }: Edit & {
@@ -148,6 +201,9 @@ function AvailabilityEditor({ room, night, unit, demo, onClose, onSaved }: Edit 
             style={actionStyles.iconButton} disabled={saving} onPress={onClose}><X size={20} color={theme.colors.text} /></Pressable>
         </View>
         <Text style={styles.title}>{room.name} · {t("Total rooms · {{v0}}", { v0: room.roomCount })}</Text>
+        <Text style={styles.hint}>{t("{{v0}} · Reserved: {{v1}} · Available: {{v2}}", {
+          v0: displayDate(night.date), v1: night.reserved, v2: night.available,
+        })}</Text>
         <View style={styles.dates}>
           <View style={styles.date}><FilterDateField label={t("First night")} value={start} disabled={saving}
             onChange={(value) => { setStart(value); if (value > last) setLast(value); setError(null); }} /></View>
@@ -157,7 +213,7 @@ function AvailabilityEditor({ room, night, unit, demo, onClose, onSaved }: Edit 
         {unit ? <Text style={styles.hint}>{t("The block applies only to this room number. The last night is included.")}</Text> : <>
           <Field label={t("Nightly room limit")} keyboardType="number-pad" value={count} editable={!saving}
             onChangeText={(text) => { setCount(text); setError(null); }}
-            helper={t("Enter 0 to close the category. Blocked rooms stay closed even if you raise the limit.")} />
+            helper={t("The limit applies before reservations are deducted. Enter 0 to close the category. Raising the limit does not remove room blocks.")} />
           {start <= night.date && night.date <= last && night.blockedUnitIds.length ? <Text style={styles.hint}>{t("Rooms blocked on {{v0}} · {{v1}}", { v0: displayDate(night.date), v1: night.blockedUnitIds.length })}</Text> : null}
         </>}
         {error ? <InlineState tone="danger">{error}</InlineState> : null}
@@ -173,29 +229,37 @@ function AvailabilityEditor({ room, night, unit, demo, onClose, onSaved }: Edit 
 }
 
 const styles = StyleSheet.create({
-  pinned: { backgroundColor: theme.colors.background, gap: 12 },
-  legend: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 16 },
+  layout: { flex: 1, gap: 10, minHeight: 145 },
+  split: { flexDirection: "row", gap: 24, minHeight: 420 },
+  narrowMonth: { minHeight: 520 },
+  shortMonth: { minHeight: 435 },
+  overview: { gap: 8 },
+  details: { flex: 1, gap: 10, minWidth: 0 },
+  pinned: { backgroundColor: theme.colors.background, gap: 10 },
+  legend: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", columnGap: 10, rowGap: 4 },
+  legendText: { ...theme.typography.captionMedium, color: theme.colors.textSecondary },
   dot: { width: 9, height: 9, borderRadius: 5 },
   tableHeader: { ...uiStyles.card, padding: 10, borderBottomWidth: 0, borderBottomLeftRadius: 0, borderBottomRightRadius: 0 },
-  table: { ...uiStyles.card, padding: 10, paddingTop: 0, gap: 12, borderTopLeftRadius: 0, borderTopRightRadius: 0 },
+  table: { ...uiStyles.card, flex: 1, padding: 0, borderTopLeftRadius: 0, borderTopRightRadius: 0 },
+  tableContent: { paddingHorizontal: 10 },
   row: { flexDirection: "row", alignItems: "center", gap: 10 },
   stacked: { flexDirection: "column", alignItems: "stretch", gap: 6 },
-  first: { width: "24%" },
+  first: { width: "30%" },
   category: { borderTopWidth: 1, borderTopColor: theme.colors.border, paddingVertical: 10, gap: 10 },
-  name: { gap: 3 },
+  name: { minWidth: 0 },
   title: { ...theme.typography.bodyMedium, color: theme.colors.text },
   hint: { ...theme.typography.bodySmall, color: theme.colors.textSecondary },
   toggle: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", gap: 4, minHeight: 34 },
   link: { ...theme.typography.bodySmallMedium, color: theme.colors.actionPressed },
-  cells: { flexDirection: "row", flexGrow: 1, flexBasis: "auto", gap: 4 },
+  cells: { flexDirection: "row", flex: 1, minWidth: 0, minHeight: 44, gap: 4 },
   day: { flex: 1, gap: 2, alignItems: "center", paddingVertical: 6, borderRadius: theme.radii.sm },
   weekday: { ...theme.typography.captionMedium, color: theme.colors.textSecondary },
   today: { backgroundColor: theme.colors.actionTint },
   action: { color: theme.colors.actionPressed },
   total: { ...theme.typography.button, color: theme.colors.text, marginTop: 8 },
   cell: { flex: 1, minHeight: 44, alignItems: "center", justifyContent: "center", borderRadius: theme.radii.sm },
-  full: { backgroundColor: theme.colors.successTint },
-  limited: { backgroundColor: theme.colors.warningTint },
+  monthTable: { borderTopLeftRadius: theme.radii.lg, borderTopRightRadius: theme.radii.lg },
+  single: { flexDirection: "row", width: 72 },
   closed: { backgroundColor: theme.colors.dangerTint },
   neutral: { backgroundColor: theme.colors.background },
   marker: { position: "absolute", bottom: 4, height: 2, width: 12, borderRadius: 2, backgroundColor: theme.colors.textMuted },

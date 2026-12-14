@@ -13,6 +13,7 @@ describe("Ospio web navigation", () => {
     "settings/website", "settings/offers", "settings/payment", "settings/expirations",
     "settings/connections", "settings/notifications", "settings/support",
     { kind: "client", id: "client-id" }, { kind: "reservation", id: "reservation-id" },
+    { kind: "scheduleItem", id: "reservation-id" },
     { kind: "messageTemplate", id: "whatsapp:payment_reminder:it" },
     { kind: "room", id: "r/1" }, { kind: "room", id: "r/1", view: "edit" },
     { kind: "room", id: "r/1", view: "copy" }, { kind: "room", id: "r/1", view: "rates" },
@@ -40,6 +41,8 @@ describe("Ospio web navigation", () => {
     expect(parentPage("settings/rooms/new")).toBe("settings/rooms");
     expect(parentPage({ kind: "room", id: "r", view: "rate-edit", rateId: "p" })).toEqual({ kind: "room", id: "r", view: "rates" });
     expect(basePage({ kind: "reservation", id: "r" })).toBe("requests");
+    expect(basePage({ kind: "scheduleItem", id: "r" })).toBe("schedule");
+    expect(parentPage({ kind: "scheduleItem", id: "r" })).toBe("schedule");
     expect(basePage({ kind: "client", id: "c" })).toBe("clients");
     expect(parentPage("forgot-password")).toBe("login");
   });

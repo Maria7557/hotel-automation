@@ -54,6 +54,7 @@ export function parentPage(page: Page): Page {
   if (typeof page !== "string") {
     if (page.kind === "client") return "clients";
     if (page.kind === "reservation") return "requests";
+    if (page.kind === "scheduleItem") return "schedule";
     if (page.kind === "messageTemplate") return "settings/messages";
     if (page.view === "rates/new" || "rateId" in page) return { kind: "room", id: page.id, view: "rates" };
     if (page.view === "edit" || page.view === "copy") return { kind: "room", id: page.id };
@@ -71,6 +72,7 @@ export function basePage(page: Page): MainPage {
   if (isAuthPage(page)) return "requests";
   if (typeof page === "string") return page;
   if (page.kind === "room") return "settings/rooms";
+  if (page.kind === "scheduleItem") return "schedule";
   if (page.kind === "messageTemplate") return "settings/messages";
   return page.kind === "client" ? "clients" : "requests";
 }
