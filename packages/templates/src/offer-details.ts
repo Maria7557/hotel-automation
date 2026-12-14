@@ -4,6 +4,10 @@ import { roomDetailsLabels } from "./guest-offer-copy.js";
 import type { OfferSnapshot } from "./types.js";
 
 type Option = OfferSnapshot["options"][number];
+type PricingOption = Pick<Option, "currency" | "totalCents" | "accommodationCents" | "extras" |
+  "discountPercent" | "discountCents" | "rateDiscountCents" | "depositPercent" | "depositCents"> & Partial<Pick<Option, "nights">>;
+
+export type OfferPriceRow = { label: string; amount: string; calculation?: string | undefined; description?: string };
 
 export function roomDescriptions(option: Option): string[] {
   return [...new Set([option.roomSnapshot?.description?.trim(), option.description?.trim()].filter((value): value is string => Boolean(value)))];
@@ -68,7 +72,7 @@ export function hasAlternativeStay(snapshot: OfferSnapshot, option: Option): boo
     || offered.occupancy.childAges.join(",") !== requested.occupancy.childAges.join(",");
 }
 
-export function offerPricing(option: Option, locale?: string) {
+function offerPricing(option: PricingOption, locale?: string) {
   const copy = copyFor(locale);
   const money = (cents: number) => formatMoney(cents, locale, option.currency);
   const deposit = option.depositCents ?? 0;
@@ -94,6 +98,17 @@ export function offerPricing(option: Option, locale?: string) {
       { label: copy.dueAtCheckIn, amount: money(option.totalCents - deposit) },
     ],
   };
+}
+
+export function offerPriceBreakdown(option: PricingOption, locale?: string) {
+  const copy = copyFor(locale);
+  const { accommodation, extras, adjustments, total, payments } = offerPricing(option, locale);
+  const charges: OfferPriceRow[] = [
+    ...accommodation,
+    ...extras.map(({ chargeMode, ...extra }) => ({ ...extra, label: `${copy.extras} · ${extra.label}`, calculation: `${extra.calculation} · ${chargeMode}` })),
+    ...adjustments,
+  ];
+  return { charges, total: { label: copy.perStay, amount: total }, payments };
 }
 
 export function offerDetailsText(snapshot: OfferSnapshot, option: Option, board: string, locale?: string): string {

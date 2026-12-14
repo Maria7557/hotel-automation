@@ -28,8 +28,8 @@ const allFilterAppearance = { backgroundColor: theme.colors.actionTint, color: t
 const filterLabels = { ...requestStatusLabels, new: "New", attention: "Not delivered" };
 const filterGroups = [
   { title: "Automatic", statuses: ["new"], appearance: { backgroundColor: theme.colors.surface, color: theme.colors.textSecondary } },
-  { title: "Action needed", statuses: dashboardActionStatuses, appearance: requestStatusAppearance.deliveryFailed },
-  { title: "Waiting for client", statuses: ["completed", "waiting"], appearance: requestStatusAppearance.waitingForPayment },
+  { title: "Action needed", statuses: dashboardActionStatuses, appearance: { backgroundColor: "#F8EDEE", color: theme.colors.danger } },
+  { title: "Waiting for client", statuses: ["completed", "waiting"], appearance: { backgroundColor: "#F6F1E7", color: "#796136" } },
   { title: "Finalised", statuses: ["booked"], appearance: requestStatusAppearance.bookingFinalised },
 ] as const satisfies readonly { title: string; statuses: readonly RequestStatus[]; appearance: StatusColors }[];
 
@@ -360,21 +360,21 @@ function DashboardHeader(props: {
         {searchQuery ? <Pressable signalAction="ui.DashboardHeader.setSearchQuery.press" signalPlacement="DashboardHeader.setSearchQuery" accessibilityRole="button" accessibilityLabel={t("Clear search")} onPress={() => setSearchQuery("")} style={styles.clearSearch}><X size={theme.controls.actionIconSize} color={theme.colors.textMuted} /></Pressable> : null}
       </View>
       <View style={styles.filters}>
-        <FilterChip appearance={allFilterAppearance} selected={allFilter === "all"} label="All" count={allCount}
-          description={t("All requests, regardless of their status.")} onPress={() => setAllFilter("all")} />
-        <View style={styles.filterGroups}>
-          {filterGroups.map(({ title, statuses, appearance }) => {
-            const visibleStatuses = statuses.filter((status) => statusCounts[status] > 0);
-            if (!visibleStatuses.length) return null;
-            return <View key={title} style={[styles.filterGroup, { backgroundColor: appearance.backgroundColor }]}>
-              <Text accessibilityRole="header" style={[styles.filterGroupTitle, { color: appearance.color }]}>{t(title)}</Text>
-              <View style={styles.filterOptions}>
-                {visibleStatuses.map((status) => <FilterChip key={status} appearance={appearance} selected={allFilter === status}
-                  label={filterLabels[status]} count={statusCounts[status]} description={requestStatusDescriptions[status]} onPress={() => setAllFilter(status)} />)}
-              </View>
-            </View>;
-          })}
+        <View style={styles.allFilter}>
+          <FilterChip appearance={allFilterAppearance} selected={allFilter === "all"} label="All" count={allCount}
+            description={t("All requests, regardless of their status.")} onPress={() => setAllFilter("all")} />
         </View>
+        {filterGroups.map(({ title, statuses, appearance }) => {
+          const visibleStatuses = statuses.filter((status) => statusCounts[status] > 0);
+          if (!visibleStatuses.length) return null;
+          return <View key={title} style={styles.filterGroup}>
+            <Text accessibilityRole="header" style={[styles.filterGroupTitle, { color: appearance.color }]}>{t(title)}</Text>
+            <View style={styles.filterOptions}>
+              {visibleStatuses.map((status) => <FilterChip key={status} appearance={appearance} selected={allFilter === status}
+                label={filterLabels[status]} count={statusCounts[status]} description={requestStatusDescriptions[status]} onPress={() => setAllFilter(status)} />)}
+            </View>
+          </View>;
+        })}
       </View>
     </>}
     <View style={styles.listHeading}>
@@ -502,9 +502,9 @@ const styles = StyleSheet.create({
   paginationControls: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "center", gap: theme.spacing[3] },
   paginationButton: { width: 112 },
   searchField: { marginTop: theme.spacing[5], minHeight: 52, flexDirection: "row", alignItems: "center", gap: theme.spacing[2], paddingHorizontal: theme.spacing[3], borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.radii.md, backgroundColor: theme.colors.surface }, searchInput: { flex: 1, ...theme.typography.bodySmall, color: theme.colors.text, paddingVertical: theme.spacing[2] }, clearSearch: { ...actionStyles.iconButton, borderRadius: theme.radii.pill, backgroundColor: theme.colors.surfaceMuted },
-  filters: { gap: theme.spacing[3], marginTop: theme.spacing[3] },
-  filterGroups: { flexDirection: "row", flexWrap: "wrap", gap: theme.spacing[2] },
-  filterGroup: { flexBasis: 240, flexGrow: 1, gap: theme.spacing[2], padding: theme.spacing[2], borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.radii.md },
+  filters: { flexDirection: "row", flexWrap: "wrap", columnGap: theme.spacing[6], rowGap: theme.spacing[4], marginTop: theme.spacing[3] },
+  allFilter: { alignSelf: "flex-end" },
+  filterGroup: { maxWidth: "100%", gap: theme.spacing[2] },
   filterGroupTitle: { ...theme.typography.captionMedium, marginHorizontal: theme.spacing[1] },
   filterOptions: { flexDirection: "row", flexWrap: "wrap", gap: theme.spacing[1] },
   filter: { minHeight: theme.controls.actionSize, maxWidth: "100%", alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: theme.spacing[2], borderRadius: theme.radii.pill, borderWidth: 1, paddingHorizontal: theme.spacing[3], backgroundColor: theme.colors.surface },

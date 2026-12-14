@@ -1,7 +1,7 @@
 import { guestEmailLanguageFor, type TemplateLanguage } from "@hotel/contracts";
 import { normalizeRoomAmenities, roomAmenityLabel } from "@hotel/i18n";
 import { copyFor, formatGuests, formatStay } from "./content.js";
-import { offerPricing, roomDescriptions } from "./offer-details.js";
+import { offerPriceBreakdown, roomDescriptions, type OfferPriceRow } from "./offer-details.js";
 import { guestRoomFactLabels, roomDetailsLabels } from "./guest-offer-copy.js";
 import { guestTermsLabel, renderGuestTermsContent } from "./offer-terms.js";
 import { escapeHtml } from "./security.js";
@@ -81,7 +81,7 @@ export function offerSections(
   { email = false, guestTerms, showPayments = true }: { email?: boolean; guestTerms?: string | undefined; showPayments?: boolean } = {},
 ): string {
   const copy = copyFor(locale);
-  const pricing = option ? offerPricing(option, locale) : { accommodation: [], extras: [], adjustments: [], total: "", payments: [] };
+  const { charges, total, payments } = option ? offerPriceBreakdown(option, locale) : { charges: [], total: { label: copy.perStay, amount: "" }, payments: [] };
   const descriptions = option ? roomDescriptions(option) : [];
   const facts = option ? roomDetails(option, locale) : "";
   const cancellationPolicy = option?.cancellationPolicy?.trim();
@@ -93,7 +93,7 @@ export function offerSections(
       <div class="guest-rule-content">${renderGuestTermsContent(value)}</div>
     </details>`;
   const priceTableStyle = `width:100%;${email ? "border-collapse:separate;border-spacing:0" : "border-collapse:collapse"};font-size:14px;line-height:20px`;
-  const row = ({ label, amount, calculation, description }: { label: string; amount: string; calculation?: string | undefined; description?: string }, total = false) => {
+  const row = ({ label, amount, calculation, description }: OfferPriceRow, total = false) => {
     const subline = (value: string) => `<small style="display:block;color:#4a4a4a;font-size:13px;font-weight:400">${escapeHtml(value)}</small>`;
     const border = total ? "border-top:1px solid #ccd9ec;background:#edf3fc;" : "border-bottom:1px solid #edf0f4;";
     const rowPadding = email ? 10 : 8;
@@ -105,11 +105,6 @@ export function offerSections(
       : `${border}padding:${rowPadding}px ${total ? 8 : 0}px;text-align:right;vertical-align:top;white-space:nowrap;font-weight:700${total ? ";font-size:22px;font-size:clamp(18px,5vw,24px);line-height:28px" : ""}`;
     return `<tr><th scope="row" style="${labelStyle}">${escapeHtml(label)}${calculation ? subline(calculation) : ""}${description ? subline(description) : ""}</th><td style="${amountStyle}">${escapeHtml(amount)}</td></tr>`;
   };
-  const charges = [
-    ...pricing.accommodation,
-    ...pricing.extras.map(({ chargeMode, ...extra }) => ({ ...extra, label: `${copy.extras} · ${extra.label}`, calculation: `${extra.calculation} · ${chargeMode}` })),
-    ...pricing.adjustments,
-  ];
   return `<div class="offer-sections">
     ${option?.note?.trim() ? `<p class="offer-note detail-copy" style="${detailStyle};${email ? "margin-top:16px;" : ""}white-space:pre-line">${escapeHtml(option.note).replace(/\r\n?|\n/g, "<br>")}</p>` : ""}
     ${descriptions.length || facts ? `<section class="offer-section room-details" style="${sectionStyle}">
@@ -121,8 +116,8 @@ export function offerSections(
       ${detailHeading(heading, "▤", copy.priceBreakdown)}
       <table class="price-breakdown" width="100%"${email ? ' cellspacing="0" cellpadding="0"' : ""} style="${priceTableStyle}">
         ${charges.length ? `<tbody>${charges.map((charge) => row(charge)).join("")}</tbody>` : ""}
-        <tbody class="price-total">${row({ label: copy.perStay, amount: pricing.total }, true)}</tbody>
-        ${showPayments && pricing.payments.length ? `<tbody class="payment-rows">${pricing.payments.map((payment) => row(payment)).join("")}</tbody>` : ""}
+        <tbody class="price-total">${row(total, true)}</tbody>
+        ${showPayments && payments.length ? `<tbody class="payment-rows">${payments.map((payment) => row(payment)).join("")}</tbody>` : ""}
       </table>
     </section>
     ${cancellationPolicy ? email ? `<section class="offer-section cancellation-section" style="${sectionStyle}">

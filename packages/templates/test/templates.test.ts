@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   formatMoney,
   guestBoardLabel,
+  offerPriceBreakdown,
   renderEmailHtml,
   renderEmailSubject,
   renderEmailText,
@@ -17,6 +18,39 @@ const messageContext = {
   publicOfferUrl: "https://offers.example.com/o/opaque-token",
   locale: "it-IT",
 } as const;
+
+describe("staff and guest offer price breakdown", () => {
+  it("uses the quoted amounts for extras, both discounts and the rounded check-in balance", () => {
+    const breakdown = offerPriceBreakdown({
+      currency: "EUR", accommodationCents: 60_000,
+      extras: [{ id: "parking", name: "Parking", description: "Covered space", chargeMode: "per_night",
+        quantity: 3, unitPriceCents: 1_400, totalCents: 4_200 }],
+      rateDiscountCents: 3_000, discountPercent: 12.5, discountCents: 10_650, totalCents: 53_550,
+      depositPercent: 25, depositCents: 13_388,
+    }, "en-GB");
+    expect(breakdown.charges).toEqual([
+      { label: "Accommodation & board", amount: "€600.00" },
+      { label: "Extras · Parking", amount: "€42.00", calculation: "3 × €14.00 · per night", description: "Covered space" },
+      { label: "Subtotal", amount: "€642.00" },
+      { label: "Discount", amount: "−€30.00" },
+      { label: "Discount (12.5%)", amount: "−€76.50" },
+    ]);
+    expect(breakdown.total).toEqual({ label: "Total stay", amount: "€535.50" });
+    expect(breakdown.payments).toEqual([
+      { label: "Deposit (25%)", amount: "€133.88" },
+      { label: "Pay at check in day", amount: "€401.62" },
+    ]);
+  });
+
+  it("distinguishes missing deposit terms from zero and full deposits", () => {
+    const offer = { totalCents: 10_000, currency: "EUR" };
+    expect(offerPriceBreakdown(offer, "it").payments).toEqual([]);
+    for (const [percent, balance] of [[0, "100,00 €"], [100, "0,00 €"]] as const) {
+      const { payments } = offerPriceBreakdown({ ...offer, depositPercent: percent, depositCents: percent * 100 }, "it-IT");
+      expect(payments[1]).toEqual({ label: "Da pagare il giorno del check-in", amount: balance });
+    }
+  });
+});
 
 describe("message renderers", () => {
   it("defaults guest messages and offer pages to Italian without a locale", () => {
