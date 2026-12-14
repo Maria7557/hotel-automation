@@ -14,7 +14,7 @@ export function BoardBadge({ mealPlan, requestedMealPlan, selected = false, sele
   return <View accessible accessibilityLabel={`${mealPlan} · ${t(names[mealPlan])}`} style={[styles.badge, { backgroundColor: appearance.background, borderColor: selected ? theme.colors.textSecondary : appearance.border }]}>
     <Text selectable={selectable} style={[styles.code, { color: appearance.text }]}>{mealPlan}</Text>
     <View aria-hidden style={[styles.line, { backgroundColor: appearance.track }]}>
-      <View style={{ height: "100%", width: `${appearance.segments / 3 * 100}%`, backgroundColor: appearance.fill }} />
+      <View style={{ height: "100%", width: appearance.line.width, backgroundColor: appearance.fill }} />
     </View>
   </View>;
 }
