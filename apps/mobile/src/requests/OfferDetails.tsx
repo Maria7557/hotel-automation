@@ -1,58 +1,47 @@
-import { locale, t, translateLabel } from "../i18n";
-import type { ReactNode } from "react";
+import { locale, t } from "../i18n";
+import { useState, type ReactNode } from "react";
 import { StyleSheet, Text, View } from "react-native";
-import { CalendarDays, PackagePlus, ReceiptText, Tag, Users, Utensils, type LucideIcon } from "lucide-react-native";
+import { CalendarDays, ChevronDown, ChevronUp, Info, ReceiptText, Tag, Users, Utensils, type LucideIcon } from "lucide-react-native";
 import type { OfferQuote, ReservationOffer } from "@hotel/contracts";
 import { theme } from "@hotel/design";
-import { boardLabel, offerAccommodationLines } from "@hotel/templates";
-import { extraChargeLabels, offerMoney } from "./offer-format";
+import { copyFor, guestBoardLabel, offerPriceBreakdown, type OfferPriceRow } from "@hotel/templates";
+import { Pressable } from "../monitoring/Pressable";
 
 export function OfferDetails({ offer }: { offer: ReservationOffer | OfferQuote }) {
+  const language = locale();
+  const copy = copyFor(language);
+  const { charges, total, payments } = offerPriceBreakdown(offer, language);
   const occupancy = offer.occupancy;
-  const accommodation = offerAccommodationLines(offer, locale());
-  const board = offer.mealPlan ? boardLabel(offer.mealPlan, locale()) : t("Board needed");
-  const extras = offer.extras ?? [];
-  const discount = offer.discountCents ?? 0;
-  const rateDiscount = offer.rateDiscountCents ?? 0;
+  const board = offer.mealPlan ? `${offer.mealPlan} · ${guestBoardLabel(offer.mealPlan, language)}` : t("Board needed");
   return <View style={styles.content}>
     {offer.checkIn && offer.checkOut ? <DetailGroup icon={CalendarDays}>
-      <Text selectable style={styles.body}>{offer.checkIn} — {offer.checkOut} · {t("{{count}} night", { count: (Date.parse(offer.checkOut) - Date.parse(offer.checkIn)) / 86_400_000 })}</Text>
+      <Text selectable style={styles.body}>{offer.checkIn} — {offer.checkOut} · {copy.nights((Date.parse(offer.checkOut) - Date.parse(offer.checkIn)) / 86_400_000)}</Text>
     </DetailGroup> : null}
     <DetailGroup icon={Utensils}><Text style={styles.body}>{board}</Text></DetailGroup>
     {occupancy ? <DetailGroup icon={Users}>
       <Text style={styles.body}>
-        {t("{{v0}} adults", { v0: occupancy.adults })}
-        {occupancy.childAges.length ? t(" · children aged {{v0}}", { v0: occupancy.childAges.join(", ") }) : null}
+        {copy.adults(occupancy.adults)}
+        {occupancy.childAges.length ? ` · ${copy.children(occupancy.childAges.length)} (${copy.ages(occupancy.childAges.join(", "))})` : null}
       </Text>
     </DetailGroup> : null}
     <DetailGroup icon={Tag}>
       <Text style={styles.body}>{offer.planName}</Text>
       {offer.description ? <Text selectable style={styles.hint}>{offer.description}</Text> : null}
     </DetailGroup>
-    {accommodation.length ? <DetailGroup icon={ReceiptText}>
-      <Text accessibilityRole="header" style={styles.strong}>{t("Price breakdown")}</Text>
-      {accommodation.map(({ label, cents, calculation }) => <View key={`${label}:${calculation ?? cents}`} style={styles.extra}>
-        <PriceRow label={label} cents={cents} currency={offer.currency} />
-        {calculation ? <Text selectable style={styles.hint}>{calculation}</Text> : null}
-      </View>)}
-    </DetailGroup> : null}
-    <DetailGroup icon={PackagePlus}>
-      {extras.length ? extras.map((extra) => <View key={extra.id} style={styles.extra}>
-        <PriceRow label={extra.name} cents={extra.totalCents} currency={offer.currency} />
-        <Text style={styles.hint}>{offerMoney(extra.unitPriceCents, offer.currency)} · {translateLabel(extraChargeLabels[extra.chargeMode])} · ×{extra.quantity}</Text>
-        {extra.description ? <Text style={styles.hint}>{extra.description}</Text> : null}
-      </View>) : <Text style={[styles.hint, styles.emptyExtras]}>{t("Extras: none selected")}</Text>}
-    </DetailGroup>
-    {offer.discountPercent || rateDiscount ? <>
-      <PriceRow label={t("Subtotal")} cents={offer.totalCents + discount} currency={offer.currency} />
-      {rateDiscount > 0 ? <PriceRow label={t("Discount")} cents={-rateDiscount} currency={offer.currency} /> : null}
-      {offer.discountPercent ? <PriceRow label={t("Discount ({{v0}}%)", { v0: offer.discountPercent })} cents={rateDiscount - discount} currency={offer.currency} /> : null}
-    </> : null}
-    <View style={styles.total}><Text style={styles.strong}>{t("Total stay")}</Text><Text selectable style={styles.price}>{offerMoney(offer.totalCents, offer.currency)}</Text></View>
-    {offer.depositPercent !== undefined ? <PriceRow label={t("Deposit ({{v0}}%)", { v0: offer.depositPercent })} cents={offer.depositCents ?? 0} currency={offer.currency} /> : null}
-    {offer.note ? <View style={styles.extra}><Text style={styles.strong}>{t("Guest note")}</Text><Text selectable style={styles.body}>{offer.note}</Text></View> : null}
+    {offer.note ? <View style={styles.note}><Text style={styles.strong}>{t("Guest note")}</Text><Text selectable style={styles.body}>{offer.note}</Text></View> : null}
+    <View style={styles.pricing}>
+      <View style={styles.heading}>
+        <ReceiptText aria-hidden size={theme.controls.actionIconSize} color={theme.colors.action} />
+        <Text accessibilityRole="header" style={styles.title}>{copy.priceBreakdown}</Text>
+      </View>
+      {charges.map((charge, index) => <PriceRow key={`${charge.label}:${index}`} row={charge} />)}
+      <PriceRow row={total} total />
+      {payments.map((payment) => <PriceRow key={payment.label} row={payment} />)}
+    </View>
+    {offer.cancellationPolicy?.trim() ? <CancellationPolicy policy={offer.cancellationPolicy} /> : null}
   </View>;
 }
+
 function DetailGroup({ icon: Icon, children }: { icon: LucideIcon; children: ReactNode }) {
   return <View style={styles.detailGroup}>
     <View style={styles.detailIcon}>
@@ -61,14 +50,50 @@ function DetailGroup({ icon: Icon, children }: { icon: LucideIcon; children: Rea
     <View style={styles.detailContent}>{children}</View>
   </View>;
 }
-function PriceRow({ label, cents, currency }: { label: string; cents: number; currency: string }) {
-  return <View style={styles.row}><Text style={[styles.body, styles.grow]}>{label}</Text><Text selectable style={styles.body}>{offerMoney(cents, currency)}</Text></View>;
+
+function PriceRow({ row: { label, amount, calculation, description }, total = false }: { row: OfferPriceRow; total?: boolean }) {
+  return <View style={[styles.priceRow, total && styles.total]}>
+    <View style={styles.row}>
+      <Text style={[total ? styles.title : styles.strong, styles.grow]}>{label}</Text>
+      <Text selectable style={[styles.amount, total && styles.price]}>{amount}</Text>
+    </View>
+    {calculation ? <Text selectable style={styles.hint}>{calculation}</Text> : null}
+    {description ? <Text selectable style={styles.hint}>{description}</Text> : null}
+  </View>;
 }
+
+function CancellationPolicy({ policy }: { policy: string }) {
+  const [expanded, setExpanded] = useState(false);
+  const Chevron = expanded ? ChevronUp : ChevronDown;
+  return <View>
+    <Pressable signalAction="ui.OfferDetails.togglePolicy.press" signalPlacement="OfferDetails.togglePolicy"
+      accessibilityRole="button" accessibilityState={{ expanded }} aria-expanded={expanded}
+      onPress={() => setExpanded(!expanded)} style={[styles.heading, styles.policyToggle]}>
+      <Info aria-hidden size={theme.controls.helperIconSize} color={theme.colors.textMuted} />
+      <Text style={[styles.strong, styles.grow]}>{t("Cancellation policy")}</Text>
+      <Chevron aria-hidden size={18} color={theme.colors.textMuted} />
+    </Pressable>
+    {expanded ? <Text selectable style={styles.body}>{policy}</Text> : null}
+  </View>;
+}
+
 const styles = StyleSheet.create({
-  content: { gap: theme.spacing[2] }, body: { ...theme.typography.bodySmall, color: theme.colors.text }, hint: { ...theme.typography.caption, color: theme.colors.textSecondary }, strong: { ...theme.typography.bodySmallMedium, color: theme.colors.text },
+  content: { gap: theme.spacing[2] },
+  body: { ...theme.typography.bodySmall, color: theme.colors.text },
+  hint: { ...theme.typography.caption, color: theme.colors.textSecondary },
+  strong: { ...theme.typography.bodySmallMedium, color: theme.colors.text },
   detailGroup: { flexDirection: "row", gap: theme.spacing[2] },
   detailIcon: { height: theme.typography.bodySmall.lineHeight, justifyContent: "center" },
   detailContent: { flex: 1, minWidth: 0, gap: theme.spacing[2] },
-  emptyExtras: { lineHeight: theme.typography.bodySmall.lineHeight },
-  price: { ...theme.typography.h3, color: theme.colors.text }, row: { flexDirection: "row", gap: theme.spacing[3], justifyContent: "space-between" }, grow: { flex: 1 }, extra: { gap: theme.spacing[1] }, total: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: theme.spacing[3], borderTopWidth: 1, borderColor: theme.colors.border, paddingTop: theme.spacing[3], marginTop: theme.spacing[2] },
+  note: { gap: theme.spacing[1] },
+  pricing: { borderTopWidth: 1, borderColor: theme.colors.border, marginTop: theme.spacing[2], paddingTop: theme.spacing[3] },
+  heading: { flexDirection: "row", alignItems: "center", gap: theme.spacing[2] },
+  title: { ...theme.typography.bodyMedium, color: theme.colors.text, flexShrink: 1 },
+  priceRow: { gap: theme.spacing[1], paddingVertical: theme.spacing[2], borderBottomWidth: 1, borderColor: theme.colors.border },
+  row: { flexDirection: "row", gap: theme.spacing[3], alignItems: "center", justifyContent: "space-between" },
+  grow: { flex: 1, minWidth: 0 },
+  amount: { ...theme.typography.button, fontVariant: ["tabular-nums"], color: theme.colors.text },
+  total: { backgroundColor: theme.colors.actionTint, paddingHorizontal: theme.spacing[2], borderBottomWidth: 0 },
+  price: { ...theme.typography.h3 },
+  policyToggle: { minHeight: theme.controls.minTarget },
 });
