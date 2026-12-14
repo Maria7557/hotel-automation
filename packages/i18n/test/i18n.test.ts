@@ -20,10 +20,14 @@ describe("English and Italian localization", () => {
   it("switches language, interpolates names, and handles singular, plural and zero counts", async () => {
     const instance = createTranslator("en");
     expect(instance.t("{{count}} child", { count: 2 })).toBe("2 children");
+    expect(instance.t("{{count}} guest", { count: 1 })).toBe("1 guest");
+    expect(instance.t("{{count}} guest", { count: 2 })).toBe("2 guests");
     await instance.changeLanguage("it");
     expect(instance.t("Settings")).toBe("Impostazioni");
     expect(instance.t("{{count}} night", { count: 1 })).toBe("1 notte");
     expect(instance.t("{{count}} night", { count: 2 })).toBe("2 notti");
+    expect(instance.t("{{count}} guest", { count: 1 })).toBe("1 ospite");
+    expect(instance.t("{{count}} guest", { count: 2 })).toBe("2 ospiti");
     expect(instance.t("{{count}} child", { count: 0 })).toBe("0 bambini");
     expect(instance.t("Open client {{v0}}", { v0: "Anna" })).toBe("Apri il cliente Anna");
     await instance.changeLanguage("en");
