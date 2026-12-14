@@ -3,13 +3,26 @@ import { enumerateNights, roomAvailabilityForRange, type AvailabilityEntry } fro
 import { AppError, errors } from "../../src/lib/errors.js";
 import type { InquiryRecord, OfferRecord, Repositories, RoomProfile } from "../../src/repositories/types.js";
 
-export function memoryRoomAvailability(rooms: Map<string, RoomProfile>): Repositories["roomAvailability"] {
+type Reservations = { inquiries: Map<string, InquiryRecord>; offers: Map<string, OfferRecord> };
+
+function acceptedStays({ inquiries, offers }: Reservations, hotelId: string) {
+  return [...inquiries.values()].flatMap((inquiry) => {
+    if (inquiry.hotelId !== hotelId || !inquiry.currentOfferId) return [];
+    const offer = offers.get(inquiry.currentOfferId);
+    if (!offer?.acceptedAt || offer.hotelId !== hotelId || offer.inquiryId !== inquiry.id) return [];
+    const options = offer.snapshot.options;
+    const selected = Array.isArray(options) ? options[offer.selectedOptionIndex ?? 0] : null;
+    return [{ inquiry, roomId: selected?.roomId ?? null, roomName: selected?.roomName ?? null }];
+  });
+}
+
+export function memoryRoomAvailability(rooms: Map<string, RoomProfile>, reservations: Reservations): Repositories["roomAvailability"] {
   const entries = new Map<string, AvailabilityEntry>();
   const units = new Map<string, string>();
   function inventory(hotelId: string) {
     return [...rooms.values()].filter((room) => room.active && room.hotelId === hotelId)
-      .map(({ id: roomId, name, roomCount, roomNumbers }) => ({
-        roomId, name, roomCount,
+      .map(({ id: roomId, name, roomCount, maxGuests, beds, roomNumbers }) => ({
+        roomId, name, roomCount, maxGuests, beds,
         units: roomNumbers.map((number) => {
           const key = hotelId + number.toLowerCase();
           if (!units.has(key)) units.set(key, randomUUID());
@@ -19,7 +32,8 @@ export function memoryRoomAvailability(rooms: Map<string, RoomProfile>): Reposit
   }
   return {
     async list(hotelId, range) {
-      return roomAvailabilityForRange(inventory(hotelId), [...entries.values()], range);
+      const stays = acceptedStays(reservations, hotelId).map(({ inquiry: { checkIn, checkOut }, roomId }) => ({ checkIn, checkOut, roomId }));
+      return roomAvailabilityForRange(inventory(hotelId), [...entries.values()], range, stays);
     },
     async update(hotelId, { roomId, roomUnitId, start, endExclusive, availableCount }) {
       const room = inventory(hotelId).find((row) => row.roomId === roomId);
@@ -36,20 +50,15 @@ export function memoryRoomAvailability(rooms: Map<string, RoomProfile>): Reposit
   };
 }
 
-export function memoryReservationSchedule(
-  inquiries: Map<string, InquiryRecord>, offers: Map<string, OfferRecord>,
-): Repositories["reservationSchedule"] {
+export function memoryReservationSchedule(reservations: Reservations): Repositories["reservationSchedule"] {
   return {
     async list(hotelId, { start, endExclusive }) {
-      return [...inquiries.values()].flatMap((inquiry) => {
-        const { checkIn, checkOut, guestName, reservationNumber, currentOfferId } = inquiry;
-        if (inquiry.hotelId !== hotelId || !currentOfferId || checkIn >= endExclusive || checkOut < start) return [];
-        const offer = offers.get(currentOfferId);
-        if (!offer?.acceptedAt || offer.hotelId !== hotelId || offer.inquiryId !== inquiry.id) return [];
-        const options = offer.snapshot.options;
-        const roomName = Array.isArray(options) ? options[offer.selectedOptionIndex ?? 0]?.roomName : null;
-        return [{ reservationNumber, guestName, checkIn, checkOut, roomName: roomName ?? null, confirmed: !!inquiry.bookingFinalisedAt }];
-      }).sort((a, b) => a.checkIn.localeCompare(b.checkIn) || Number(a.reservationNumber) - Number(b.reservationNumber));
+      return acceptedStays(reservations, hotelId)
+        .filter(({ inquiry }) => inquiry.checkIn < endExclusive && inquiry.checkOut >= start)
+        .map(({ inquiry: { id, checkIn, checkOut, guestName, reservationNumber }, roomName }) => ({
+          id, reservationNumber, guestName, checkIn, checkOut, roomName,
+        }))
+        .sort((a, b) => a.checkIn.localeCompare(b.checkIn) || Number(a.reservationNumber) - Number(b.reservationNumber));
     },
   };
 }

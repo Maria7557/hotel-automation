@@ -1,8 +1,8 @@
-import { and, asc, eq, gte, inArray, isNull, lt, or } from "drizzle-orm";
+import { and, asc, eq, gt, gte, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import type { AvailabilityRoom, AvailabilityUpdate, CalendarRange } from "@hotel/contracts";
 import { enumerateNights, roomAvailabilityForRange, type AvailabilityInventory } from "@hotel/domain";
 import type { Database } from "../db/client.js";
-import { roomAvailability, rooms, roomUnits } from "../db/schema.js";
+import { inquiries, offerVersions, roomAvailability, rooms, roomUnits } from "../db/schema.js";
 import { AppError, errors } from "../lib/errors.js";
 
 export interface RoomAvailabilityRepository {
@@ -21,13 +21,13 @@ export class PostgresRoomAvailabilityRepository implements RoomAvailabilityRepos
     return this.db.transaction(async (tx) => {
       const inventory = new Map<string, AvailabilityInventory>();
       const rows = await tx.select({
-        roomId: rooms.id, name: rooms.name, roomCount: rooms.roomCount,
+        roomId: rooms.id, name: rooms.name, roomCount: rooms.roomCount, maxGuests: rooms.maxGuests, beds: rooms.beds,
         unit: { id: roomUnits.id, number: roomUnits.number },
       }).from(rooms)
         .leftJoin(roomUnits, and(eq(roomUnits.roomId, rooms.id), eq(roomUnits.hotelId, hotelId)))
         .where(activeRooms(hotelId)).orderBy(asc(rooms.name), asc(rooms.id), asc(roomUnits.number));
-      for (const { roomId, name, roomCount, unit } of rows) {
-        const room = inventory.get(roomId) ?? { roomId, name, roomCount, units: [] };
+      for (const { roomId, name, roomCount, maxGuests, beds, unit } of rows) {
+        const room = inventory.get(roomId) ?? { roomId, name, roomCount, maxGuests, beds: beds as AvailabilityRoom["beds"], units: [] };
         if (unit) room.units.push(unit);
         inventory.set(roomId, room);
       }
@@ -43,7 +43,15 @@ export class PostgresRoomAvailabilityRepository implements RoomAvailabilityRepos
             .innerJoin(rooms, eq(rooms.id, roomUnits.roomId)).where(and(eq(roomUnits.hotelId, hotelId), activeRooms(hotelId)))),
         ),
       ));
-      return roomAvailabilityForRange([...inventory.values()], entries, range);
+      const stays = await tx.select({
+        roomId: sql<string | null>`${offerVersions.snapshot}->'options'->coalesce(${offerVersions.selectedOptionIndex}, 0)->>'roomId'`,
+        checkIn: inquiries.checkIn, checkOut: inquiries.checkOut,
+      }).from(inquiries)
+        .innerJoin(offerVersions, and(eq(offerVersions.id, inquiries.currentOfferId),
+          eq(offerVersions.inquiryId, inquiries.id), eq(offerVersions.hotelId, hotelId)))
+        .where(and(eq(inquiries.hotelId, hotelId), isNotNull(offerVersions.acceptedAt),
+          lt(inquiries.checkIn, range.endExclusive), gt(inquiries.checkOut, range.start)));
+      return roomAvailabilityForRange([...inventory.values()], entries, range, stays);
     }, { isolationLevel: "repeatable read", accessMode: "read only" });
   }
 

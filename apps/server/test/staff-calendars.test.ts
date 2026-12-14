@@ -58,7 +58,7 @@ describe.each(databaseUrl ? ["memory", "postgres"] : ["memory"])("staff calendar
         expect(response.statusCode).toBe(201);
         return response.json().data.room.id as string;
       },
-      async rooms(): Promise<AvailabilityRoom[]> { return (await get(availability)).rooms; },
+      async rooms(dates = range): Promise<AvailabilityRoom[]> { return (await get(availability, dates)).rooms; },
       async stays(dates = range) { return (await get(schedule, dates)).stays; },
       async change(roomId: string, availableCount: number | null, fields: Record<string, unknown> = {}) {
         const result = await app.inject({ method: "PUT", url: availability, headers, payload: { ...range, roomId, availableCount, ...fields } });
@@ -137,6 +137,57 @@ describe.each(databaseUrl ? ["memory", "postgres"] : ["memory"])("staff calendar
     expect(await counts()).toEqual([2, 2]);
   });
 
+  it("deducts the chosen room on occupied nights and releases it on checkout", async () => {
+    const a = await owner(), b = await owner();
+    const roomId = await a.create("Quadruple room");
+    await a.edit(roomId, { roomCount: 1, maxGuests: 4, maxAdults: 4, beds: [{ type: "double", count: 2 }] });
+    expect((await a.rooms())[0]).toMatchObject({ roomId, name: "Quadruple room", roomCount: 1, maxGuests: 4,
+      beds: [{ type: "double", count: 2 }] });
+    const other = await a.create("Twin");
+    await b.create("Quadruple room");
+    const december = { start: "2026-12-01", endExclusive: "2027-01-01" };
+    const nights = async () => (await a.rooms(december)).find((room) => room.roomId === roomId)!.nights;
+    const reserve = async (checkIn: string, checkOut: string) => {
+      const id = randomUUID(), offerId = randomUUID(), publicTokenHash = randomUUID();
+      const occupancy = { adults: 2, childAges: [] };
+      await repositories.automation.createInquiryBundle({
+        inquiry: { id, hotelId: a.hotelId, idempotencyKey: randomUUID(), guestName: "Guest", guestPhone: null,
+          guestEmail: "guest@example.com", locale: "it", checkIn, checkOut, mealPlan: "BB", occupancy,
+          source: {}, note: "", attentionReason: null, closedAt: null, bookingFinalisedAt: null },
+        offer: { id: offerId, inquiryId: id, hotelId: a.hotelId, publicTokenHash, version: 1, state: "active",
+          expiresAt: new Date(Date.now() + 60_000), acceptedAt: null, revokedAt: null, selectedOptionIndex: null,
+          snapshot: { options: [{ roomId: other, roomName: "Twin" }, { roomId, roomName: "Quadruple room", checkIn,
+            checkOut, mealPlan: "BB", occupancy, totalCents: 32000, currency: "EUR" }] } },
+      });
+      return () => repositories.automation.acceptOfferByTokenHash(publicTokenHash, new Date(), 1, offerId);
+    };
+    const first = await reserve("2026-12-07", "2026-12-14");
+    const second = await reserve("2026-12-14", "2026-12-24");
+    expect((await nights()).every((night) => night.available === 1)).toBe(true);
+    await first();
+    expect((await nights())[13]).toMatchObject({ available: 1, reserved: 0 });
+    await second();
+    await a.edit(roomId, { name: "Quadruple room with balcony" });
+    const month = await nights();
+    expect(month).toHaveLength(31);
+    expect(month.slice(6, 23).every((night) => night.available === 0 && night.reserved === 1 && night.limit === null)).toBe(true);
+    expect(month[23]).toMatchObject({ date: "2026-12-24", available: 1, reserved: 0 });
+    expect((await a.rooms(december)).find((room) => room.roomId === other)!.nights[13]!.available).toBe(4);
+    expect((await b.rooms(december))[0]!.nights[13]!.reserved).toBe(0);
+    const overlap = await reserve("2026-12-13", "2026-12-15");
+    await overlap();
+    expect((await nights())[13]).toMatchObject({ available: 0, reserved: 2 });
+    await a.edit(roomId, { roomCount: 4, roomNumbers: ["101", "102", "103", "104"] });
+    const roomUnitId = (await a.rooms(december)).find((room) => room.roomId === roomId)!.units[0]!.id;
+    expect(await a.change(roomId, 0, { ...december, roomUnitId })).toBe(204);
+    expect((await nights())[13]).toMatchObject({ available: 1, reserved: 2 });
+    expect(await a.change(roomId, 2, december)).toBe(204);
+    expect((await nights())[13]).toMatchObject({ available: 0, reserved: 2 });
+    expect(await a.change(roomId, null, december)).toBe(204);
+    expect(await a.change(roomId, null, { ...december, roomUnitId })).toBe(204);
+    expect((await nights())[13]).toMatchObject({ available: 2, reserved: 2 });
+  });
+
   it("lists only accepted stays through departure day, independently of manual closures", async () => {
     const a = await owner(), b = await owner();
     const roomId = await a.create("Double");
@@ -148,21 +199,30 @@ describe.each(databaseUrl ? ["memory", "postgres"] : ["memory"])("staff calendar
       offer: { id: offerId, inquiryId: id, hotelId: a.hotelId, publicTokenHash, version: 1, state: "active",
         expiresAt: new Date(Date.now() + 60_000), acceptedAt: null, revokedAt: null, selectedOptionIndex: null,
         snapshot: { options: [{ roomName: "Alternative" }, { roomId, roomName: "Double", checkIn: "2027-03-26",
-          checkOut: "2027-03-28", mealPlan: "BB", occupancy: { adults: 2, childAges: [] } }] } },
+          checkOut: "2027-03-28", mealPlan: "BB", occupancy: { adults: 2, childAges: [] }, totalCents: 32000, currency: "EUR" }] } },
     });
     expect(await a.stays({ start: "2027-06-01", endExclusive: "2027-06-05" })).toEqual([]);
     expect(await a.change(roomId, 0)).toBe(204);
     await repositories.automation.acceptOfferByTokenHash(publicTokenHash, new Date(), 1, offerId);
-    expect(await a.stays()).toEqual([{ reservationNumber: inquiry.reservationNumber, guestName: "Ada", roomName: "Double",
-      checkIn: "2027-03-26", checkOut: "2027-03-28", confirmed: false }]);
+    const stays = await a.stays();
+    expect(stays).toEqual([{ id, reservationNumber: inquiry.reservationNumber, guestName: "Ada", roomName: "Double",
+      checkIn: "2027-03-26", checkOut: "2027-03-28" }]);
+    const url = `/v1/inquiries/${stays[0].id}`;
+    const details = await app.inject({ method: "GET", headers: a.headers, url });
+    expect(details.statusCode, details.body).toBe(200);
+    expect(details.json().data.inquiry).toMatchObject({
+      id, guestName: "Ada", guestEmail: "ada@example.com", checkIn: "2027-03-26", checkOut: "2027-03-28",
+      offerSummary: { roomName: "Double", mealPlan: "BB", totalCents: 32000, currency: "EUR" },
+    });
+    expect((await app.inject({ method: "GET", headers: b.headers, url })).statusCode).toBe(404);
     expect(await b.stays()).toEqual([]);
     await repositories.automation.finaliseBookingForUser(a.userId, id, new Date());
-    expect(await a.stays({ ...range, start: "2027-03-28" })).toMatchObject([{ confirmed: true }]);
+    expect(await a.stays({ ...range, start: "2027-03-28" })).toEqual(stays);
     expect(await a.stays({ ...range, start: "2027-03-29" })).toEqual([]);
     expect(await a.stays({ start: "2027-03-20", endExclusive: "2027-03-26" })).toEqual([]);
     expect((await a.rooms())[0]!.nights.map(({ available }) => available)).toEqual([0, 0, 0]);
     expect(await a.change(roomId, null)).toBe(204);
-    expect((await a.rooms())[0]!.nights.map(({ available }) => available)).toEqual([4, 4, 4]);
-    expect(await a.stays()).toMatchObject([{ confirmed: true }]);
+    expect((await a.rooms())[0]!.nights.map(({ available }) => available)).toEqual([3, 4, 4]);
+    expect(await a.stays()).toEqual(stays);
   });
 });

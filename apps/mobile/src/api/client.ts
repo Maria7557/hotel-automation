@@ -466,8 +466,8 @@ return {
     if (demo) {
       return mockDashboard.requests.filter((item) => hasAcceptedOffer(item) &&
         item.checkIn < range.endExclusive && item.checkOut >= range.start)
-        .map(({ reservationNumber, guestName, checkIn, checkOut, roomLabel, status }) =>
-          ({ reservationNumber, guestName, checkIn, checkOut, roomName: roomLabel, confirmed: status === "booked" }));
+        .map(({ id, reservationNumber, guestName, checkIn, checkOut, roomLabel }) =>
+          ({ id, reservationNumber, guestName, checkIn, checkOut, roomName: roomLabel }));
     }
     const response = await apiRequest<{ data: { stays: ScheduledStay[] } }>(
       `/v1/reservation-schedule?${new URLSearchParams(range)}`, {}, await requireToken());

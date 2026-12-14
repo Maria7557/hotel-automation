@@ -31,6 +31,7 @@ import { messageTemplateFromId } from "@/navigation/detail-href";
 import { RequestsScreen } from "@/screens/RequestsScreen";
 import { RoomAvailabilityScreen } from "@/screens/RoomAvailabilityScreen";
 import { ReservationScheduleScreen } from "@/screens/ReservationScheduleScreen";
+import { ScheduleItemScreen } from "@/screens/ScheduleItemScreen";
 import { SettingsScreen } from "@/screens/SettingsScreen";
 import { InventoryScreen, LinkedRoomScreen } from "@/screens/InventoryScreen";
 import { HotelProfileScreen } from "@/screens/HotelProfileScreen";
@@ -121,7 +122,7 @@ function HotelApp() {
   const currentScreen = appState.status === "booting" ? "Bootstrap"
     : appState.status === "signedOut" ? "Authentication"
     : appState.status === "authenticated" && !appState.profile ? "HotelSetup"
-    : detail ? ({ client: "Client", reservation: "Reservation", room: "Room", messageTemplate: "MessageSettings" } as const)[detail.kind]
+    : detail ? ({ client: "Client", reservation: "Reservation", scheduleItem: "ScheduleItem", room: "Room", messageTemplate: "MessageSettings" } as const)[detail.kind]
     : base === "settings/profile" ? "HotelProfile" : isInventoryPage(base) ? "Inventory" : base === "settings/offers" ? "OfferSettings"
     : base === "settings/payment" ? "PaymentAvailability" : base === "settings/expirations" ? "ExpirationSettings" : base.startsWith("settings/messages") ? "MessageSettings" : base === "settings/connections" ? "Connections" : base === "settings/website" ? "SiteIntegration"
     : base === "settings/notifications" ? "Notifications" : base === "settings/support" ? "Support"
@@ -314,7 +315,7 @@ function HotelApp() {
                   onOpenSiteIntegration={() => navigate("settings/website")}
                 />
               ) : tab === "schedule" ? (
-                <ReservationScheduleScreen demo={appState.status === "demo"} timezone={profile.timezone} />
+                <ReservationScheduleScreen demo={appState.status === "demo"} timezone={profile.timezone} onOpenStay={(id) => navigate({ kind: "scheduleItem", id })} />
               ) : tab === "availability" ? (
                 <RoomAvailabilityScreen demo={appState.status === "demo"} timezone={profile.timezone} />
               ) : tab === "clients" ? (
@@ -331,7 +332,8 @@ function HotelApp() {
               )}
             </View>
             {sourceDetail ? <View style={[styles.route, (roomPage || templatePage) && styles.hiddenRoute]}>
-              {sourceDetail.kind === "reservation" ? <ReservationScreen key={`reservation:${sourceDetail.id}`} id={sourceDetail.id} hotel={profile} demo={appState.status === "demo"} onBack={back} onOpenClient={openClient} onOpenRequest={openRequest}
+              {sourceDetail.kind === "scheduleItem" ? <ScheduleItemScreen key={sourceDetail.id} id={sourceDetail.id} hotel={profile} demo={appState.status === "demo"} onBack={back} onOpenClient={openClient} onOpenRequest={openRequest} />
+                : sourceDetail.kind === "reservation" ? <ReservationScreen key={`reservation:${sourceDetail.id}`} id={sourceDetail.id} hotel={profile} demo={appState.status === "demo"} onBack={back} onOpenClient={openClient} onOpenRequest={openRequest}
                 onOpenMessageTemplate={(id) => navigate({ kind: "messageTemplate", id })} onChanged={refreshRequests} />
                 : <ClientScreen key={`client:${sourceDetail.id}`} id={sourceDetail.id} hotel={profile} demo={appState.status === "demo"} onBack={back} onOpenRequest={openRequest} onOpenClient={openClient} />}
             </View> : null}

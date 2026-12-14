@@ -29,28 +29,29 @@ type Props = {
   demo?: boolean;
   onOpen?: () => void;
   onOpenClient: (clientId: string) => void;
-  variant?: "card" | "page";
+  variant?: "card" | "page" | "stay";
   onManualSent?: (request: HotelRequest) => void;
   children?: ReactNode;
 };
 
 export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient, variant = "card", onManualSent, children }: Props) {
   const [expanded, setExpanded] = useState(false);
-  const isPage = variant === "page";
+  const isPage = variant !== "card";
+  const isStay = variant === "stay";
   const { status, clientId } = useRequestClient(request.id);
   const appearance: StatusColors = requestAppearance(request);
-  const sendingDetails = requestSendingDetails(request);
+  const sendingDetails = isStay ? [] : requestSendingDetails(request);
   const occupancy = formatOccupancyParts(request);
   const linkedRooms = roomsForRequest(request);
   const demoRoom = demo && linkedRooms.length === 0 ? demoRoomReference(request.roomLabel) : undefined;
   const rooms = demoRoom ? [demoRoom] : linkedRooms;
-  const wait = requestWait(request);
-  const paymentPending = request.status === "payment";
+  const wait = isStay ? null : requestWait(request);
+  const paymentPending = !isStay && request.status === "payment";
   const paymentLinkDelivered = request.depositPaidAt || [request.paymentLinkChannels?.email, request.paymentLinkChannels?.whatsapp]
     .some((state) => state === "provider_accepted" || state === "delivered");
   const primaryOfferRevoked = request.offers?.some(({ id, proposalVersionId, status }) =>
     (proposalVersionId ?? id.split(":")[0]) === request.currentOfferId && status === "revoked");
-  const offerContext: OfferContext | undefined = request.currentOfferId && !primaryOfferRevoked ? {
+  const offerContext: OfferContext | undefined = !isStay && request.currentOfferId && !primaryOfferRevoked ? {
     inquiryId: request.id,
     demo,
     language: request.locale?.toLowerCase().startsWith("en") ? "en" : "it",
@@ -59,14 +60,14 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
   } : undefined;
   const selectable = !onOpen;
   const textPointerEvents = selectable ? "auto" : "none";
-  const additional = isPage ? <View pointerEvents={textPointerEvents} style={styles.additional}>
+  const number = <CopyValue value={request.reservationNumber} label={isStay ? t("Reservation number") : t("Request number")}
+    display={`#${request.reservationNumber}`} selectable={selectable} />;
+  const additional = variant === "page" ? <View pointerEvents={textPointerEvents} style={styles.additional}>
     <View style={styles.sectionHeading}><Info size={theme.controls.actionIconSize} style={actionStyles.icon} color={theme.colors.textMuted} /><Text selectable accessibilityRole="header" style={styles.sectionTitle}>{t("More")}</Text></View>
     <View style={[styles.additionalDetails, styles.detailsInset]}>
       <AdditionalDetail icon={Inbox} tooltip={t("When the guest’s request arrived.")}><Text selectable={selectable} style={styles.caption}>{t("Received")}{" "}{formatTimestamp(request.receivedAt)}</Text></AdditionalDetail>
       {request.receivedVia ? <AdditionalDetail icon={Inbox}><Text selectable={selectable} style={styles.caption}>{t("Received via ·")}{" "}{t(requestSourceLabels[request.receivedVia])}</Text></AdditionalDetail> : null}
-      {request.occupancy.childAges.length ? <AdditionalDetail icon={Baby}><Text selectable={selectable} style={styles.caption}>{t("Children’s ages:")}{" "}{request.occupancy.childAges.join(", ")}</Text></AdditionalDetail> : null}
-      {request.note ? <AdditionalDetail icon={MessageCircle}><Text selectable={selectable} style={styles.text}>{t("Guest note:")}{" "}{request.note}</Text></AdditionalDetail> : null}
-      {request.details?.phoneWithoutCountryCode ? <AdditionalDetail icon={MessageCircle}><Text selectable={selectable} style={styles.caption}>{t("Phone")}{" · "}{request.details.phoneWithoutCountryCode}</Text></AdditionalDetail> : null}
+      <GuestDetails request={request} selectable={selectable} />
       {request.details?.alternativeDates?.map((dates, index) => <AdditionalDetail key={`dates-${index}`} icon={Clock}><Text selectable={selectable} style={styles.caption}>{t("Alternative dates")}{" "}{index + 1}: {formatStay(dates.checkIn, dates.checkOut)}</Text></AdditionalDetail>)}
       {request.details?.additionalRooms?.map((room, index) => <AdditionalDetail key={`room-${index}`} icon={BedDouble}><Text selectable={selectable} style={styles.caption}>{t("Room {{v0}}", { v0: index + 2 })}: {room.mealPlan ?? room.requestedMealPlan ?? t("Board needed")} · {t("{{v0}} adults", { v0: room.occupancy.adults })}{room.occupancy.childAges.length ? ` · ${t("Children’s ages:")} ${room.occupancy.childAges.join(", ")}` : ""}</Text></AdditionalDetail>)}
       {request.details?.consents ? <AdditionalDetail icon={Check}><Text selectable={selectable} style={styles.caption}>{t("Data processing consent")}: {request.details.consents.privacy ? t("Yes") : t("No")} · {t("Marketing consent")}: {request.details.consents.marketing ? t("Yes") : t("No")}</Text></AdditionalDetail> : null}
@@ -87,7 +88,11 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
     {/* A sibling link covers the card. Controls above it stay independent, without nested links. */}
     {onOpen ? <DetailLink kind="reservation" id={request.id} label={t("Request #{{v0}} details", { v0: request.reservationNumber })} onOpen={onOpen} style={({ pressed }) => [StyleSheet.absoluteFill, styles.cardLink, pressed && styles.cardLinkActive]}>{null}</DetailLink> : null}
     <View pointerEvents="box-none" style={isPage ? styles.pageContent : styles.content}>
-      {isPage ? <View style={styles.sectionHeading}><BedDouble size={theme.controls.actionIconSize} style={actionStyles.icon} color={theme.colors.textMuted} /><Text selectable accessibilityRole="header" style={styles.sectionTitle}>{t("Request")}</Text></View> : null}
+      {isPage ? <View style={styles.sectionHeading}>
+        <BedDouble size={theme.controls.actionIconSize} style={actionStyles.icon} color={theme.colors.textMuted} />
+        <Text selectable accessibilityRole="header" style={styles.sectionTitle}>{isStay ? t("Reservation") : t("Request")}</Text>
+        {isStay ? number : null}
+      </View> : null}
       <View pointerEvents="box-none" style={styles.summary}>
         <View pointerEvents={textPointerEvents} style={request.mealPlan ? styles.boardSlot : undefined}><BoardBadge mealPlan={request.mealPlan} requestedMealPlan={request.details?.requestedMealPlan} selectable={selectable} /></View>
         <View pointerEvents="box-none" style={styles.stayDetails}>
@@ -99,8 +104,8 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
             </View>
             {isPage || request.occupancy.childAges.length > 0 ? <Text selectable={selectable} style={styles.text}>{occupancy.breakdown}</Text> : null}
           </View>
-          <CopyValue value={request.reservationNumber} label={t("Request number")} display={`#${request.reservationNumber}`} selectable={selectable} />
-          {isPage ? <View style={styles.statusSummary}><Text selectable style={styles.statusLabel}>{t("Status")}</Text><StatusPill label={translateLabel(request.statusLabel)} appearance={appearance} selectable={selectable} /></View> : null}
+          {isStay ? null : number}
+          {variant === "page" ? <View style={styles.statusSummary}><Text selectable style={styles.statusLabel}>{t("Status")}</Text><StatusPill label={translateLabel(request.statusLabel)} appearance={appearance} selectable={selectable} /></View> : null}
           {wait ? <WaitPill since={wait.since} description={wait.description} selectable={selectable} /> : null}
           {!isPage ? <RequestStatusDot label={translateLabel(request.statusLabel)} description={requestStatusHelp(request)} appearance={appearance} /> : null}
         </View>
@@ -114,6 +119,9 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
           </View> : <Text selectable={selectable} style={styles.text}>{request.roomLabel === "No offer created" ? t("No offer created") : request.roomLabel}</Text>}
         </View>
       </View>
+      {isStay ? <View style={[styles.additionalDetails, styles.detailsInset]}>
+        <GuestDetails request={request} selectable={selectable} />
+      </View> : null}
       {sendingDetails.length ? <View pointerEvents={textPointerEvents} style={[styles.sendingDetails, styles.detailsInset]}>
         {sendingDetails.map(({ channel, label }) => {
           const Icon = channel === "email" ? Mail : channel === "whatsapp" ? MessageCircle : Clock;
@@ -140,14 +148,22 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
         </View>
       </View>
       {isPage || expanded ? <View pointerEvents="box-none" style={[styles.contacts, isPage && styles.pageContacts, isPage && styles.detailsInset]}>
-        <ContactDetail channel="email" hotel={hotel} guestLanguage={request.locale} detail={request.email} selectable={selectable}
+        <ContactDetail channel="email" hotel={hotel} guestLanguage={request.locale} detail={request.email} selectable={selectable} showDeliveryStatus={!isStay}
           paymentStay={paymentPending ? request : undefined} offerContext={paymentPending ? undefined : offerContext} />
-        <ContactDetail channel="whatsapp" detail={request.whatsapp} selectable={selectable} offerContext={offerContext} />
+        <ContactDetail channel="whatsapp" detail={request.whatsapp} selectable={selectable} showDeliveryStatus={!isStay} offerContext={offerContext} />
       </View> : null}
       {additional}
       {children}
     </View>
   </View>;
+}
+
+function GuestDetails({ request, selectable }: { request: HotelRequest; selectable: boolean }) {
+  return <>
+    {request.occupancy.childAges.length ? <AdditionalDetail icon={Baby}><Text selectable={selectable} style={styles.caption}>{t("Children’s ages:")}{" "}{request.occupancy.childAges.join(", ")}</Text></AdditionalDetail> : null}
+    {request.note ? <AdditionalDetail icon={MessageCircle}><Text selectable={selectable} style={styles.text}>{t("Guest note:")}{" "}{request.note}</Text></AdditionalDetail> : null}
+    {request.details?.phoneWithoutCountryCode ? <AdditionalDetail icon={MessageCircle}><Text selectable={selectable} style={styles.caption}>{t("Phone")}{" · "}{request.details.phoneWithoutCountryCode}</Text></AdditionalDetail> : null}
+  </>;
 }
 
 function RequestStatusDot({ label, description, appearance }: { label: string; description: string; appearance: StatusColors }) {

@@ -1,0 +1,58 @@
+import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ArrowLeft, ArrowRight } from "lucide-react-native";
+import { theme } from "@hotel/design";
+import type { HotelProfile } from "../api/types";
+import { actionStyles } from "../components/actionStyles";
+import { DetailLink } from "../components/DetailLink";
+import { RequestCard } from "../components/RequestCard";
+import { Button, EmptyState, InlineState, uiStyles } from "../components/ui";
+import { t, translateLabel } from "../i18n";
+import { RefreshControl } from "../monitoring/controls";
+import { Pressable } from "../monitoring/Pressable";
+import { hasAcceptedOffer } from "../requests/status";
+import { useReservation } from "../requests/use-reservation";
+
+type Props = {
+  id: string;
+  hotel: HotelProfile;
+  demo: boolean;
+  onBack: () => void;
+  onOpenClient: (id: string) => void;
+  onOpenRequest: (id: string) => void;
+};
+
+export function ScheduleItemScreen({ id, hotel, demo, onBack, onOpenClient, onOpenRequest }: Props) {
+  const { request, loading, error, reload } = useReservation(id, demo);
+  const stay = request && hasAcceptedOffer(request) ? request : null;
+  return <ScrollView style={uiStyles.screen} contentContainerStyle={styles.content}
+    refreshControl={<RefreshControl signalPlacement="ScheduleItem" refreshing={loading && !!stay} onRefresh={reload} tintColor={theme.colors.action} />}>
+    <View style={styles.heading}>
+      <Pressable signalPlacement="ScheduleItem.back" accessibilityRole="button" accessibilityLabel={t("Back")}
+        onPress={onBack} style={actionStyles.iconButton}>
+        <ArrowLeft size={theme.controls.actionIconSize} color={theme.colors.text} />
+      </Pressable>
+      <Text accessibilityRole="header" style={styles.title}>{t("Stay details")}</Text>
+      {stay ? <DetailLink kind="reservation" id={stay.id} label={t("View reservation")}
+        onOpen={() => onOpenRequest(stay.id)} style={({ pressed }) => [styles.link, pressed && styles.pressed]}>
+        <Text style={styles.linkText}>{t("View reservation")}</Text>
+        <ArrowRight size={theme.controls.actionIconSize} color={theme.colors.action} />
+      </DetailLink> : null}
+    </View>
+    {loading && !stay ? <ActivityIndicator color={theme.colors.action} /> : null}
+    {error ? <InlineState tone="danger">{translateLabel(error)}</InlineState> : null}
+    {!loading && !stay ? <>
+      <EmptyState title={t("Reservation unavailable")} description={t("Try again or go back to the schedule.")} />
+      <Button signalPlacement="ScheduleItem.retry" onPress={reload}>{t("Try again")}</Button>
+    </> : null}
+    {stay ? <RequestCard variant="stay" request={stay} hotel={hotel} demo={demo} onOpenClient={onOpenClient} /> : null}
+  </ScrollView>;
+}
+
+const styles = StyleSheet.create({
+  content: { alignSelf: "center", width: "100%", maxWidth: 800, padding: theme.controls.contentInset, paddingBottom: theme.spacing[8], gap: theme.spacing[6] },
+  heading: actionStyles.row,
+  title: { ...uiStyles.h3, flexGrow: 1 },
+  link: { ...actionStyles.control, backgroundColor: theme.colors.actionTint, marginLeft: "auto" },
+  linkText: { ...actionStyles.label, color: theme.colors.action },
+  pressed: { opacity: 0.7 },
+});

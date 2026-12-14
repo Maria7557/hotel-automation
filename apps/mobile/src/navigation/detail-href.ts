@@ -1,6 +1,6 @@
 import { hotelEmailTemplateKinds, hotelWhatsAppTemplateKinds, templateLanguages, type MessageTemplateReference } from "@hotel/contracts";
 
-const detailPaths = { reservation: "reservations", client: "clients", room: "rooms", messageTemplate: "message-templates" } as const;
+const detailPaths = { reservation: "reservations", scheduleItem: "schedule", client: "clients", room: "rooms", messageTemplate: "message-templates" } as const;
 export type DetailPage = { [K in keyof typeof detailPaths]: { kind: K; id: string } }[keyof typeof detailPaths];
 
 export function messageTemplateId({ channel, kind, language }: MessageTemplateReference) {

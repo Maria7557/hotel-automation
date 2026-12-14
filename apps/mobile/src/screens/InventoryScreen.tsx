@@ -31,6 +31,7 @@ import * as Clipboard from "expo-clipboard";
 import * as ImagePicker from "expo-image-picker";
 import { DEFAULT_ROOM_COUNT, mealPlanSchema, packagePricingSchema, roomChartImportSchema, roomCountSchema, type PackagePricing, type RoomNameTranslations } from "@hotel/contracts";
 import { RoomNameTranslationFields } from "@/components/RoomNameTranslationFields";
+import { RoomSummary, bedOptions, bedSummary } from "@/components/RoomSummary";
 import { RoomNumberFields, RoomNumberList, useRoomNumbers } from "@/components/RoomNumbers";
 import { dateToEpochDay, discountedRateAmount, epochDayToDate, rateDiscountPercent, ratePackageNights, ratePackagePrice, weeklyChartPricing } from "@hotel/domain";
 import { SelectField } from "@/components/SelectField";
@@ -284,10 +285,7 @@ export function InventoryScreen({ initialRoom, onRoomChanged, page, navigate, on
                         {room.description?.trim() ? (
                           <Text numberOfLines={2} style={styles.roomDescription}>{room.description}</Text>
                         ) : null}
-                        <View style={styles.compactMeta}>
-                          <Users size={14} color={theme.colors.textMuted} />
-                          <Text style={styles.compactMetaText}>{t("up to")}{" "}{room.maxGuests} · {bedSummary(room)} · {t("{{count}} room", { count: room.roomCount })}</Text>
-                        </View>
+                        <RoomSummary room={room} />
                         <RoomNumberList numbers={room.roomNumbers} />
                       </View>
                       <ChevronRight size={20} color={theme.colors.textMuted} />
@@ -1517,12 +1515,6 @@ function LoadingState({ label, compact = false }: { label: string; compact?: boo
   return <View style={[styles.loading, compact && styles.loadingCompact]}><ActivityIndicator color={theme.colors.action} /><Text style={styles.loadingText}>{translateLabel(label)}</Text></View>;
 }
 
-const bedOptions = [
-  { value: "single", label: "Single bed" }, { value: "double", label: "Double bed" },
-  { value: "queen", label: "Queen bed" }, { value: "king", label: "King bed" },
-  { value: "sofa_bed", label: "Sofa bed" }, { value: "bunk", label: "Bunk bed" }, { value: "crib", label: "Cot" },
-] satisfies Array<{ value: BedType; label: string }>;
-
 function parseInteger(value: string): number | null { const parsed = Number(value); return Number.isInteger(parsed) ? parsed : null; }
 function initialBedCounts(room: Room | null): BedCounts {
   const counts = Object.fromEntries(bedOptions.map(({ value }) => [value, 0])) as BedCounts;
@@ -1551,13 +1543,6 @@ function formatRateRange(start: string, end: string): string {
   const formatter = new Intl.DateTimeFormat(uiLocale(), { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
   return formatter.formatRange?.(new Date(start), new Date(end)) ?? `${formatDate(start)} — ${formatDate(end)}`;
 }
-function bedSummary(room: Room): string {
-  if (room.beds.length === 0) return t("beds not specified");
-  return room.beds.map((bed) => {
-    return `${bed.count} × ${t(bedOptions.find((option) => option.value === bed.type)?.label ?? "Beds").toLowerCase()}`;
-  }).join(" · ");
-}
-
 const styles = StyleSheet.create({
   screenContent: { paddingHorizontal: theme.controls.contentInset, paddingBottom: theme.spacing[10], gap: theme.spacing[4] },
   header: { minHeight: 60, flexDirection: "row", alignItems: "center", gap: theme.spacing[2] },
@@ -1598,7 +1583,6 @@ const styles = StyleSheet.create({
   roomImageFallback: { alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: theme.colors.border },
   roomName: { ...theme.typography.h4, color: theme.colors.text },
   roomDescription: { ...theme.typography.caption, color: theme.colors.textMuted, marginTop: 2 },
-  compactMeta: { flexDirection: "row", alignItems: "center", gap: theme.spacing[1], marginTop: theme.spacing[2] },
   compactMetaText: { ...theme.typography.captionMedium, color: theme.colors.textSecondary },
   formSection: { gap: theme.spacing[4], marginBottom: theme.spacing[3] },
   textArea: { minHeight: 108, paddingTop: theme.spacing[3], textAlignVertical: "top" },
