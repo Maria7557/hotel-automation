@@ -1,7 +1,7 @@
 import type { OfferExtraLine, OfferNight, RoomNameTranslations } from "@hotel/contracts";
 import type { HotelEmailProfile } from "./hotel-email-footer.js";
 import type { GuestPageHotel } from "./guest-page-header.js";
-export type OfferPageState = "active" | "expired" | "accepted" | "revoked";
+export type OfferPageState = "active" | "expired" | "accepted" | "revoked" | "cancelled";
 type SnapshotNight = Omit<OfferNight, "boardCents"> & { boardCents?: number };
 
 export type OfferSnapshot = Readonly<{

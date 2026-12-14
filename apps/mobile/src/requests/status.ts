@@ -31,6 +31,7 @@ export function requestAppearance(request: Pick<HotelRequest, "status" | "email"
     case "payment": return requestStatusAppearance.confirmation;
     case "completed": return requestStatusAppearance.waitingForPayment;
     case "booked": return requestStatusAppearance.bookingFinalised;
+    case "cancelled": return requestStatusAppearance.bookingCancelled;
     case "waiting": return requestStatusAppearance.waitingForReply;
     case "new": return requestStatusAppearance.newRequest;
     case "attention": return request.attentionReason === AUTOMATIC_SENDING_TIMEOUT_REASON || request.email.status === "failed" || request.whatsapp.status === "failed"
@@ -50,10 +51,12 @@ export const requestStatusDescriptions = {
   payment: "The guest accepted the offer. Check availability and send a payment link.",
   completed: "Check the payment details before confirming the booking.",
   booked: "The hotel confirmed the booking.",
+  cancelled: "The hotel cancelled the booking and released the room.",
 } as const satisfies Record<RequestStatus, string>;
 
 export function hasAcceptedOffer(request: Pick<HotelRequest, "status" | "acceptedAt">): boolean {
-  return Boolean(request.acceptedAt) || request.status === "payment" || request.status === "completed" || request.status === "booked";
+  return Boolean(request.acceptedAt) || request.status === "payment" || request.status === "completed"
+    || request.status === "booked" || request.status === "cancelled";
 }
 
 export function requestStatusHelp(request: Pick<HotelRequest, "status" | "email" | "whatsapp" | "attentionReason">): string {

@@ -172,7 +172,7 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
     publicBaseUrl,
     notificationService,
     signalMonitor,
-  ), { intake: "inquiry.submit", createFormInquiry: "inquiry.form.submit", createManualInquiry: "reservation.create", sendReservationOffers: "offer.send", acceptProposal: "offer.accept", markPaymentLinkSent: "payment_link.record", finaliseBooking: "booking.finalise", markManualOfferSent: "offer.manual_delivery.record", saveOfferSettings: "offer_settings.update", savePaymentAvailability: "payment_availability.update" }, "automation");
+  ), { intake: "inquiry.submit", createFormInquiry: "inquiry.form.submit", createManualInquiry: "reservation.create", sendReservationOffers: "offer.send", acceptProposal: "offer.accept", markPaymentLinkSent: "payment_link.record", finaliseBooking: "booking.finalise", cancelBooking: "booking.cancel", markManualOfferSent: "offer.manual_delivery.record", saveOfferSettings: "offer_settings.update", savePaymentAvailability: "payment_availability.update" }, "automation");
   const channelService = new ChannelService(
     options.repositories.channels,
     options.repositories.hotels,

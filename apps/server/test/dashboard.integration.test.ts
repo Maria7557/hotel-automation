@@ -221,6 +221,20 @@ describe.skipIf(!databaseUrl)("dashboard PostgreSQL pagination", () => {
     const clients = await app.inject({ method: "GET", url: "/v1/clients?status=booked", headers: auth(hotel.token) });
     expect(clients.statusCode, clients.body).toBe(200);
     expect(clients.json().data.clients.map(({ id }: { id: string }) => id)).toEqual([clientId]);
+    const cancellations = await Promise.all(["First", "Second"].map((note) => app.inject({
+      method: "POST", url: `/v1/inquiries/${withLink!.id}/cancel-booking`, headers: auth(hotel.token), payload: { note },
+    })));
+    for (const result of cancellations) expect(result.statusCode, result.body).toBe(200);
+    expect(cancellations[0]!.json().data.inquiry).toEqual(cancellations[1]!.json().data.inquiry);
+    expect(await page(hotel, { status: "cancelled" })).toMatchObject({
+      counts: { booked: 1, cancelled: 1 }, inquiries: [{ id: withLink!.id, workflowState: "booking_cancelled" }],
+    });
+    expect((await page(hotel, { status: "booked" })).inquiries.map(({ id }) => id)).toEqual([withoutLink!.id]);
+    expect((await page(hotel, { scope: "actions" })).inquiries).toEqual([]);
+    for (const status of ["booked", "cancelled"]) {
+      const result = await app.inject({ method: "GET", url: `/v1/clients?status=${status}`, headers: auth(hotel.token) });
+      expect(result.json().data.clients.map(({ id }: { id: string }) => id)).toEqual(status === "cancelled" ? [clientId] : []);
+    }
   });
 
   it("uses the first successful payment delivery in request details, dashboard and client filters", async () => {

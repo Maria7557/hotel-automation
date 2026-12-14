@@ -342,6 +342,7 @@ class MemoryAutomationRepository implements AutomationRepository {
     const inquiry: InquiryRecord = {
       ...input.inquiry,
       reservationNumber: (this.nextReservationNumber++).toString(),
+      bookingCancelledAt: null, bookingCancellationNote: null,
       currentOfferId: input.offer?.id ?? null,
       createdAt: now,
       updatedAt: now,
@@ -362,6 +363,11 @@ class MemoryAutomationRepository implements AutomationRepository {
   }
 
   async findOfferByTokenHash(tokenHash: string): Promise<OfferRecord | null> {
+    const offer = this.offerForPage(tokenHash);
+    return offer && !this.inquiries.get(offer.inquiryId)?.bookingCancelledAt ? offer : null;
+  }
+
+  private offerForPage(tokenHash: string) {
     const linked = [...this.offers.values()].find(({ publicTokenHash }) => publicTokenHash === tokenHash);
     if (!linked) return null;
     return proposalHeads([...this.offers.values()].filter(({ inquiryId }) => inquiryId === linked.inquiryId))
@@ -369,7 +375,7 @@ class MemoryAutomationRepository implements AutomationRepository {
   }
 
   async findOfferPageByTokenHash(tokenHash: string): Promise<OfferPageRecord | null> {
-    const offer = await this.findOfferByTokenHash(tokenHash);
+    const offer = this.offerForPage(tokenHash);
     if (!offer) return null;
     const inquiry = this.inquiries.get(offer.inquiryId);
     if (!inquiry || inquiry.hotelId !== offer.hotelId) return null;
@@ -377,9 +383,10 @@ class MemoryAutomationRepository implements AutomationRepository {
       offer,
       hotel: await this.hotels.findById(offer.hotelId),
       guestLanguage: inquiry.locale,
-      payment: inquiry?.currentOfferId === offer.id && offer.state === "accepted"
+      payment: !inquiry.bookingCancelledAt && inquiry.currentOfferId === offer.id && offer.state === "accepted"
         ? [...this.payments.values()].find((payment) => payment.offerVersionId === offer.id) ?? null : null,
-      bookingFinalised: inquiry.currentOfferId === offer.id && inquiry.bookingFinalisedAt !== null,
+      bookingFinalised: inquiry.currentOfferId === offer.id && inquiry.bookingFinalisedAt !== null && !inquiry.bookingCancelledAt,
+      bookingCancelled: inquiry.currentOfferId === offer.id && !!inquiry.bookingCancelledAt,
     };
   }
 
@@ -531,7 +538,7 @@ class MemoryAutomationRepository implements AutomationRepository {
     const inquiry = this.inquiries.get(input.inquiryId);
     const offer = inquiry?.currentOfferId ? this.offers.get(inquiry.currentOfferId) : null;
     const user = this.auth.users.get(input.userId);
-    if (!hotel || !inquiry || inquiry.hotelId !== hotel.id || offer?.state !== "accepted" || !user) throw errors.inquiryNotFound();
+    if (!hotel || !inquiry || inquiry.bookingCancelledAt || inquiry.hotelId !== hotel.id || offer?.state !== "accepted" || !user) throw errors.inquiryNotFound();
     const requireUrl = () => {
       const url = this.storedOfferUrl(offer);
       if (!url) throw new AppError(409, "PAYMENT_OFFER_LINK_UNAVAILABLE", "The accepted offer link is unavailable.");
@@ -657,7 +664,7 @@ class MemoryAutomationRepository implements AutomationRepository {
     const inquiry = this.inquiries.get(inquiryId);
     if (!hotel || !inquiry || inquiry.hotelId !== hotel.id || !inquiry.currentOfferId) return null;
     const offer = this.offers.get(inquiry.currentOfferId);
-    if (!offer?.acceptedAt) return null;
+    if (!offer?.acceptedAt || inquiry.bookingCancelledAt) return null;
     if (inquiry.closedAt) return inquiry;
     for (const delivery of this.deliveries.values()) {
       if (delivery.inquiryId === inquiryId && delivery.kind === PAYMENT_LINK_KIND && delivery.state === "scheduled") {
@@ -673,10 +680,30 @@ class MemoryAutomationRepository implements AutomationRepository {
     const hotel = await this.hotels.findForUser(userId);
     const inquiry = this.inquiries.get(inquiryId);
     if (!hotel || !inquiry || inquiry.hotelId !== hotel.id || !inquiry.currentOfferId) return null;
-    if (!this.offers.get(inquiry.currentOfferId)?.acceptedAt) return null;
+    if (!this.offers.get(inquiry.currentOfferId)?.acceptedAt || inquiry.bookingCancelledAt) return null;
     if (inquiry.bookingFinalisedAt) return inquiry;
     const updated = { ...inquiry, bookingFinalisedAt: now, updatedAt: now };
     this.inquiries.set(inquiryId, updated);
+    return updated;
+  }
+
+  async cancelBookingForUser(userId: string, inquiryId: string, note: string, now: Date) {
+    const hotel = await this.hotels.findForUser(userId);
+    const inquiry = this.inquiries.get(inquiryId);
+    if (!hotel || !inquiry?.bookingFinalisedAt || inquiry.hotelId !== hotel.id) return null;
+    if (inquiry.bookingCancelledAt) return inquiry;
+    const updated = { ...inquiry, bookingCancelledAt: now, bookingCancellationNote: note, updatedAt: now };
+    this.inquiries.set(inquiryId, updated);
+    for (const payment of this.payments.values()) {
+      if (payment.inquiryId === inquiryId && !payment.paidAt && !paymentLinkExpired(payment, now)) {
+        this.payments.set(payment.id, { ...payment, expiresAt: now });
+      }
+    }
+    for (const delivery of this.deliveries.values()) {
+      if (delivery.inquiryId === inquiryId && delivery.state === "scheduled") {
+        this.deliveries.set(delivery.id, { ...delivery, state: "cancelled", updatedAt: now });
+      }
+    }
     return updated;
   }
 
@@ -750,7 +777,8 @@ class MemoryAutomationRepository implements AutomationRepository {
         && (!deliveryVersion || delivery.offerVersionId === deliveryVersion.id));
       const processingDeadlineAt = new Date((deliveryVersion?.createdAt ?? inquiry.createdAt).getTime() + AUTOMATIC_SENDING_TIMEOUT_MS);
       const paymentLinks = facts.deliveries.filter((delivery) => delivery.inquiryId === inquiry.id && delivery.kind === PAYMENT_LINK_KIND);
-      const status: RequestStatus = inquiry.bookingFinalisedAt ? "booked" : firstPaymentLinkSentAt(inquiry.closedAt, paymentLinks) ? "completed" : latest?.acceptedAt ? "payment" : inquiry.attentionReason ? "attention"
+      const status: RequestStatus = inquiry.bookingCancelledAt ? "cancelled" : inquiry.bookingFinalisedAt ? "booked"
+        : firstPaymentLinkSentAt(inquiry.closedAt, paymentLinks) ? "completed" : latest?.acceptedAt ? "payment" : inquiry.attentionReason ? "attention"
         : latest && (latest.state === "expired" || latest.state === "revoked" || latest.expiresAt <= now) ? "attention"
         : latest && currentDeliveries.some(({ state }) => state === "provider_accepted" || state === "delivered") ? "waiting"
         : processingDeadlineAt <= now ? "attention" : "new";
@@ -775,7 +803,8 @@ class MemoryAutomationRepository implements AutomationRepository {
         needsAttention: items.filter(({ status }) => status === "attention").length,
         waitingForReply: items.filter(({ status }) => status === "waiting").length,
         waitingForPayment: items.filter(({ status }) => status === "completed").length,
-        booked: items.filter(({ status }) => status === "booked").length },
+        booked: items.filter(({ status }) => status === "booked").length,
+        cancelled: items.filter(({ status }) => status === "cancelled").length },
       pagination: { page, limit: query.limit, total: filtered.length },
       evaluatedAt: now, nextProcessingDeadlineAt: items.filter(({ status }) => status === "new").map(({ processingDeadlineAt }) => processingDeadlineAt)
         .sort((a, b) => a.getTime() - b.getTime())[0] ?? null };

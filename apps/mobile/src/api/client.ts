@@ -1,5 +1,5 @@
 import type { ActionScope } from "@hotel/monitoring/actions";
-import type { AvailabilityRoom, AvailabilityUpdate, CalendarRange, ScheduledStay } from "@hotel/contracts";
+import { cancelBookingSchema, type AvailabilityRoom, type AvailabilityUpdate, type CalendarRange, type ScheduledStay } from "@hotel/contracts";
 import { demoRoomAvailability, updateDemoRoomAvailability } from "./demo-availability";
 import { refreshActionContext } from "@hotel/monitoring/actions";
 import { actions } from "../monitoring/actions";
@@ -105,6 +105,8 @@ type ApiDashboard = {
     bankTransferRequestedAt?: string | null;
     nexiRequestedAt?: string | null;
     bookingFinalisedAt: string | null;
+    bookingCancelledAt: string | null;
+    bookingCancellationNote?: string | null;
     mealPlan: "BB" | "HB" | "FB" | null;
     checkIn: string;
     checkOut: string;
@@ -121,7 +123,7 @@ type ApiDashboard = {
       email: { state: ApiDeliveryState; attemptCount?: number; recipient: string; lastErrorCode: string | null; processedAt: string | null } | null;
       whatsapp: { state: ApiDeliveryState; attemptCount?: number; recipient: string; lastErrorCode: string | null; processedAt: string | null } | null;
     };
-    workflowState: "new" | "offer_sent" | "requires_confirmation" | "payment_link_sent" | "booking_finalised" | "needs_attention";
+    workflowState: "new" | "offer_sent" | "requires_confirmation" | "payment_link_sent" | "booking_finalised" | "booking_cancelled" | "needs_attention";
     attentionReason: string | null;
     processingDeadlineAt?: string | null;
     createdAt: string;
@@ -464,7 +466,7 @@ return {
   },
   async getReservationSchedule(range: CalendarRange, demo: boolean): Promise<ScheduledStay[]> {
     if (demo) {
-      return mockDashboard.requests.filter((item) => hasAcceptedOffer(item) &&
+      return mockDashboard.requests.filter((item) => item.status === "booked" &&
         item.checkIn < range.endExclusive && item.checkOut >= range.start)
         .map(({ id, reservationNumber, guestName, checkIn, checkOut, roomLabel }) =>
           ({ id, reservationNumber, guestName, checkIn, checkOut, roomName: roomLabel }));
@@ -800,7 +802,7 @@ return {
       const direction = query.sort === "asc" ? 1 : -1;
       filtered.sort((left, right) => direction * (Date.parse(left.receivedAt) - Date.parse(right.receivedAt) || left.id.localeCompare(right.id)));
       const page = Math.min(query.page, Math.max(1, Math.ceil(filtered.length / query.limit)));
-      const statusCounts: DashboardSnapshot["statusCounts"] = { new: 0, waiting: 0, payment: 0, completed: 0, booked: 0, attention: 0 };
+      const statusCounts: DashboardSnapshot["statusCounts"] = { new: 0, waiting: 0, payment: 0, completed: 0, booked: 0, cancelled: 0, attention: 0 };
       for (const request of requests) statusCounts[request.status]++;
       return { hasRequests: requests.length > 0, statusCounts,
         pagination: { page, limit: query.limit, total: filtered.length },
@@ -829,6 +831,7 @@ return {
     if (options.demo) {
       const source = mockDashboard.requests.find((item) => item.id === id);
       if (!source) throw new ApiError("INQUIRY_NOT_FOUND", "Request was not found.");
+      if (source.status === "cancelled") throw new ApiError("OFFER_REVOKED", "This offer has been revoked.");
       const request = prefillDemoOffers(source);
       const offers = (request.offers ?? []).filter((offer) => demoProposalId(offer) === request.currentOfferId);
       if (offers.some(({ status }) => status === "revoked")) throw new ApiError("OFFER_REVOKED", "This offer has been revoked.");
@@ -1089,7 +1092,7 @@ return {
   async markPaymentLinkSent(inquiryId: string, options: { demo?: boolean } = {}): Promise<void> {
     if (options.demo) {
       mockDashboard.requests = mockDashboard.requests.map((item) => {
-        if (item.id !== inquiryId || item.status === "booked") return item;
+        if (item.id !== inquiryId || item.status === "booked" || item.status === "cancelled") return item;
         const { nextAction: _next, ...request } = item;
         return { ...request, status: "completed", statusLabel: requestLabel("completed"), paymentLinkSentAt: new Date().toISOString() };
       });
@@ -1101,7 +1104,7 @@ return {
   async finaliseBooking(inquiryId: string, options: { demo?: boolean } = {}): Promise<HotelRequest> {
     if (options.demo) {
       const request = mockDashboard.requests.find(({ id }) => id === inquiryId);
-      if (!request || !hasAcceptedOffer(request)) throw new ApiError("BOOKING_UNAVAILABLE", "Choose a request with an accepted offer.");
+      if (!request || request.status === "cancelled" || !hasAcceptedOffer(request)) throw new ApiError("BOOKING_UNAVAILABLE", "Choose a request with an accepted offer.");
       const { nextAction: _next, ...details } = request;
       const updated: HotelRequest = {
         ...details,
@@ -1114,6 +1117,24 @@ return {
     }
     const token = await requireToken();
     const response = await apiRequest<{ data: { inquiry: ApiDashboard["inquiries"][number] } }>(`/v1/inquiries/${encodeURIComponent(inquiryId)}/finalise-booking`, { method: "POST" }, token);
+    return mapRequest(response.data.inquiry);
+  },
+  async cancelBooking(inquiryId: string, note: string, options: { demo?: boolean } = {}): Promise<HotelRequest> {
+    const input = cancelBookingSchema.parse({ note });
+    if (options.demo) {
+      const request = mockDashboard.requests.find((item) => item.id === inquiryId);
+      if (request?.status === "cancelled") return request;
+      if (request?.status !== "booked") throw new ApiError("BOOKING_CANCELLATION_UNAVAILABLE", "Only confirmed bookings can be cancelled.");
+      const updated: HotelRequest = {
+        ...request, status: "cancelled", statusLabel: requestLabel("cancelled"),
+        bookingCancelledAt: new Date().toISOString(), bookingCancellationNote: input.note,
+        proposalLinks: null, proposals: request.proposals?.map((proposal) => ({ ...proposal, links: null })) ?? [],
+      };
+      mockDashboard.requests = mockDashboard.requests.map((item) => item.id === inquiryId ? updated : item);
+      return updated;
+    }
+    const response = await apiRequest<{ data: { inquiry: ApiDashboard["inquiries"][number] } }>(
+      `/v1/inquiries/${encodeURIComponent(inquiryId)}/cancel-booking`, { method: "POST", body: JSON.stringify(input) }, await requireToken());
     return mapRequest(response.data.inquiry);
   },
 };
@@ -1198,6 +1219,7 @@ function mapDashboard(input: ApiDashboard): DashboardSnapshot {
       payment: input.counts.requiresConfirmation,
       completed: input.counts.waitingForPayment,
       booked: input.counts.booked,
+      cancelled: input.counts.cancelled ?? 0,
       attention: input.counts.needsAttention,
     },
     pagination: input.pagination,
@@ -1211,6 +1233,7 @@ const workflowStatuses = {
   requires_confirmation: "payment",
   payment_link_sent: "completed",
   booking_finalised: "booked",
+  booking_cancelled: "cancelled",
   needs_attention: "attention",
 } as const satisfies Record<ApiDashboard["inquiries"][number]["workflowState"], RequestStatus>;
 
@@ -1247,6 +1270,8 @@ function mapRequest(inquiry: ApiDashboard["inquiries"][number]): HotelRequest {
     bankTransferRequestedAt: inquiry.bankTransferRequestedAt ?? null,
     nexiRequestedAt: inquiry.nexiRequestedAt ?? null,
     bookingFinalisedAt: inquiry.bookingFinalisedAt ?? null,
+    bookingCancelledAt: inquiry.bookingCancelledAt ?? null,
+    bookingCancellationNote: inquiry.bookingCancellationNote ?? null,
     currentOfferId: inquiry.currentOfferId ?? null,
     proposalLinks: inquiry.proposalLinks ?? null,
     proposals: inquiry.proposals ?? [],

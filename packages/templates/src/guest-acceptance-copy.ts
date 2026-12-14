@@ -2,6 +2,23 @@ import type { TemplateLanguage } from "@hotel/contracts";
 import { confirmationCopyFor } from "./inquiry-confirmation-copy.js";
 
 type AdditionalLanguage = Exclude<TemplateLanguage, "en" | "it">;
+export const bookingCancelled: Record<TemplateLanguage, string> = {
+  en: "This booking has been cancelled.", it: "Questa prenotazione è stata annullata.",
+  fr: "Cette réservation a été annulée.", de: "Diese Buchung wurde storniert.",
+  es: "Esta reserva se ha cancelado.", pt: "Esta reserva foi cancelada.",
+  nl: "Deze boeking is geannuleerd.", pl: "Ta rezerwacja została anulowana.",
+  uk: "Це бронювання скасовано.", ru: "Это бронирование отменено.",
+  ro: "Această rezervare a fost anulată.", cs: "Tato rezervace byla zrušena.",
+  el: "Αυτή η κράτηση ακυρώθηκε.", hu: "Ezt a foglalást törölték.",
+  sv: "Den här bokningen har avbokats.", da: "Denne reservation er blevet annulleret.",
+  no: "Denne bestillingen er kansellert.", fi: "Tämä varaus on peruttu.",
+  bg: "Тази резервация е анулирана.", hr: "Ova je rezervacija otkazana.",
+  sr: "Ова резервација је отказана.", sk: "Táto rezervácia bola zrušená.",
+  sl: "Ta rezervacija je bila preklicana.", et: "See broneering on tühistatud.",
+  lv: "Šī rezervācija ir atcelta.", lt: "Ši rezervacija atšaukta.",
+  be: "Гэта браніраванне скасавана.", tr: "Bu rezervasyon iptal edildi.",
+};
+
 type AcceptanceCopy = readonly [
   message: string, pendingTitle: string, pending: string, confirmed: string,
 ];

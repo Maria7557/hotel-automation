@@ -153,6 +153,8 @@ function mapInquiry(row: typeof inquiries.$inferSelect): InquiryRecord {
     currentOfferId: row.currentOfferId,
     closedAt: row.closedAt,
     bookingFinalisedAt: row.bookingFinalisedAt,
+    bookingCancelledAt: row.bookingCancelledAt,
+    bookingCancellationNote: row.bookingCancellationNote,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -712,6 +714,7 @@ class PostgresAutomationRepository implements AutomationRepository {
     const [row] = await db
       .select({ current: currentProposalOffer })
       .from(offerVersions)
+      .innerJoin(inquiries, and(eq(inquiries.id, offerVersions.inquiryId), isNull(inquiries.bookingCancelledAt)))
       .innerJoin(currentProposalOffer, sameProposal)
       .where(eq(offerVersions.publicTokenHash, tokenHash))
       .orderBy(desc(currentProposalOffer.version))
@@ -740,6 +743,7 @@ class PostgresAutomationRepository implements AutomationRepository {
         guestLanguage: inquiries.locale,
         currentOfferId: inquiries.currentOfferId,
         bookingFinalisedAt: inquiries.bookingFinalisedAt,
+        bookingCancelledAt: inquiries.bookingCancelledAt,
         payment: depositPayments,
       })
       .from(offerVersions)
@@ -757,8 +761,9 @@ class PostgresAutomationRepository implements AutomationRepository {
       offer,
       hotel: row.hotel,
       guestLanguage: row.guestLanguage,
-      bookingFinalised: row.currentOfferId === offer.id && row.bookingFinalisedAt !== null,
-      payment: row.hotel ? row.payment : null,
+      bookingFinalised: row.currentOfferId === offer.id && row.bookingFinalisedAt !== null && !row.bookingCancelledAt,
+      bookingCancelled: row.currentOfferId === offer.id && !!row.bookingCancelledAt,
+      payment: row.hotel && !row.bookingCancelledAt ? row.payment : null,
     };
   }
 
@@ -938,7 +943,7 @@ class PostgresAutomationRepository implements AutomationRepository {
         .innerJoin(offerVersions, eq(offerVersions.id, inquiries.currentOfferId))
         .where(and(eq(inquiries.id, input.inquiryId), eq(offerVersions.state, "accepted")))
         .for("update", { of: inquiries });
-      if (!row) throw errors.inquiryNotFound();
+      if (!row || row.inquiry.bookingCancelledAt) throw errors.inquiryNotFound();
       const { inquiry, offer } = row;
       const requireUrl = async () => {
         const url = await storedOfferUrl(transaction, offer);
@@ -1097,7 +1102,7 @@ class PostgresAutomationRepository implements AutomationRepository {
         .innerJoin(offerVersions, eq(offerVersions.id, inquiries.currentOfferId))
         .where(and(eq(inquiries.id, inquiryId), isNotNull(offerVersions.acceptedAt)))
         .for("update", { of: inquiries });
-      if (!row) return null;
+      if (!row || row.inquiry.bookingCancelledAt) return null;
       if (row.inquiry.closedAt) return mapInquiry(row.inquiry);
       await transaction.update(deliveries).set({ state: "cancelled", updatedAt: now })
         .where(and(eq(deliveries.inquiryId, inquiryId), eq(deliveries.kind, PAYMENT_LINK_KIND), eq(deliveries.state, "scheduled")));
@@ -1116,13 +1121,34 @@ class PostgresAutomationRepository implements AutomationRepository {
         .innerJoin(offerVersions, eq(offerVersions.id, inquiries.currentOfferId))
         .where(and(eq(inquiries.id, inquiryId), isNotNull(offerVersions.acceptedAt)))
         .for("update", { of: inquiries });
-      if (!row) return null;
+      if (!row || row.inquiry.bookingCancelledAt) return null;
       if (row.inquiry.bookingFinalisedAt) return mapInquiry(row.inquiry);
       const [updated] = await transaction.update(inquiries)
         .set({ bookingFinalisedAt: now, updatedAt: now })
         .where(eq(inquiries.id, inquiryId))
         .returning();
       return updated ? mapInquiry(updated) : null;
+    });
+  }
+
+  async cancelBookingForUser(userId: string, inquiryId: string, note: string, now: Date) {
+    return this.db.transaction(async (transaction) => {
+      const [row] = await transaction.select({ inquiry: inquiries }).from(inquiries)
+        .innerJoin(hotelMembers, and(eq(hotelMembers.hotelId, inquiries.hotelId), eq(hotelMembers.userId, userId)))
+        .innerJoin(hotels, and(eq(hotels.id, inquiries.hotelId), isNull(hotels.deletedAt)))
+        .where(and(eq(inquiries.id, inquiryId), isNotNull(inquiries.bookingFinalisedAt)))
+        .for("update", { of: inquiries });
+      if (!row) return null;
+      // Retries must preserve the first cancellation note, timestamp and actor.
+      if (row.inquiry.bookingCancelledAt) return mapInquiry(row.inquiry);
+      const [updated] = await transaction.update(inquiries).set({
+        bookingCancelledAt: now, bookingCancelledBy: userId, bookingCancellationNote: note, updatedAt: now,
+      }).where(eq(inquiries.id, inquiryId)).returning();
+      await transaction.update(depositPayments).set({ expiresAt: now, updatedAt: now })
+        .where(and(eq(depositPayments.inquiryId, inquiryId), isNull(depositPayments.paidAt), paymentLinkOpenAt(now)));
+      await transaction.update(deliveries).set({ state: "cancelled", updatedAt: now })
+        .where(and(eq(deliveries.inquiryId, inquiryId), eq(deliveries.state, "scheduled")));
+      return mapInquiry(updated!);
     });
   }
 
@@ -1214,6 +1240,7 @@ class PostgresAutomationRepository implements AutomationRepository {
       const processingDeadline = sql<Date>`coalesce(${deliveryVersion.createdAt}, ${latest.createdAt}, ${inquiries.createdAt}) + ${AUTOMATIC_SENDING_TIMEOUT_MS} * interval '1 millisecond'`;
       // This follows requestSummaries' precedence, including an accepted but expired offer.
       const status = sql<string>`case
+        when ${inquiries.bookingCancelledAt} is not null then 'cancelled'
         when ${inquiries.bookingFinalisedAt} is not null then 'booked'
         when ${inquiries.closedAt} is not null or exists (select 1 from ${deliveries}
           where ${deliveries.inquiryId} = ${inquiries.id} and ${deliveries.kind} = ${PAYMENT_LINK_KIND}
@@ -1247,6 +1274,7 @@ class PostgresAutomationRepository implements AutomationRepository {
           case ${status} when 'payment' then ${requestStatusLabels.payment}
             when 'completed' then ${`${requestStatusLabels.completed} ${translate("it", requestStatusLabels.completed)}`}
             when 'booked' then ${`${requestStatusLabels.booked} ${translate("it", requestStatusLabels.booked)}`}
+            when 'cancelled' then ${`${requestStatusLabels.cancelled} ${translate("it", requestStatusLabels.cancelled)}`}
             when 'waiting' then ${requestStatusLabels.waiting}
             when 'attention' then ${`${requestStatusLabels.attention} Not delivered`}
             else ${requestStatusLabels.new} end)`.as("search_text"),
@@ -1274,6 +1302,7 @@ class PostgresAutomationRepository implements AutomationRepository {
         waitingForReply: sql<number>`count(*) filter (where ${rows.status} = 'waiting')::int`,
         waitingForPayment: sql<number>`count(*) filter (where ${rows.status} = 'completed')::int`,
         booked: sql<number>`count(*) filter (where ${rows.status} = 'booked')::int`,
+        cancelled: sql<number>`count(*) filter (where ${rows.status} = 'cancelled')::int`,
         filteredTotal: sql<number>`count(*) filter (where ${matches ?? sql`true`})::int`,
         nextProcessingDeadlineAt: sql<Date | null>`min(${rows.processingDeadlineAt}) filter (where ${rows.status} = 'new')`,
         evaluatedAt: sql<Date>`now()`,

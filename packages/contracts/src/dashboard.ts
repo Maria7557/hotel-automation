@@ -5,7 +5,7 @@ export const AUTOMATIC_SENDING_TIMEOUT_MS = 15 * 60_000;
 export const AUTOMATIC_SENDING_TIMEOUT_REASON = "automatic_sending_timeout";
 export const dashboardQuerySchema = z.object({
   scope: z.enum(["today", "all", "actions"]).default("today"),
-  status: z.enum(["all", "new", "waiting", "payment", "completed", "booked", "attention"]).default("all"),
+  status: z.enum(["all", "new", "waiting", "payment", "completed", "booked", "cancelled", "attention"]).default("all"),
   search: z.string().trim().max(160).default(""),
   sort: z.enum(["asc", "desc"]).default("desc"),
   page: z.coerce.number().int().min(1).max(1_000_000).default(1),
@@ -13,6 +13,10 @@ export const dashboardQuerySchema = z.object({
 }).strict();
 
 export type DashboardQuery = z.infer<typeof dashboardQuerySchema>;
+export const MAX_CANCELLATION_NOTE_LENGTH = 1000;
+export const cancelBookingSchema = z.object({
+  note: z.string().trim().min(1).max(MAX_CANCELLATION_NOTE_LENGTH),
+}).strict();
 export type DashboardPagination = { page: number; limit: number; total: number };
 export type RequestStatus = Exclude<DashboardQuery["status"], "all">;
 export const dashboardActionStatuses = ["payment", "attention"] as const satisfies readonly RequestStatus[];
@@ -28,6 +32,7 @@ export type DashboardCounts = {
   waitingForReply: number;
   waitingForPayment: number;
   booked: number;
+  cancelled: number;
 };
 
 export const requestStatusLabels = {
@@ -36,6 +41,7 @@ export const requestStatusLabels = {
   payment: "Payment link needed",
   completed: "Waiting for payment",
   booked: "Full confirmed",
+  cancelled: "Cancelled",
   attention: "Review needed",
 } as const satisfies Record<RequestStatus, string>;
 

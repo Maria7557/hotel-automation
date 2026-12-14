@@ -85,6 +85,11 @@
       "created_at": 1797265343255,
       "sha256": "3ca29f167251285ca274bba4ba03db1fee580253e2721f1aefde6a097d04f9f0",
       "kind": "additive"
+    },
+    "0033_booking_cancellation": {
+      "created_at": 1797290842719,
+      "sha256": "b1229b78adb23f025c8c083e14a1273955e00ff25edb2e51f238859789de7549",
+      "kind": "additive"
     }
   }
 }

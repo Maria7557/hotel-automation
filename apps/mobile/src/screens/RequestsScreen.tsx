@@ -31,6 +31,7 @@ const filterGroups = [
   { title: "Action needed", statuses: dashboardActionStatuses, appearance: { backgroundColor: "#F8EDEE", color: theme.colors.danger } },
   { title: "Waiting for client", statuses: ["completed", "waiting"], appearance: { backgroundColor: "#F6F1E7", color: "#796136" } },
   { title: "Finalised", statuses: ["booked"], appearance: requestStatusAppearance.bookingFinalised },
+  { title: "Cancelled", statuses: ["cancelled"], appearance: requestStatusAppearance.bookingCancelled },
 ] as const satisfies readonly { title: string; statuses: readonly RequestStatus[]; appearance: StatusColors }[];
 
 type RequestsScreenProps = {

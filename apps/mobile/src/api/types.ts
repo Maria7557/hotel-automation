@@ -54,6 +54,8 @@ export type HotelRequest = {
   bankTransferRequestedAt?: string | null;
   nexiRequestedAt?: string | null;
   bookingFinalisedAt?: string | null;
+  bookingCancelledAt?: string | null;
+  bookingCancellationNote?: string | null;
   currentOfferId?: string | null;
   offerReactivation?: OfferReactivationDetails | null;
   proposalLinks?: ProposalLinks | null;

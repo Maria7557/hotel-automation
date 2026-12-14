@@ -67,7 +67,7 @@ export function formatTimestamp(value: string): string {
 }
 
 export function requestWait(request: Pick<HotelRequest, "status" | "receivedAt" | "acceptedAt" | "offerSentAt">): { since: string; description: string } | null {
-  if (request.status === "completed" || request.status === "booked") return null;
+  if (request.status === "completed" || request.status === "booked" || request.status === "cancelled") return null;
   const startedAt = request.status === "payment" ? request.acceptedAt
     : request.status === "waiting" ? request.offerSentAt : request.receivedAt;
   return {

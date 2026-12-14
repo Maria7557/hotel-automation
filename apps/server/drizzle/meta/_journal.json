@@ -232,6 +232,13 @@
       "when": 1797265343255,
       "tag": "0032_room_availability",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1797290842719,
+      "tag": "0033_booking_cancellation",
+      "breakpoints": true
     }
   ]
 }

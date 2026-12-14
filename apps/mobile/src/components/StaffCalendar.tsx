@@ -12,7 +12,7 @@ import { actionStyles } from "./actionStyles";
 import { SelectField } from "./SelectField";
 import { Button, InlineState, uiStyles } from "./ui";
 
-export type CalendarProps = { demo: boolean; timezone: string };
+export type CalendarProps = { demo: boolean; timezone: string; reloadVersion?: number };
 export type CalendarDaysProps = {
   view: CalendarView;
   dates: string[];
@@ -45,7 +45,7 @@ type StaffCalendarProps<T> = CalendarProps & {
   children: (data: T[], calendar: CalendarDaysProps, refresh: () => void) => ReactNode;
 };
 
-export function StaffCalendar<T>({ timezone, demo, title, description, allowDay, wide = false, active = true, filters, load, pinned, children }: StaffCalendarProps<T>) {
+export function StaffCalendar<T>({ timezone, demo, title, description, allowDay, wide = false, active = true, filters, load, pinned, children, reloadVersion }: StaffCalendarProps<T>) {
   const { width } = useWindowDimensions();
   const today = new Intl.DateTimeFormat("sv-SE", { timeZone: timezone }).format(new Date());
   const [period, setPeriod] = useState(() => periodFor("week", today));
@@ -65,7 +65,7 @@ export function StaffCalendar<T>({ timezone, demo, title, description, allowDay,
       .then((data) => { if (current) setResult({ data, revision }); })
       .catch((cause) => { if (current) setResult({ error: cause instanceof Error ? cause.message : "Could not load calendar." }); });
     return () => { current = false; };
-  }, [active, start, endExclusive, demo, revision, load]);
+  }, [active, start, endExclusive, demo, revision, load, reloadVersion]);
 
   function show(target: Period) {
     setJump(null);

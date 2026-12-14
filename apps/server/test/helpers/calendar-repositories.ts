@@ -7,7 +7,7 @@ type Reservations = { inquiries: Map<string, InquiryRecord>; offers: Map<string,
 
 function acceptedStays({ inquiries, offers }: Reservations, hotelId: string) {
   return [...inquiries.values()].flatMap((inquiry) => {
-    if (inquiry.hotelId !== hotelId || !inquiry.currentOfferId) return [];
+    if (inquiry.hotelId !== hotelId || !inquiry.currentOfferId || inquiry.bookingCancelledAt) return [];
     const offer = offers.get(inquiry.currentOfferId);
     if (!offer?.acceptedAt || offer.hotelId !== hotelId || offer.inquiryId !== inquiry.id) return [];
     const options = offer.snapshot.options;
@@ -54,7 +54,7 @@ export function memoryReservationSchedule(reservations: Reservations): Repositor
   return {
     async list(hotelId, { start, endExclusive }) {
       return acceptedStays(reservations, hotelId)
-        .filter(({ inquiry }) => inquiry.checkIn < endExclusive && inquiry.checkOut >= start)
+        .filter(({ inquiry }) => inquiry.bookingFinalisedAt && inquiry.checkIn < endExclusive && inquiry.checkOut >= start)
         .map(({ inquiry: { id, checkIn, checkOut, guestName, reservationNumber }, roomName }) => ({
           id, reservationNumber, guestName, checkIn, checkOut, roomName,
         }))

@@ -181,6 +181,7 @@ describe("proposal language selection routes", () => {
       guestName: "Mario Rossi", guestEmail: null, guestPhone: null, locale: "fr-FR",
       checkIn: "2027-06-10", checkOut: "2027-06-12", occupancy: { adults: 2, childAges: [] }, mealPlan: "BB",
       source: {}, note: "", attentionReason: null, currentOfferId: "synthetic-offer", closedAt: null, bookingFinalisedAt: null, createdAt: now, updatedAt: now,
+      bookingCancelledAt: null, bookingCancellationNote: null,
     });
     repositories.automation.offers.set("synthetic-offer", {
       id: "synthetic-offer", hotelId, inquiryId: "synthetic-inquiry", version: 1, state: "active",
