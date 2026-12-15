@@ -11,6 +11,7 @@ export const italian = {
   "Previous month": "Mese precedente",
   "Next month": "Mese successivo",
   "Stay type": "Tipo di soggiorno",
+  "All stay types": "Tutti i tipi di soggiorno",
   "No stays match the selected types on this date.": "Nessun soggiorno corrisponde ai tipi selezionati per questa data.",
   "Previous week": "Settimana precedente",
   "Next week": "Settimana successiva",
