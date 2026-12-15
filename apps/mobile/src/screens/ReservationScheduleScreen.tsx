@@ -36,7 +36,7 @@ function Agenda({ calendar, stays, roomCapacity, types, onOpenStay }: StayNaviga
   calendar: CalendarDaysProps; types: StayType[];
 }) {
   const { width } = useWindowDimensions();
-  const arrivals = useRef<ComponentRef<typeof ScrollView>>(null);
+  const pricePages = useRef<Partial<Record<StayType, ComponentRef<typeof ScrollView> | null>>>({});
   const swipePrices = width < 720;
   const compact = width - (swipePrices ? 0 : pricingWidth) < 520;
   const { day, dates, view } = calendar;
@@ -56,52 +56,55 @@ function Agenda({ calendar, stays, roomCapacity, types, onOpenStay }: StayNaviga
     {sections.map(({ title, icon: Icon }) => {
       const items = groups[title];
       if (!items.length) return null;
-      const arrival = title === "Arrivals";
       const section = <View key={title} style={styles.section}>
         <View style={styles.groupTitle}>
           <Icon size={18} color={theme.colors.action} />
           <Text style={styles.label}>{t(title)} · {items.length}</Text>
-          {arrival && swipePrices && <Pressable signalPlacement="Schedule.prices" accessibilityRole="button"
-            style={styles.showPrices} onPress={() => arrivals.current?.scrollToEnd()}>
+          {swipePrices && <Pressable signalPlacement="Schedule.prices" accessibilityRole="button"
+            style={styles.showPrices} onPress={() => pricePages.current[title]?.scrollToEnd()}>
             <Text style={styles.priceLink}>{t("Price breakdown")}</Text>
             <ArrowRight size={16} color={theme.colors.action} />
           </Pressable>}
-          {arrival && <View style={[styles.pricing, swipePrices && styles.pricePage]}>
+          <View style={[styles.pricing, swipePrices && styles.pricePage]}>
             {swipePrices && <Pressable signalPlacement="Schedule.stays" accessibilityRole="button"
-              accessibilityLabel={t("Stay details")} onPress={() => arrivals.current?.scrollTo({ x: 0 })}
+              accessibilityLabel={t("Stay details")} onPress={() => pricePages.current[title]?.scrollTo({ x: 0 })}
               style={styles.back}><ArrowLeft size={16} color={theme.colors.action} /></Pressable>}
             <Text numberOfLines={1} style={[styles.column, styles.amountLabel]}>{t("Final price")}</Text>
             <Text numberOfLines={1} style={[styles.column, styles.amountLabel]}>{t("Paid")}</Text>
             <Text numberOfLines={1} style={[styles.column, styles.amountLabel, styles.dueColumn]}>{t("Pay at check-in")}</Text>
-          </View>}
+          </View>
         </View>
-        {items.map((stay) => <ScheduleEntry key={stay.id} stay={stay} arrival={arrival}
+        {items.map((stay) => <ScheduleEntry key={stay.id} stay={stay}
           compact={compact} swipePrices={swipePrices} onOpenStay={onOpenStay} />)}
       </View>;
-      // On phones, swipe the arrivals together so prices stay under their headings.
-      return arrival && swipePrices
-        ? <ScrollView key={title} ref={arrivals} horizontal contentContainerStyle={styles.pages}>{section}</ScrollView>
+      // On phones, swipe each group together so prices stay under their headings.
+      return swipePrices
+        ? <ScrollView key={title} ref={(node) => { pricePages.current[title] = node; }} horizontal contentContainerStyle={styles.pages}>{section}</ScrollView>
         : section;
     })}
   </>;
 }
 
-function ScheduleEntry({ stay, arrival, compact, swipePrices, onOpenStay }: StayNavigation & {
-  stay: ScheduledStay; arrival: boolean; compact: boolean; swipePrices: boolean;
+function ScheduleEntry({ stay, compact, swipePrices, onOpenStay }: StayNavigation & {
+  stay: ScheduledStay; compact: boolean; swipePrices: boolean;
 }) {
   const { id, guestName, reservationNumber, checkIn, checkOut, roomName, pricing } = stay;
   const room = roomName || t("Room unspecified");
   const dates = compact && checkIn.slice(0, 7) === checkOut.slice(0, 7)
     ? `${displayDate(checkIn, { day: "numeric" })}–${displayDate(checkOut)}`
     : `${displayDate(checkIn)} – ${displayDate(checkOut)}`;
-  const price = arrival && pricing ? formatStayPricing(pricing) : null;
+  const price = pricing ? formatStayPricing(pricing) : null;
   const amounts = price ? [price.total, price.paid, price.due] : [];
-  const unavailable = arrival && !price ? t("Price unavailable") : null;
-  const label = [`${guestName} #${reservationNumber}`, room, dates, unavailable,
-    ...amounts.map((row) => `${row.label} ${row.amount}`), price?.paid.description].filter(Boolean).join(" · ");
+  const unavailable = !price ? t("Price unavailable") : null;
+  const details = [
+    ...(price?.charges ?? []).map((row) => [row.label, row.amount, row.calculation, row.description].filter(Boolean).join(" ")),
+    price?.quotedDeposit, price?.paid.description,
+  ].filter(Boolean).join(" · ");
+  const label = [`${guestName} #${reservationNumber}`, room, dates, unavailable, details,
+    ...amounts.map((row) => `${row.label} ${row.amount}`)].filter(Boolean).join(" · ");
   return <DetailLink kind="scheduleItem" id={id} onOpen={() => onOpenStay(id)} label={label}
     style={({ pressed, hovered }: PressableStateCallbackType & { hovered?: boolean }) =>
-      [styles.entry, swipePrices && styles.touchEntry, !swipePrices && !arrival && styles.reservePricing,
+      [styles.entry, swipePrices && styles.touchEntry,
         hovered && styles.hovered, pressed && styles.pressed]}>
     <View style={styles.info}>
       <View style={styles.guest}>
@@ -111,12 +114,15 @@ function ScheduleEntry({ stay, arrival, compact, swipePrices, onOpenStay }: Stay
       <Text numberOfLines={1} style={[styles.detail, styles.room, compact && styles.small]}>{room}</Text>
       <Text numberOfLines={1} style={[styles.detail, compact ? styles.small : styles.dates]}>{dates}</Text>
     </View>
-    {arrival && <View style={[styles.pricing, swipePrices && styles.pricePage]}>
-      {swipePrices && <Text numberOfLines={1} style={styles.reference}>#{reservationNumber}</Text>}
-      {amounts.map((row) => <Text key={row.label} numberOfLines={1}
-        style={[styles.column, styles.amount, row === price?.due && [styles.dueColumn, styles.due], compact && styles.small]}>{row.amount}</Text>)}
-      {unavailable && <Text numberOfLines={1} style={[styles.detail, styles.column]}>{unavailable}</Text>}
-    </View>}
+    <View style={[styles.priceDetails, swipePrices && styles.pricePage]}>
+      <View style={styles.totals}>
+        {swipePrices && <Text numberOfLines={1} style={styles.reference}>#{reservationNumber}</Text>}
+        {amounts.map((row) => <Text key={row.label} numberOfLines={1}
+          style={[styles.column, styles.amount, row === price?.due && [styles.dueColumn, styles.due], compact && styles.small]}>{row.amount}</Text>)}
+        {unavailable && <Text numberOfLines={1} style={[styles.detail, styles.column]}>{unavailable}</Text>}
+      </View>
+      {!!details && <Text style={styles.breakdown}>{details}</Text>}
+    </View>
   </DetailLink>;
 }
 
@@ -137,7 +143,9 @@ const styles = StyleSheet.create({
   dates: { width: 128, flexShrink: 0, fontVariant: ["tabular-nums"] },
   detail: { ...theme.typography.bodySmall, color: theme.colors.textSecondary },
   small: { fontSize: theme.typography.caption.fontSize, lineHeight: theme.typography.caption.lineHeight },
-  reservePricing: { paddingRight: pricingWidth },
+  priceDetails: { width: pricingWidth, gap: 2, paddingVertical: 6 },
+  totals: { flexDirection: "row", alignItems: "center" },
+  breakdown: { ...theme.typography.caption, color: theme.colors.textSecondary, textAlign: "right" },
   pricing: { width: pricingWidth, flexDirection: "row", alignItems: "center" },
   showPrices: { flexDirection: "row", alignItems: "center", gap: 4, minHeight: theme.controls.helperSize },
   priceLink: { ...theme.typography.captionMedium, color: theme.colors.action },

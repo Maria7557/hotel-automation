@@ -1,4 +1,4 @@
-import { currencySchema, isoDateSchema, mealPlanSchema, nonNegativeCentsSchema, occupancySchema, type StayPricing } from "@hotel/contracts";
+import { currencySchema, isoDateSchema, mealPlanSchema, nonNegativeCentsSchema, occupancySchema, offerExtraLineSchema, offerNightSchema, type StayPricing } from "@hotel/contracts";
 import { z } from "zod";
 import type { DepositPayment } from "../repositories/types.js";
 
@@ -22,11 +22,33 @@ export function depositSummary(payment: StayDeposit | null | undefined, currency
   };
 }
 
-const priceSchema = z.object({ totalCents: nonNegativeCentsSchema, currency: currencySchema.unwrap() });
+const offerNightsSchema = z.array(offerNightSchema);
+
+// Keep the schedule and reservation details on the same saved charges. Only
+// project pricing fields from the accepted option, never the whole snapshot.
+export function offerPriceFields(option: Record<string, unknown>, totalCents: number) {
+  const nights = offerNightsSchema.safeParse(option.nights);
+  const extras = Array.isArray(option.extras) ? option.extras.flatMap((extra) => {
+    const parsed = offerExtraLineSchema.safeParse(extra);
+    return parsed.success ? [parsed.data] : [];
+  }) : [];
+  return {
+    ...(nights.success ? { nights: nights.data } : {}),
+    accommodationCents: typeof option.accommodationCents === "number" ? option.accommodationCents : totalCents,
+    extras, discountPercent: typeof option.discountPercent === "number" ? option.discountPercent : 0,
+    discountCents: typeof option.discountCents === "number" ? option.discountCents : 0,
+    ...(typeof option.rateDiscountCents === "number" ? { rateDiscountCents: option.rateDiscountCents } : {}),
+    ...(typeof option.depositCents === "number" ? { depositCents: option.depositCents } : {}),
+  };
+}
+
+const priceSchema = z.looseObject({ totalCents: nonNegativeCentsSchema, currency: currencySchema.unwrap() });
 
 export function stayPricing(option: unknown, payment: StayDeposit | null | undefined): StayPricing | null {
   const price = priceSchema.safeParse(option);
-  return price.success ? { ...price.data, ...depositSummary(payment, price.data.currency) } : null;
+  if (!price.success) return null;
+  const { totalCents, currency } = price.data;
+  return { totalCents, currency, ...offerPriceFields(price.data, totalCents), ...depositSummary(payment, currency) };
 }
 
 const depositSchema = z.object({

@@ -8,7 +8,6 @@ import { copyFor, guestBoardLabel, offerPriceBreakdown, type OfferPriceRow } fro
 import type { HotelRequest } from "../api/types";
 import { formatStayPricing, stayPricingForRequest } from "../calendar/stay-pricing";
 import { Pressable } from "../monitoring/Pressable";
-import { offerMoney } from "./offer-format";
 
 export function OfferDetails({ offer }: { offer: ReservationOffer | OfferQuote }) {
   const language = locale();
@@ -44,16 +43,12 @@ export function OfferDetails({ offer }: { offer: ReservationOffer | OfferQuote }
 export function StayPriceDetails({ request }: { request: HotelRequest }) {
   const pricing = stayPricingForRequest(request);
   if (!pricing) return <Text style={styles.hint}>{t("Price unavailable")}</Text>;
-  const offer = request.offers?.find(({ status }) => status === "accepted");
-  const charges = offer ? offerPriceBreakdown(offer, locale()).charges : [];
-  const { total, paid, due } = formatStayPricing(pricing);
+  const { charges, total, paid, quotedDeposit, due } = formatStayPricing(pricing);
   return <View style={styles.pricing}>
     <PriceBreakdown charges={charges} />
     <PriceRow row={total} />
     <PriceRow row={paid} />
-    {!pricing.depositPaidAt && offer?.depositCents ? <Text selectable style={styles.quotedDeposit}>
-      {t("Quoted deposit")} · {offerMoney(offer.depositCents, pricing.currency)}
-    </Text> : null}
+    {quotedDeposit ? <Text selectable style={styles.quotedDeposit}>{quotedDeposit}</Text> : null}
     <PriceRow row={due} total />
   </View>;
 }
