@@ -9,6 +9,8 @@ const withinDays = (days: number) => ({ start, endExclusive }: CalendarRange) =>
 
 export type CalendarRange = z.infer<typeof calendarRange>;
 export const calendarQuerySchema = calendarRange.refine(withinDays(31));
+// Four consecutive calendar months can span up to 123 nights.
+export const availabilityQuerySchema = calendarRange.refine(withinDays(123));
 
 // A null count removes a limit or releases the block on an individual room.
 export const availabilityUpdateSchema = calendarRange.safeExtend({
@@ -19,7 +21,7 @@ export const availabilityUpdateSchema = calendarRange.safeExtend({
   !roomUnitId || availableCount === null || availableCount === 0);
 export type AvailabilityUpdate = z.infer<typeof availabilityUpdateSchema>;
 
-export type AvailabilityRoom = Pick<Room, "name" | "roomCount" | "maxGuests" | "beds"> & {
+export type AvailabilityRoom = Pick<Room, "name" | "roomCount" | "maxAdults" | "maxChildren" | "maxGuests" | "beds" | "amenities"> & {
   roomId: string;
   units: Array<{ id: string; number: string }>;
   nights: Array<{ date: string; available: number; reserved: number; limit: number | null; blockedUnitIds: string[] }>;

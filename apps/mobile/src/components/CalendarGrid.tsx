@@ -1,40 +1,52 @@
 import { StyleSheet, Text, View } from "react-native";
-import { theme } from "@hotel/design";
+import { theme, type StatusColors } from "@hotel/design";
 import { monthRows } from "../calendar/period";
 import { Pressable } from "../monitoring/Pressable";
 import { displayDate, type CalendarDaysProps } from "./StaffCalendar";
 import { uiStyles } from "./ui";
 
 type Summary = { count: number; label: string } & (
-  | { backgroundColor: string; tone?: never }
-  | { tone: "success" | "warning" | "danger" | "info"; backgroundColor?: never }
+  | { backgroundColor: string; appearance?: never }
+  | { appearance: StatusColors; backgroundColor?: never }
 );
 
-export function CalendarGrid({ calendar, summary, compact = false }: {
-  calendar: CalendarDaysProps; compact?: boolean; summary: (date: string, index: number) => Summary;
+// The weekly inventory table uses the same seven columns for its header and room rows.
+export const availabilityTable = StyleSheet.create({
+  columns: { flexDirection: "row", gap: 1, backgroundColor: theme.colors.borderStrong },
+  cell: { borderRadius: 0, borderColor: "transparent" },
+});
+
+export function CalendarGrid({ calendar, summary, readOnly = false }: {
+  calendar: CalendarDaysProps; readOnly?: boolean; summary: (date: string, index: number) => Summary;
 }) {
   const { view, dates, day, today, selectDay } = calendar;
   const month = view === "month";
   const rows = month ? monthRows(dates) : [dates];
-  return <View style={[styles.grid, compact && styles.compactGrid]}>
-    {month ? <View style={styles.row}>
-      {rows[1]!.map((date) => <Text key={date} style={styles.weekday}>{displayDate(date!, { weekday: "short" })}</Text>)}
-    </View> : null}
-    {rows.map((week, row) => <View key={row} style={styles.row}>
+  // The second row of a month is always a full week, without leading blanks.
+  const weekdays = month ? rows[1]! : dates;
+  return <View style={styles.grid}>
+    <View style={[styles.row, readOnly && styles.tableWeekdays]}>
+      {weekdays.map((date) => <Text key={date} style={styles.weekday}>{displayDate(date!, { weekday: "short" })}</Text>)}
+    </View>
+    {rows.map((week, row) => <View key={row} style={readOnly ? availabilityTable.columns : styles.row}>
       {week.map((date, index) => {
         if (!date) return <View key={index} style={styles.space} />;
-        const selected = date === day;
+        const selected = !readOnly && date === day;
         const isToday = date === today;
-        const { count, label, tone, backgroundColor } = summary(date, month ? Number(date.slice(-2)) - 1 : index);
-        const empty = !tone && count === 0;
+        const { count, label, appearance, backgroundColor } = summary(date, month ? Number(date.slice(-2)) - 1 : index);
+        const textColor = appearance && { color: appearance.textColor ?? appearance.color };
+        const cell = [styles.day,
+          appearance ? { backgroundColor: appearance.backgroundColor, borderColor: appearance.color } : { backgroundColor },
+          readOnly && availabilityTable.cell, isToday && styles.today, selected && styles.selected];
+        const content = <>
+          <Text style={[styles.number, textColor]}>{Number(date.slice(-2))}</Text>
+          <Text style={[styles.count, textColor]}>{count}</Text>
+        </>;
+        if (readOnly) return <View key={date} accessible accessibilityLabel={label} style={cell}>{content}</View>;
         return <Pressable key={date} signalPlacement="CalendarGrid.day" accessibilityRole="button"
           accessibilityLabel={label} accessibilityState={{ selected }} onPress={() => selectDay(date)}
-          style={({ pressed }) => [styles.day, month && styles.monthDay, compact && styles.compactDay,
-            { backgroundColor: tone ? theme.colors[`${tone}Tint`] : backgroundColor },
-            isToday && styles.today, selected && styles.selected, pressed && styles.pressed]}>
-          {!month ? <Text style={styles.dayLabel}>{displayDate(date, { weekday: "short" })}</Text> : null}
-          <Text style={[month ? styles.monthNumber : styles.dayNumber, compact && styles.compactNumber]}>{Number(date.slice(-2))}</Text>
-          <Text style={[styles.count, empty && styles.emptyCount, tone && { color: theme.colors[tone] }]}>{empty ? "–" : count}</Text>
+          style={({ pressed }) => [cell, pressed && styles.pressed]}>
+          {content}
         </Pressable>;
       })}
     </View>)}
@@ -42,22 +54,16 @@ export function CalendarGrid({ calendar, summary, compact = false }: {
 }
 
 const styles = StyleSheet.create({
-  grid: { gap: 4, paddingBottom: 4 },
+  grid: { gap: 4 },
   row: { flexDirection: "row", gap: 4 },
+  tableWeekdays: { gap: availabilityTable.columns.gap, paddingTop: 10 },
   space: { flex: 1 },
   weekday: { ...uiStyles.caption, flex: 1, textAlign: "center", paddingBottom: 4 },
-  day: { flex: 1, alignItems: "center", justifyContent: "center", gap: 2, paddingVertical: 6,
-    backgroundColor: theme.colors.surface, borderRadius: theme.radii.sm, borderWidth: 1, borderColor: theme.colors.border },
-  monthDay: { gap: 1, minHeight: 48, paddingVertical: 5 },
-  compactGrid: { gap: 2 },
-  compactDay: { gap: 0, minHeight: 36, paddingVertical: 0 },
-  compactNumber: { ...theme.typography.captionMedium },
+  day: { flex: 1, alignItems: "center", justifyContent: "center", paddingVertical: 6, borderRadius: theme.radii.sm,
+    backgroundColor: theme.colors.surface, borderWidth: 1, borderColor: theme.colors.border },
+  number: { fontFamily: "Inter_700Bold", fontSize: 16, lineHeight: 20, textAlign: "center", color: theme.colors.text },
+  count: { fontFamily: "Inter_300Light", fontSize: 13, lineHeight: 16, textAlign: "center", paddingTop: 6, color: theme.colors.textSecondary },
   today: { borderColor: theme.colors.actionAccent },
   selected: { borderColor: theme.colors.actionAccent, outlineColor: theme.colors.actionAccent, outlineWidth: 1, outlineStyle: "solid" },
   pressed: { opacity: 0.7 },
-  dayLabel: { ...uiStyles.caption, color: theme.colors.textSecondary },
-  dayNumber: { ...theme.typography.bodyMedium, lineHeight: 20, color: theme.colors.text },
-  monthNumber: { ...theme.typography.bodySmallMedium, color: theme.colors.text },
-  count: { ...theme.typography.captionMedium, color: theme.colors.actionPressed },
-  emptyCount: { color: theme.colors.textMuted },
 });

@@ -22,8 +22,8 @@ export function memoryRoomAvailability(rooms: Map<string, RoomProfile>, reservat
   const units = new Map<string, string>();
   function inventory(hotelId: string) {
     return [...rooms.values()].filter((room) => room.active && room.hotelId === hotelId)
-      .map(({ id: roomId, name, roomCount, maxGuests, beds, roomNumbers }) => ({
-        roomId, name, roomCount, maxGuests, beds,
+      .map(({ id: roomId, name, roomCount, maxAdults, maxChildren, maxGuests, beds, amenities, roomNumbers }) => ({
+        roomId, name, roomCount, maxAdults, maxChildren, maxGuests, beds, amenities,
         units: roomNumbers.map((number) => {
           const key = hotelId + number.toLowerCase();
           if (!units.has(key)) units.set(key, randomUUID());

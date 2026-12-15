@@ -80,7 +80,7 @@ describe.each(databaseUrl ? ["memory", "postgres"] : ["memory"])("staff calendar
     for (const url of [availability, schedule]) {
       expect((await app.inject({ method: "GET", url, query: range })).statusCode).toBe(401);
       for (const query of [{ ...range, hotelId: b.hotelId }, { ...range, start: range.endExclusive },
-        { ...range, start: "2027-02-29" }, { ...range, start: "2027-01-01" }]) {
+        { ...range, start: "2027-02-29" }, { ...range, start: "2026-11-01" }]) {
         expect((await app.inject({ method: "GET", url, query, headers: a.headers })).statusCode).toBe(400);
       }
     }
@@ -112,6 +112,30 @@ describe.each(databaseUrl ? ["memory", "postgres"] : ["memory"])("staff calendar
     expect(await a.capacity()).toBe(4);
     expect((await app.inject({ method: "DELETE", url: "/v1/rooms/" + twin, headers: a.headers })).statusCode).toBe(204);
     expect(await a.capacity()).toBe(0);
+  });
+
+  it("loads four months of availability in one request and keeps the schedule limit at 31 days", async () => {
+    const a = await owner();
+    const roomId = await a.create("Double");
+    const dates = { start: "2027-07-01", endExclusive: "2027-11-01" };
+    expect(await a.change(roomId, 0, { ...dates, start: "2027-10-31" })).toBe(204);
+    const [room] = await a.rooms(dates);
+    expect(room!.nights).toHaveLength(123);
+    expect(room!.nights[0]).toMatchObject({ date: "2027-07-01", available: 4 });
+    expect(room!.nights[122]).toMatchObject({ date: "2027-10-31", available: 0 });
+    for (const [url, endExclusive] of [[availability, "2027-11-02"], [schedule, "2027-08-02"]] as const) {
+      const response = await app.inject({ method: "GET", headers: a.headers, url, query: { ...dates, endExclusive } });
+      expect(response.statusCode).toBe(400);
+    }
+  });
+
+  it("returns current guest limits and room features with the calendar inventory", async () => {
+    const a = await owner();
+    const roomId = await a.create("Garden suite", ["101", "102"]);
+    expect(await a.rooms()).toMatchObject([{ roomId, maxAdults: 2, maxChildren: 0, maxGuests: 2, amenities: [] }]);
+    const settings = { maxAdults: 3, maxChildren: 2, maxGuests: 4, amenities: ["Balcony", "Piano"] };
+    await a.edit(roomId, settings);
+    expect(await a.rooms()).toMatchObject([{ roomId, ...settings, nights: [{ available: 2 }, { available: 2 }, { available: 2 }] }]);
   });
 
   it("updates only the selected nights, respects capacity changes and leaves inventory untouched", async () => {

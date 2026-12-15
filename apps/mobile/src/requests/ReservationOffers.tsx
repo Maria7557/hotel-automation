@@ -401,7 +401,7 @@ function DraftOffer({ draft, index, request, demo, data, expanded, busy, preview
       {onActions ? <Button signalAction="ui.DraftOffer.deactivate.press" signalPlacement="DraftOffer.deactivate" variant="secondary" disabled={busy} icon={Ban} onPress={onActions}>{t("Deactivate")}</Button> : null}
     </View>
     {expanded ? <View style={styles.section}>
-      <View style={styles.row}><View style={styles.grow}><FilterDateField label={t("Offer {{v0}} check-in", { v0: index + 1 })} value={draft.checkIn} onChange={(checkIn) => onChange({ checkIn })} /></View><View style={styles.grow}><FilterDateField label={t("Offer {{v0}} check-out", { v0: index + 1 })} value={draft.checkOut} onChange={(checkOut) => onChange({ checkOut })} /></View></View>
+      <View style={styles.row}><View style={styles.grow}><FilterDateField label={t("Offer {{v0}} check-in", { v0: index + 1 })} value={draft.checkIn} onChange={(checkIn) => onChange({ checkIn })} /></View><View style={styles.grow}><FilterDateField label={t("Offer {{v0}} check-out", { v0: index + 1 })} value={draft.checkOut} initialDate={draft.checkIn} onChange={(checkOut) => onChange({ checkOut })} /></View></View>
       <RoomGuestFields value={{ mealPlan: draft.mealPlan || null, adults: draft.adults, childAges: draft.childAges }} onChange={(patch) => {
         if ("mealPlan" in patch) selectRoomOrBoard({ mealPlan: patch.mealPlan ?? "" });
         else onChange({ ...(patch.adults !== undefined ? { adults: patch.adults } : {}), ...(patch.childAges !== undefined ? { childAges: patch.childAges } : {}) });

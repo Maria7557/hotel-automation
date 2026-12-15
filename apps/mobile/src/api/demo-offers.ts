@@ -12,10 +12,14 @@ let expirations = expirationSettingsSchema.parse({});
 let paymentAvailability = paymentAvailabilitySettingsSchema.parse({});
 const timestamp = "2026-01-01T00:00:00Z";
 const hotel = hotelSchema.parse({ id: "demo", ownerUserId: "demo", name: "Casa Aurelia", currency: "EUR", createdAt: timestamp, updatedAt: timestamp });
-const rooms = ["Deluxe Room", "Junior Suite", "Family Room", "Classic Double"].map((name, index) => roomSchema.parse({
-  id: `00000000-0000-4000-8000-00000000000${index + 1}`, hotelId: hotel.id, name,
-  roomCount: [4, 2, 3, 6][index], beds: [{ type: "double", count: 1 }],
-  maxAdults: 4, maxChildren: 3, maxGuests: 6, createdAt: timestamp, updatedAt: timestamp,
+const rooms = [
+  { name: "Deluxe Room", roomCount: 4, maxAdults: 2, maxChildren: 1, maxGuests: 3, amenities: ["Wi-Fi", "Air conditioning", "Balcony"] },
+  { name: "Junior Suite", roomCount: 2, maxAdults: 3, maxChildren: 2, maxGuests: 4, amenities: ["Wi-Fi", "Minibar", "Balcony"] },
+  { name: "Family Room", roomCount: 3, maxAdults: 4, maxChildren: 3, maxGuests: 6, amenities: ["Wi-Fi", "Air conditioning", "Kitchen"] },
+  { name: "Classic Double", roomCount: 6, maxAdults: 2, maxChildren: 1, maxGuests: 3, amenities: ["Wi-Fi"] },
+].map((room, index) => roomSchema.parse({
+  id: `00000000-0000-4000-8000-00000000000${index + 1}`, hotelId: hotel.id, ...room,
+  beds: [{ type: "double", count: 1 }], createdAt: timestamp, updatedAt: timestamp,
 }));
 export { rooms as demoRooms };
 const rates = rooms.flatMap((room, index) => (["BB", "HB", "FB"] as const).map((mealPlan, boardIndex) => ratePeriodSchema.parse({

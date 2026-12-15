@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Platform, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { Pressable } from "./src/monitoring/Pressable";
 import { FontDisplay, useFonts } from "expo-font";
+import { Inter_300Light } from "@expo-google-fonts/inter/300Light";
 import { Inter_400Regular } from "@expo-google-fonts/inter/400Regular";
 import { Inter_500Medium } from "@expo-google-fonts/inter/500Medium";
 import { Inter_600SemiBold } from "@expo-google-fonts/inter/600SemiBold";
@@ -94,6 +95,7 @@ function AppContent() {
 
 function HotelApp() {
   const [fontsLoaded, fontError] = useFonts({
+    Inter_300Light: { uri: Inter_300Light, display: FontDisplay.SWAP },
     Inter_400Regular: { uri: Inter_400Regular, display: FontDisplay.SWAP },
     Inter_500Medium: { uri: Inter_500Medium, display: FontDisplay.SWAP },
     Inter_600SemiBold: { uri: Inter_600SemiBold, display: FontDisplay.SWAP },

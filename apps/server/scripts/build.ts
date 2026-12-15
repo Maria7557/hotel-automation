@@ -3,9 +3,10 @@ import { resolve } from "node:path";
 
 import { build } from "esbuild";
 import { buildBrowserMonitoring } from "./build-browser-monitoring.js";
+import { buildWidgetPicker } from "./build-widget-picker.js";
 
 const serverRoot = resolve(import.meta.dirname, "..");
-await buildBrowserMonitoring();
+await Promise.all([buildBrowserMonitoring(), buildWidgetPicker()]);
 
 await rm(resolve(serverRoot, "dist"), { recursive: true, force: true });
 await build({

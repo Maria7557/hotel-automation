@@ -5,9 +5,9 @@ import { mockDashboard } from "./mock";
 import { hasAcceptedOffer } from "../requests/status";
 
 const entries = new Map<string, AvailabilityEntry>();
-const inventory = demoRooms.map(({ id, name, roomCount, maxGuests, beds }, index) => {
+const inventory = demoRooms.map(({ id, name, roomCount, maxAdults, maxChildren, maxGuests, beds, amenities }, index) => {
   return {
-    roomId: id, name, roomCount, maxGuests, beds,
+    roomId: id, name, roomCount, maxAdults, maxChildren, maxGuests, beds, amenities,
     units: index > 1 ? [] : Array.from({ length: roomCount }, (_, offset) => {
       const number = String((index + 1) * 100 + offset + 1);
       return { id: "00000000-0000-4000-8000-000000000" + number, number };
