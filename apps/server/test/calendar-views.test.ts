@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { calendarQuerySchema } from "@hotel/contracts";
 import { enumerateNights } from "@hotel/domain";
 import { adjacentPeriod, monthRows, periodFor } from "../../mobile/src/calendar/period.js";
-import { scheduleForDay, toggleType } from "../../mobile/src/calendar/schedule.js";
+import { scheduleDayBackground, scheduleForDay, toggleType } from "../../mobile/src/calendar/schedule.js";
 import { formatStayPricing } from "../../mobile/src/calendar/stay-pricing.js";
 import { stayPricing } from "../src/lib/accepted-stay.js";
 
@@ -36,15 +36,15 @@ describe("staff calendar views", () => {
     const { apiClient } = await import(modulePath);
     const demo = { demo: true };
     const request = await apiClient.getRequest("req_1008", demo);
-    const stays = () => apiClient.getReservationSchedule({ start: request.checkIn, endExclusive: request.checkOut }, true);
-    expect(await stays()).toEqual([]);
+    const schedule = () => apiClient.getReservationSchedule({ start: request.checkIn, endExclusive: request.checkOut }, true);
+    expect(await schedule()).toEqual({ stays: [], roomCapacity: 15 });
     await apiClient.markPaymentLinkSent(request.id, demo);
-    expect(await stays()).toEqual([]);
+    expect((await schedule()).stays).toEqual([]);
     await apiClient.finaliseBooking(request.id, demo);
-    expect(await stays()).toMatchObject([{ id: request.id }]);
+    expect((await schedule()).stays).toMatchObject([{ id: request.id }]);
     await expect(apiClient.cancelBooking(request.id, "  ", demo)).rejects.toThrow();
     await apiClient.cancelBooking(request.id, " Guest called ", demo);
-    expect(await stays()).toEqual([]);
+    expect((await schedule()).stays).toEqual([]);
     expect(await apiClient.getRequest(request.id, demo)).toMatchObject({ status: "cancelled", bookingCancellationNote: "Guest called" });
     await expect(apiClient.finaliseBooking(request.id, demo)).rejects.toMatchObject({ code: "BOOKING_UNAVAILABLE" });
   });
@@ -72,6 +72,15 @@ describe("staff calendar views", () => {
     expect(day).toMatchObject({ start: "2026-12-31", endExclusive: "2027-01-01" });
     expect(adjacentPeriod(day, 1)?.day).toBe("2027-01-01");
     expect(adjacentPeriod(day, -1)?.day).toBe("2026-12-30");
+  });
+
+  it.each([
+    [0, 0, "#F1F1F1"], [0, 51, "#F1F1F1"], [1, 0, "#FFFFFF"],
+    [1, 51, "#E5F6EE"], [25, 51, "#E5F6EE"],
+    [25, 50, "#FFF6C9"], [26, 51, "#FFF6C9"], [50, 51, "#FFF6C9"],
+    [1, 1, "#FFDF75"], [51, 51, "#FFDF75"], [52, 51, "#FFDF75"],
+  ] as const)("colors %i scheduled stays against %i active rooms", (count, capacity, background) => {
+    expect(scheduleDayBackground(count, capacity)).toBe(background);
   });
 
   it("counts the same stay types in the grid and the daily list", () => {

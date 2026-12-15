@@ -51,8 +51,12 @@ export function memoryRoomAvailability(rooms: Map<string, RoomProfile>, reservat
   };
 }
 
-export function memoryReservationSchedule(reservations: Reservations & { payments: Map<string, DepositPayment> }): Repositories["reservationSchedule"] {
+export function memoryReservationSchedule(rooms: Map<string, RoomProfile>, reservations: Reservations & { payments: Map<string, DepositPayment> }): Repositories["reservationSchedule"] {
   return {
+    async roomCapacity(hotelId) {
+      return [...rooms.values()].filter((room) => room.active && room.hotelId === hotelId)
+        .reduce((total, room) => total + room.roomCount, 0);
+    },
     async list(hotelId, { start, endExclusive }) {
       return acceptedStays(reservations, hotelId)
         .filter(({ inquiry }) => inquiry.bookingFinalisedAt && inquiry.checkIn < endExclusive && inquiry.checkOut >= start)

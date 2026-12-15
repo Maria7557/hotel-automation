@@ -1,5 +1,5 @@
 import type { ActionScope } from "@hotel/monitoring/actions";
-import { cancelBookingSchema, type AvailabilityRoom, type AvailabilityUpdate, type CalendarRange, type ScheduledStay } from "@hotel/contracts";
+import { cancelBookingSchema, type AvailabilityRoom, type AvailabilityUpdate, type CalendarRange, type ReservationSchedule } from "@hotel/contracts";
 import { demoRoomAvailability, updateDemoRoomAvailability } from "./demo-availability";
 import { refreshActionContext } from "@hotel/monitoring/actions";
 import { actions } from "../monitoring/actions";
@@ -12,7 +12,7 @@ import { hasAcceptedOffer, requestLabel } from "../requests/status";
 import { stayPricingForRequest } from "../calendar/stay-pricing";
 import { AUTOMATIC_SENDING_TIMEOUT_MS, AUTOMATIC_SENDING_TIMEOUT_REASON, DEFAULT_PROPOSAL_DEADLINE_HOURS, guestEmailLanguageFor, proposalExpiresAt, type HotelEmailTemplate, type HotelWhatsAppTemplate, type ReactivateReservationOfferInput, type TemplateLanguage } from "@hotel/contracts";
 import { DASHBOARD_PAGE_SIZE, MAX_RESERVATION_OFFERS, dashboardQuerySchema, dashboardIncludesRequest, type DashboardCounts, type DashboardQuery, type ExpirationSettings, type OfferEditorData, type OfferQuote, type OfferSettings, type OfferSettingsUpdate, type PaymentAvailabilityData, type PaymentAvailabilitySettings, type ReservationOffer, type ReservationProposal, type SendReservationOffersInput } from "@hotel/contracts";
-import { demoOfferEditor, findDemoRoom, getDemoExpirationSettings, getDemoOfferSettings, getDemoPaymentAvailability, newDemoProposalExpiry, prefillDemoOffers, quoteDemoOffer, saveDemoExpirationSettings, saveDemoOfferSettings, saveDemoPaymentAvailability } from "./demo-offers";
+import { demoOfferEditor, demoRooms, findDemoRoom, getDemoExpirationSettings, getDemoOfferSettings, getDemoPaymentAvailability, newDemoProposalExpiry, prefillDemoOffers, quoteDemoOffer, saveDemoExpirationSettings, saveDemoOfferSettings, saveDemoPaymentAvailability } from "./demo-offers";
 import { PUBLIC_OFFER_PREVIEW_PATH, demoOfferSnapshot, type PublicOfferPreviewSelection } from "@hotel/templates";
 import { demoMessageSettings, renderDemoMessagePreview } from "./demo-message-preview";
 import type { ClientFilters, ClientFilterOptions, ClientPage, ClientHistory, ClientInput, ClientProfile, OfferShareMessage, RequestClientStatus } from "./types";
@@ -466,18 +466,20 @@ return {
     if (demo) return updateDemoRoomAvailability(input);
     await apiRequest<void>("/v1/room-availability", { method: "PUT", body: JSON.stringify(input) }, await requireToken());
   },
-  async getReservationSchedule(range: CalendarRange, demo: boolean): Promise<ScheduledStay[]> {
+  async getReservationSchedule(range: CalendarRange, demo: boolean): Promise<ReservationSchedule> {
     if (demo) {
-      return mockDashboard.requests.filter((item) => item.status === "booked" &&
+      const stays = mockDashboard.requests.filter((item) => item.status === "booked" &&
         item.checkIn < range.endExclusive && item.checkOut >= range.start)
         .map((request) => {
           const { id, reservationNumber, guestName, checkIn, checkOut, roomLabel } = request;
           return { id, reservationNumber, guestName, checkIn, checkOut, roomName: roomLabel, pricing: stayPricingForRequest(request) };
         });
+      const roomCapacity = demoRooms.reduce((total, room) => total + (room.active ? room.roomCount : 0), 0);
+      return { stays, roomCapacity };
     }
-    const response = await apiRequest<{ data: { stays: ScheduledStay[] } }>(
+    const response = await apiRequest<{ data: ReservationSchedule }>(
       `/v1/reservation-schedule?${new URLSearchParams(range)}`, {}, await requireToken());
-    return response.data.stays;
+    return response.data;
   },
 
   async listRooms(): Promise<Room[]> {

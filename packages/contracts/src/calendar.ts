@@ -42,3 +42,8 @@ export type ScheduledStay = {
   checkOut: string;
   pricing: StayPricing | null;
 };
+
+export type ReservationSchedule = {
+  stays: ScheduledStay[];
+  roomCapacity: number;
+};

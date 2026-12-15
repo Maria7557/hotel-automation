@@ -1,4 +1,4 @@
-import { calendarQuerySchema } from "@hotel/contracts";
+import { calendarQuerySchema, type ReservationSchedule } from "@hotel/contracts";
 import type { FastifyInstance } from "fastify";
 import type { ReservationScheduleRepository } from "../../repositories/reservation-schedule.js";
 import type { AuthService } from "../../services/auth.js";
@@ -12,6 +12,7 @@ export async function registerReservationScheduleRoutes(
     const range = calendarQuerySchema.parse(request.query);
     const hotel = await hotels.get(request.currentUser!.id);
     reply.header("Cache-Control", "private, no-store");
-    return { data: { stays: await schedule.list(hotel.id, range) } };
+    const [stays, roomCapacity] = await Promise.all([schedule.list(hotel.id, range), schedule.roomCapacity(hotel.id)]);
+    return { data: { stays, roomCapacity } satisfies ReservationSchedule };
   });
 }

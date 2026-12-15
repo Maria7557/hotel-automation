@@ -1534,7 +1534,7 @@ export function createMemoryRepositories(): MemoryRepositories {
     hotels,
     inventory,
     roomAvailability: memoryRoomAvailability(inventory.rooms, automation),
-    reservationSchedule: memoryReservationSchedule(automation),
+    reservationSchedule: memoryReservationSchedule(inventory.rooms, automation),
     automation,
     channels,
     platformAdmin: new MemoryPlatformAdminRepository(hotels, automation, channels),

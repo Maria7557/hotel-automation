@@ -2,9 +2,9 @@ import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { BedDouble, ChevronRight, LogIn, LogOut } from "lucide-react-native";
 import { theme } from "@hotel/design";
-import type { ScheduledStay } from "@hotel/contracts";
+import type { ReservationSchedule, ScheduledStay } from "@hotel/contracts";
 import { apiClient } from "../api/client";
-import { scheduleForDay, type StayType } from "../calendar/schedule";
+import { scheduleDayBackground, scheduleForDay, type StayType } from "../calendar/schedule";
 import { formatStayPricing } from "../calendar/stay-pricing";
 import { StayTypeFilter } from "../calendar/StayTypeFilter";
 import { CalendarGrid } from "../components/CalendarGrid";
@@ -19,7 +19,7 @@ export function ReservationScheduleScreen({ onOpenStay, ...props }: CalendarProp
   const [types, setTypes] = useState<StayType[]>([]);
   return <StaffCalendar {...props} load={apiClient.getReservationSchedule} allowDay
     filters={() => <StayTypeFilter value={types} onChange={setTypes} />}>
-    {(stays, calendar) => <Agenda stays={stays} calendar={calendar} types={types} onOpenStay={onOpenStay} />}
+    {(schedule, calendar) => <Agenda {...schedule} calendar={calendar} types={types} onOpenStay={onOpenStay} />}
   </StaffCalendar>;
 }
 
@@ -29,16 +29,18 @@ const sections = [
   { title: "Departures", icon: LogOut },
 ] as const;
 
-function Agenda({ calendar, stays, types, onOpenStay }: StayNavigation & {
-  calendar: CalendarDaysProps; stays: ScheduledStay[]; types: StayType[];
+function Agenda({ calendar, stays, roomCapacity, types, onOpenStay }: StayNavigation & ReservationSchedule & {
+  calendar: CalendarDaysProps; types: StayType[];
 }) {
   const { day, dates, view } = calendar;
   const days = dates.map((date) => scheduleForDay(stays, date, types));
   const { groups, count } = days[dates.indexOf(day)]!;
   return <>
-    {view !== "day" ? <CalendarGrid calendar={calendar} summary={(date, index) => ({
-      count: days[index]!.count, label: t("{{v0}} · Reservations: {{v1}}", { v0: displayDate(date), v1: days[index]!.count }),
-    })} /> : null}
+    {view !== "day" ? <CalendarGrid calendar={calendar} summary={(date, index) => {
+      const count = days[index]!.count;
+      return { count, backgroundColor: scheduleDayBackground(count, roomCapacity),
+        label: t("{{v0}} · Reservations: {{v1}}", { v0: displayDate(date), v1: count }) };
+    }} /> : null}
     <Text accessibilityRole="header" style={uiStyles.h3}>{displayDate(day, { weekday: "long", day: "numeric", month: "long" })}</Text>
     {!count ? <EmptyState title={t("No scheduled stays")}
       description={types.length ? t("No stays match the selected types on this date.") : t("There are no arrivals, stays or departures on this date.")} /> : null}

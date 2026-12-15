@@ -10,7 +10,7 @@ export interface RoomAvailabilityRepository {
   update(hotelId: string, input: AvailabilityUpdate): Promise<void>;
 }
 
-function activeRooms(hotelId: string) {
+export function activeRooms(hotelId: string) {
   return and(eq(rooms.hotelId, hotelId), eq(rooms.active, true), isNull(rooms.deletedAt));
 }
 

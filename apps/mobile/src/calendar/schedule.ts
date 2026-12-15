@@ -1,4 +1,14 @@
 import type { ScheduledStay } from "@hotel/contracts";
+import { theme } from "@hotel/design";
+
+// Turnover can put arrivals and departures together above the physical room count.
+export function scheduleDayBackground(count: number, roomCapacity: number) {
+  if (count === 0) return theme.colors.surfaceMuted;
+  if (!roomCapacity) return theme.colors.surface;
+  if (count >= roomCapacity) return "#FFDF75";
+  if (count * 2 >= roomCapacity) return "#FFF6C9";
+  return theme.colors.successTint;
+}
 
 export const stayTypes = ["Arrivals", "Departures", "Stay over"] as const;
 export type StayType = typeof stayTypes[number];
