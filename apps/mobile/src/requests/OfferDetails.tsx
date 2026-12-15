@@ -5,7 +5,10 @@ import { CalendarDays, ChevronDown, ChevronUp, Info, ReceiptText, Tag, Users, Ut
 import type { OfferQuote, ReservationOffer } from "@hotel/contracts";
 import { theme } from "@hotel/design";
 import { copyFor, guestBoardLabel, offerPriceBreakdown, type OfferPriceRow } from "@hotel/templates";
+import type { HotelRequest } from "../api/types";
+import { formatStayPricing, stayPricingForRequest } from "../calendar/stay-pricing";
 import { Pressable } from "../monitoring/Pressable";
+import { offerMoney } from "./offer-format";
 
 export function OfferDetails({ offer }: { offer: ReservationOffer | OfferQuote }) {
   const language = locale();
@@ -30,16 +33,39 @@ export function OfferDetails({ offer }: { offer: ReservationOffer | OfferQuote }
     </DetailGroup>
     {offer.note ? <View style={styles.note}><Text style={styles.strong}>{t("Guest note")}</Text><Text selectable style={styles.body}>{offer.note}</Text></View> : null}
     <View style={styles.pricing}>
-      <View style={styles.heading}>
-        <ReceiptText aria-hidden size={theme.controls.actionIconSize} color={theme.colors.action} />
-        <Text accessibilityRole="header" style={styles.title}>{copy.priceBreakdown}</Text>
-      </View>
-      {charges.map((charge, index) => <PriceRow key={`${charge.label}:${index}`} row={charge} />)}
+      <PriceBreakdown charges={charges} />
       <PriceRow row={total} total />
       {payments.map((payment) => <PriceRow key={payment.label} row={payment} />)}
     </View>
     {offer.cancellationPolicy?.trim() ? <CancellationPolicy policy={offer.cancellationPolicy} /> : null}
   </View>;
+}
+
+export function StayPriceDetails({ request }: { request: HotelRequest }) {
+  const pricing = stayPricingForRequest(request);
+  if (!pricing) return <Text style={styles.hint}>{t("Price unavailable")}</Text>;
+  const offer = request.offers?.find(({ status }) => status === "accepted");
+  const charges = offer ? offerPriceBreakdown(offer, locale()).charges : [];
+  const { total, paid, due } = formatStayPricing(pricing);
+  return <View style={styles.pricing}>
+    <PriceBreakdown charges={charges} />
+    <PriceRow row={total} />
+    <PriceRow row={paid} />
+    {!pricing.depositPaidAt && offer?.depositCents ? <Text selectable style={styles.quotedDeposit}>
+      {t("Quoted deposit")} · {offerMoney(offer.depositCents, pricing.currency)}
+    </Text> : null}
+    <PriceRow row={due} total />
+  </View>;
+}
+
+function PriceBreakdown({ charges }: { charges: OfferPriceRow[] }) {
+  return <>
+    <View style={styles.heading}>
+      <ReceiptText aria-hidden size={theme.controls.actionIconSize} color={theme.colors.action} />
+      <Text accessibilityRole="header" style={styles.title}>{copyFor(locale()).priceBreakdown}</Text>
+    </View>
+    {charges.map((charge, index) => <PriceRow key={`${charge.label}:${index}`} row={charge} />)}
+  </>;
 }
 
 function DetailGroup({ icon: Icon, children }: { icon: LucideIcon; children: ReactNode }) {
@@ -81,6 +107,7 @@ const styles = StyleSheet.create({
   content: { gap: theme.spacing[2] },
   body: { ...theme.typography.bodySmall, color: theme.colors.text },
   hint: { ...theme.typography.caption, color: theme.colors.textSecondary },
+  quotedDeposit: { ...theme.typography.caption, color: theme.colors.textSecondary, paddingVertical: theme.spacing[2] },
   strong: { ...theme.typography.bodySmallMedium, color: theme.colors.text },
   detailGroup: { flexDirection: "row", gap: theme.spacing[2] },
   detailIcon: { height: theme.typography.bodySmall.lineHeight, justifyContent: "center" },

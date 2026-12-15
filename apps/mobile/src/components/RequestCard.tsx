@@ -22,6 +22,7 @@ import { requestAppearance, requestSendingDetails, requestStatusHelp } from "../
 import { contactUrl, formatOccupancyParts, formatPaymentLinkWait, formatStay, formatTimestamp, requestWait, roomsForRequest } from "../requests/presentation";
 import { demoRoomReference } from "../api/demo-offers";
 import { requestSourceLabels } from "../requests/sources";
+import { StayPriceDetails } from "../requests/OfferDetails";
 
 type Props = {
   request: HotelRequest;
@@ -114,7 +115,7 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
           {wait ? <WaitPill since={wait.since} description={wait.description} selectable={selectable} /> : null}
           {!isPage ? <RequestStatusDot label={translateLabel(request.statusLabel)} description={requestStatusHelp(request)} appearance={appearance} /> : null}
         </View>
-        <View pointerEvents={textPointerEvents} style={styles.priceWrap}><Text selectable={selectable} style={styles.price}>{request.totalLabel === "—" ? "—" : new Intl.NumberFormat(locale(), { style: "currency", currency: request.currency }).format(request.totalCents / 100)}</Text></View>
+        {!isStay ? <View pointerEvents={textPointerEvents} style={styles.priceWrap}><Text selectable={selectable} style={styles.price}>{request.totalLabel === "—" ? "—" : new Intl.NumberFormat(locale(), { style: "currency", currency: request.currency }).format(request.totalCents / 100)}</Text></View> : null}
       </View>
       <View pointerEvents="box-none" style={[styles.row, styles.detailsInset]}>
         <View pointerEvents={rooms.length ? "box-none" : textPointerEvents} style={styles.entityLine}>
@@ -127,6 +128,7 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
       {isStay ? <View style={[styles.additionalDetails, styles.detailsInset]}>
         <GuestDetails request={request} selectable={selectable} />
       </View> : null}
+      {isStay ? <StayPriceDetails request={request} /> : null}
       {sendingDetails.length ? <View pointerEvents={textPointerEvents} style={[styles.sendingDetails, styles.detailsInset]}>
         {sendingDetails.map(({ channel, label }) => {
           const Icon = channel === "email" ? Mail : channel === "whatsapp" ? MessageCircle : Clock;

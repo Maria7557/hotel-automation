@@ -188,6 +188,36 @@ describe.each(databaseUrl ? ["memory", "postgres"] : ["memory"])("staff calendar
     expect((await nights())[13]).toMatchObject({ available: 2, reserved: 2 });
   });
 
+  it("reports the selected price and credits only a captured deposit on the schedule and stay details", async () => {
+    const a = await owner();
+    const roomId = await a.create("Double");
+    const id = randomUUID(), offerId = randomUUID(), publicTokenHash = randomUUID(), orderId = randomUUID();
+    const now = new Date();
+    const stay = { checkIn: range.start, checkOut: range.endExclusive, mealPlan: "BB" as const, occupancy: { adults: 2, childAges: [] } };
+    await repositories.automation.createInquiryBundle({
+      inquiry: { id, hotelId: a.hotelId, idempotencyKey: randomUUID(), guestName: "Ada", guestPhone: null,
+        guestEmail: "ada@example.com", locale: "it", ...stay, source: {}, note: "", attentionReason: null, closedAt: null, bookingFinalisedAt: null },
+      offer: { id: offerId, inquiryId: id, hotelId: a.hotelId, publicTokenHash, version: 1, state: "active",
+        expiresAt: new Date(now.getTime() + 60_000), acceptedAt: null, revokedAt: null, selectedOptionIndex: null,
+        snapshot: { options: [{ roomName: "Alternative", totalCents: 50000, currency: "EUR" },
+          { ...stay, roomId, roomName: "Double", totalCents: 32005, currency: "USD", depositCents: 9602, attachPayment: true }] } },
+    });
+    await repositories.automation.acceptOfferByTokenHash(publicTokenHash, now, 1, offerId);
+    await repositories.automation.finaliseBookingForUser(a.userId, id, now);
+    const { payment } = (await repositories.automation.findDepositPaymentByOfferToken(publicTokenHash))!;
+    const pricing = { totalCents: 32005, currency: "USD", depositPaidCents: null, depositPaidAt: null,
+      bankTransferRequestedAt: null, nexiRequestedAt: null };
+    expect(await a.stays()).toMatchObject([{ pricing }]);
+    await repositories.automation.requestManualPaymentMethod({ paymentId: payment.id, method: "nexi", paymentUrlCiphertext: "test", now });
+    expect(await a.stays()).toMatchObject([{ pricing: { ...pricing, nexiRequestedAt: now.toISOString() } }]);
+    await repositories.automation.savePaypalOrder(payment.id, payment.paypalAttempt, orderId, "https://example.com", now);
+    await repositories.automation.recordPaypalDeposit(payment.id, orderId, randomUUID(), now);
+    const paid = { depositPaidCents: 9602, depositPaidAt: now.toISOString() };
+    expect(await a.stays()).toMatchObject([{ pricing: { ...pricing, ...paid, nexiRequestedAt: now.toISOString() } }]);
+    const details = await app.inject({ method: "GET", headers: a.headers, url: `/v1/inquiries/${id}` });
+    expect(details.json().data.inquiry).toMatchObject({ ...paid, offerSummary: { totalCents: 32005, currency: "USD" } });
+  });
+
   it("lists only finalised stays through departure day and releases the room on cancellation", async () => {
     const a = await owner(), b = await owner();
     const roomId = await a.create("Double");
@@ -218,7 +248,8 @@ describe.each(databaseUrl ? ["memory", "postgres"] : ["memory"])("staff calendar
     expect(confirmed.json().data.inquiry.workflowState).toBe("booking_finalised");
     const stays = await a.stays();
     expect(stays).toEqual([{ id, reservationNumber: inquiry.reservationNumber, guestName: "Ada", roomName: "Double",
-      checkIn: "2027-03-26", checkOut: "2027-03-28" }]);
+      checkIn: "2027-03-26", checkOut: "2027-03-28", pricing: { totalCents: 32000, currency: "EUR",
+        depositPaidCents: null, depositPaidAt: null, bankTransferRequestedAt: null, nexiRequestedAt: null } }]);
     const details = await app.inject({ method: "GET", headers: a.headers, url });
     expect(details.statusCode, details.body).toBe(200);
     expect(details.json().data.inquiry).toMatchObject({

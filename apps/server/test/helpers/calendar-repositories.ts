@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { enumerateNights, roomAvailabilityForRange, type AvailabilityEntry } from "@hotel/domain";
+import { stayPricing } from "../../src/lib/accepted-stay.js";
 import { AppError, errors } from "../../src/lib/errors.js";
-import type { InquiryRecord, OfferRecord, Repositories, RoomProfile } from "../../src/repositories/types.js";
+import type { DepositPayment, InquiryRecord, OfferRecord, Repositories, RoomProfile } from "../../src/repositories/types.js";
 
 type Reservations = { inquiries: Map<string, InquiryRecord>; offers: Map<string, OfferRecord> };
 
@@ -12,7 +13,7 @@ function acceptedStays({ inquiries, offers }: Reservations, hotelId: string) {
     if (!offer?.acceptedAt || offer.hotelId !== hotelId || offer.inquiryId !== inquiry.id) return [];
     const options = offer.snapshot.options;
     const selected = Array.isArray(options) ? options[offer.selectedOptionIndex ?? 0] : null;
-    return [{ inquiry, roomId: selected?.roomId ?? null, roomName: selected?.roomName ?? null }];
+    return [{ inquiry, selected, roomId: selected?.roomId ?? null, roomName: selected?.roomName ?? null }];
   });
 }
 
@@ -50,14 +51,15 @@ export function memoryRoomAvailability(rooms: Map<string, RoomProfile>, reservat
   };
 }
 
-export function memoryReservationSchedule(reservations: Reservations): Repositories["reservationSchedule"] {
+export function memoryReservationSchedule(reservations: Reservations & { payments: Map<string, DepositPayment> }): Repositories["reservationSchedule"] {
   return {
     async list(hotelId, { start, endExclusive }) {
       return acceptedStays(reservations, hotelId)
         .filter(({ inquiry }) => inquiry.bookingFinalisedAt && inquiry.checkIn < endExclusive && inquiry.checkOut >= start)
-        .map(({ inquiry: { id, checkIn, checkOut, guestName, reservationNumber }, roomName }) => ({
-          id, reservationNumber, guestName, checkIn, checkOut, roomName,
-        }))
+        .map(({ inquiry: { id, checkIn, checkOut, guestName, reservationNumber, currentOfferId }, roomName, selected }) => {
+          const payment = [...reservations.payments.values()].find((row) => row.inquiryId === id && row.offerVersionId === currentOfferId);
+          return { id, reservationNumber, guestName, checkIn, checkOut, roomName, pricing: stayPricing(selected, payment) };
+        })
         .sort((a, b) => a.checkIn.localeCompare(b.checkIn) || Number(a.reservationNumber) - Number(b.reservationNumber));
     },
   };
