@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { calendarQuerySchema } from "@hotel/contracts";
+import { availabilityQuerySchema, calendarQuerySchema, type AvailabilityRoom } from "@hotel/contracts";
 import { enumerateNights } from "@hotel/domain";
-import { adjacentPeriod, monthRows, periodFor } from "../../mobile/src/calendar/period.js";
+import { availabilityFeatures, defaultAvailabilityFilters, filterAvailability } from "../../mobile/src/calendar/availability.js";
+import { adjacentPeriod, calendarMonths, firstDay, lastDay, monthRows, periodFor } from "../../mobile/src/calendar/period.js";
 import { scheduleDayBackground, scheduleForDay, toggleType } from "../../mobile/src/calendar/schedule.js";
 import { formatStayPricing } from "../../mobile/src/calendar/stay-pricing.js";
 import { stayPricing } from "../src/lib/accepted-stay.js";
@@ -9,6 +10,38 @@ import { stayPricing } from "../src/lib/accepted-stay.js";
 vi.mock("react-native", () => ({ Platform: { OS: "web" } }));
 vi.mock("expo-secure-store", () => ({}));
 vi.mock("../../mobile/src/monitoring", () => ({ monitor: null }));
+
+describe("availability search", () => {
+  const suite: AvailabilityRoom = {
+    roomId: "suite", name: "Suite", maxAdults: 3, maxChildren: 2, maxGuests: 4, roomCount: 2,
+    beds: [], amenities: ["wifi", "Balcone", "Piano"], units: [],
+    nights: [{ date: "2027-01-10", available: 0, reserved: 2, limit: null, blockedUnitIds: [] }],
+  };
+  const double = { ...suite, roomId: "double", maxAdults: 2, maxChildren: 0, maxGuests: 2, amenities: ["Wi-Fi", "Balcony"] };
+  const family = { ...suite, roomId: "family", maxAdults: 2, maxChildren: 3, maxGuests: 5, amenities: ["Piano"] };
+  const rooms = [suite, double, family];
+
+  it("requires a single category to fit the adults, children and combined party", () => {
+    const search = (adults: number, children: number) => filterAvailability(rooms, { ...defaultAvailabilityFilters, adults, children });
+    expect(filterAvailability(rooms, defaultAvailabilityFilters)).toEqual(rooms);
+    expect(search(1, 1)).toEqual([suite, family]);
+    expect(search(3, 1)).toEqual([suite]);
+    expect(search(2, 3)).toEqual([family]);
+    expect(search(3, 2)).toEqual([]);
+    expect(search(4, 0)).toEqual([]);
+  });
+
+  it("matches all required features together, including translated names and custom features", () => {
+    expect(availabilityFeatures(rooms, [])).toEqual(["Wi-Fi", "Balcony", "Piano"]);
+    const filters = { ...defaultAvailabilityFilters, features: ["Balcony", "Piano"] };
+    expect(filterAvailability(rooms, filters)).toEqual([suite]);
+    expect(filterAvailability(rooms, { ...filters, category: "double" })).toEqual([]);
+    expect(filterAvailability(rooms, { ...filters, children: 3 })).toEqual([]);
+    expect(filterAvailability(rooms, { ...filters, category: "suite" })[0]!.nights).toBe(suite.nights);
+    expect(availabilityFeatures([double], filters.features)).toContain("Piano");
+    expect(filterAvailability([double], filters)).toEqual([]);
+  });
+});
 
 describe("staff calendar views", () => {
   it("shows confirmed receipts separately from payment requests and computes the check-in balance in cents", () => {
@@ -60,6 +93,35 @@ describe("staff calendar views", () => {
     expect(rows[0]![offset]).toBe(start);
     expect(rows.flat().filter(Boolean)).toEqual(dates);
     expect(rows.every((row) => row.length === 7)).toBe(true);
+  });
+
+  it("matches the four month grids to their room nights across New Year and leap day", () => {
+    const period = periodFor("fourMonths", "2027-12-16");
+    const { start, endExclusive } = period;
+    expect({ start, endExclusive }).toEqual({ start: "2027-12-01", endExclusive: "2028-04-01" });
+    const nights = enumerateNights(start, endExclusive);
+    const months = calendarMonths(nights);
+    expect(months.map(({ dates }) => dates.length)).toEqual([31, 31, 29, 31]);
+    for (const { offset, dates } of months) {
+      expect(monthRows(dates).flat().filter(Boolean)).toEqual(dates);
+      dates.forEach((date, index) => expect(nights[offset + index]).toBe(date));
+    }
+    const selected = { ...period, day: "2028-02-29" };
+    expect(adjacentPeriod(selected, 1)).toMatchObject({ start: "2028-04-01", endExclusive: "2028-08-01", day: "2028-06-29" });
+    expect(adjacentPeriod(selected, -1)).toMatchObject({ start: "2027-08-01", endExclusive: "2027-12-01", day: "2027-10-29" });
+    expect(adjacentPeriod(periodFor("fourMonths", "2027-10-31"), 1)?.day).toBe("2028-02-29");
+  });
+
+  it("keeps all four calendars inside the selectable date range", () => {
+    for (const day of [firstDay, lastDay]) {
+      const period = periodFor("fourMonths", day);
+      const { start, endExclusive } = period;
+      expect(availabilityQuerySchema.safeParse({ start, endExclusive }).success).toBe(true);
+      const dates = enumerateNights(start, endExclusive);
+      expect(dates).toContain(day);
+      expect(calendarMonths(dates)).toHaveLength(4);
+      expect(adjacentPeriod(period, day === firstDay ? -1 : 1)).toBeNull();
+    }
   });
 
   it("preserves the selected date, clamps short months and crosses years", () => {

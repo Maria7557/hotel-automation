@@ -114,7 +114,7 @@ export function PaymentAvailabilityScreen({ demo, onBack }: { demo: boolean; onB
             disabled={saving} onValueChange={(enabled) => update({ roomIds: toggleItem(rule.roomIds, room.id, enabled) })} />
         </View>) : <Text style={styles.hint}>{t("Add active rooms in Rooms & rates.")}</Text>}
         <FilterDateField label={t("Check-in from")} value={rule.checkInFrom ?? ""} disabled={saving} onChange={(value) => update({ checkInFrom: value || null })} />
-        <FilterDateField label={t("Check-out by")} value={rule.checkOutBy ?? ""} disabled={saving} onChange={(value) => update({ checkOutBy: value || null })} />
+        <FilterDateField label={t("Check-out by")} value={rule.checkOutBy ?? ""} initialDate={rule.checkInFrom ?? undefined} disabled={saving} onChange={(value) => update({ checkOutBy: value || null })} />
         <Text accessibilityRole="header" style={uiStyles.h2}>{t("Optional request filters")}</Text>
         {numberFields.map(([key, label]) => <Field key={key} label={t(label)} value={numbers[key]} editable={!saving} keyboardType="number-pad"
           onChangeText={(value) => { setNumbers((current) => ({ ...current, [key]: value })); setSaved(false); setError(null); }} />)}

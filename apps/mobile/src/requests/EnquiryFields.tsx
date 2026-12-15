@@ -74,7 +74,7 @@ export function EnquiryFields({ value, onChange, errors = {}, disabled = false, 
   const row = [styles.row, width < 480 && styles.stacked];
   const dateFields = (range: { checkIn: string; checkOut: string }, change: (next: typeof range) => void, prefix = "", alternate = 0) => <View style={row}>
     <View style={styles.column}><FilterDateField label={alternate ? t("Alternative {{v0}} check-in", { v0: alternate }) : t("Check-in")} value={range.checkIn} onChange={(checkIn) => change({ ...range, checkIn })} error={enquiryFieldError(errors, prefix + "checkIn")} disabled={disabled} /></View>
-    <View style={styles.column}><FilterDateField label={alternate ? t("Alternative {{v0}} check-out", { v0: alternate }) : t("Check-out")} value={range.checkOut} onChange={(checkOut) => change({ ...range, checkOut })} error={enquiryFieldError(errors, prefix + "checkOut")} disabled={disabled} /></View>
+    <View style={styles.column}><FilterDateField label={alternate ? t("Alternative {{v0}} check-out", { v0: alternate }) : t("Check-out")} value={range.checkOut} initialDate={range.checkIn} onChange={(checkOut) => change({ ...range, checkOut })} error={enquiryFieldError(errors, prefix + "checkOut")} disabled={disabled} /></View>
   </View>;
   return <View style={styles.fields} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
     {contactsVisible ? <>

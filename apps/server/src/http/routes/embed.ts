@@ -8,6 +8,8 @@ import type { AutomationRepository } from "../../repositories/types.js";
 import { publicHotelParamsSchema } from "../public-schemas.js";
 
 const widgetKeys = ["Board basis", "Check-in", "Check-out", "Full name", "Email", "Phone / WhatsApp", "Adults", "Children", "Select age", "Select the child’s age.", "Under 1 year", "1 year old", "{{v0}} years old", "Child {{v0}} age", "Select each child’s age at check-in to calculate the child rate.", "Message", "Website", "Request availability", "Sending…", "Request sent. You will receive our offer shortly.", "Request sent. The hotel will review your message before sending an offer.", "Could not send the request. Try again or contact the hotel directly.", "Select a meal plan before sending your request.", "Preview only. No enquiry was sent.", "First name", "Last name", "Treatment", "Select board basis", "Add room", "Remove room", "Add alternative dates", "Remove alternative dates", "Alternative check-in", "Alternative check-out", "Message (optional)", "Guest language", "Include the country code, e.g. +39.", "Privacy Policy", "I agree to receive offers and news (optional)", "I consent to the processing of my data", "Request sent. The hotel will review your request before sending an offer."];
+widgetKeys.push("Select date", "Clear date", "Enter a valid date.", "Today", "Close", "Previous month", "Next month",
+  "Previous year", "Next year", "Previous 12 years", "Next 12 years");
 const widgetLanguages = ["en", "it"] as const;
 const widgetCopy = Object.fromEntries(widgetLanguages.map((language) => [language, Object.fromEntries(widgetKeys.map((key) => [key, translate(language, key)]))]));
 const widgetMealPlans = Object.fromEntries(widgetLanguages.map((language) => [language,

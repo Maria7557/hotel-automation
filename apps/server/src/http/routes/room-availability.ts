@@ -1,4 +1,4 @@
-import { availabilityUpdateSchema, calendarQuerySchema } from "@hotel/contracts";
+import { availabilityQuerySchema, availabilityUpdateSchema } from "@hotel/contracts";
 import type { FastifyInstance } from "fastify";
 import type { RoomAvailabilityRepository } from "../../repositories/room-availability.js";
 import type { AuthService } from "../../services/auth.js";
@@ -10,7 +10,7 @@ export async function registerRoomAvailabilityRoutes(
 ) {
   const preHandler = requireAuthentication(auth);
   app.get("/v1/room-availability", { preHandler }, async (request, reply) => {
-    const range = calendarQuerySchema.parse(request.query);
+    const range = availabilityQuerySchema.parse(request.query);
     const hotel = await hotels.get(request.currentUser!.id);
     reply.header("Cache-Control", "private, no-store");
     return { data: { rooms: await availability.list(hotel.id, range) } };

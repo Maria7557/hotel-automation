@@ -17,7 +17,7 @@ type StayNavigation = { onOpenStay: (id: string) => void };
 
 export function ReservationScheduleScreen({ onOpenStay, ...props }: CalendarProps & StayNavigation) {
   const [types, setTypes] = useState<StayType[]>([]);
-  return <StaffCalendar {...props} load={apiClient.getReservationSchedule} allowDay
+  return <StaffCalendar {...props} mode="schedule" load={apiClient.getReservationSchedule}
     filters={() => <StayTypeFilter value={types} onChange={setTypes} />}>
     {(schedule, calendar) => <Agenda {...schedule} calendar={calendar} types={types} onOpenStay={onOpenStay} />}
   </StaffCalendar>;
@@ -41,7 +41,9 @@ function Agenda({ calendar, stays, roomCapacity, types, onOpenStay }: StayNaviga
       return { count, backgroundColor: scheduleDayBackground(count, roomCapacity),
         label: t("{{v0}} · Reservations: {{v1}}", { v0: displayDate(date), v1: count }) };
     }} /> : null}
-    <Text accessibilityRole="header" style={uiStyles.h3}>{displayDate(day, { weekday: "long", day: "numeric", month: "long" })}</Text>
+    {view !== "day" && <Text accessibilityRole="header" style={uiStyles.h3}>
+      {displayDate(day, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}
+    </Text>}
     {!count ? <EmptyState title={t("No scheduled stays")}
       description={types.length ? t("No stays match the selected types on this date.") : t("There are no arrivals, stays or departures on this date.")} /> : null}
     {sections.map(({ title, icon: Icon }) => {

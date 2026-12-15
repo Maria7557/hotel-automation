@@ -29,14 +29,14 @@ export type PriceSuccess = {
   price: StayPrice;
 };
 
+export function roomFitsGuestCounts(
+  room: Pick<Room, "maxAdults" | "maxChildren" | "maxGuests">, adults: number, children: number,
+): boolean {
+  return adults <= room.maxAdults && children <= room.maxChildren && adults + children <= room.maxGuests;
+}
+
 export function roomFitsOccupancy(room: Room, occupancy: Occupancy): boolean {
-  const children = occupancy.childAges.length;
-  return (
-    room.active &&
-    occupancy.adults <= room.maxAdults &&
-    children <= room.maxChildren &&
-    occupancy.adults + children <= room.maxGuests
-  );
+  return room.active && roomFitsGuestCounts(room, occupancy.adults, occupancy.childAges.length);
 }
 
 export function selectRoomsByCapacity(

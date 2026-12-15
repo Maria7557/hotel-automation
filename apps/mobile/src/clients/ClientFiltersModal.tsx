@@ -35,7 +35,7 @@ export function ClientFiltersModal({ filters, options, optionsLoading, optionsEr
   };
   const dateRange = (from: "stayFrom" | "addedFrom", to: "stayTo" | "addedTo", fromLabel: string, toLabel: string) => <View style={styles.row}>
     <View style={styles.column}><FilterDateField label={fromLabel} value={draft[from] ?? ""} onChange={(value) => update(from, value)} error={errors[from]} /></View>
-    <View style={styles.column}><FilterDateField label={toLabel} value={draft[to] ?? ""} onChange={(value) => update(to, value)} error={errors[to]} /></View>
+    <View style={styles.column}><FilterDateField label={toLabel} value={draft[to] ?? ""} initialDate={draft[from]} onChange={(value) => update(to, value)} error={errors[to]} /></View>
   </View>;
   const countRange = (label: string, min: keyof ClientFilters, max: keyof ClientFilters) => <View style={styles.range}>
     <Text style={styles.label}>{translateLabel(label)}</Text>
