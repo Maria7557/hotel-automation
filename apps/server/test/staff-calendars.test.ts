@@ -60,6 +60,7 @@ describe.each(databaseUrl ? ["memory", "postgres"] : ["memory"])("staff calendar
       },
       async rooms(dates = range): Promise<AvailabilityRoom[]> { return (await get(availability, dates)).rooms; },
       async stays(dates = range) { return (await get(schedule, dates)).stays; },
+      async capacity() { return (await get(schedule)).roomCapacity; },
       async change(roomId: string, availableCount: number | null, fields: Record<string, unknown> = {}) {
         const result = await app.inject({ method: "PUT", url: availability, headers, payload: { ...range, roomId, availableCount, ...fields } });
         return result.statusCode;
@@ -96,6 +97,21 @@ describe.each(databaseUrl ? ["memory", "postgres"] : ["memory"])("staff calendar
     await a.edit(roomId, { active: false });
     expect(await a.rooms()).toEqual([]);
     expect(await a.change(roomId, 0)).toBe(404);
+  });
+
+  it("uses the hotel's active room count for the schedule regardless of nightly limits", async () => {
+    const a = await owner(), b = await owner();
+    await b.create("Suite");
+    expect(await a.capacity()).toBe(0);
+    const double = await a.create("Double", ["01", "02"]);
+    const twin = await a.create("Twin");
+    expect(await a.capacity()).toBe(6);
+    expect(await a.change(twin, 0)).toBe(204);
+    expect(await a.capacity()).toBe(6);
+    await a.edit(double, { active: false });
+    expect(await a.capacity()).toBe(4);
+    expect((await app.inject({ method: "DELETE", url: "/v1/rooms/" + twin, headers: a.headers })).statusCode).toBe(204);
+    expect(await a.capacity()).toBe(0);
   });
 
   it("updates only the selected nights, respects capacity changes and leaves inventory untouched", async () => {

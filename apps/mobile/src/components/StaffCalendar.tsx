@@ -38,10 +38,10 @@ function periodLabel(view: CalendarView, start: string, last: string) {
 type StaffCalendarProps<T> = CalendarProps & {
   allowDay?: boolean;
   active?: boolean;
-  filters?: (view: CalendarView, data: T[]) => ReactNode;
-  load: (range: CalendarRange, demo: boolean) => Promise<T[]>;
-  pinned?: (data: T[], calendar: CalendarDaysProps) => ReactNode;
-  children: (data: T[], calendar: CalendarDaysProps, refresh: () => void) => ReactNode;
+  filters?: (view: CalendarView, data: T | undefined) => ReactNode;
+  load: (range: CalendarRange, demo: boolean) => Promise<T>;
+  pinned?: (data: T, calendar: CalendarDaysProps) => ReactNode;
+  children: (data: T, calendar: CalendarDaysProps, refresh: () => void) => ReactNode;
 };
 
 export function StaffCalendar<T>({ timezone, demo, allowDay, active = true, filters, load, pinned, children, reloadVersion }: StaffCalendarProps<T>) {
@@ -51,7 +51,7 @@ export function StaffCalendar<T>({ timezone, demo, allowDay, active = true, filt
   const [period, setPeriod] = useState(() => periodFor("week", today));
   const [jump, setJump] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
-  const [result, setResult] = useState<{ data: T[]; revision: number } | { error: string } | null>(null);
+  const [result, setResult] = useState<{ data: T; revision: number } | { error: string } | null>(null);
   const { view, start, endExclusive, day } = period;
   const dates = enumerateNights(start, endExclusive);
   const validJump = jump && jump >= firstDay && jump <= lastDay && isoDateSchema.safeParse(jump).success;
@@ -78,7 +78,7 @@ export function StaffCalendar<T>({ timezone, demo, allowDay, active = true, filt
   const refreshing = !!result && "data" in result && result.revision !== revision;
   const calendar = { view, dates, day, today, selectDay: (date: string) => setPeriod({ ...period, day: date }) };
   const header = result && "data" in result && pinned?.(result.data, calendar);
-  const filter = filters?.(view, result && "data" in result ? result.data : []);
+  const filter = filters?.(view, result && "data" in result ? result.data : undefined);
   return <ScrollView style={uiStyles.screen} contentContainerStyle={[styles.content, width < 360 && styles.narrow]} keyboardShouldPersistTaps="handled"
     stickyHeaderIndices={header ? [1] : []}>
     <View style={styles.toolbar}>

@@ -1,15 +1,23 @@
 import { and, asc, eq, gte, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import type { CalendarRange, ScheduledStay } from "@hotel/contracts";
 import type { Database } from "../db/client.js";
-import { depositPayments, inquiries, offerVersions } from "../db/schema.js";
+import { depositPayments, inquiries, offerVersions, rooms } from "../db/schema.js";
 import { stayPricing } from "../lib/accepted-stay.js";
+import { activeRooms } from "./room-availability.js";
 
 export interface ReservationScheduleRepository {
   list(hotelId: string, range: CalendarRange): Promise<ScheduledStay[]>;
+  roomCapacity(hotelId: string): Promise<number>;
 }
 
 export class PostgresReservationScheduleRepository implements ReservationScheduleRepository {
   constructor(private readonly db: Database) {}
+
+  async roomCapacity(hotelId: string) {
+    const [row] = await this.db.select({ total: sql`sum(${rooms.roomCount})`.mapWith(Number) })
+      .from(rooms).where(activeRooms(hotelId));
+    return row?.total ?? 0;
+  }
 
   async list(hotelId: string, { start, endExclusive }: CalendarRange) {
     // Include departures on the first day. Use the accepted option's historical

@@ -49,7 +49,7 @@ export function RoomAvailabilityScreen(props: CalendarProps) {
     return room ? [room] : rooms;
   };
   return <StaffCalendar {...props} active={!roomOpen} load={apiClient.getRoomAvailability}
-    filters={(_, rooms) => <SelectField toolbar label={t("Room category")} value={category} onChange={setCategory}
+    filters={(_, rooms = []) => <SelectField toolbar label={t("Room category")} value={category} onChange={setCategory}
       options={[{ value: "", label: t("All rooms") }, ...rooms.map((room) => ({ value: room.roomId, label: room.name }))]} />}
     pinned={(data, { dates, today, view }) => {
       if (view === "month" || !data.length) return null;
