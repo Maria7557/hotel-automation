@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View, type PressableStateCallbackType } from "react-native";
 import { Ban, BedDouble, ChevronDown, ChevronUp, Hash, Minus, Settings, X } from "lucide-react-native";
 import { availabilityUpdateSchema, isoDateSchema, type AvailabilityRoom } from "@hotel/contracts";
 import { theme } from "@hotel/design";
@@ -10,7 +10,7 @@ import { AvailabilitySettings } from "../calendar/AvailabilitySettings";
 import { defaultAvailabilityFilters, filterAvailability } from "../calendar/availability";
 import { CalendarIconButton, CalendarMenu } from "../calendar/CalendarMenu";
 import { calendarMonths, shiftDate } from "../calendar/period";
-import { availabilityTable, CalendarGrid } from "../components/CalendarGrid";
+import { calendarTable, CalendarGrid } from "../components/CalendarGrid";
 import { RoomLink, useRoomNavigation } from "../components/RoomLink";
 import { RoomSummary } from "../components/RoomSummary";
 import { displayDate } from "../calendar/date-label";
@@ -24,9 +24,9 @@ type Night = AvailabilityRoom["nights"][number];
 type Edit = { room: AvailabilityRoom; night: Night; unit?: AvailabilityRoom["units"][number] };
 
 const availabilityColors = {
-  open: { backgroundColor: "#A5EBC6", color: "#38B77A", textColor: "#064B31" },
-  limited: { backgroundColor: "#FFBE3D", color: "#D98A00", textColor: "#543100" },
-  booked: { backgroundColor: "#CB293E", color: "#B71D32", textColor: "#FFFFFF" },
+  open: { backgroundColor: theme.colors.successTint, textColor: theme.colors.success },
+  limited: { backgroundColor: theme.colors.warningTint, textColor: theme.colors.warning },
+  booked: { backgroundColor: theme.colors.dangerTint, textColor: theme.colors.danger },
 } as const;
 
 function availabilityAppearance(available: number, total: number) {
@@ -36,9 +36,7 @@ function availabilityAppearance(available: number, total: number) {
 
 function dayAvailability(rooms: AvailabilityRoom[], date: string, index: number) {
   const count = rooms.reduce((sum, room) => sum + room.nights[index]!.available, 0);
-  const total = rooms.reduce((sum, room) => sum + room.roomCount, 0);
-  return { count, appearance: availabilityAppearance(count, total),
-    label: t("{{v0}} · Available: {{v1}}", { v0: displayDate(date), v1: count }) };
+  return { count, label: t("{{v0}} · Available: {{v1}}", { v0: displayDate(date), v1: count }) };
 }
 
 function AvailabilityMonths({ calendar, rooms }: { calendar: CalendarDaysProps; rooms: AvailabilityRoom[] }) {
@@ -70,8 +68,9 @@ function RoomNumber({ unit, night, showNumber, onPress }: {
 }
 
 export function RoomAvailabilityScreen(props: CalendarProps) {
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const compact = width < 700;
+  const shortDesktop = Platform.OS === "web" && width >= 1024 && height < 720;
   const weekRow = !compact && styles.weekRow;
   const { roomOpen } = useRoomNavigation();
   const [filters, setFilters] = useState(defaultAvailabilityFilters);
@@ -117,15 +116,19 @@ export function RoomAvailabilityScreen(props: CalendarProps) {
           {room.units.map((unit) => <RoomNumber key={unit.id} unit={unit} night={nights[0]!} showNumber
             onPress={() => setEdit({ room, night: nights[0]!, unit })} />)}
         </View>;
-        return <View key={room.roomId} style={[monthly && styles.category, index > 0 && (monthly ? styles.divider : styles.weekDivider)]}>
-          <View style={monthly ? styles.row : weekRow}>
+        const fitRow = !monthly && !compact && !open;
+        return <View key={room.roomId} style={[monthly && styles.category, monthly && index > 0 && styles.divider,
+          fitRow && styles.weekCategory]}>
+          <View style={monthly ? styles.row : [weekRow, fitRow && styles.fillRow]}>
             <View style={[styles.name, monthly ? styles.grow : [styles.weekLabel, !compact && styles.first]]}>
-              <RoomLink plain roomId={room.roomId} name={room.name} style={styles.roomName}>
-                <RoomSummary room={room} compact />
-              </RoomLink>
+              <View style={styles.roomInfo}>
+                <RoomLink plain roomId={room.roomId} name={room.name} style={[styles.roomName, shortDesktop && !monthly && styles.shortName]}>
+                  <RoomSummary room={room} compact />
+                </RoomLink>
+              </View>
               {!monthly && room.units.length > 0 && <Pressable signalPlacement="RoomAvailability.numbers" accessibilityRole="button"
                 accessibilityLabel={t("Room numbers for {{v0}}", { v0: room.name })} accessibilityState={{ expanded: open }}
-                style={styles.toggle} onPress={() => setExpanded(open ? null : room.roomId)}>
+                style={[styles.toggle, shortDesktop && styles.shortControl]} onPress={() => setExpanded(open ? null : room.roomId)}>
                 {width >= 1260 ? <Text style={styles.link}>{t("Room numbers")}</Text> : <Hash size={16} color={theme.colors.action} />}
                 <Toggle size={15} color={theme.colors.action} />
               </Pressable>}
@@ -137,7 +140,9 @@ export function RoomAvailabilityScreen(props: CalendarProps) {
                 return <Pressable key={night.date} signalPlacement="RoomAvailability.limit" accessibilityRole="button"
                   accessibilityLabel={t("{{v0}} · {{v1}} · Available: {{v2}}", { v0: room.name, v1: displayDate(night.date), v2: night.available })}
                   onPress={() => setEdit({ room, night })}
-                  style={({ pressed }) => [styles.cell, monthly ? styles.grow : styles.weekCell, { backgroundColor: appearance.backgroundColor }, pressed && styles.pressed]}>
+                  style={({ pressed, hovered }: PressableStateCallbackType & { hovered?: boolean }) => [styles.cell, monthly ? styles.grow : styles.weekCell,
+                    shortDesktop && !monthly && styles.shortControl, { backgroundColor: appearance.backgroundColor },
+                    hovered && styles.hovered, pressed && styles.pressed]}>
                   <Text style={[styles.value, { color: appearance.textColor }]}>{night.available}</Text>
                   {night.limit !== null ? <View style={[styles.marker, { backgroundColor: appearance.textColor }]} /> : null}
                 </Pressable>;
@@ -148,7 +153,7 @@ export function RoomAvailabilityScreen(props: CalendarProps) {
           {!monthly && open && <>
             <Text style={[styles.hint, styles.weekLabel, styles.weekDivider]}>{t("Select a room and night to add or remove a block. Category limits still apply.")}</Text>
             {room.units.map((unit) => <View key={unit.id} style={[weekRow, styles.weekDivider]}>
-              <Text style={[styles.unit, styles.weekLabel, !compact && styles.first]}>{t("Room {{v0}}", { v0: unit.number })}</Text>
+              <Text style={[styles.unit, styles.weekLabel, !compact && [styles.first, styles.unitLabel]]}>{t("Room {{v0}}", { v0: unit.number })}</Text>
               <View style={styles.cells}>
                 {nights.map((night) => <RoomNumber key={night.date} unit={unit} night={night} showNumber={false}
                   onPress={() => setEdit({ room, night, unit })} />)}
@@ -160,11 +165,12 @@ export function RoomAvailabilityScreen(props: CalendarProps) {
       return <>
         {monthly ? <>
           <AvailabilityMonths calendar={calendar} rooms={rooms} />
-          <Text accessibilityRole="header" style={uiStyles.h3}>
+          <Text accessibilityRole="header" style={[uiStyles.h3, styles.dateHeading]}>
             {displayDate(calendar.day, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}
           </Text>
           <View style={styles.monthTable}>{rows}</View>
-        </> : <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled" style={styles.table}>{rows}</ScrollView>}
+        </> : <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled" style={styles.table}
+          contentContainerStyle={[styles.roomList, shortDesktop && styles.shortList]}>{rows}</ScrollView>}
         {edit ? <AvailabilityEditor {...edit} today={calendar.today} demo={props.demo} onClose={() => setEdit(null)}
           onSaved={() => { setEdit(null); refresh(); }} /> : null}
       </>;
@@ -252,24 +258,34 @@ const styles = StyleSheet.create({
   twoColumns: { flexBasis: "47%" },
   fourColumns: { flexBasis: "23%" },
   monthTitle: { ...theme.typography.h4, color: theme.colors.text, textAlign: "center" },
-  tableHeader: { ...uiStyles.card, padding: 0, borderBottomWidth: 0, borderBottomLeftRadius: 0, borderBottomRightRadius: 0 },
-  table: { ...uiStyles.card, flexGrow: 0, flexShrink: 1, padding: 0, borderTopColor: theme.colors.borderStrong, borderTopLeftRadius: 0, borderTopRightRadius: 0 },
+  tableHeader: { backgroundColor: theme.colors.background, paddingBottom: theme.spacing[1] },
+  table: { flex: 1, minHeight: 0 },
+  roomList: { flexGrow: 1, flexShrink: 1, gap: theme.spacing[1] },
+  shortList: { gap: 3 },
+  shortControl: { minHeight: 36 },
+  shortName: { lineHeight: 18 },
+  // Share the remaining height between categories, letting wrapped details keep their natural size.
+  weekCategory: Platform.OS === "web" ? { flexBasis: 60, flexShrink: 1, minHeight: "auto" } : {},
+  fillRow: { flexGrow: 1 },
   row: { flexDirection: "row", alignItems: "center", gap: 10 },
   weekRow: { flexDirection: "row", alignItems: "stretch" },
-  weekLabel: { paddingHorizontal: 10, paddingVertical: 5 },
-  weekDivider: { borderTopWidth: 1, borderTopColor: theme.colors.borderStrong },
-  first: { width: "40%", borderRightWidth: 1, borderRightColor: theme.colors.borderStrong },
+  weekLabel: { paddingHorizontal: theme.spacing[3] },
+  weekDivider: { marginTop: theme.spacing[1] },
+  first: { width: "40%" },
+  unitLabel: { alignSelf: "center" },
+  dateHeading: { paddingHorizontal: theme.spacing[3] },
   category: { paddingVertical: 10, gap: 10 },
   divider: { borderTopWidth: 1, borderTopColor: theme.colors.border },
   name: { minWidth: 0, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
-  roomName: { ...theme.typography.bodyMedium, color: "#000000", textDecorationLine: "none" },
+  roomInfo: { flexShrink: 1, minWidth: 0 },
+  roomName: { ...theme.typography.bodySmallMedium, color: theme.colors.text, textDecorationLine: "none" },
   title: { ...theme.typography.bodyMedium, color: theme.colors.text },
   hint: { ...theme.typography.bodySmall, color: theme.colors.textSecondary },
   toggle: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 4, minWidth: theme.controls.minTarget, minHeight: theme.controls.minTarget },
   link: { ...theme.typography.captionMedium, color: theme.colors.actionPressed },
-  cells: { ...availabilityTable.columns, flex: 1, minWidth: 0, minHeight: theme.controls.minTarget },
+  cells: { ...calendarTable.columns, flex: 1, minWidth: 0 },
   cell: { minHeight: theme.controls.minTarget, alignItems: "center", justifyContent: "center", borderRadius: theme.radii.sm },
-  weekCell: { ...availabilityTable.cell, flex: 1 },
+  weekCell: { ...calendarTable.cell, borderWidth: 1, borderColor: "rgba(25, 45, 50, 0.045)" },
   monthTable: { ...uiStyles.card, paddingVertical: 0, paddingHorizontal: 10 },
   numbers: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   numberButton: { minWidth: theme.controls.minTarget, maxWidth: "100%", flexDirection: "row", paddingHorizontal: 10, gap: 4, borderWidth: 1, borderColor: theme.colors.border },
@@ -277,10 +293,11 @@ const styles = StyleSheet.create({
   blockedNumber: { color: theme.colors.danger },
   single: { flexDirection: "row", width: 72 },
   blocked: { backgroundColor: theme.colors.dangerTint },
-  neutral: { backgroundColor: theme.colors.background },
+  neutral: { backgroundColor: theme.colors.surface },
   marker: { position: "absolute", bottom: 4, height: 2, width: 12, borderRadius: 2 },
+  hovered: { borderColor: theme.colors.actionAccent },
   pressed: { opacity: 0.65 },
-  value: { ...theme.typography.bodyMedium },
+  value: { ...theme.typography.bodySmallMedium, fontVariant: ["tabular-nums"] },
   unit: { ...theme.typography.bodySmallMedium, color: theme.colors.textSecondary },
   grow: { flex: 1 },
   backdrop: { flex: 1, backgroundColor: "rgba(20,30,50,.35)", padding: 16, alignItems: "center", justifyContent: "center" },

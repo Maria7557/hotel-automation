@@ -16,7 +16,7 @@ export function AvailabilitySettings({ rooms, value, onChange, canReset }: {
   const { adults, children, features } = value;
   const options = availabilityFeatures(rooms, features);
 
-  return <View style={styles.panel}>
+  return <>
     <View style={styles.counts}>
       <View style={styles.grow}><NumberSelectField label={t("Adults")} value={String(adults)} max={20}
         onChange={(count) => onChange({ ...value, adults: Number(count) })} /></View>
@@ -32,12 +32,10 @@ export function AvailabilitySettings({ rooms, value, onChange, canReset }: {
     </View>
     {canReset && <Button signalPlacement="RoomAvailability.resetFilters" variant="tertiary" size="compact"
       onPress={() => onChange(defaultAvailabilityFilters)}>{t("Reset filters")}</Button>}
-  </View>;
+  </>;
 }
 
 const styles = StyleSheet.create({
-  panel: { ...uiStyles.card, flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start",
-    gap: theme.spacing[4], padding: theme.spacing[3], marginBottom: theme.spacing[3] },
   grow: { flex: 1, minWidth: 0 },
   title: { ...theme.typography.bodySmallMedium, color: theme.colors.text },
   counts: { flexDirection: "row", gap: theme.spacing[3], flexBasis: 250, flexGrow: 1, maxWidth: 360 },

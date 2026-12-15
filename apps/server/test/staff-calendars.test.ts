@@ -267,7 +267,8 @@ describe.each(databaseUrl ? ["memory", "postgres"] : ["memory"])("staff calendar
 
   it("lists only finalised stays through departure day and releases the room on cancellation", async () => {
     const a = await owner(), b = await owner();
-    const roomId = await a.create("Double");
+    const roomNumbers = ["001", "102", "103", "4A"];
+    const roomId = await a.create("Double", roomNumbers);
     const id = randomUUID(), offerId = randomUUID(), publicTokenHash = randomUUID();
     const { inquiry } = await repositories.automation.createInquiryBundle({
       inquiry: { id, hotelId: a.hotelId, idempotencyKey: randomUUID(), guestName: "Ada", guestPhone: null,
@@ -294,7 +295,7 @@ describe.each(databaseUrl ? ["memory", "postgres"] : ["memory"])("staff calendar
     expect(confirmed.statusCode, confirmed.body).toBe(200);
     expect(confirmed.json().data.inquiry.workflowState).toBe("booking_finalised");
     const stays = await a.stays();
-    expect(stays).toEqual([{ id, reservationNumber: inquiry.reservationNumber, guestName: "Ada", roomName: "Double",
+    expect(stays).toEqual([{ id, reservationNumber: inquiry.reservationNumber, guestName: "Ada", roomName: "Double", categoryRoomNumbers: roomNumbers,
       checkIn: "2027-03-26", checkOut: "2027-03-28", pricing: { totalCents: 32000, currency: "EUR",
         accommodationCents: 32000, extras: [], discountPercent: 0, discountCents: 0,
         depositPaidCents: null, depositPaidAt: null, bankTransferRequestedAt: null, nexiRequestedAt: null } }]);

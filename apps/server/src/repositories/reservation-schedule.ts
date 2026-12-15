@@ -28,6 +28,7 @@ export class PostgresReservationScheduleRepository implements ReservationSchedul
       reservationNumber: sql<string>`${inquiries.reservationNumber}::text`,
       guestName: inquiries.guestName, checkIn: inquiries.checkIn, checkOut: inquiries.checkOut,
       roomName: sql<string | null>`${option}->>'roomName'`,
+      categoryRoomNumbers: rooms.roomNumbers,
       selected: option,
       payment: {
         amountCents: depositPayments.amountCents, currency: depositPayments.currency, paidAt: depositPayments.paidAt,
@@ -37,12 +38,14 @@ export class PostgresReservationScheduleRepository implements ReservationSchedul
       .innerJoin(offerVersions, and(eq(offerVersions.id, inquiries.currentOfferId),
         eq(offerVersions.inquiryId, inquiries.id), eq(offerVersions.hotelId, hotelId)))
       .leftJoin(depositPayments, and(eq(depositPayments.inquiryId, inquiries.id), eq(depositPayments.offerVersionId, offerVersions.id)))
+      .leftJoin(rooms, and(eq(rooms.hotelId, hotelId), isNull(rooms.deletedAt),
+        sql`${rooms.id}::text = ${option}->>'roomId'`))
       .where(and(eq(inquiries.hotelId, hotelId), isNotNull(offerVersions.acceptedAt),
         isNotNull(inquiries.bookingFinalisedAt), isNull(inquiries.bookingCancelledAt),
         lt(inquiries.checkIn, endExclusive), gte(inquiries.checkOut, start)))
       .orderBy(asc(inquiries.checkIn), asc(inquiries.reservationNumber));
-    return rows.map(({ selected, payment, ...stay }) => ({
-      ...stay, pricing: stayPricing(selected, payment),
+    return rows.map(({ selected, payment, categoryRoomNumbers, ...stay }) => ({
+      ...stay, categoryRoomNumbers: categoryRoomNumbers ?? [], pricing: stayPricing(selected, payment),
     }));
   }
 }
