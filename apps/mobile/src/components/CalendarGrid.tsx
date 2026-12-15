@@ -1,20 +1,17 @@
 import { StyleSheet, Text, View } from "react-native";
-import { theme, type StatusColors } from "@hotel/design";
+import { theme } from "@hotel/design";
 import { monthRows } from "../calendar/period";
 import { Pressable } from "../monitoring/Pressable";
 import { displayDate } from "../calendar/date-label";
 import type { CalendarDaysProps } from "./StaffCalendar";
 import { uiStyles } from "./ui";
 
-type Summary = { count: number; label: string } & (
-  | { backgroundColor: string; appearance?: never }
-  | { appearance: StatusColors; backgroundColor?: never }
-);
+type Summary = { count: number; label: string };
 
-// The weekly inventory table uses the same seven columns for its header and room rows.
-export const availabilityTable = StyleSheet.create({
-  columns: { flexDirection: "row", gap: 1, backgroundColor: theme.colors.borderStrong },
-  cell: { borderRadius: 0, borderColor: "transparent" },
+// Keep dates, totals and room counts aligned across all seven columns.
+export const calendarTable = StyleSheet.create({
+  columns: { flexDirection: "row", gap: theme.spacing[1] },
+  cell: { flex: 1, borderRadius: theme.radii.sm, alignItems: "center", justifyContent: "center" },
 });
 
 export function CalendarGrid({ calendar, summary, readOnly = false }: {
@@ -26,22 +23,18 @@ export function CalendarGrid({ calendar, summary, readOnly = false }: {
   // The second row of a month is always a full week, without leading blanks.
   const weekdays = month ? rows[1]! : dates;
   return <View style={styles.grid}>
-    <View style={[styles.row, readOnly && styles.tableWeekdays]}>
+    <View style={calendarTable.columns}>
       {weekdays.map((date) => <Text key={date} style={styles.weekday}>{displayDate(date!, { weekday: "short" })}</Text>)}
     </View>
-    {rows.map((week, row) => <View key={row} style={readOnly ? availabilityTable.columns : styles.row}>
+    {rows.map((week, row) => <View key={row} style={calendarTable.columns}>
       {week.map((date, index) => {
         if (!date) return <View key={index} style={styles.space} />;
         const selected = !readOnly && date === day;
-        const isToday = date === today;
-        const { count, label, appearance, backgroundColor } = summary(date, month ? Number(date.slice(-2)) - 1 : index);
-        const textColor = appearance && { color: appearance.textColor ?? appearance.color };
-        const cell = [styles.day,
-          appearance ? { backgroundColor: appearance.backgroundColor, borderColor: appearance.color } : { backgroundColor },
-          readOnly && availabilityTable.cell, isToday && styles.today, selected && styles.selected];
+        const { count, label } = summary(date, month ? Number(date.slice(-2)) - 1 : index);
+        const cell = [styles.day, date === today && styles.today, selected && styles.selected];
         const content = <>
-          <Text style={[styles.number, textColor]}>{Number(date.slice(-2))}</Text>
-          <Text style={[styles.count, textColor]}>{count}</Text>
+          <Text style={styles.number}>{Number(date.slice(-2))}</Text>
+          <Text style={styles.count}>{count}</Text>
         </>;
         if (readOnly) return <View key={date} accessible accessibilityLabel={label} style={cell}>{content}</View>;
         return <Pressable key={date} signalPlacement="CalendarGrid.day" accessibilityRole="button"
@@ -55,16 +48,15 @@ export function CalendarGrid({ calendar, summary, readOnly = false }: {
 }
 
 const styles = StyleSheet.create({
-  grid: { gap: 4 },
-  row: { flexDirection: "row", gap: 4 },
-  tableWeekdays: { gap: availabilityTable.columns.gap, paddingTop: 10 },
+  grid: { gap: theme.spacing[1] },
   space: { flex: 1 },
-  weekday: { ...uiStyles.caption, flex: 1, textAlign: "center", paddingBottom: 4 },
-  day: { flex: 1, alignItems: "center", justifyContent: "center", paddingVertical: 6, borderRadius: theme.radii.sm,
+  weekday: { ...uiStyles.caption, flex: 1, textAlign: "center" },
+  day: { ...calendarTable.cell, minHeight: theme.controls.minTarget, paddingVertical: 4,
     backgroundColor: theme.colors.surface, borderWidth: 1, borderColor: theme.colors.border },
-  number: { fontFamily: "Inter_700Bold", fontSize: 16, lineHeight: 20, textAlign: "center", color: theme.colors.text },
-  count: { fontFamily: "Inter_300Light", fontSize: 13, lineHeight: 16, textAlign: "center", paddingTop: 6, color: theme.colors.textSecondary },
+  number: { fontFamily: "Inter_600SemiBold", fontSize: 16, lineHeight: 20, color: theme.colors.text },
+  count: { ...theme.typography.caption, fontSize: 13, paddingTop: 2, color: theme.colors.textSecondary },
   today: { borderColor: theme.colors.actionAccent },
-  selected: { borderColor: theme.colors.actionAccent, outlineColor: theme.colors.actionAccent, outlineWidth: 1, outlineStyle: "solid" },
+  selected: { backgroundColor: theme.colors.actionTint, borderColor: theme.colors.actionAccent,
+    outlineColor: theme.colors.actionAccent, outlineWidth: 2, outlineOffset: -2, outlineStyle: "solid" },
   pressed: { opacity: 0.7 },
 });

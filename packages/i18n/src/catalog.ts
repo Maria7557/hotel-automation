@@ -1,6 +1,10 @@
 // English source messages are stable keys; interpolation names must match.
 export const italian = {
   "Schedule": "Agenda",
+  "Search schedule": "Cerca nell’agenda",
+  "Guest name, room number, category or reservation number": "Nome ospite, numero o categoria della camera, numero di prenotazione",
+  "Room numbers match the booked category. Search covers the dates in the current view.": "I numeri di camera corrispondono alla categoria prenotata. La ricerca copre le date della vista corrente.",
+  "No stays match your search on this date.": "Nessun soggiorno corrisponde alla ricerca per questa data.",
   "Availability": "Disponibilità",
   "Required features": "Dotazioni richieste",
   "Add room features in Rooms & rates.": "Aggiungi le dotazioni delle camere in Camere e tariffe.",

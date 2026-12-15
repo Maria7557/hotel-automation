@@ -76,6 +76,7 @@ export function StaffCalendar<T>({ timezone, demo, mode, active = true, filters,
   const calendar = { view, dates, day, today, selectDay: (date: string) => setPeriod({ ...period, day: date }) };
   const header = result && "data" in result && pinned?.(result.data, calendar);
   const data = result && "data" in result ? result.data : undefined;
+  const settings = belowToolbar?.(data);
   const views: { value: CalendarView; label: string }[] = [
     { value: "week", label: t("Week") }, { value: "month", label: t("Month") },
   ];
@@ -114,10 +115,10 @@ export function StaffCalendar<T>({ timezone, demo, mode, active = true, filters,
         {filters?.(view, data)}
       </View>
     </View>
-    {belowToolbar?.(data)}
+    {settings ? <View style={styles.settings}>{settings}</View> : null}
   </View>;
 
-  return <ScrollView style={uiStyles.screen} contentContainerStyle={[styles.content, fit && styles.fit, width < 360 && styles.narrow]} keyboardShouldPersistTaps="handled"
+  return <ScrollView style={uiStyles.screen} contentContainerStyle={[styles.content, fit && styles.fit]} keyboardShouldPersistTaps="handled"
     stickyHeaderIndices={header ? [1] : []}>
     {controls}
     {header}
@@ -131,22 +132,23 @@ export function StaffCalendar<T>({ timezone, demo, mode, active = true, filters,
 }
 
 const styles = StyleSheet.create({
-  content: { width: "100%", padding: 16, paddingTop: 10, paddingBottom: 40 },
-  fit: { flexGrow: 1, paddingBottom: 10 },
+  content: { width: "100%", paddingVertical: theme.spacing[1] },
+  fit: { flexGrow: 1 },
   // Keep the room list independently scrollable, even with the filters open on short screens.
   weekBody: { flexGrow: 1, flexBasis: 180 },
-  narrow: { paddingHorizontal: 8, paddingTop: 6 },
-  controls: { zIndex: 2 },
-  toolbar: { flexDirection: "row", alignItems: "center", gap: theme.spacing[1], marginBottom: theme.spacing[2], zIndex: 1 },
+  controls: { zIndex: 2, paddingHorizontal: theme.spacing[2] },
+  toolbar: { flexDirection: "row", alignItems: "center", gap: theme.spacing[1], marginBottom: theme.spacing[1], zIndex: 1 },
   stacked: { flexDirection: "column", alignItems: "stretch", gap: theme.spacing[2] },
   pager: { flexDirection: "row", alignItems: "center", justifyContent: "center", flexShrink: 1 },
   dateButton: { minHeight: theme.controls.minTarget, flexShrink: 1, justifyContent: "center",
     paddingHorizontal: theme.spacing[2], borderRadius: theme.radii.sm },
-  dateActive: { backgroundColor: theme.colors.actionTint },
+  dateActive: { backgroundColor: theme.colors.surfaceMuted },
   heading: { ...theme.typography.h3, fontFamily: theme.typography.bodyMedium.fontFamily,
     color: theme.colors.text, textAlign: "center", fontVariant: ["tabular-nums"] },
   smallHeading: { fontSize: theme.typography.bodyMedium.fontSize },
   actions: { marginLeft: "auto" },
+  settings: { ...uiStyles.card, flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start",
+    gap: theme.spacing[4], padding: theme.spacing[3], marginBottom: theme.spacing[3] },
   body: { gap: 16 },
   refreshing: { opacity: 0.6 },
 });

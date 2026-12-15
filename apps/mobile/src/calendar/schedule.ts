@@ -1,18 +1,20 @@
 import type { ScheduledStay } from "@hotel/contracts";
 
-const workloadColors = {
-  empty: "#E3E6EA",
-  light: "#CFF1D9",
-  half: "#FFF1AD",
-  full: "#FFD15C",
-} as const;
+function searchableText(value: string) {
+  return value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+}
 
-export function scheduleDayBackground(count: number, roomCapacity = 0) {
-  if (count === 0) return workloadColors.empty;
-  // Keep confirmed work visible even when the hotel has no active rooms.
-  if (roomCapacity <= 0 || count * 2 < roomCapacity) return workloadColors.light;
-  // On turnover days, arrivals and departures can exceed the physical room count.
-  return count >= roomCapacity ? workloadColors.full : workloadColors.half;
+export function searchScheduledStays(stays: ScheduledStay[], query: string) {
+  const terms = searchableText(query.trim()).split(/\s+/).filter(Boolean);
+  if (!terms.length) return stays;
+  return stays.filter(({ guestName, reservationNumber, roomName, categoryRoomNumbers = [] }) => {
+    const name = searchableText(guestName);
+    const category = searchableText(roomName ?? "");
+    const numbers = categoryRoomNumbers.map((number) => number.toLowerCase());
+    return terms.every((term) => term.startsWith("#")
+      ? term.slice(1) === reservationNumber
+      : name.includes(term) || category.includes(term) || term === reservationNumber || numbers.includes(term));
+  });
 }
 
 export const stayTypes = ["Arrivals", "Departures", "Stay over"] as const;

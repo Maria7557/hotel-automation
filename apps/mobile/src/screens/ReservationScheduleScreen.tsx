@@ -1,17 +1,18 @@
 import { useRef, useState, type ComponentRef } from "react";
 import { ScrollView, StyleSheet, Text, useWindowDimensions, View, type PressableStateCallbackType } from "react-native";
-import { ArrowLeft, ArrowRight, BedDouble, LogIn, LogOut } from "lucide-react-native";
+import { ArrowLeft, ArrowRight, BedDouble, LogIn, LogOut, Settings } from "lucide-react-native";
 import { theme } from "@hotel/design";
-import type { ReservationSchedule, ScheduledStay } from "@hotel/contracts";
+import type { ScheduledStay } from "@hotel/contracts";
 import { apiClient } from "../api/client";
-import { scheduleDayBackground, scheduleForDay, type StayType } from "../calendar/schedule";
+import { CalendarIconButton } from "../calendar/CalendarMenu";
+import { scheduleForDay, searchScheduledStays, type StayType } from "../calendar/schedule";
 import { formatStayPricing } from "../calendar/stay-pricing";
 import { StayTypeFilter } from "../calendar/StayTypeFilter";
 import { CalendarGrid } from "../components/CalendarGrid";
 import { displayDate } from "../calendar/date-label";
 import { StaffCalendar, type CalendarDaysProps, type CalendarProps } from "../components/StaffCalendar";
 import { DetailLink } from "../components/DetailLink";
-import { EmptyState, uiStyles } from "../components/ui";
+import { Button, EmptyState, Field, uiStyles } from "../components/ui";
 import { t } from "../i18n";
 import { Pressable } from "../monitoring/Pressable";
 
@@ -19,9 +20,25 @@ type StayNavigation = { onOpenStay: (id: string) => void };
 
 export function ReservationScheduleScreen({ onOpenStay, ...props }: CalendarProps & StayNavigation) {
   const [types, setTypes] = useState<StayType[]>([]);
+  const [query, setQuery] = useState("");
+  const [settingsOpen, setSettingsOpen] = useState(false);
   return <StaffCalendar {...props} mode="schedule" load={apiClient.getReservationSchedule}
-    filters={() => <StayTypeFilter value={types} onChange={setTypes} />}>
-    {(schedule, calendar) => <Agenda {...schedule} calendar={calendar} types={types} onOpenStay={onOpenStay} />}
+    filters={() => <>
+      <StayTypeFilter value={types} onChange={setTypes} />
+      <CalendarIconButton icon={Settings} placement="Schedule.settings" label={t("Settings")}
+        expanded={settingsOpen} active={!!query.trim()} onPress={() => setSettingsOpen((open) => !open)} />
+    </>}
+    belowToolbar={() => settingsOpen && <>
+      <View style={styles.search}>
+        <Field label={t("Search schedule")} value={query} onChangeText={setQuery} autoCorrect={false} autoCapitalize="none"
+          returnKeyType="search" placeholder={t("Guest name, room number, category or reservation number")}
+          helper={t("Room numbers match the booked category. Search covers the dates in the current view.")} />
+      </View>
+      {(query || types.length > 0) ? <Button signalPlacement="Schedule.resetFilters" variant="tertiary" size="compact"
+        onPress={() => { setQuery(""); setTypes([]); }}>{t("Reset filters")}</Button> : null}
+    </>}>
+    {({ stays }, calendar) => <Agenda stays={searchScheduledStays(stays, query)} searching={!!query.trim()}
+      calendar={calendar} types={types} onOpenStay={onOpenStay} />}
   </StaffCalendar>;
 }
 
@@ -33,8 +50,8 @@ const sections = [
 
 const pricingWidth = 336;
 
-function Agenda({ calendar, stays, roomCapacity, types, onOpenStay }: StayNavigation & ReservationSchedule & {
-  calendar: CalendarDaysProps; types: StayType[];
+function Agenda({ calendar, stays, searching, types, onOpenStay }: StayNavigation & {
+  calendar: CalendarDaysProps; stays: ScheduledStay[]; searching: boolean; types: StayType[];
 }) {
   const { width } = useWindowDimensions();
   const pricePages = useRef<Partial<Record<StayType, ComponentRef<typeof ScrollView> | null>>>({});
@@ -46,14 +63,14 @@ function Agenda({ calendar, stays, roomCapacity, types, onOpenStay }: StayNaviga
   return <>
     {view !== "day" ? <CalendarGrid calendar={calendar} summary={(date, index) => {
       const count = days[index]!.count;
-      return { count, backgroundColor: scheduleDayBackground(count, roomCapacity),
-        label: t("{{v0}} · Reservations: {{v1}}", { v0: displayDate(date), v1: count }) };
+      return { count, label: t("{{v0}} · Reservations: {{v1}}", { v0: displayDate(date), v1: count }) };
     }} /> : null}
-    {view !== "day" && <Text accessibilityRole="header" style={uiStyles.h3}>
+    {view !== "day" && <Text accessibilityRole="header" style={[uiStyles.h3, styles.dateHeading]}>
       {displayDate(day, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}
     </Text>}
     {!count ? <EmptyState title={t("No scheduled stays")}
-      description={types.length ? t("No stays match the selected types on this date.") : t("There are no arrivals, stays or departures on this date.")} /> : null}
+      description={searching ? t("No stays match your search on this date.")
+        : types.length ? t("No stays match the selected types on this date.") : t("There are no arrivals, stays or departures on this date.")} /> : null}
     {sections.map(({ title, icon: Icon }) => {
       const items = groups[title];
       if (!items.length) return null;
@@ -128,8 +145,10 @@ function ScheduleEntry({ stay, compact, swipePrices, onOpenStay }: StayNavigatio
 }
 
 const styles = StyleSheet.create({
+  search: { flexGrow: 1, flexBasis: 340, minWidth: 0, maxWidth: "100%" },
   pressed: { opacity: 0.7 },
-  section: { width: "100%" },
+  dateHeading: { paddingHorizontal: theme.spacing[3] },
+  section: { width: "100%", paddingHorizontal: theme.spacing[3] },
   pages: { width: "200%" },
   groupTitle: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 4 },
   label: { ...theme.typography.bodyMedium, color: theme.colors.text, flex: 1 },

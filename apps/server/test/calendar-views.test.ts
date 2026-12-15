@@ -4,7 +4,7 @@ import { enumerateNights } from "@hotel/domain";
 import { availabilityFeatures, defaultAvailabilityFilters, filterAvailability } from "../../mobile/src/calendar/availability.js";
 import { periodLabel } from "../../mobile/src/calendar/date-label.js";
 import { adjacentPeriod, calendarMonths, firstDay, lastDay, monthRows, periodFor } from "../../mobile/src/calendar/period.js";
-import { scheduleDayBackground, scheduleForDay, toggleType } from "../../mobile/src/calendar/schedule.js";
+import { scheduleForDay, searchScheduledStays, toggleType } from "../../mobile/src/calendar/schedule.js";
 import { formatStayPricing } from "../../mobile/src/calendar/stay-pricing.js";
 import { stayPricing } from "../src/lib/accepted-stay.js";
 
@@ -101,7 +101,9 @@ describe("staff calendar views", () => {
     await apiClient.markPaymentLinkSent(request.id, demo);
     expect((await schedule()).stays).toEqual([]);
     await apiClient.finaliseBooking(request.id, demo);
-    expect((await schedule()).stays).toMatchObject([{ id: request.id, pricing: { accommodationCents: 64000, depositCents: 19200 } }]);
+    expect((await schedule()).stays).toMatchObject([{
+      id: request.id, categoryRoomNumbers: ["101", "102", "103", "104"], pricing: { accommodationCents: 64000, depositCents: 19200 },
+    }]);
     await expect(apiClient.cancelBooking(request.id, "  ", demo)).rejects.toThrow();
     await apiClient.cancelBooking(request.id, " Guest called ", demo);
     expect((await schedule()).stays).toEqual([]);
@@ -187,18 +189,21 @@ describe("staff calendar views", () => {
     expect(adjacentPeriod(day, -1)?.day).toBe("2026-12-30");
   });
 
-  it.each([
-    [0, 0, "#E3E6EA"], [0, 51, "#E3E6EA"], [1, 0, "#CFF1D9"],
-    [1, 51, "#CFF1D9"], [25, 51, "#CFF1D9"],
-    [25, 50, "#FFF1AD"], [26, 51, "#FFF1AD"], [50, 51, "#FFF1AD"],
-    [1, 1, "#FFD15C"], [51, 51, "#FFD15C"], [52, 51, "#FFD15C"],
-  ] as const)("colors %i scheduled stays against %i active rooms", (count, capacity, background) => {
-    expect(scheduleDayBackground(count, capacity)).toBe(background);
-  });
-
-  it("keeps scheduled dates distinct from empty dates if the response omits capacity", () => {
-    expect(scheduleDayBackground(1)).toBe(scheduleDayBackground(1, 51));
-    expect(scheduleDayBackground(1)).not.toBe(scheduleDayBackground(0));
+  it("searches guest names, category room numbers, category names and booking references", () => {
+    const first = { id: "one", reservationNumber: "123", guestName: "Élodie Rossi", roomName: "Garden Suite",
+      categoryRoomNumbers: ["001", "4A"], checkIn: "2026-12-14", checkOut: "2026-12-16", pricing: null };
+    const second = { id: "two", reservationNumber: "91", guestName: "Luca Rossi", roomName: null,
+      checkIn: "2026-12-15", checkOut: "2026-12-17", pricing: null };
+    const stays = [first, second];
+    expect(searchScheduledStays(stays, "  ")).toEqual(stays);
+    expect(searchScheduledStays(stays, "rossi")).toEqual(stays);
+    for (const query of ["ELODIE", "4a", "001", "garden", "#123", "123", " suite  rossi 001 "]) {
+      expect(searchScheduledStays(stays, query)).toEqual([first]);
+    }
+    expect(searchScheduledStays(stays, "01")).toEqual([]);
+    expect(searchScheduledStays(stays, "rossi #91")).toEqual([second]);
+    expect(scheduleForDay(searchScheduledStays(stays, "4A"), "2026-12-15", ["Arrivals"]).count).toBe(0);
+    expect(scheduleForDay(searchScheduledStays(stays, "4A"), "2026-12-15", ["Stay over"]).groups["Stay over"]).toEqual([first]);
   });
 
   it("counts the same stay types in the grid and the daily list", () => {

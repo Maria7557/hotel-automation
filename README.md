@@ -100,7 +100,9 @@ In Schedule and Availability, select the title between the arrows to open the da
 
 Choose Day, Week or Month. Combine Arrivals, Departures and Stay over to filter both the counts and the selected day’s list. Checkout counts as a departure. Open a stay (`#/schedule/<inquiryId>`) to see the selected offer and visit the linked client or reservation.
 
-In Week and Month, the background compares the filtered count with the hotel’s total active rooms. Gray means no work, light green means below half, light yellow means at least half, and deeper yellow means full or above. Arrivals and departures can push the total above capacity on turnover days. Today keeps its border. Nightly availability limits do not change these thresholds.
+Open the **Settings** gear to search the current calendar period by guest name, room number, room category or reservation number. Room numbers match categories in the current inventory, since bookings are recorded by category. The search applies to both the counts and the selected day’s list and works with the stay-type filter. **Reset filters** clears both.
+
+Schedule and Availability use the full screen width. In the weekly Availability grid, mint means all rooms are available, amber means some are available and rose means none are available. The room rows adjust to the available height. When expanded room numbers or a longer inventory require scrolling, the dates stay visible.
 
 Every arrival, stay over and departure shows the accepted offer’s price breakdown directly in the schedule. The row includes accommodation, extras, discounts, final price, amount paid and balance due at check-in. Quoted deposits and payment requests are shown separately. Only a recorded PayPal deposit reduces the balance. Check bank transfers and Nexi payments separately because the app records requests for those methods without confirming receipt.
 

@@ -1,6 +1,6 @@
 import type { ActionScope } from "@hotel/monitoring/actions";
 import { cancelBookingSchema, type AvailabilityRoom, type AvailabilityUpdate, type CalendarRange, type ReservationSchedule } from "@hotel/contracts";
-import { demoRoomAvailability, updateDemoRoomAvailability } from "./demo-availability";
+import { demoCategoryRoomNumbers, demoRoomAvailability, updateDemoRoomAvailability } from "./demo-availability";
 import { refreshActionContext } from "@hotel/monitoring/actions";
 import { actions } from "../monitoring/actions";
 import { observe } from "@hotel/monitoring";
@@ -472,7 +472,8 @@ return {
         item.checkIn < range.endExclusive && item.checkOut >= range.start)
         .map((request) => {
           const { id, reservationNumber, guestName, checkIn, checkOut, roomLabel } = request;
-          return { id, reservationNumber, guestName, checkIn, checkOut, roomName: roomLabel, pricing: stayPricingForRequest(request) };
+          return { id, reservationNumber, guestName, checkIn, checkOut, roomName: roomLabel,
+            categoryRoomNumbers: demoCategoryRoomNumbers(request), pricing: stayPricingForRequest(request) };
         });
       const roomCapacity = demoRooms.reduce((total, room) => total + (room.active ? room.roomCount : 0), 0);
       return { stays, roomCapacity };
