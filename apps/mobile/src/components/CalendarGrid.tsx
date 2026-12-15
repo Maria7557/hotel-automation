@@ -2,7 +2,8 @@ import { StyleSheet, Text, View } from "react-native";
 import { theme, type StatusColors } from "@hotel/design";
 import { monthRows } from "../calendar/period";
 import { Pressable } from "../monitoring/Pressable";
-import { displayDate, type CalendarDaysProps } from "./StaffCalendar";
+import { displayDate } from "../calendar/date-label";
+import type { CalendarDaysProps } from "./StaffCalendar";
 import { uiStyles } from "./ui";
 
 type Summary = { count: number; label: string } & (

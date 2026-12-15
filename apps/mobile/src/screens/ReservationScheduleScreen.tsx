@@ -8,7 +8,8 @@ import { scheduleDayBackground, scheduleForDay, type StayType } from "../calenda
 import { formatStayPricing } from "../calendar/stay-pricing";
 import { StayTypeFilter } from "../calendar/StayTypeFilter";
 import { CalendarGrid } from "../components/CalendarGrid";
-import { StaffCalendar, displayDate, type CalendarDaysProps, type CalendarProps } from "../components/StaffCalendar";
+import { displayDate } from "../calendar/date-label";
+import { StaffCalendar, type CalendarDaysProps, type CalendarProps } from "../components/StaffCalendar";
 import { DetailLink } from "../components/DetailLink";
 import { EmptyState, uiStyles } from "../components/ui";
 import { t } from "../i18n";

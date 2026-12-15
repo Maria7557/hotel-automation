@@ -37,13 +37,16 @@ describe("shared date picker", () => {
     expect(formatPickerDay("2028-02-29", "it-IT")).toBe("29/02/2028");
   });
 
-  it("keeps a Monday-first grid and selects spillover days with the correct year", () => {
+  it("shows Sunday through Saturday and selects spillover days with the correct year", () => {
     const page = pickerPage("2026-12-15", "day", "en-GB");
-    expect(page.weekdays).toEqual(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]);
+    expect(page.weekdays).toEqual(["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]);
     expect(page.cells).toHaveLength(42);
-    expect(page.cells[0]).toMatchObject({ value: "2026-11-30", outside: true });
-    expect(page.cells[32]).toMatchObject({ value: "2027-01-01", outside: true });
+    expect(page.cells[0]).toMatchObject({ value: "2026-11-29", outside: true });
+    expect(page.cells[33]).toMatchObject({ value: "2027-01-01", outside: true });
     expect(page.next).toBe("2027-01-15");
+    const november = pickerPage("2026-11-01", "day", "it-IT");
+    expect(november.weekdays).toEqual(["dom", "lun", "mar", "mer", "gio", "ven", "sab"]);
+    expect(november.cells[0]?.value).toBe("2026-11-01");
     expect(pickerPage("2026-12-15", "day", "it-IT").title).toBe("dicembre 2026");
   });
 

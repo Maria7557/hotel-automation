@@ -94,7 +94,7 @@ The authenticated editor endpoints are `GET /v1/inquiries/:inquiryId/offer-edito
 
 ## Staff calendars
 
-In Schedule and Availability, select the title between the arrows to open the date picker. Choose a day or select **Today** inside the picker to return to the current date in the hotel’s time zone. Both keep your view and filters. Use the calendar icon to switch views and the bed icon to filter stays or rooms. The arrows move by the displayed period. Select the refresh icon to reload the displayed period.
+In Schedule and Availability, select the title between the arrows to open the date picker. The title omits the current year. Choose a date or use **Today** inside the picker to return to the current date in the hotel’s time zone. The calendar keeps your view and filters. Weeks run from Sunday through Saturday. Use the calendar icon to switch views and the bed icon to filter stays or rooms. The arrows move by the displayed period.
 
 **Schedule** (`#/schedule`) shows only **Full confirmed** bookings. Verify receipt of the required payment, then select **Confirm booking** on the reservation. Guest acceptance, payment requests, sending a link and even a recorded PayPal deposit all leave final confirmation to hotel staff.
 

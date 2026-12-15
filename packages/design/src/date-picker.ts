@@ -54,7 +54,7 @@ export function pickerPage(cursor: string, level: PickerLevel, locale: string) {
   const year = Number(cursor.slice(0, 4));
   const month = Number(cursor.slice(5, 7));
   const first = utc(cursor.slice(0, 7) + "-01");
-  const offset = (first.getUTCDay() + 6) % 7;
+  const offset = first.getUTCDay();
   const firstYear = year - (year - 100) % 12;
   const days = level === "day";
   const years = level === "year";
@@ -62,7 +62,7 @@ export function pickerPage(cursor: string, level: PickerLevel, locale: string) {
   const title = days ? format({ month: "long", year: "numeric" }).format(first)
     : years ? `${firstYear}–${Math.min(firstYear + 11, 9999)}` : String(year);
   const weekday = format({ weekday: "short" });
-  const weekdays = days ? Array.from({ length: 7 }, (_, i) => weekday.format(Date.UTC(2024, 0, 1 + i))) : [];
+  const weekdays = days ? Array.from({ length: 7 }, (_, i) => weekday.format(Date.UTC(year, month - 1, 1 - offset + i))) : [];
   const long = format(days ? { dateStyle: "full" } : years ? { year: "numeric" } : { month: "long" });
   const short = format({ month: "short" });
   const unit = days ? "month" : "year";

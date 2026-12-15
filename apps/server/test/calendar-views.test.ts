@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { availabilityQuerySchema, calendarQuerySchema, type AvailabilityRoom } from "@hotel/contracts";
 import { enumerateNights } from "@hotel/domain";
 import { availabilityFeatures, defaultAvailabilityFilters, filterAvailability } from "../../mobile/src/calendar/availability.js";
+import { periodLabel } from "../../mobile/src/calendar/date-label.js";
 import { adjacentPeriod, calendarMonths, firstDay, lastDay, monthRows, periodFor } from "../../mobile/src/calendar/period.js";
 import { scheduleDayBackground, scheduleForDay, toggleType } from "../../mobile/src/calendar/schedule.js";
 import { formatStayPricing } from "../../mobile/src/calendar/stay-pricing.js";
@@ -109,8 +110,8 @@ describe("staff calendar views", () => {
   });
 
   it.each([
-    ["2026-02-20", 28, 6], ["2028-02-29", 29, 1], ["2026-11-12", 30, 6], ["2026-12-31", 31, 1],
-  ] as const)("shows exactly the calendar month for %s with Monday first", (day, length, offset) => {
+    ["2026-02-20", 28, 0], ["2028-02-29", 29, 2], ["2026-05-01", 31, 5], ["2026-12-31", 31, 2],
+  ] as const)("shows exactly the calendar month for %s with Sunday first", (day, length, offset) => {
     const { start, endExclusive } = periodFor("month", day);
     expect(calendarQuerySchema.safeParse({ start, endExclusive }).success).toBe(true);
     const dates = enumerateNights(start, endExclusive);
@@ -150,12 +151,36 @@ describe("staff calendar views", () => {
     }
   });
 
+  it("keeps the selected day in a Sunday to Saturday week, including at the date limits", () => {
+    for (const day of ["2026-12-13", "2026-12-15", "2026-12-19"]) {
+      expect(periodFor("week", day)).toMatchObject({ day, start: "2026-12-13", endExclusive: "2026-12-20" });
+    }
+    for (const day of [firstDay, lastDay]) {
+      const direction = day === firstDay ? -1 : 1;
+      const boundary = periodFor("week", day);
+      expect(adjacentPeriod(boundary, direction)).toBeNull();
+      const next = adjacentPeriod(boundary, direction === 1 ? -1 : 1)!;
+      expect(adjacentPeriod(next, direction)).toEqual(boundary);
+    }
+  });
+
+  it("spaces the date range and omits only the hotel's current year in the title", () => {
+    const today = "2026-12-15";
+    expect(periodLabel("day", today, today, today)).toBe("15 Dec");
+    expect(periodLabel("month", "2026-12-01", "2026-12-31", today)).toBe("December");
+    expect(periodLabel("week", "2026-12-13", "2026-12-19", today)).toBe("13 – 19 Dec");
+    expect(periodLabel("week", "2026-12-27", "2027-01-02", today)).toBe("27 Dec – 2 Jan 2027");
+    expect(periodLabel("week", "2026-12-27", "2027-01-02", "2027-01-01")).toBe("27 Dec 2026 – 2 Jan");
+    expect(periodLabel("week", "2027-01-10", "2027-01-16", today)).toBe("10 – 16 Jan 2027");
+    expect(periodLabel("fourMonths", "2026-11-01", "2027-02-28", today)).toBe("Nov – Feb\u00a02027");
+  });
+
   it("preserves the selected date, clamps short months and crosses years", () => {
     const jan = periodFor("month", "2028-01-31");
     expect(adjacentPeriod(jan, 1)).toMatchObject({ day: "2028-02-29", endExclusive: "2028-03-01" });
     expect(adjacentPeriod(jan, -1)).toMatchObject({ day: "2027-12-31", start: "2027-12-01" });
-    const week = { ...periodFor("week", "2026-12-26"), day: "2026-12-31" };
-    expect(adjacentPeriod(week, 1)).toMatchObject({ start: "2027-01-02", day: "2027-01-07" });
+    const week = periodFor("week", "2026-12-31");
+    expect(adjacentPeriod(week, 1)).toMatchObject({ start: "2027-01-03", day: "2027-01-07" });
     const day = periodFor("day", week.day);
     expect(day).toMatchObject({ start: "2026-12-31", endExclusive: "2027-01-01" });
     expect(adjacentPeriod(day, 1)?.day).toBe("2027-01-01");
