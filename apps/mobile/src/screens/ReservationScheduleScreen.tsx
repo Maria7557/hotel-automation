@@ -54,7 +54,7 @@ function Agenda({ calendar, stays, roomCapacity, types, onOpenStay }: StayNaviga
           <Text style={styles.label}>{t(title)} · {items.length}</Text>
         </View>
         <View style={styles.list}>
-          {items.map((stay, index) => <ScheduleEntry key={stay.id} stay={stay} arrival={title === "Arrivals"}
+          {items.map((stay, index) => <ScheduleEntry key={stay.id} stay={stay}
             divider={index > 0} onOpenStay={onOpenStay} />)}
         </View>
       </View> : null;
@@ -62,16 +62,16 @@ function Agenda({ calendar, stays, roomCapacity, types, onOpenStay }: StayNaviga
   </>;
 }
 
-function ScheduleEntry({ stay, arrival, divider, onOpenStay }: StayNavigation & {
-  stay: ScheduledStay; arrival: boolean; divider: boolean;
+function ScheduleEntry({ stay, divider, onOpenStay }: StayNavigation & {
+  stay: ScheduledStay; divider: boolean;
 }) {
   const { id, guestName, reservationNumber, checkIn, checkOut, roomName, pricing } = stay;
   const detail = `${roomName || t("Room unspecified")} · ${displayDate(checkIn)} – ${displayDate(checkOut)}`;
-  const price = arrival && pricing ? formatStayPricing(pricing) : null;
+  const price = pricing ? formatStayPricing(pricing) : null;
   const amounts = price ? [price.total, price.paid, price.due] : [];
-  const unavailable = arrival && !price ? t("Price unavailable") : null;
-  const label = [`${guestName} #${reservationNumber}`, detail, unavailable,
-    ...amounts.map((row) => `${row.label} ${row.amount}`), price?.paid.description].filter(Boolean).join(" · ");
+  const label = [`${guestName} #${reservationNumber}`, detail, price?.heading ?? t("Price unavailable"),
+    ...(price?.charges ?? []).flatMap((row) => [`${row.label} ${row.amount}`, row.calculation, row.description]),
+    ...amounts.map((row) => `${row.label} ${row.amount}`), price?.quotedDeposit, price?.paid.description].filter(Boolean).join(" · ");
   return <DetailLink kind="scheduleItem" id={id} onOpen={() => onOpenStay(id)} label={label}
     style={({ pressed }) => [styles.entry, divider && styles.divider, pressed && styles.pressed]}>
     <View style={styles.content}>
@@ -79,16 +79,29 @@ function ScheduleEntry({ stay, arrival, divider, onOpenStay }: StayNavigation & 
         <Text style={styles.guest}>{guestName} <Text style={styles.number}>#{reservationNumber}</Text></Text>
         <Text style={styles.detail}>{detail}</Text>
       </View>
-      {price ? <View style={styles.pricing}>
-        <View style={styles.amounts}>
-          {amounts.map((row) => <View key={row.label} style={styles.column}>
-            <Text style={styles.amountLabel}>{row.label}</Text>
-            <Text style={[styles.amount, row === price.due && styles.due]}>{row.amount}</Text>
+      {price ? <>
+        <View style={styles.breakdown}>
+          <Text style={styles.amountLabel}>{price.heading}</Text>
+          {price.charges.map((row, index) => <View key={index}>
+            <View style={styles.charge}>
+              <Text style={styles.chargeLabel}>{row.label}</Text>
+              <Text style={styles.amount}>{row.amount}</Text>
+            </View>
+            {row.calculation ? <Text style={styles.amountLabel}>{row.calculation}</Text> : null}
+            {row.description ? <Text style={styles.amountLabel}>{row.description}</Text> : null}
           </View>)}
         </View>
-        {price.paid.description ? <Text style={styles.amountLabel}>{price.paid.description}</Text> : null}
-      </View> : null}
-      {unavailable ? <Text style={styles.detail}>{unavailable}</Text> : null}
+        <View style={styles.pricing}>
+          <View style={styles.amounts}>
+            {amounts.map((row) => <View key={row.label} style={styles.column}>
+              <Text style={styles.amountLabel}>{row.label}</Text>
+              <Text style={[styles.amount, row === price.due && styles.due]}>{row.amount}</Text>
+            </View>)}
+          </View>
+          {price.quotedDeposit ? <Text style={styles.amountLabel}>{price.quotedDeposit}</Text> : null}
+          {price.paid.description ? <Text style={styles.amountLabel}>{price.paid.description}</Text> : null}
+        </View>
+      </> : <Text style={styles.detail}>{t("Price unavailable")}</Text>}
     </View>
     <ChevronRight size={18} color={theme.colors.textMuted} />
   </DetailLink>;
@@ -102,8 +115,11 @@ const styles = StyleSheet.create({
   list: { ...uiStyles.card, paddingVertical: 0 },
   entry: { flexDirection: "row", alignItems: "center", paddingVertical: 16, gap: 12 },
   divider: { borderTopWidth: 1, borderTopColor: theme.colors.border },
-  content: { flex: 1, flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: theme.spacing[3] },
+  content: { flex: 1, flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: theme.spacing[6], rowGap: theme.spacing[3] },
   info: { flexBasis: 220, flexGrow: 1, flexShrink: 1, gap: 4 },
+  breakdown: { flexBasis: 260, flexGrow: 1, flexShrink: 1, maxWidth: 400, gap: theme.spacing[1] },
+  charge: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", gap: theme.spacing[2] },
+  chargeLabel: { ...theme.typography.bodySmall, color: theme.colors.text, flexShrink: 1 },
   pricing: { flexBasis: 340, flexGrow: 1, flexShrink: 1, maxWidth: 400, gap: theme.spacing[1] },
   amounts: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", gap: theme.spacing[1] },
   column: { minWidth: "28%" },

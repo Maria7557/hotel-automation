@@ -52,16 +52,42 @@ describe("staff calendar views", () => {
     expect(pending.total.amount).toBe("€320.05");
     expect(pending.paid.amount).toBe("€0.00");
     expect(pending.paid.description).toContain("Bank transfer requested");
+    expect(pending.quotedDeposit).toBe("Quoted deposit · €96.02");
     expect(pending.due.amount).toBe("€320.05");
     const captured = { ...payment, paidAt: now };
     const partial = formatStayPricing(stayPricing(option, captured)!);
     expect(partial.paid.amount).toBe("€96.02");
+    expect(partial.quotedDeposit).toBeNull();
     expect(partial.paid.description).toContain("PayPal deposit paid");
     expect(partial.paid.description).not.toContain("Bank transfer requested");
     expect(partial.due.amount).toBe("€224.03");
     expect(formatStayPricing(stayPricing(option, { ...captured, amountCents: 32005 })!).due.amount).toBe("€0.00");
     expect(formatStayPricing(stayPricing(option, { ...captured, currency: "USD" })!).due.amount).toBe("—");
     expect(stayPricing({ roomName: "Legacy room" }, null)).toBeNull();
+  });
+
+  it("keeps the accepted charges and balance on arrivals, stay overs and departures", () => {
+    const nights = Array.from({ length: 10 }, (_, index) => ({
+      date: `2026-12-${14 + index}`, ratePeriodId: "winter", baseCents: 12000, extraAdultCents: 0, extraChildCents: 0, totalCents: 12000,
+    }));
+    const extras = [{ id: "00000000-0000-4000-8000-000000000001", name: "Parking", description: "Garage",
+      quantity: 1, unitPriceCents: 5000, totalCents: 5000, chargeMode: "per_stay" }];
+    const pricing = stayPricing({ nights, extras, accommodationCents: 120000, discountPercent: 4, discountCents: 5000,
+      totalCents: 120000, depositCents: 24000, currency: "EUR" }, null);
+    const stay = { id: "one", reservationNumber: "10", guestName: "Guest", checkIn: "2026-12-14", checkOut: "2026-12-24",
+      roomName: "Quadruple", pricing };
+    for (const [day, group] of [["14", "Arrivals"], ["15", "Stay over"], ["24", "Departures"]] as const) {
+      const { groups } = scheduleForDay([stay], `2026-12-${day}`, []);
+      const price = formatStayPricing(groups[group][0]!.pricing!);
+      expect(price.charges).toMatchObject([
+        { label: "Room", calculation: "€120.00 per night × 10 nights", amount: "€1,200.00" },
+        { label: "Extras · Parking", amount: "€50.00", description: "Garage" },
+        { label: "Subtotal", amount: "€1,250.00" },
+        { label: "Discount (4%)", amount: "−€50.00" },
+      ]);
+      expect(price.quotedDeposit).toBe("Quoted deposit · €240.00");
+      expect([price.total.amount, price.paid.amount, price.due.amount]).toEqual(["€1,200.00", "€0.00", "€1,200.00"]);
+    }
   });
 
   it("adds a demo stay only on manual confirmation and removes it on cancellation", async () => {
@@ -74,7 +100,7 @@ describe("staff calendar views", () => {
     await apiClient.markPaymentLinkSent(request.id, demo);
     expect((await schedule()).stays).toEqual([]);
     await apiClient.finaliseBooking(request.id, demo);
-    expect((await schedule()).stays).toMatchObject([{ id: request.id }]);
+    expect((await schedule()).stays).toMatchObject([{ id: request.id, pricing: { accommodationCents: 64000, depositCents: 19200 } }]);
     await expect(apiClient.cancelBooking(request.id, "  ", demo)).rejects.toThrow();
     await apiClient.cancelBooking(request.id, " Guest called ", demo);
     expect((await schedule()).stays).toEqual([]);
