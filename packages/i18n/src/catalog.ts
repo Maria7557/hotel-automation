@@ -2,8 +2,6 @@
 export const italian = {
   "Schedule": "Agenda",
   "Availability": "Disponibilità",
-  "Reservation schedule": "Agenda prenotazioni",
-  "Room availability": "Disponibilità camere",
   "View": "Vista",
   "Week": "Settimana",
   "Previous day": "Giorno precedente",
@@ -18,7 +16,6 @@ export const italian = {
   "Go to date": "Vai alla data",
   "Go": "Vai",
   "Could not load calendar.": "Impossibile caricare il calendario.",
-  "Only fully confirmed bookings appear here. Select a day to see arrivals, overnight stays and departures.": "Qui compaiono solo le prenotazioni confermate. Seleziona un giorno per vedere arrivi, presenze e partenze.",
   "View reservation": "Vedi prenotazione",
   "Try again or go back to the schedule.": "Riprova o torna all’agenda.",
   "{{v0}} · Reservations: {{v1}}": "{{v0}} · Prenotazioni: {{v1}}",
