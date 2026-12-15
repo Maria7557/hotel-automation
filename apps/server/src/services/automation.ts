@@ -1,7 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { AUTOMATIC_SENDING_TIMEOUT_MS, AUTOMATIC_SENDING_TIMEOUT_REASON, receivedEnquiryDetailsSchema, enquiryNeedsReview, guestEmailLanguageFor, type ReceivedEnquiryDetails, type TemplateLanguage } from "@hotel/contracts";
-import { DEFAULT_GUEST_LANGUAGE, DEFAULT_PROPOSAL_DEADLINE_HOURS, isoDateSchema, manualRequestSourceSchema, mealPlanSchema, occupancySchema, offerSettingsSchema, offerExtraLineSchema, offerNightSchema, proposalExpiresAt, type DashboardQuery, type ExpirationSettings, type InquiryFormInput, type ManualInquiryInput, type MealPlan, type OfferEditorData, type OfferSettings, type OfferSettingsUpdate, type ReactivateReservationOfferInput, type ReservationOffer, type SendReservationOffersInput } from "@hotel/contracts";
-import { z } from "zod";
+import { DEFAULT_GUEST_LANGUAGE, DEFAULT_PROPOSAL_DEADLINE_HOURS, isoDateSchema, manualRequestSourceSchema, mealPlanSchema, occupancySchema, offerSettingsSchema, proposalExpiresAt, type DashboardQuery, type ExpirationSettings, type InquiryFormInput, type ManualInquiryInput, type MealPlan, type OfferEditorData, type OfferSettings, type OfferSettingsUpdate, type ReactivateReservationOfferInput, type ReservationOffer, type SendReservationOffersInput } from "@hotel/contracts";
 
 import { buildOfferDraft, isWholeWeekStay } from "@hotel/domain";
 import { observe } from "@hotel/monitoring";
@@ -12,7 +11,7 @@ import { quoteReservationOffer } from "./reservation-offer-pricing.js";
 
 import { toDomainHotel, toDomainInquiry, toDomainRatePeriod, toDomainRoom } from "../adapters/domain.js";
 import { AppError, errors } from "../lib/errors.js";
-import { depositSummary } from "../lib/accepted-stay.js";
+import { depositSummary, offerPriceFields } from "../lib/accepted-stay.js";
 import { createPublicToken, hashPublicToken, sealPrivateValue, unsealPrivateValue } from "../lib/public-token.js";
 import { hotelDate, matchesPaymentAvailability } from "../lib/payment-availability.js";
 import type { PaymentAvailabilitySettings } from "@hotel/contracts";
@@ -847,8 +846,6 @@ export class AutomationService {
   }
 }
 
-const offerNightsSchema = z.array(offerNightSchema);
-
 function offerRevisionId(parts: Array<string | null>): string {
   const digest = createHash("sha256").update(JSON.stringify(parts)).digest("hex");
   return `${digest.slice(0, 8)}-${digest.slice(8, 12)}-8${digest.slice(13, 16)}-a${digest.slice(17, 20)}-${digest.slice(20, 32)}`;
@@ -904,11 +901,6 @@ function reservationOffers(offer: OfferRecord, now: Date): ReservationOffer[] {
       : offer.state === "revoked" || offer.revokedAt ? "revoked" as const
       : offer.state === "active" && offer.expiresAt > now ? "available" as const : "expired" as const;
     const occupancy = occupancySchema.safeParse(option.occupancy ?? guest.occupancy);
-    const nights = offerNightsSchema.safeParse(option.nights);
-    const extras = Array.isArray(option.extras) ? option.extras.flatMap((extra) => {
-      const parsed = offerExtraLineSchema.safeParse(extra);
-      return parsed.success ? [parsed.data] : [];
-    }) : [];
     return [{ id: `${offer.id}:${index}`, proposalVersionId: offer.id, roomId: option.roomId, roomName: option.roomName,
       planName: typeof option.planName === "string" ? option.planName : "Personal offer",
       planCode: typeof option.planCode === "string" ? option.planCode : "personal",
@@ -917,13 +909,8 @@ function reservationOffers(offer: OfferRecord, now: Date): ReservationOffer[] {
       ...(occupancy.success ? { occupancy: occupancy.data } : {}),
       description: typeof option.description === "string" ? option.description : "",
       pricingSource: option.pricingSource === "rates" || (Array.isArray(option.nights) && option.nights.length > 0) ? "rates" as const : "staff" as const,
-      ...(nights.success ? { nights: nights.data } : {}),
-      accommodationCents: typeof option.accommodationCents === "number" ? option.accommodationCents : option.totalCents,
-      extras, discountPercent: typeof option.discountPercent === "number" ? option.discountPercent : 0,
-      discountCents: typeof option.discountCents === "number" ? option.discountCents : 0,
-      ...(typeof option.rateDiscountCents === "number" ? { rateDiscountCents: option.rateDiscountCents } : {}),
+      ...offerPriceFields(option, option.totalCents),
       ...(typeof option.depositPercent === "number" ? { depositPercent: option.depositPercent } : {}),
-      ...(typeof option.depositCents === "number" ? { depositCents: option.depositCents } : {}),
       ...(option.attachPayment === true ? { attachPayment: true } : {}),
       ...(typeof option.cancellationPolicy === "string" ? { cancellationPolicy: option.cancellationPolicy } : {}),
       mealPlan: snapshotMealPlan(option.mealPlan), totalCents: option.totalCents, currency: option.currency,

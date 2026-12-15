@@ -28,8 +28,7 @@ export class PostgresReservationScheduleRepository implements ReservationSchedul
       reservationNumber: sql<string>`${inquiries.reservationNumber}::text`,
       guestName: inquiries.guestName, checkIn: inquiries.checkIn, checkOut: inquiries.checkOut,
       roomName: sql<string | null>`${option}->>'roomName'`,
-      totalCents: sql<unknown>`${option}->'totalCents'`,
-      currency: sql<string | null>`${option}->>'currency'`,
+      selected: option,
       payment: {
         amountCents: depositPayments.amountCents, currency: depositPayments.currency, paidAt: depositPayments.paidAt,
         bankRequestedAt: depositPayments.bankRequestedAt, nexiRequestedAt: depositPayments.nexiRequestedAt,
@@ -42,8 +41,8 @@ export class PostgresReservationScheduleRepository implements ReservationSchedul
         isNotNull(inquiries.bookingFinalisedAt), isNull(inquiries.bookingCancelledAt),
         lt(inquiries.checkIn, endExclusive), gte(inquiries.checkOut, start)))
       .orderBy(asc(inquiries.checkIn), asc(inquiries.reservationNumber));
-    return rows.map(({ totalCents, currency, payment, ...stay }) => ({
-      ...stay, pricing: stayPricing({ totalCents, currency }, payment),
+    return rows.map(({ selected, payment, ...stay }) => ({
+      ...stay, pricing: stayPricing(selected, payment),
     }));
   }
 }

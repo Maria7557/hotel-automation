@@ -1,12 +1,15 @@
 import type { StayPricing } from "@hotel/contracts";
+import { copyFor, offerPriceBreakdown } from "@hotel/templates";
 import type { HotelRequest } from "../api/types";
-import { t } from "../i18n";
+import { locale, t } from "../i18n";
 import { offerMoney } from "../requests/offer-format";
 import { formatTimestamp } from "../requests/presentation";
 
 export function stayPricingForRequest(request: HotelRequest): StayPricing | null {
   if (request.totalLabel === "—") return null;
+  const accepted = request.offers?.find(({ status }) => status === "accepted");
   return {
+    ...accepted,
     totalCents: request.totalCents, currency: request.currency,
     depositPaidCents: request.depositPaidCents ?? null, depositPaidAt: request.depositPaidAt ?? null,
     bankTransferRequestedAt: request.bankTransferRequestedAt ?? null, nexiRequestedAt: request.nexiRequestedAt ?? null,
@@ -22,6 +25,10 @@ export function formatStayPricing(price: StayPricing) {
     nexiRequestedAt && `${t("Nexi payment requested")} · ${formatTimestamp(nexiRequestedAt)}`,
   ].filter(Boolean);
   return {
+    heading: copyFor(locale()).priceBreakdown,
+    charges: offerPriceBreakdown(price, locale()).charges,
+    quotedDeposit: !depositPaidAt && price.depositCents
+      ? `${t("Quoted deposit")} · ${offerMoney(price.depositCents, currency)}` : null,
     total: { label: t("Final price"), amount: offerMoney(totalCents, currency) },
     paid: { label: t("Paid"), amount: paidCents == null ? "—" : offerMoney(paidCents, currency), description: details.join("\n") },
     due: { label: t("Pay at check-in"), amount: paidCents == null ? "—" : offerMoney(Math.max(0, totalCents - paidCents), currency) },

@@ -100,7 +100,7 @@ Choose Day, Week or Month. Combine Arrivals, Departures and Stay over to filter 
 
 In Week and Month, the background compares the filtered count with the hotel’s total active rooms. Gray means no work, light green means below half, light yellow means at least half, and deeper yellow means full or above. Arrivals and departures can push the total above capacity on turnover days. Today keeps its border. Nightly availability limits do not change these thresholds.
 
-Each arrival shows the accepted offer’s final price, the amount paid and the balance due at check-in. Open the stay for the breakdown of accommodation, extras, discounts and payment details. Only a recorded PayPal deposit reduces the balance. Check bank transfers and Nexi payments separately because the app records requests for those methods without confirming receipt.
+Every arrival, stay over and departure shows the accepted offer’s price breakdown directly in the schedule. The row includes accommodation, extras, discounts, final price, amount paid and balance due at check-in. Quoted deposits and payment requests are shown separately. Only a recorded PayPal deposit reduces the balance. Check bank transfers and Nexi payments separately because the app records requests for those methods without confirming receipt.
 
 To cancel a confirmed stay, choose **Cancel booking** on the stay or reservation, enter a private staff note and select **Confirm cancellation**. The room is released, the guest link shows the cancellation and the booking moves to **Cancelled** under **All**. The reservation keeps its original confirmation and payment history. Staff handle refunds and guest communication separately. Migration `0033_booking_cancellation` stores the cancellation time, staff account and note.
 

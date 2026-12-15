@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { dateRangeSchema } from "./common.js";
 import type { Room } from "./entities.js";
+import type { ReservationOffer } from "./offers.js";
 
 const calendarRange = dateRangeSchema.strict().refine(({ start }) => start >= "0100-01-01");
 const withinDays = (days: number) => ({ start, endExclusive }: CalendarRange) =>
@@ -24,9 +25,8 @@ export type AvailabilityRoom = Pick<Room, "name" | "roomCount" | "maxGuests" | "
   nights: Array<{ date: string; available: number; reserved: number; limit: number | null; blockedUnitIds: string[] }>;
 };
 
-export type StayPricing = {
-  totalCents: number;
-  currency: string;
+export type StayPricing = Pick<ReservationOffer, "totalCents" | "currency" | "nights" | "accommodationCents" |
+  "extras" | "discountPercent" | "discountCents" | "rateDiscountCents" | "depositCents"> & {
   depositPaidCents: number | null;
   depositPaidAt: string | null;
   bankTransferRequestedAt: string | null;
