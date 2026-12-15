@@ -25,13 +25,6 @@ function availabilityTone(available: number, reserved: number, total: number) {
   return available < total ? "warning" : "success";
 }
 
-// Budget for the bottom navigation and table heading once the page controls scroll away.
-// Only adjust whitespace. Wrapped labels and expanded room numbers can grow the page.
-function rowPadding(height: number, count: number, month: boolean) {
-  const rowHeight = (height - (month ? 120 : 160)) / count;
-  return Math.max(1, Math.min(6, Math.floor((rowHeight - theme.controls.minTarget - 1) / 2)));
-}
-
 function Legend() {
   return <View style={styles.legend}>
     <KeyDot color={theme.colors.success} label={t("All open")} />
@@ -44,6 +37,8 @@ function Legend() {
 export function RoomAvailabilityScreen(props: CalendarProps) {
   const { width, height } = useWindowDimensions();
   const split = width >= 820;
+  const desktop = width >= 980;
+  const roomColumn = desktop ? styles.desktopColumn : styles.first;
   const shortMonth = !split && height < 820;
   const { roomOpen } = useRoomNavigation();
   const [category, setCategory] = useState("");
@@ -61,13 +56,16 @@ export function RoomAvailabilityScreen(props: CalendarProps) {
       const rooms = visibleRooms(data);
       const compact = width < 700;
       return <View style={styles.pinned}>
-        <Legend />
+        {!desktop ? <Legend /> : null}
         <View style={styles.tableHeader}>
           <View style={[styles.row, compact && styles.stacked]}>
-            <Text style={[styles.title, !compact && styles.first]}>{t("Available rooms")}</Text>
+            <View style={[styles.columnHeading, !compact && roomColumn]}>
+              <Text style={styles.title}>{t("Available rooms")}</Text>
+              {desktop ? <Legend /> : null}
+            </View>
             <View style={styles.cells}>
               {dates.map((date, index) => <View key={date} style={[styles.day, date === today && styles.today]}>
-                <View style={[styles.dayLabel, width >= 980 && styles.inlineDate]}>
+                <View style={[styles.dayLabel, desktop && styles.inlineDate]}>
                   <Text style={[styles.weekday, date === today && styles.action]}>{displayDate(date, { weekday: "short" })}</Text>
                   <Text style={[styles.title, date === today && styles.action]}>{Number(date.slice(-2))}</Text>
                 </View>
@@ -85,8 +83,9 @@ export function RoomAvailabilityScreen(props: CalendarProps) {
       const month = calendar.view === "month";
       const compact = !month && width < 700;
       const selected = calendar.dates.indexOf(calendar.day);
-      const paddingVertical = width >= 980 ? rowPadding(height, rooms.length, month) : 4;
-      return <View style={[styles.layout, month && split && styles.split]}>
+      // Flex shares the space left by the toolbar and wrapped labels. Keep short lists compact.
+      const fill = desktop && height / rooms.length <= 80;
+      return <View style={[styles.layout, month && split && styles.split, fill && styles.fill]}>
         {month ? <View style={[styles.overview, split && styles.calendarColumn]}>
           {split ? <Text accessibilityRole="header" style={uiStyles.h3}>{t("Available rooms")}</Text> : null}
           <Legend />
@@ -97,25 +96,25 @@ export function RoomAvailabilityScreen(props: CalendarProps) {
               label: t("{{v0}} · Available rooms: {{v1}}", { v0: displayDate(date), v1: count }) };
           }} />
         </View> : null}
-        <View style={[styles.details, month && split && styles.grow]}>
+        <View style={[styles.details, month && split ? styles.grow : fill && styles.fill]}>
           {month ? <Text accessibilityRole="header" style={uiStyles.h3}>
             {displayDate(calendar.day, { weekday: "long", day: "numeric", month: "long" })}
           </Text> : null}
-          <View style={[styles.table, month && styles.monthTable]}>
+          <View style={[styles.table, month && styles.monthTable, fill && styles.fill]}>
             {rooms.map((room) => {
               const nights = month ? [room.nights[selected]!] : room.nights;
               const open = room.roomId === expanded;
               const Toggle = open ? ChevronUp : ChevronDown;
-              return <View key={room.roomId} style={[styles.category, { paddingVertical }]}>
+              return <View key={room.roomId} style={[styles.category, fill && styles.fitCategory]}>
                 <View style={[styles.row, compact && styles.stacked]}>
-                  <View style={[styles.name, month ? styles.grow : !compact && styles.first]}>
+                  <View style={[styles.name, month ? styles.grow : !compact && roomColumn]}>
                     <RoomLink roomId={room.roomId} name={room.name} style={styles.title}>
                       <RoomSummary room={room} compact />
                     </RoomLink>
                     {room.units.length ? <Pressable signalPlacement="RoomAvailability.numbers" accessibilityRole="button"
                       accessibilityLabel={t("Room numbers for {{v0}}", { v0: room.name })} accessibilityState={{ expanded: open }}
                       style={styles.toggle} onPress={() => setExpanded(open ? null : room.roomId)}>
-                      {width >= 1200 ? <Text style={styles.link}>{t("Room numbers")}</Text> : <Hash size={16} color={theme.colors.action} />}
+                      {width >= 1260 ? <Text style={styles.link}>{t("Room numbers")}</Text> : <Hash size={16} color={theme.colors.action} />}
                       <Toggle size={15} color={theme.colors.action} />
                     </Pressable> : null}
                   </View>
@@ -135,7 +134,7 @@ export function RoomAvailabilityScreen(props: CalendarProps) {
                 {open ? <>
                   <Text style={styles.hint}>{t("Select a room and night to add or remove a block. Category limits still apply.")}</Text>
                   {room.units.map((unit) => <View key={unit.id} style={[styles.row, compact && styles.stacked]}>
-                    <Text style={[styles.unit, month ? styles.grow : !compact && styles.first]}>{t("Room {{v0}}", { v0: unit.number })}</Text>
+                    <Text style={[styles.unit, month ? styles.grow : !compact && roomColumn]}>{t("Room {{v0}}", { v0: unit.number })}</Text>
                     <View style={month ? styles.single : styles.cells}>
                       {nights.map((night) => {
                         const blocked = night.blockedUnitIds.includes(unit.id);
@@ -240,8 +239,9 @@ function AvailabilityEditor({ room, night, unit, demo, onClose, onSaved }: Edit 
 
 const styles = StyleSheet.create({
   layout: { gap: 12 },
-  split: { flexDirection: "row", alignItems: "flex-start", gap: 24 },
-  calendarColumn: { width: "43%" },
+  split: { flexDirection: "row", gap: 24 },
+  fill: { flexGrow: 1 },
+  calendarColumn: { width: "40%" },
   overview: { gap: 8 },
   details: { gap: 8, minWidth: 0 },
   pinned: { backgroundColor: theme.colors.background, gap: 6 },
@@ -253,7 +253,10 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: 10 },
   stacked: { flexDirection: "column", alignItems: "stretch", gap: 6 },
   first: { width: "40%" },
-  category: { borderTopWidth: 1, borderTopColor: theme.colors.border, gap: 6 },
+  desktopColumn: { width: "50%", maxWidth: 624 },
+  columnHeading: { gap: 2 },
+  category: { borderTopWidth: 1, borderTopColor: theme.colors.border, paddingVertical: 5, gap: 6 },
+  fitCategory: { flexGrow: 1, justifyContent: "center", paddingVertical: 0 },
   name: { minWidth: 0, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
   title: { ...theme.typography.bodySmallMedium, color: theme.colors.text },
   hint: { ...theme.typography.bodySmall, color: theme.colors.textSecondary },
@@ -267,7 +270,8 @@ const styles = StyleSheet.create({
   today: { backgroundColor: theme.colors.actionTint },
   action: { color: theme.colors.actionPressed },
   total: { ...theme.typography.button, color: theme.colors.text },
-  cell: { flex: 1, minHeight: theme.controls.minTarget, alignItems: "center", justifyContent: "center", borderRadius: theme.radii.sm },
+  cell: { flex: 1, minHeight: theme.controls.minTarget, alignItems: "center", justifyContent: "center",
+    borderRadius: theme.radii.sm, borderColor: theme.colors.surface, borderTopWidth: 1, borderBottomWidth: 1 },
   monthTable: { borderTopLeftRadius: theme.radii.lg, borderTopRightRadius: theme.radii.lg },
   single: { flexDirection: "row", width: 72 },
   closed: { backgroundColor: theme.colors.dangerTint },
