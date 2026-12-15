@@ -29,6 +29,7 @@ function periodLabel(view: CalendarView, start: string, last: string) {
   if (view === "month") return displayDate(start, { month: "long", year: "numeric" });
   const end = displayDate(last, { day: "numeric", month: "short", year: "numeric" });
   if (view === "day") return end;
+  if (start.slice(0, 7) === last.slice(0, 7)) return displayDate(start, { day: "numeric" }) + "–" + end;
   const first = displayDate(start, { day: "numeric", month: "short", ...(start.slice(0, 4) !== last.slice(0, 4) ? { year: "numeric" } : {}) });
   return first + " – " + end;
 }
@@ -47,6 +48,7 @@ type StaffCalendarProps<T> = CalendarProps & {
 
 export function StaffCalendar<T>({ timezone, demo, title, description, allowDay, wide = false, active = true, filters, load, pinned, children, reloadVersion }: StaffCalendarProps<T>) {
   const { width } = useWindowDimensions();
+  const stacked = width < 800;
   const today = new Intl.DateTimeFormat("sv-SE", { timeZone: timezone }).format(new Date());
   const [period, setPeriod] = useState(() => periodFor("week", today));
   const [jump, setJump] = useState<string | null>(null);
@@ -90,17 +92,17 @@ export function StaffCalendar<T>({ timezone, demo, title, description, allowDay,
         </Pressable>
       </View>
       {description ? <Text style={styles.description}>{description}</Text> : null}
-      <View style={[styles.controls, width < 800 && styles.compact]}>
-        <View style={styles.fields}>
-          <View style={styles.view}>
-            <SelectField label={t("View")} value={view} options={[
+      <View style={styles.controls}>
+        <View style={[styles.fields, stacked && styles.stackedFields]}>
+          <View style={stacked ? styles.narrowView : styles.grow}>
+            <SelectField toolbar label={t("View")} value={view} options={[
               ...(allowDay ? [{ value: "day", label: t("Day") }] : []),
               { value: "week", label: t("Week") }, { value: "month", label: t("Month") },
             ]} onChange={(value) => show(periodFor(value as CalendarView, day))} />
           </View>
-          {filter ? <View style={styles.grow}>{filter}</View> : null}
+          {filter ? <View style={styles.filter}>{filter}</View> : null}
         </View>
-        <View style={styles.toolbar}>
+        <View style={[styles.scroller, stacked && styles.stackedScroller]}>
           <View style={styles.pager}>
             <Pressable signalPlacement="Calendar.previous" accessibilityRole="button"
               accessibilityLabel={t(view === "month" ? "Previous month" : view === "day" ? "Previous day" : "Previous week")}
@@ -118,8 +120,8 @@ export function StaffCalendar<T>({ timezone, demo, title, description, allowDay,
               <ChevronRight size={20} color={theme.colors.text} />
             </Pressable>
           </View>
-          <Button signalPlacement="Calendar.today" size="compact" variant="tertiary" onPress={() => show(periodFor(view, today))}>{t("Today")}</Button>
         </View>
+        <Button signalPlacement="Calendar.today" size="compact" variant="tertiary" onPress={() => show(periodFor(view, today))}>{t("Today")}</Button>
       </View>
       {jump !== null ? <View style={styles.jump}>
         <View style={styles.grow}><FilterDateField label={t("Go to date")} value={jump} onChange={setJump} /></View>
@@ -136,6 +138,8 @@ export function StaffCalendar<T>({ timezone, demo, title, description, allowDay,
   </ScrollView>;
 }
 
+const controlWidth = 256;
+const controlGap = theme.spacing[3];
 const styles = StyleSheet.create({
   content: { alignSelf: "center", width: "100%", maxWidth: 1120, padding: 16, paddingBottom: 40 },
   wide: { maxWidth: 1320, paddingTop: 10, paddingBottom: 10 },
@@ -147,14 +151,16 @@ const styles = StyleSheet.create({
   heading: { flexDirection: "row", alignItems: "center", gap: 8 },
   grow: { flex: 1, minWidth: 0 },
   description: { ...theme.typography.bodySmall, color: theme.colors.textSecondary, marginTop: -8 },
-  controls: { flexDirection: "row", alignItems: "flex-end", gap: 16 },
-  compact: { flexDirection: "column", alignItems: "stretch", gap: 8 },
-  fields: { flexDirection: "row", gap: 12, maxWidth: 400, flexShrink: 1, flexGrow: 1 },
-  view: { width: 144 },
-  toolbar: { flexDirection: "row", alignItems: "center", gap: 4 },
+  controls: { flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start", columnGap: controlGap, rowGap: 8 },
+  fields: { flexDirection: "row", gap: controlGap, flexBasis: controlGap, flexGrow: 2, maxWidth: 2 * controlWidth + controlGap },
+  stackedFields: { flexBasis: "100%", maxWidth: "100%" },
+  narrowView: { width: 128 },
+  filter: { flex: 1, minWidth: 0, maxWidth: controlWidth },
+  scroller: { flexGrow: 1, flexBasis: 0, minWidth: 0, maxWidth: controlWidth },
+  stackedScroller: { flexBasis: "60%" },
   pager: { flexDirection: "row", alignItems: "center", borderWidth: 1, borderColor: theme.colors.border,
-    backgroundColor: theme.colors.surface, borderRadius: theme.radii.md, maxWidth: "100%", flexShrink: 1 },
-  range: { flexDirection: "row", gap: 6, alignItems: "center", minHeight: 44, flexShrink: 1 },
+    backgroundColor: theme.colors.surface, borderRadius: theme.radii.md },
+  range: { flexDirection: "row", gap: 6, alignItems: "center", justifyContent: "center", minHeight: theme.controls.actionSize, flex: 1 },
   rangeText: { ...theme.typography.bodySmallMedium, color: theme.colors.text, flexShrink: 1, textAlign: "center" },
   jump: { flexDirection: "row", alignItems: "flex-end", gap: 12, maxWidth: 380 },
 });
