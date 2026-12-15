@@ -3,6 +3,7 @@ import { monitoredAction } from "../monitoring/actions";
 import { scopedApiClient } from "../api/client";
 import { getLanguage, locale as uiLocale, t, translateLabel } from "../i18n";
 import { normalizeRoomAmenities, roomAmenityLabel, roomAmenityOptions } from "@hotel/i18n";
+import { AmenityChoices } from "@/components/AmenityChoices";
 import { BoardBadge, BoardFilter, BoardSelector } from "@/components/BoardBadge";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -705,7 +706,6 @@ function BedPicker({
 
 function AmenityPicker({ selected, onChange, disabled }: { selected: string[]; onChange: (next: string[]) => void; disabled: boolean }) {
   const [customFeature, setCustomFeature] = useState("");
-  const language = getLanguage();
   const options = [...new Set([...roomAmenityOptions, ...selected])];
   const featureLimitReached = selected.length >= 100;
   const addFeature = () => {
@@ -719,25 +719,8 @@ function AmenityPicker({ selected, onChange, disabled }: { selected: string[]; o
 
   return (
     <View style={styles.featurePicker}>
-      <View style={styles.choices}>
-        {options.map((amenity) => {
-          const isSelected = selected.includes(amenity);
-          const choiceDisabled = disabled || (featureLimitReached && !isSelected);
-          return (
-            <Pressable signalAction="ui.AmenityPicker.onChange.press" signalPlacement="AmenityPicker.onChange"
-              key={amenity}
-              accessibilityRole="checkbox"
-              accessibilityState={{ checked: isSelected, disabled: choiceDisabled }}
-              disabled={choiceDisabled}
-              onPress={() => onChange(isSelected ? selected.filter((value) => value !== amenity) : [...selected, amenity])}
-              style={({ pressed }) => [styles.amenityChoice, isSelected && styles.amenityChoiceSelected, pressed && styles.pressed]}
-            >
-              {isSelected ? <Check size={15} color={theme.colors.onAction} /> : null}
-              <Text style={[styles.choiceText, styles.amenityText, isSelected && styles.choiceTextSelected]}>{roomAmenityLabel(amenity, language)}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
+      <AmenityChoices placement="AmenityPicker.onChange" options={options} selected={selected}
+        onChange={onChange} disabled={disabled} limitReached={featureLimitReached} />
       <Field
         label={t("Custom feature")}
         placeholder={t("e.g. Nespresso machine")}
@@ -1334,7 +1317,7 @@ function PreviewCalculator({ room, rates, selectedRate }: { room: Room; rates: R
             }} />
           </View>
           <View style={styles.fieldHalf}>
-            <FilterDateField label={t("Check-out")} value={checkOut} disabled={loading} onChange={(value) => {
+            <FilterDateField label={t("Check-out")} value={checkOut} initialDate={checkIn} disabled={loading} onChange={(value) => {
               setStayDates((dates) => ({ ...dates, checkOut: value }));
               setPreview(null);
               setError(null);
@@ -1622,9 +1605,6 @@ const styles = StyleSheet.create({
   choices: { flexDirection: "row", flexWrap: "wrap", gap: theme.spacing[2] },
   choice: { minHeight: 40, justifyContent: "center", borderRadius: theme.radii.pill, borderWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.surface, paddingHorizontal: theme.spacing[3] },
   choiceSelected: { backgroundColor: theme.colors.actionFill, borderColor: theme.colors.actionAccent },
-  amenityChoice: { minHeight: 42, maxWidth: "100%", flexDirection: "row", alignItems: "center", gap: theme.spacing[1], borderRadius: theme.radii.pill, borderWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.surface, paddingHorizontal: theme.spacing[3], paddingVertical: theme.spacing[1] },
-  amenityText: { flexShrink: 1 },
-  amenityChoiceSelected: { backgroundColor: theme.colors.actionFill, borderColor: theme.colors.actionAccent },
   choiceText: { ...theme.typography.bodySmallMedium, color: theme.colors.textSecondary },
   choiceTextSelected: { color: theme.colors.onAction },
   validationSummary: { ...theme.typography.captionMedium, color: theme.colors.danger },

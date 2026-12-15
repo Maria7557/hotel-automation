@@ -21,15 +21,16 @@ export class PostgresRoomAvailabilityRepository implements RoomAvailabilityRepos
     return this.db.transaction(async (tx) => {
       const inventory = new Map<string, AvailabilityInventory>();
       const rows = await tx.select({
-        roomId: rooms.id, name: rooms.name, roomCount: rooms.roomCount, maxGuests: rooms.maxGuests, beds: rooms.beds,
+        roomId: rooms.id, name: rooms.name, roomCount: rooms.roomCount, beds: rooms.beds, amenities: rooms.amenities,
+        maxAdults: rooms.maxAdults, maxChildren: rooms.maxChildren, maxGuests: rooms.maxGuests,
         unit: { id: roomUnits.id, number: roomUnits.number },
       }).from(rooms)
         .leftJoin(roomUnits, and(eq(roomUnits.roomId, rooms.id), eq(roomUnits.hotelId, hotelId)))
         .where(activeRooms(hotelId)).orderBy(asc(rooms.name), asc(rooms.id), asc(roomUnits.number));
-      for (const { roomId, name, roomCount, maxGuests, beds, unit } of rows) {
-        const room = inventory.get(roomId) ?? { roomId, name, roomCount, maxGuests, beds: beds as AvailabilityRoom["beds"], units: [] };
+      for (const { unit, beds, ...category } of rows) {
+        const room = inventory.get(category.roomId) ?? { ...category, beds: beds as AvailabilityRoom["beds"], units: [] };
         if (unit) room.units.push(unit);
-        inventory.set(roomId, room);
+        inventory.set(category.roomId, room);
       }
 
       const entries = await tx.select({

@@ -94,6 +94,8 @@ The authenticated editor endpoints are `GET /v1/inquiries/:inquiryId/offer-edito
 
 ## Staff calendars
 
+Schedule and Availability show the date or date range in the heading. Use the eye icon to switch views, the calendar icon to pick a date and the bed icon to filter stays or rooms. The arrows move by the displayed period. **Today** returns to the current date in the hotel’s time zone. Select the refresh icon to reload the displayed period.
+
 **Schedule** (`#/schedule`) shows only **Full confirmed** bookings. Verify receipt of the required payment, then select **Confirm booking** on the reservation. Guest acceptance, payment requests, sending a link and even a recorded PayPal deposit all leave final confirmation to hotel staff.
 
 Choose Day, Week or Month. Combine Arrivals, Departures and Stay over to filter both the counts and the selected day’s list. Checkout counts as a departure. Open a stay (`#/schedule/<inquiryId>`) to see the selected offer and visit the linked client or reservation.
@@ -104,11 +106,15 @@ Each arrival shows the accepted offer’s final price, the amount paid and the b
 
 To cancel a confirmed stay, choose **Cancel booking** on the stay or reservation, enter a private staff note and select **Confirm cancellation**. The room is released, the guest link shows the cancellation and the booking moves to **Cancelled** under **All**. The reservation keeps its original confirmation and payment history. Staff handle refunds and guest communication separately. Migration `0033_booking_cancellation` stores the cancellation time, staff account and note.
 
-**Availability** (`#/availability`) shows available rooms by week or calendar month. Choose all rooms or one category, then select a date in Month to see the breakdown. The name, guest capacity, beds and room count link to the room’s settings. Select a night to set or remove a limit for one or more nights. Enter zero to close a category. Expand **Room numbers** to block or release a specific room. Each accepted stay consumes one room in the selected category from check-in through the night before checkout. The available count is the smaller of the nightly limit and the number of unblocked rooms, minus occupied rooms, with a minimum of zero. A block follows the physical room when its category changes. The first and last nights in the editor are both included.
+**Availability** (`#/availability`) offers **Week**, **Month** and **4 months** views. Choose all rooms or one category. In either monthly view, select a date to see room names, room numbers and available counts below the calendars. Select a count to edit the nightly limit or a room number to block or release that room. In Week, expand **Room numbers** to edit individual rooms. The name, guest capacity, beds and room count link to the room’s settings.
+
+Expand **Search filters** to set adults and children per room and select required features. The calendar totals and room list include only categories that can fit the whole group and have every selected feature. Filters stay active when you collapse the panel or change dates and views. **Reset filters** restores all categories.
+
+Each accepted stay consumes one room in the selected category from check-in through the night before checkout. The available count is the smaller of the nightly limit and the number of unblocked rooms, minus occupied rooms, with a minimum of zero. A block follows the physical room when its category changes. The first and last nights in the editor are both included.
 
 Availability reads the selected room ID and stay dates at query time. Reservations never overwrite manual limits or blocks. Availability edits leave inventory, requests, offers, payments and guest pages unchanged. Migration `0032_room_availability` creates a separate table with one row per limit or block per night, keyed to a category or a physical room by ID. Removing a limit or block deletes just those rows.
 
-The authenticated endpoints `GET /v1/reservation-schedule` and `GET /v1/room-availability` accept `start` and `endExclusive` (up to 31 days). `PUT /v1/room-availability` accepts the same date fields for up to 366 nights, a `roomId` and an `availableCount`. With a `roomUnitId`, use zero to block the room. A null count removes the selected limit or block. Set `CALENDAR_TEST_DATABASE_URL` to a disposable database to run the calendar tests against PostgreSQL as well as in memory.
+The authenticated endpoints `GET /v1/reservation-schedule` and `GET /v1/room-availability` accept `start` and `endExclusive`. Schedule supports up to 31 days and Availability up to 123 days. `PUT /v1/room-availability` accepts the same date fields for up to 366 nights, a `roomId` and an `availableCount`. With a `roomUnitId`, use zero to block the room. A null count removes the selected limit or block. Set `CALENDAR_TEST_DATABASE_URL` to a disposable database to run the calendar tests against PostgreSQL as well as in memory.
 
 ## Request dashboard date scopes
 

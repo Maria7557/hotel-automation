@@ -94,7 +94,10 @@ describe("standard enquiry fields", () => {
     expect(html).toContain('autocomplete="given-name"');
     expect(html).toContain('autocomplete="family-name"');
     expect(html).toContain('type="tel" inputmode="tel" autocomplete="tel"');
-    expect(html).toContain('type="date"');
+    expect(html).not.toContain('type="date"');
+    expect(html.match(/class="date-field" aria-haspopup="dialog"/g)).toHaveLength(2);
+    expect(html).toContain('type="hidden" name="checkIn"');
+    expect(html).toContain('type="hidden" name="checkOut"');
     expect(html).toContain('<select aria-label="Adults" required name="adults">');
     expect(html).toContain('<select aria-label="Treatment" required name="mealPlan">');
     expect(html).not.toContain('type="radio" name="mealPlan"');

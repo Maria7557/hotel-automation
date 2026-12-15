@@ -6,7 +6,8 @@
   "main": "src/index.ts",
   "types": "src/index.ts",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./date-picker-dialog": "./src/date-picker-dialog.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"

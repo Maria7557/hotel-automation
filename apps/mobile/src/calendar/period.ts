@@ -1,10 +1,10 @@
 import type { CalendarRange } from "@hotel/contracts";
+import { firstPickerDay as firstDay, lastPickerDay as lastDay, movePicker } from "@hotel/design";
 import { dateToEpochDay, epochDayToDate } from "@hotel/domain";
 
-export type CalendarView = "day" | "week" | "month";
+export type CalendarView = "day" | "week" | "month" | "fourMonths";
 export type Period = CalendarRange & { view: CalendarView; day: string };
-export const firstDay = "0100-01-01";
-export const lastDay = "9999-12-30"; // The API also needs a representable exclusive end.
+export { firstDay, lastDay };
 
 export function shiftDate(date: string, days: number) {
   return epochDayToDate(dateToEpochDay(date) + days);
@@ -14,27 +14,41 @@ function monthStart(date: string) {
   return date.slice(0, 7) + "-01";
 }
 
-export function periodFor(view: CalendarView, day: string): Period {
-  if (view === "month") {
-    const start = monthStart(day);
-    const endExclusive = start === "9999-12-01" ? "9999-12-31" : monthStart(shiftDate(start, 31));
-    return { view, start, endExclusive, day };
+function monthPeriod(view: "month" | "fourMonths", start: string, day: string): Period {
+  const months = view === "fourMonths" ? 4 : 1;
+  const endExclusive = movePicker(start, "month", months);
+  // Keep the entire last page visible even when the picker is in December 9999.
+  if (endExclusive === lastDay) {
+    return { view, start: monthStart(movePicker(lastDay, "month", 1 - months)), endExclusive: shiftDate(lastDay, 1), day };
   }
+  return { view, start, endExclusive, day };
+}
+
+export function periodFor(view: CalendarView, day: string): Period {
+  if (view === "month" || view === "fourMonths") return monthPeriod(view, monthStart(day), day);
   const start = view === "week" && day > "9999-12-24" ? "9999-12-24" : day;
   return { view, day, start, endExclusive: shiftDate(start, view === "week" ? 7 : 1) };
 }
 
 export function adjacentPeriod({ start, endExclusive, view, day }: Period, direction: -1 | 1): Period | null {
   if (direction === 1 ? endExclusive > lastDay : start <= firstDay) return null;
-  if (view === "month") {
-    const next = periodFor(view, direction === 1 ? endExclusive : shiftDate(start, -1));
-    const sameDay = next.start.slice(0, 8) + day.slice(-2);
-    const last = shiftDate(next.endExclusive, -1);
-    return { ...next, day: sameDay <= last ? sameDay : last };
+  if (view === "month" || view === "fourMonths") {
+    const months = direction * (view === "fourMonths" ? 4 : 1);
+    return monthPeriod(view, movePicker(start, "month", months), movePicker(day, "month", months));
   }
   const step = direction * (view === "week" ? 7 : 1);
   if (view === "week" && (direction === 1 ? endExclusive > "9999-12-24" : start < "0100-01-08")) return null;
   return { ...periodFor(view, shiftDate(start, step)), day: shiftDate(day, step) };
+}
+
+// Each grid counts from day one, but the room nights span the entire period.
+export function calendarMonths(dates: string[]) {
+  const months: { offset: number; dates: string[] }[] = [];
+  dates.forEach((date, offset) => {
+    if (offset === 0 || date.endsWith("-01")) months.push({ offset, dates: [] });
+    months[months.length - 1]!.dates.push(date);
+  });
+  return months;
 }
 
 // Monday first, as in the rate calendar. Padding stays outside the API range.
