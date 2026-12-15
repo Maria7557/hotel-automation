@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
-import { Ban, BedDouble, ChevronDown, ChevronUp, Hash, Minus, X } from "lucide-react-native";
+import { Ban, BedDouble, ChevronDown, ChevronUp, Hash, Minus, Settings, X } from "lucide-react-native";
 import { availabilityUpdateSchema, isoDateSchema, type AvailabilityRoom } from "@hotel/contracts";
 import { theme } from "@hotel/design";
 import { apiClient, scopedApiClient } from "../api/client";
@@ -8,7 +8,7 @@ import { FilterDateField } from "../clients/FilterDateField";
 import { actionStyles } from "../components/actionStyles";
 import { AvailabilitySettings } from "../calendar/AvailabilitySettings";
 import { defaultAvailabilityFilters, filterAvailability } from "../calendar/availability";
-import { CalendarMenu } from "../calendar/CalendarMenu";
+import { CalendarIconButton, CalendarMenu } from "../calendar/CalendarMenu";
 import { calendarMonths, shiftDate } from "../calendar/period";
 import { availabilityTable, CalendarGrid } from "../components/CalendarGrid";
 import { RoomLink, useRoomNavigation } from "../components/RoomLink";
@@ -74,14 +74,22 @@ export function RoomAvailabilityScreen(props: CalendarProps) {
   const weekRow = !compact && styles.weekRow;
   const { roomOpen } = useRoomNavigation();
   const [filters, setFilters] = useState(defaultAvailabilityFilters);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const toggleSettings = () => setSettingsOpen((open) => !open);
+  const settingsActive = filters.adults > 1 || filters.children > 0 || filters.features.length > 0;
   const [expanded, setExpanded] = useState<string | null>(null);
   const [edit, setEdit] = useState<Edit | null>(null);
   return <StaffCalendar {...props} mode="availability" active={!roomOpen} load={apiClient.getRoomAvailability}
-    filters={(_, rooms = []) => <CalendarMenu icon={BedDouble} placement="Calendar.room" label={t("Room category")}
-      value={filters.category} active={rooms.some((room) => room.roomId === filters.category)}
-      onChange={(category) => setFilters({ ...filters, category })}
-      options={[{ value: "", label: t("All rooms") }, ...rooms.map((room) => ({ value: room.roomId, label: room.name }))]} />}
-    belowToolbar={(rooms = []) => <AvailabilitySettings rooms={rooms} value={filters} onChange={setFilters} />}
+    filters={(_, rooms = []) => <>
+      <CalendarMenu icon={BedDouble} placement="Calendar.room" label={t("Room category")}
+        value={filters.category} active={rooms.some((room) => room.roomId === filters.category)}
+        onChange={(category) => setFilters({ ...filters, category })}
+        options={[{ value: "", label: t("All rooms") }, ...rooms.map((room) => ({ value: room.roomId, label: room.name }))]} />
+      <CalendarIconButton icon={Settings} placement="RoomAvailability.settings" label={t("Settings")}
+        expanded={settingsOpen} onPress={toggleSettings} active={settingsActive} />
+    </>}
+    belowToolbar={(rooms = []) => settingsOpen && <AvailabilitySettings rooms={rooms} value={filters} onChange={setFilters}
+      canReset={settingsActive || !!filters.category} />}
     pinned={(data, calendar) => {
       if (calendar.view !== "week") return null;
       const rooms = filterAvailability(data, filters);

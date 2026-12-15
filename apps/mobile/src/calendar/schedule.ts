@@ -1,13 +1,18 @@
 import type { ScheduledStay } from "@hotel/contracts";
-import { theme } from "@hotel/design";
 
-// Turnover can put arrivals and departures together above the physical room count.
-export function scheduleDayBackground(count: number, roomCapacity: number) {
-  if (count === 0) return theme.colors.surfaceMuted;
-  if (!roomCapacity) return theme.colors.surface;
-  if (count >= roomCapacity) return "#FFDF75";
-  if (count * 2 >= roomCapacity) return "#FFF6C9";
-  return theme.colors.successTint;
+const workloadColors = {
+  empty: "#E3E6EA",
+  light: "#CFF1D9",
+  half: "#FFF1AD",
+  full: "#FFD15C",
+} as const;
+
+export function scheduleDayBackground(count: number, roomCapacity = 0) {
+  if (count === 0) return workloadColors.empty;
+  // Keep confirmed work visible even when the hotel has no active rooms.
+  if (roomCapacity <= 0 || count * 2 < roomCapacity) return workloadColors.light;
+  // On turnover days, arrivals and departures can exceed the physical room count.
+  return count >= roomCapacity ? workloadColors.full : workloadColors.half;
 }
 
 export const stayTypes = ["Arrivals", "Departures", "Stay over"] as const;

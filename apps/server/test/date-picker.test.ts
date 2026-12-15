@@ -5,8 +5,8 @@ import { periodFor } from "../../mobile/src/calendar/period.js";
 import { pickerDropdown } from "../../mobile/src/calendar/picker-dropdown.js";
 
 describe("shared date picker", () => {
-  it("centers the dropdown just below the calendar icon", () => {
-    const anchor = { x: 582, y: 16, width: 44, height: 44 };
+  it("centers the dropdown just below the date title", () => {
+    const anchor = { x: 60, y: 16, width: 300, height: 44 };
     const box = pickerDropdown(anchor, { width: 1180, height: 820 });
     expect(box.left + box.width / 2).toBe(anchor.x + anchor.width / 2);
     expect(box.top).toBe(anchor.y + anchor.height + 6);

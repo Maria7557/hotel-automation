@@ -1,11 +1,11 @@
-import { useLayoutEffect, useRef, useState, type ComponentRef, type ReactNode } from "react";
-import { Modal, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { useCallback, useLayoutEffect, useRef, useState, type ComponentRef, type ReactNode, type Ref } from "react";
+import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { Check, type LucideIcon } from "lucide-react-native";
 import { theme } from "@hotel/design";
 import { actionStyles } from "../components/actionStyles";
 import { selectStyles } from "../components/selectStyles";
 import { Tooltip } from "../components/Tooltip";
-import { t } from "../i18n";
+import { CalendarPopupLayer } from "./CalendarPopupLayer";
 import { Pressable } from "../monitoring/Pressable";
 import { pickerDropdown } from "./picker-dropdown";
 
@@ -17,38 +17,53 @@ type ControlProps = {
 };
 
 type Dropdown = ReturnType<typeof pickerDropdown>;
+type CalendarPopup = (dropdown: Dropdown, close: () => void) => ReactNode;
 
-export function CalendarButton({ icon: Icon, label, placement, active, menuWidth, children }: ControlProps & {
-  menuWidth?: number;
-  children: (dropdown: Dropdown, close: () => void) => ReactNode;
-}) {
+export function useCalendarDropdown({ menuWidth, offset = 0 }: { menuWidth?: number; offset?: number }) {
   const trigger = useRef<ComponentRef<typeof Pressable>>(null);
   const { width, height } = useWindowDimensions();
   const [open, setOpen] = useState(false);
   const [dropdown, setDropdown] = useState<Dropdown | null>(null);
   useLayoutEffect(() => {
     if (!open) return;
+    let active = true;
     trigger.current?.measureInWindow((x, y, w, h) => {
-      setDropdown(pickerDropdown({ x, y, width: w, height: h }, { width, height }, menuWidth));
+      if (active) setDropdown(pickerDropdown({ x, y: y + offset, width: w, height: h }, { width, height }, menuWidth));
     });
-  }, [open, width, height, menuWidth]);
+    return () => { active = false; };
+  }, [open, width, height, menuWidth, offset]);
 
-  function close() {
+  const dismiss = useCallback(() => {
     setOpen(false);
     setDropdown(null);
+  }, []);
+  const close = useCallback(() => {
+    dismiss();
     trigger.current?.focus();
+  }, [dismiss]);
+
+  function popup(render: CalendarPopup) {
+    if (!open || !dropdown) return null;
+    return <CalendarPopupLayer trigger={trigger} close={close} dismiss={dismiss}>
+      {render(dropdown, close)}
+    </CalendarPopupLayer>;
   }
 
-  return <>
-    <Tooltip content={label}>{({ triggerProps }) => <Pressable ref={trigger}
-      onHoverIn={triggerProps.onHoverIn} onHoverOut={triggerProps.onHoverOut}
-      signalPlacement={placement} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ expanded: open }}
-      onPress={() => setOpen(true)}
-      style={({ pressed }) => [actionStyles.iconButton, styles.trigger, (open || active || pressed) && styles.active]}>
-      <Icon size={theme.controls.actionIconSize} color={open || active ? theme.colors.actionPressed : theme.colors.text} />
-    </Pressable>}</Tooltip>
-    {open && dropdown && children(dropdown, close)}
-  </>;
+  return { trigger, open, toggle: () => open ? close() : setOpen(true), popup };
+}
+
+export function CalendarIconButton({ icon: Icon, label, placement, active, expanded, onPress, ref }: ControlProps & {
+  expanded: boolean;
+  onPress: () => void;
+  ref?: Ref<ComponentRef<typeof Pressable>>;
+}) {
+  return <Tooltip content={label} preferBelow passive>{({ triggerProps, dismiss }) => <Pressable ref={ref}
+    onHoverIn={expanded ? undefined : triggerProps.onHoverIn} onHoverOut={triggerProps.onHoverOut}
+    signalPlacement={placement} accessibilityRole="button" accessibilityLabel={label}
+    accessibilityState={{ expanded }} aria-expanded={expanded} onPress={() => { dismiss(); onPress(); }}
+    style={({ pressed }) => [actionStyles.iconButton, styles.trigger, (expanded || active || pressed) && styles.active]}>
+    <Icon pointerEvents="none" size={theme.controls.actionIconSize} color={expanded || active ? theme.colors.actionPressed : theme.colors.text} />
+  </Pressable>}</Tooltip>;
 }
 
 export function CalendarMenu<T extends string>({ label, value, options, onChange, ...control }: ControlProps & {
@@ -56,14 +71,15 @@ export function CalendarMenu<T extends string>({ label, value, options, onChange
   options: { value: T; label: string }[];
   onChange: (choice: T) => void;
 }) {
+  const menu = useCalendarDropdown({ menuWidth: 240 });
   const multiple = Array.isArray(value);
   const selected = (choice: T) => multiple ? value.includes(choice) : value === choice;
   const summary = options.filter((option) => selected(option.value)).map((option) => option.label).join(", ");
-  return <CalendarButton {...control} label={summary ? label + " · " + summary : label} menuWidth={240}>
-    {(dropdown, close) => <Modal visible transparent onRequestClose={close}>
-      <Pressable signalPlacement={control.placement + ".dismiss"} accessibilityRole="button" accessibilityLabel={t("Close")}
-        style={StyleSheet.absoluteFill} onPress={close} />
-      <ScrollView keyboardShouldPersistTaps="handled" accessibilityLabel={label} onAccessibilityEscape={close}
+  return <>
+    <CalendarIconButton {...control} label={summary ? label + " · " + summary : label}
+      ref={menu.trigger} expanded={menu.open} onPress={menu.toggle} />
+    {menu.popup((dropdown, close) =>
+      <ScrollView pointerEvents="auto" keyboardShouldPersistTaps="handled" accessibilityLabel={label} onAccessibilityEscape={close}
         style={[styles.menu, dropdown]}>
         {options.map((option) => {
           const checked = selected(option.value);
@@ -81,9 +97,8 @@ export function CalendarMenu<T extends string>({ label, value, options, onChange
             {!multiple && checked && <Check size={18} color={theme.colors.action} />}
           </Pressable>;
         })}
-      </ScrollView>
-    </Modal>}
-  </CalendarButton>;
+      </ScrollView>)}
+  </>;
 }
 
 const styles = StyleSheet.create({

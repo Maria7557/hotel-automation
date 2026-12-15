@@ -137,12 +137,17 @@ describe("staff calendar views", () => {
   });
 
   it.each([
-    [0, 0, "#F1F1F1"], [0, 51, "#F1F1F1"], [1, 0, "#FFFFFF"],
-    [1, 51, "#E5F6EE"], [25, 51, "#E5F6EE"],
-    [25, 50, "#FFF6C9"], [26, 51, "#FFF6C9"], [50, 51, "#FFF6C9"],
-    [1, 1, "#FFDF75"], [51, 51, "#FFDF75"], [52, 51, "#FFDF75"],
+    [0, 0, "#E3E6EA"], [0, 51, "#E3E6EA"], [1, 0, "#CFF1D9"],
+    [1, 51, "#CFF1D9"], [25, 51, "#CFF1D9"],
+    [25, 50, "#FFF1AD"], [26, 51, "#FFF1AD"], [50, 51, "#FFF1AD"],
+    [1, 1, "#FFD15C"], [51, 51, "#FFD15C"], [52, 51, "#FFD15C"],
   ] as const)("colors %i scheduled stays against %i active rooms", (count, capacity, background) => {
     expect(scheduleDayBackground(count, capacity)).toBe(background);
+  });
+
+  it("keeps scheduled dates distinct from empty dates if the response omits capacity", () => {
+    expect(scheduleDayBackground(1)).toBe(scheduleDayBackground(1, 51));
+    expect(scheduleDayBackground(1)).not.toBe(scheduleDayBackground(0));
   });
 
   it("counts the same stay types in the grid and the daily list", () => {

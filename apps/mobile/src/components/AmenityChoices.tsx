@@ -1,4 +1,4 @@
-import { StyleSheet, Text, View } from "react-native";
+import { Platform, StyleSheet, Text, View } from "react-native";
 import { Check } from "lucide-react-native";
 import { theme } from "@hotel/design";
 import { roomAmenityLabel } from "@hotel/i18n";
@@ -22,7 +22,9 @@ export function AmenityChoices({ options, selected, onChange, disabled = false, 
       const blocked = disabled || (!!limitReached && !checked);
       const label = roomAmenityLabel(amenity, language);
       return <Pressable key={amenity} signalAction={`ui.${placement}.press`} signalPlacement={placement}
-        accessibilityRole="checkbox" accessibilityLabel={label} accessibilityState={{ checked, disabled: blocked }}
+        accessibilityLabel={label} accessibilityState={{ checked, disabled: blocked }}
+        accessibilityRole={Platform.OS === "web" ? "button" : "checkbox"}
+        {...(Platform.OS === "web" && { "aria-pressed": checked })}
         disabled={blocked}
         onPress={() => onChange(checked ? selected.filter((value) => value !== amenity) : [...selected, amenity])}
         style={({ pressed }) => [styles.choice, checked && styles.selected, pressed && styles.pressed]}>
@@ -39,7 +41,7 @@ const styles = StyleSheet.create({
     borderRadius: theme.radii.pill, borderWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.surface,
     paddingHorizontal: theme.spacing[3], paddingVertical: theme.spacing[1] },
   selected: { backgroundColor: theme.colors.actionFill, borderColor: theme.colors.actionAccent },
-  text: { ...theme.typography.bodySmallMedium, color: theme.colors.textSecondary, flexShrink: 1 },
+  text: { ...theme.typography.bodySmallMedium, color: theme.colors.textSecondary, minWidth: 0, flexShrink: 1 },
   selectedText: { color: theme.colors.onAction },
   pressed: { opacity: 0.65 },
 });
