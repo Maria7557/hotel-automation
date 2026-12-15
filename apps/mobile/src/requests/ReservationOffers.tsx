@@ -415,7 +415,7 @@ function DraftOffer({ draft, index, request, demo, data, expanded, busy, preview
       <View style={styles.heading}>
         <View style={styles.grow}><Text style={styles.body}>{t("Attach payment")}</Text><Text style={styles.hint}>{t("Let the guest pay on this offer after accepting it.")}</Text></View>
         <Switch signalPlacement="ReservationOffers" accessibilityLabel={t("Attach payment")} value={draft.attachPayment}
-          disabled={busy} onValueChange={(attachPayment) => onChange({ attachPayment })} trackColor={{ true: theme.colors.action }} />
+          disabled={busy} onValueChange={(attachPayment) => onChange({ attachPayment })} />
       </View>
       <Field label={t("Guest note")} value={draft.note} onChangeText={(note) => onChange({ note })} multiline maxLength={2000} />
       <View style={styles.extrasPanel}>
@@ -445,7 +445,6 @@ function DraftOffer({ draft, index, request, demo, data, expanded, busy, preview
               value={draft.extraIds.includes(extra.id)}
               disabled={busy}
               onValueChange={(selected) => onChange({ extraIds: selected ? [...draft.extraIds, extra.id] : draft.extraIds.filter((id) => id !== extra.id) })}
-              trackColor={{ false: theme.colors.borderStrong, true: theme.colors.action }}
             />
           </View>)}
         </View> : null}

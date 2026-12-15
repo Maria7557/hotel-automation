@@ -37,7 +37,8 @@ export function Button({
   signalAction = "ui.button.press",
 }: ButtonProps) {
   const blocked = disabled || loading;
-  const filled = variant === "primary" || variant === "create" || variant === "danger";
+  const color = variant === "danger" ? theme.colors.onStrong
+    : variant === "primary" || variant === "create" ? theme.colors.onAction : theme.colors.action;
   return (
     <NavigationLink href={href} signalPlacement={signalPlacement} signalAction={signalAction}
       accessibilityRole="button"
@@ -58,21 +59,21 @@ export function Button({
       ]}
     >
       {loading ? (
-        <ActivityIndicator color={filled ? theme.colors.onAction : theme.colors.action} />
+        <ActivityIndicator color={color} />
       ) : (
         <View style={styles.buttonContent}>
           {Icon ? (
             <Icon
               size={size === "compact" ? theme.controls.helperIconSize : theme.controls.actionIconSize}
               strokeWidth={2}
-              color={filled ? theme.colors.onAction : theme.colors.action}
+              color={color}
             />
           ) : null}
           <Text
             style={[
               styles.buttonLabel,
               variant === "create" && styles.buttonCreateLabel,
-              filled ? styles.buttonLabelPrimary : styles.buttonLabelSecondary,
+              { color },
             ]}
           >
             {translateLabel(children)}
@@ -209,9 +210,9 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     paddingHorizontal: theme.spacing[5],
   },
-  buttonPrimary: { backgroundColor: theme.colors.action },
+  buttonPrimary: { backgroundColor: theme.colors.actionFill },
   buttonDanger: { backgroundColor: theme.colors.danger },
-  buttonCreate: { ...actionStyles.control, backgroundColor: theme.colors.action },
+  buttonCreate: { ...actionStyles.control, backgroundColor: theme.colors.actionFill },
   buttonCreateLabel: { ...actionStyles.label },
   createPressed: { opacity: 0.7 },
   buttonSecondary: {
@@ -225,8 +226,6 @@ const styles = StyleSheet.create({
   buttonDisabled: { opacity: 0.48 },
   buttonContent: { flexDirection: "row", alignItems: "center", gap: theme.controls.helperGap },
   buttonLabel: theme.typography.button,
-  buttonLabelPrimary: { color: theme.colors.onAction },
-  buttonLabelSecondary: { color: theme.colors.action },
   fieldWrap: { gap: theme.spacing[2] },
   fieldLabel: { ...theme.typography.bodySmallMedium, color: theme.colors.text, flexShrink: 1 },
   fieldTooltipActive: { backgroundColor: theme.colors.actionTint },

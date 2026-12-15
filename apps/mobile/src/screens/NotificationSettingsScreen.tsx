@@ -110,7 +110,7 @@ export function NotificationSettingsScreen({ onBack, demo }: { onBack: () => voi
             </View>
             <View style={[styles.row, styles.divider]}>
               <View style={styles.rowText}><Text style={styles.title}>{t("All incoming requests")}</Text></View>
-              <Switch signalPlacement="NotificationSettingsScreen" value={pushAllRequests} onValueChange={setPushAllRequests} trackColor={{ false: theme.colors.border, true: theme.colors.action }} />
+              <Switch signalPlacement="NotificationSettingsScreen" value={pushAllRequests} onValueChange={setPushAllRequests} />
             </View>
             <Pressable signalAction="ui.NotificationSettingsScreen.connectPhone.press" signalPlacement="NotificationSettingsScreen.connectPhone" disabled={connecting || Platform.OS === "web"} onPress={() => void connectPhone()} style={({ pressed }) => [styles.deviceButton, pressed && styles.pressed, Platform.OS === "web" && styles.disabled]}>
               {connecting ? <ActivityIndicator color={theme.colors.action} /> : settings.pushDeviceRegistered ? <Check size={18} color={theme.colors.success} /> : <Bell size={18} color={theme.colors.action} />}
@@ -125,7 +125,7 @@ export function NotificationSettingsScreen({ onBack, demo }: { onBack: () => voi
             <View style={styles.row}>
               <View style={styles.icon}><Mail size={20} color={theme.colors.action} /></View>
               <View style={styles.rowText}><Text style={styles.title}>{t("Incoming requests")}</Text></View>
-              <Switch signalPlacement="NotificationSettingsScreen" value={emailIncomingRequests} onValueChange={setEmailIncomingRequests} trackColor={{ false: theme.colors.border, true: theme.colors.action }} />
+              <Switch signalPlacement="NotificationSettingsScreen" value={emailIncomingRequests} onValueChange={setEmailIncomingRequests} />
             </View>
             {emailIncomingRequests ? <View style={[styles.emailField, styles.divider]}>
               <Text style={styles.label}>{t("Notification email")}</Text>
@@ -181,7 +181,7 @@ const styles = StyleSheet.create({
   inputError: { borderWidth: 2, borderColor: theme.colors.danger },
   fieldHelper: { ...theme.typography.caption, color: theme.colors.textMuted },
   fieldError: { ...theme.typography.captionMedium, color: theme.colors.danger },
-  save: { minHeight: theme.controls.buttonHeight, alignItems: "center", justifyContent: "center", borderRadius: theme.radii.md, backgroundColor: theme.colors.action },
+  save: { minHeight: theme.controls.buttonHeight, alignItems: "center", justifyContent: "center", borderRadius: theme.radii.md, backgroundColor: theme.colors.actionFill },
   saveText: { ...theme.typography.button, color: theme.colors.onAction },
   pressed: { opacity: 0.72 },
   disabled: { opacity: 0.55 },

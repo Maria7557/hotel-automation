@@ -1,11 +1,16 @@
 import { forwardRef, useRef, type ComponentRef } from "react";
-import { RefreshControl as NativeRefreshControl, StyleSheet, Switch as NativeSwitch, TextInput as NativeTextInput, type RefreshControlProps, type SwitchProps, type TextInputProps } from "react-native";
+import { Platform, RefreshControl as NativeRefreshControl, StyleSheet, Switch as NativeSwitch, TextInput as NativeTextInput, type RefreshControlProps, type SwitchProps, type TextInputProps } from "react-native";
 import { theme } from "@hotel/design";
 import { actions } from "./actions";
 
 type Placement = { signalPlacement?: string };
+const switchColors = {
+  trackColor: { false: theme.colors.borderStrong, true: theme.colors.actionAccent },
+  ...(Platform.OS === "web" && { activeThumbColor: theme.colors.onStrong }),
+};
+
 export function Switch({ onValueChange, signalPlacement = "ui.Switch", ...props }: SwitchProps & Placement) {
-  return <NativeSwitch {...props} onValueChange={onValueChange ? (value) => actions.run("ui.switch.change", signalPlacement, () => onValueChange(value), "manual") : undefined} />;
+  return <NativeSwitch {...switchColors} {...props} onValueChange={onValueChange ? (value) => actions.run("ui.switch.change", signalPlacement, () => onValueChange(value), "manual") : undefined} />;
 }
 export function RefreshControl({ onRefresh, signalPlacement = "ui.RefreshControl", ...props }: RefreshControlProps & Placement) {
   return <NativeRefreshControl {...props} onRefresh={onRefresh ? () => actions.run("ui.list.refresh", signalPlacement, () => onRefresh(), "manual") : undefined} />;

@@ -133,15 +133,14 @@ export function ManualRequestModal({ demo, initialRequest, onClose, onCreated }:
                   <Text style={styles.label}>{t("Attach payment")}</Text>
                   <Switch signalPlacement="ManualRequestModal.attachPayment" accessibilityLabel={t("Attach payment")}
                     value={offer.attachPayment ?? false} disabled={saving}
-                    onValueChange={(attachPayment) => setOffers((current) => current.map((item, i) => i === index ? { ...item, attachPayment } : item))}
-                    trackColor={{ true: theme.colors.action }} />
+                    onValueChange={(attachPayment) => setOffers((current) => current.map((item, i) => i === index ? { ...item, attachPayment } : item))} />
                 </View>
                 <Field label={t("Guest note")} value={offer.note} onChangeText={(note) => setOffers((current) => current.map((item, i) => i === index ? { ...item, note } : item))} error={errors[`offers.${index}.note`]} multiline maxLength={2_000} editable={!saving} />
                 {errors[`offers.${index}.roomId`] ? <Text accessibilityRole="alert" style={styles.error}>{errors[`offers.${index}.roomId`]}</Text> : null}
               </View>)}
             </View> : null}
             <View style={styles.delivery}>
-              <View style={styles.deliveryHeading}><Text style={styles.label}>{t("Send offer now")}</Text><Switch signalPlacement="ManualRequestModal" accessibilityLabel={t("Send offer now")} value={sendOffer && !needsReview} onValueChange={setSendOffer} disabled={saving || needsReview} trackColor={{ true: theme.colors.action }} /></View>
+              <View style={styles.deliveryHeading}><Text style={styles.label}>{t("Send offer now")}</Text><Switch signalPlacement="ManualRequestModal" accessibilityLabel={t("Send offer now")} value={sendOffer && !needsReview} onValueChange={setSendOffer} disabled={saving || needsReview} /></View>
               <Text style={styles.hint}>{sendOffer && !needsReview ? t("Send by email and WhatsApp.") : t("Save only. Send later.")}</Text>
             </View>
           </View>

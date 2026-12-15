@@ -255,7 +255,7 @@ const styles = StyleSheet.create({
   searchInput: { flex: 1, ...theme.typography.bodySmall, color: theme.colors.text, paddingVertical: theme.spacing[2] },
   filters: { flexDirection: "row", flexWrap: "wrap", gap: theme.spacing[2] },
   filter: { paddingHorizontal: theme.spacing[3], paddingVertical: theme.spacing[2], borderRadius: theme.radii.pill, borderWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.surface },
-  filterActive: { backgroundColor: theme.colors.action, borderColor: theme.colors.action },
+  filterActive: { backgroundColor: theme.colors.actionFill, borderColor: theme.colors.actionAccent },
   filterText: { ...theme.typography.captionMedium, color: theme.colors.textSecondary },
   filterTextActive: { color: theme.colors.onAction },
   resultCount: { ...theme.typography.caption, color: theme.colors.textMuted },

@@ -119,6 +119,6 @@ const styles = StyleSheet.create({
   mealPlanColumn: { flex: 2 },
   roomHeading: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: theme.spacing[3] }, label: { ...theme.typography.bodySmallMedium, color: theme.colors.text },
   message: { minHeight: 112, paddingTop: theme.spacing[3], textAlignVertical: "top" }, consent: { flexDirection: "row", gap: theme.spacing[3], alignItems: "center", minHeight: 44 },
-  checkbox: { width: 22, height: 22, borderRadius: 4, borderWidth: 1, borderColor: theme.colors.borderStrong, alignItems: "center", justifyContent: "center" }, checked: { backgroundColor: theme.colors.action, borderColor: theme.colors.action },
+  checkbox: { width: 22, height: 22, borderRadius: 4, borderWidth: 1, borderColor: theme.colors.borderStrong, alignItems: "center", justifyContent: "center" }, checked: { backgroundColor: theme.colors.actionFill, borderColor: theme.colors.actionAccent },
   consentText: { ...theme.typography.bodySmall, color: theme.colors.text, flex: 1 }, link: { ...theme.typography.bodySmallMedium, color: theme.colors.action, textDecorationLine: "underline" }, hint: { ...theme.typography.caption, color: theme.colors.textSecondary }, error: { ...theme.typography.caption, color: theme.colors.danger },
 });
