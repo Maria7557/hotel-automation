@@ -157,7 +157,7 @@ export function Tooltip({ content, children, preferBelow = false, passive = fals
 
 const styles = StyleSheet.create({
   host: { flex: 1 },
-  trigger: { alignSelf: "center" },
+  trigger: { alignSelf: "center", maxWidth: "100%" },
   layer: { position: "absolute", top: 0, bottom: 0, left: 0, right: 0, zIndex: 1000 },
   anchor: { position: "absolute" },
   bubble: { borderRadius: theme.radii.md, padding: theme.spacing[2], backgroundColor: theme.colors.surface, borderWidth: 1, borderColor: theme.colors.border },

@@ -1,10 +1,14 @@
-import { StyleSheet, Text, View } from "react-native";
+import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from "react";
+import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { ChevronLeft, ChevronRight } from "lucide-react-native";
 import { theme } from "@hotel/design";
-import { monthRows } from "../calendar/period";
+import { monthRows, monthStripStart } from "../calendar/period";
+import { t } from "../i18n";
 import { Pressable } from "../monitoring/Pressable";
 import { displayDate } from "../calendar/date-label";
 import type { CalendarDaysProps } from "./StaffCalendar";
 import { uiStyles } from "./ui";
+import { actionStyles } from "./actionStyles";
 
 type Summary = { count: number; label: string };
 
@@ -14,15 +18,60 @@ export const calendarTable = StyleSheet.create({
   cell: { flex: 1, borderRadius: theme.radii.sm, alignItems: "center", justifyContent: "center" },
 });
 
-export function CalendarGrid({ calendar, summary, readOnly = false }: {
+function MonthStrip({ calendar, children }: { calendar: CalendarDaysProps; children: ReactNode }) {
+  const { dates, day } = calendar;
+  const { width } = useWindowDimensions();
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const [viewport, setViewport] = useState(0);
+  const [offset, setOffset] = useState(0);
+  const step = (viewport + calendarTable.columns.gap) / 7;
+  const last = dates.length - 7;
+  const index = dates.indexOf(day);
+  // Reveal the chosen week on entry, resize or a date-picker jump. Tapping a visible day keeps the row still.
+  const position = useRef<number | null>(null);
+  useEffect(() => {
+    if (!viewport) return;
+    const x = position.current;
+    if (x !== null && index * step >= x - 1 && index * step <= x + 6 * step + 1) return;
+    position.current = monthStripStart(day, dates.length) * step;
+    scroll.current?.scrollTo({ x: position.current, animated: false });
+  }, [day, index, step, viewport, dates.length]);
+
+  function arrow(direction: -1 | 1) {
+    const Icon = direction < 0 ? ChevronLeft : ChevronRight;
+    const disabled = direction < 0 ? offset <= 0 : offset >= last;
+    return width >= 700 && <Pressable signalPlacement="CalendarGrid.scroll" accessibilityRole="button"
+      accessibilityLabel={t(direction < 0 ? "Previous week" : "Next week")} disabled={disabled}
+      accessibilityState={{ disabled }} style={({ pressed }) => [actionStyles.iconButton, (pressed || disabled) && styles.muted]}
+      onPress={() => scroll.current?.scrollTo({ x: monthStripStart(dates[offset]!, dates.length, direction) * step })}>
+      <Icon size={18} color={theme.colors.textSecondary} />
+    </Pressable>;
+  }
+  return <View style={styles.strip}>
+    {arrow(-1)}
+    <ScrollView ref={scroll} horizontal style={styles.scroller} keyboardShouldPersistTaps="handled"
+      onLayout={({ nativeEvent }) => setViewport(nativeEvent.layout.width)}
+      scrollEventThrottle={32} onScroll={({ nativeEvent }) => {
+        position.current = nativeEvent.contentOffset.x;
+        setOffset(Math.max(0, Math.min(last, Math.round(position.current / step))));
+      }}>
+      {viewport > 0 && <View style={{ width: step * dates.length - calendarTable.columns.gap }}>{children}</View>}
+    </ScrollView>
+    {arrow(1)}
+  </View>;
+}
+
+export function CalendarGrid({ calendar, summary, readOnly = false, scrollMonth = false }: {
+  scrollMonth?: boolean;
   calendar: CalendarDaysProps; readOnly?: boolean; summary: (date: string, index: number) => Summary;
 }) {
   const { view, dates, day, today, selectDay } = calendar;
-  const month = view === "month";
+  const strip = scrollMonth && view === "month";
+  const month = view === "month" && !strip;
   const rows = month ? monthRows(dates) : [dates];
   // The second row of a month is always a full week, without leading blanks.
   const weekdays = month ? rows[1]! : dates;
-  return <View style={styles.grid}>
+  const grid = <View style={styles.grid}>
     <View style={calendarTable.columns}>
       {weekdays.map((date) => <Text key={date} style={styles.weekday}>{displayDate(date!, { weekday: "short" })}</Text>)}
     </View>
@@ -31,10 +80,10 @@ export function CalendarGrid({ calendar, summary, readOnly = false }: {
         if (!date) return <View key={index} style={styles.space} />;
         const selected = !readOnly && date === day;
         const { count, label } = summary(date, month ? Number(date.slice(-2)) - 1 : index);
-        const cell = [styles.day, date === today && styles.today, selected && styles.selected];
+        const cell = [styles.day, date === today && styles.today, selected && styles.selected, count === 0 && styles.empty];
         const content = <>
           <Text style={styles.number}>{Number(date.slice(-2))}</Text>
-          <Text style={styles.count}>{count}</Text>
+          <Text style={styles.count}>{count || ""}</Text>
         </>;
         if (readOnly) return <View key={date} accessible accessibilityLabel={label} style={cell}>{content}</View>;
         return <Pressable key={date} signalPlacement="CalendarGrid.day" accessibilityRole="button"
@@ -45,16 +94,21 @@ export function CalendarGrid({ calendar, summary, readOnly = false }: {
       })}
     </View>)}
   </View>;
+  return strip ? <MonthStrip calendar={calendar}>{grid}</MonthStrip> : grid;
 }
 
 const styles = StyleSheet.create({
   grid: { gap: theme.spacing[1] },
+  strip: { flexDirection: "row", alignItems: "center" },
+  scroller: { flex: 1, minWidth: 0 },
+  muted: { opacity: 0.35 },
+  empty: { backgroundColor: theme.colors.surfaceMuted },
   space: { flex: 1 },
   weekday: { ...uiStyles.caption, flex: 1, textAlign: "center" },
   day: { ...calendarTable.cell, minHeight: theme.controls.minTarget, paddingVertical: 4,
     backgroundColor: theme.colors.surface, borderWidth: 1, borderColor: theme.colors.border },
   number: { fontFamily: "Inter_600SemiBold", fontSize: 16, lineHeight: 20, color: theme.colors.text },
-  count: { ...theme.typography.caption, fontSize: 13, paddingTop: 2, color: theme.colors.textSecondary },
+  count: { ...theme.typography.caption, minHeight: 18, fontSize: 13, paddingTop: 2, color: theme.colors.textSecondary },
   today: { borderColor: theme.colors.actionAccent },
   selected: { backgroundColor: theme.colors.actionTint, borderColor: theme.colors.actionAccent,
     outlineColor: theme.colors.actionAccent, outlineWidth: 2, outlineOffset: -2, outlineStyle: "solid" },
