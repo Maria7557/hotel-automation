@@ -9,6 +9,7 @@ import { monitor } from "../monitoring";
 import { identifyMonitoringUser, identifyMonitoringHotel, clearMonitoringUser, monitoringIdentity as captureMonitoringIdentity } from "../monitoring/identity";
 import { locale as uiLocale, getLanguage, t } from "../i18n";
 import { hasAcceptedOffer, requestLabel } from "../requests/status";
+import { stayPricingForRequest } from "../calendar/stay-pricing";
 import { AUTOMATIC_SENDING_TIMEOUT_MS, AUTOMATIC_SENDING_TIMEOUT_REASON, DEFAULT_PROPOSAL_DEADLINE_HOURS, guestEmailLanguageFor, proposalExpiresAt, type HotelEmailTemplate, type HotelWhatsAppTemplate, type ReactivateReservationOfferInput, type TemplateLanguage } from "@hotel/contracts";
 import { DASHBOARD_PAGE_SIZE, MAX_RESERVATION_OFFERS, dashboardQuerySchema, dashboardIncludesRequest, type DashboardCounts, type DashboardQuery, type ExpirationSettings, type OfferEditorData, type OfferQuote, type OfferSettings, type OfferSettingsUpdate, type PaymentAvailabilityData, type PaymentAvailabilitySettings, type ReservationOffer, type ReservationProposal, type SendReservationOffersInput } from "@hotel/contracts";
 import { demoOfferEditor, findDemoRoom, getDemoExpirationSettings, getDemoOfferSettings, getDemoPaymentAvailability, newDemoProposalExpiry, prefillDemoOffers, quoteDemoOffer, saveDemoExpirationSettings, saveDemoOfferSettings, saveDemoPaymentAvailability } from "./demo-offers";
@@ -102,6 +103,7 @@ type ApiDashboard = {
     paymentLinkExpiresAt?: string | null;
     paymentLinkChannels?: HotelRequest["paymentLinkChannels"];
     depositPaidAt?: string | null;
+    depositPaidCents?: number | null;
     bankTransferRequestedAt?: string | null;
     nexiRequestedAt?: string | null;
     bookingFinalisedAt: string | null;
@@ -468,8 +470,10 @@ return {
     if (demo) {
       return mockDashboard.requests.filter((item) => item.status === "booked" &&
         item.checkIn < range.endExclusive && item.checkOut >= range.start)
-        .map(({ id, reservationNumber, guestName, checkIn, checkOut, roomLabel }) =>
-          ({ id, reservationNumber, guestName, checkIn, checkOut, roomName: roomLabel }));
+        .map((request) => {
+          const { id, reservationNumber, guestName, checkIn, checkOut, roomLabel } = request;
+          return { id, reservationNumber, guestName, checkIn, checkOut, roomName: roomLabel, pricing: stayPricingForRequest(request) };
+        });
     }
     const response = await apiRequest<{ data: { stays: ScheduledStay[] } }>(
       `/v1/reservation-schedule?${new URLSearchParams(range)}`, {}, await requireToken());
@@ -1267,6 +1271,7 @@ function mapRequest(inquiry: ApiDashboard["inquiries"][number]): HotelRequest {
     paymentLinkExpiresAt: inquiry.paymentLinkExpiresAt ?? null,
     paymentLinkChannels: inquiry.paymentLinkChannels ?? { email: null, whatsapp: null },
     depositPaidAt: inquiry.depositPaidAt ?? null,
+    depositPaidCents: inquiry.depositPaidCents ?? null,
     bankTransferRequestedAt: inquiry.bankTransferRequestedAt ?? null,
     nexiRequestedAt: inquiry.nexiRequestedAt ?? null,
     bookingFinalisedAt: inquiry.bookingFinalisedAt ?? null,

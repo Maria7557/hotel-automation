@@ -12,6 +12,7 @@ import { quoteReservationOffer } from "./reservation-offer-pricing.js";
 
 import { toDomainHotel, toDomainInquiry, toDomainRatePeriod, toDomainRoom } from "../adapters/domain.js";
 import { AppError, errors } from "../lib/errors.js";
+import { depositSummary } from "../lib/accepted-stay.js";
 import { createPublicToken, hashPublicToken, sealPrivateValue, unsealPrivateValue } from "../lib/public-token.js";
 import { hotelDate, matchesPaymentAvailability } from "../lib/payment-availability.js";
 import type { PaymentAvailabilitySettings } from "@hotel/contracts";
@@ -653,7 +654,8 @@ export class AutomationService {
       const channelDelivery = (channel: "email" | "whatsapp") => deliveries.find((delivery) => delivery.channel === channel
         && delivery.payload.source === "manual" && ["provider_accepted", "delivered"].includes(delivery.state))
         ?? deliveries.find((delivery) => delivery.channel === channel);
-      const depositPayment = facts.depositPayments?.find(({ inquiryId }) => inquiryId === inquiry.id);
+      const summary = latest ? offerSummary(latest) : null;
+      const depositPayment = facts.depositPayments?.find(({ inquiryId, offerVersionId }) => inquiryId === inquiry.id && offerVersionId === latest?.id);
       const paymentLink = facts.deliveries.filter((delivery) => delivery.inquiryId === inquiry.id && delivery.kind === PAYMENT_LINK_KIND);
       const paymentLinkSentAt = firstPaymentLinkSentAt(inquiry.closedAt, paymentLink);
       const paymentLinkChannel = (channel: "email" | "whatsapp") => paymentLink.find((delivery) => delivery.channel === channel)?.state ?? null;
@@ -688,7 +690,7 @@ export class AutomationService {
         occupancy: inquiry.occupancy,
         mealPlan: inquiry.mealPlan,
         details: receivedEnquiryDetailsSchema.safeParse(inquiry.source.enquiryDetails).data ?? null,
-        offerSummary: latest ? offerSummary(latest) : null,
+        offerSummary: summary,
         currentOfferId: latest?.id ?? null,
         offers: heads.sort((a, b) => firstVersion(a) - firstVersion(b)).flatMap((offer) => reservationOffers(offer, now)),
         channelStates: {
@@ -708,9 +710,7 @@ export class AutomationService {
         paymentLinkSentAt: paymentLinkSentAt?.toISOString() ?? null,
         paymentLinkExpiresAt: depositPayment?.expiresAt?.toISOString() ?? null,
         paymentLinkChannels: { email: paymentLinkChannel("email"), whatsapp: paymentLinkChannel("whatsapp") },
-        depositPaidAt: depositPayment?.paidAt?.toISOString() ?? null,
-        bankTransferRequestedAt: depositPayment?.bankRequestedAt?.toISOString() ?? null,
-        nexiRequestedAt: depositPayment?.nexiRequestedAt?.toISOString() ?? null,
+        ...depositSummary(depositPayment, summary?.currency),
         bookingFinalisedAt: inquiry.bookingFinalisedAt?.toISOString() ?? null,
         bookingCancelledAt: inquiry.bookingCancelledAt?.toISOString() ?? null,
         createdAt: inquiry.createdAt.toISOString(),

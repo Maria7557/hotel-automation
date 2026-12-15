@@ -5,6 +5,7 @@ import { theme } from "@hotel/design";
 import type { ScheduledStay } from "@hotel/contracts";
 import { apiClient } from "../api/client";
 import { scheduleForDay, type StayType } from "../calendar/schedule";
+import { formatStayPricing } from "../calendar/stay-pricing";
 import { StayTypeFilter } from "../calendar/StayTypeFilter";
 import { CalendarGrid } from "../components/CalendarGrid";
 import { StaffCalendar, displayDate, type CalendarDaysProps, type CalendarProps } from "../components/StaffCalendar";
@@ -50,22 +51,44 @@ function Agenda({ calendar, stays, types, onOpenStay }: StayNavigation & {
           <Text style={styles.label}>{t(title)} · {items.length}</Text>
         </View>
         <View style={styles.list}>
-          {items.map(({ id, guestName, reservationNumber, checkIn, checkOut, roomName }, index) => {
-            const detail = `${roomName || t("Room unspecified")} · ${displayDate(checkIn)} – ${displayDate(checkOut)}`;
-            return <DetailLink key={id} kind="scheduleItem" id={id} onOpen={() => onOpenStay(id)}
-              label={`${guestName} #${reservationNumber} · ${detail}`}
-              style={({ pressed }) => [styles.entry, index > 0 && styles.divider, pressed && styles.pressed]}>
-              <View style={styles.info}>
-                <Text style={styles.guest}>{guestName} <Text style={styles.number}>#{reservationNumber}</Text></Text>
-                <Text style={styles.detail}>{detail}</Text>
-              </View>
-              <ChevronRight size={18} color={theme.colors.textMuted} />
-            </DetailLink>;
-          })}
+          {items.map((stay, index) => <ScheduleEntry key={stay.id} stay={stay} arrival={title === "Arrivals"}
+            divider={index > 0} onOpenStay={onOpenStay} />)}
         </View>
       </View> : null;
     })}
   </>;
+}
+
+function ScheduleEntry({ stay, arrival, divider, onOpenStay }: StayNavigation & {
+  stay: ScheduledStay; arrival: boolean; divider: boolean;
+}) {
+  const { id, guestName, reservationNumber, checkIn, checkOut, roomName, pricing } = stay;
+  const detail = `${roomName || t("Room unspecified")} · ${displayDate(checkIn)} – ${displayDate(checkOut)}`;
+  const price = arrival && pricing ? formatStayPricing(pricing) : null;
+  const amounts = price ? [price.total, price.paid, price.due] : [];
+  const unavailable = arrival && !price ? t("Price unavailable") : null;
+  const label = [`${guestName} #${reservationNumber}`, detail, unavailable,
+    ...amounts.map((row) => `${row.label} ${row.amount}`), price?.paid.description].filter(Boolean).join(" · ");
+  return <DetailLink kind="scheduleItem" id={id} onOpen={() => onOpenStay(id)} label={label}
+    style={({ pressed }) => [styles.entry, divider && styles.divider, pressed && styles.pressed]}>
+    <View style={styles.content}>
+      <View style={styles.info}>
+        <Text style={styles.guest}>{guestName} <Text style={styles.number}>#{reservationNumber}</Text></Text>
+        <Text style={styles.detail}>{detail}</Text>
+      </View>
+      {price ? <View style={styles.pricing}>
+        <View style={styles.amounts}>
+          {amounts.map((row) => <View key={row.label} style={styles.column}>
+            <Text style={styles.amountLabel}>{row.label}</Text>
+            <Text style={[styles.amount, row === price.due && styles.due]}>{row.amount}</Text>
+          </View>)}
+        </View>
+        {price.paid.description ? <Text style={styles.amountLabel}>{price.paid.description}</Text> : null}
+      </View> : null}
+      {unavailable ? <Text style={styles.detail}>{unavailable}</Text> : null}
+    </View>
+    <ChevronRight size={18} color={theme.colors.textMuted} />
+  </DetailLink>;
 }
 
 const styles = StyleSheet.create({
@@ -76,7 +99,14 @@ const styles = StyleSheet.create({
   list: { ...uiStyles.card, paddingVertical: 0 },
   entry: { flexDirection: "row", alignItems: "center", paddingVertical: 16, gap: 12 },
   divider: { borderTopWidth: 1, borderTopColor: theme.colors.border },
-  info: { flex: 1, gap: 4 },
+  content: { flex: 1, flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: theme.spacing[3] },
+  info: { flexBasis: 220, flexGrow: 1, flexShrink: 1, gap: 4 },
+  pricing: { flexBasis: 340, flexGrow: 1, flexShrink: 1, maxWidth: 400, gap: theme.spacing[1] },
+  amounts: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", gap: theme.spacing[1] },
+  column: { minWidth: "28%" },
+  amountLabel: { ...theme.typography.caption, color: theme.colors.textSecondary },
+  amount: { ...theme.typography.button, color: theme.colors.text, fontVariant: ["tabular-nums"] },
+  due: { color: theme.colors.actionPressed },
   guest: { ...theme.typography.bodyMedium, color: theme.colors.text },
   number: { ...theme.typography.bodySmall, color: theme.colors.textMuted },
   detail: { ...theme.typography.bodySmall, color: theme.colors.textSecondary },

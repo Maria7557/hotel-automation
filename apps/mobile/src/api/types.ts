@@ -51,6 +51,7 @@ export type HotelRequest = {
   paymentLinkExpiresAt?: string | null;
   paymentLinkChannels?: { email: NonNullable<DeliverySummary["state"]> | null; whatsapp: NonNullable<DeliverySummary["state"]> | null };
   depositPaidAt?: string | null;
+  depositPaidCents?: number | null;
   bankTransferRequestedAt?: string | null;
   nexiRequestedAt?: string | null;
   bookingFinalisedAt?: string | null;

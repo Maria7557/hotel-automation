@@ -3,12 +3,34 @@ import { calendarQuerySchema } from "@hotel/contracts";
 import { enumerateNights } from "@hotel/domain";
 import { adjacentPeriod, monthRows, periodFor } from "../../mobile/src/calendar/period.js";
 import { scheduleForDay, toggleType } from "../../mobile/src/calendar/schedule.js";
+import { formatStayPricing } from "../../mobile/src/calendar/stay-pricing.js";
+import { stayPricing } from "../src/lib/accepted-stay.js";
 
 vi.mock("react-native", () => ({ Platform: { OS: "web" } }));
 vi.mock("expo-secure-store", () => ({}));
 vi.mock("../../mobile/src/monitoring", () => ({ monitor: null }));
 
 describe("staff calendar views", () => {
+  it("shows confirmed receipts separately from payment requests and computes the check-in balance in cents", () => {
+    const option = { totalCents: 32005, currency: "EUR", depositCents: 9602 };
+    const now = new Date("2026-12-01T10:00:00Z");
+    const payment = { amountCents: 9602, currency: "EUR", bankRequestedAt: now, nexiRequestedAt: null, paidAt: null };
+    const pending = formatStayPricing(stayPricing(option, payment)!);
+    expect(pending.total.amount).toBe("€320.05");
+    expect(pending.paid.amount).toBe("€0.00");
+    expect(pending.paid.description).toContain("Bank transfer requested");
+    expect(pending.due.amount).toBe("€320.05");
+    const captured = { ...payment, paidAt: now };
+    const partial = formatStayPricing(stayPricing(option, captured)!);
+    expect(partial.paid.amount).toBe("€96.02");
+    expect(partial.paid.description).toContain("PayPal deposit paid");
+    expect(partial.paid.description).not.toContain("Bank transfer requested");
+    expect(partial.due.amount).toBe("€224.03");
+    expect(formatStayPricing(stayPricing(option, { ...captured, amountCents: 32005 })!).due.amount).toBe("€0.00");
+    expect(formatStayPricing(stayPricing(option, { ...captured, currency: "USD" })!).due.amount).toBe("—");
+    expect(stayPricing({ roomName: "Legacy room" }, null)).toBeNull();
+  });
+
   it("adds a demo stay only on manual confirmation and removes it on cancellation", async () => {
     const modulePath = new URL("../../mobile/src/api/client.ts", import.meta.url).pathname;
     const { apiClient } = await import(modulePath);
@@ -54,7 +76,7 @@ describe("staff calendar views", () => {
 
   it("counts the same stay types in the grid and the daily list", () => {
     const stay = (id: string, from: string, to: string) => ({
-      id, reservationNumber: id, guestName: id, roomName: null, checkIn: "2026-12-" + from, checkOut: "2026-12-" + to,
+      id, reservationNumber: id, guestName: id, roomName: null, pricing: null, checkIn: "2026-12-" + from, checkOut: "2026-12-" + to,
     });
     const stays = [stay("a", "07", "14"), stay("b", "14", "24"), stay("c", "13", "15"), stay("d", "15", "16")];
     const day = "2026-12-14";

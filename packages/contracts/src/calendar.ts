@@ -24,6 +24,15 @@ export type AvailabilityRoom = Pick<Room, "name" | "roomCount" | "maxGuests" | "
   nights: Array<{ date: string; available: number; reserved: number; limit: number | null; blockedUnitIds: string[] }>;
 };
 
+export type StayPricing = {
+  totalCents: number;
+  currency: string;
+  depositPaidCents: number | null;
+  depositPaidAt: string | null;
+  bankTransferRequestedAt: string | null;
+  nexiRequestedAt: string | null;
+};
+
 export type ScheduledStay = {
   id: string;
   reservationNumber: string;
@@ -31,4 +40,5 @@ export type ScheduledStay = {
   roomName: string | null;
   checkIn: string;
   checkOut: string;
+  pricing: StayPricing | null;
 };
