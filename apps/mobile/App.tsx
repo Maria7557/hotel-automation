@@ -379,7 +379,7 @@ const styles = StyleSheet.create({
   route: { flex: 1 },
   hiddenRoute: { display: "none" },
   bootState: { flex: 1, alignItems: "center", justifyContent: "center", gap: theme.spacing[4], padding: theme.spacing[5] },
-  bootMark: { width: 62, height: 62, borderRadius: theme.radii.lg, backgroundColor: theme.colors.action, alignItems: "center", justifyContent: "center", marginBottom: theme.spacing[2] },
+  bootMark: { width: 62, height: 62, borderRadius: theme.radii.lg, backgroundColor: theme.colors.actionFill, alignItems: "center", justifyContent: "center", marginBottom: theme.spacing[2] },
   bootMarkText: { ...theme.typography.h1, color: theme.colors.onAction },
   bootText: { ...theme.typography.bodySmall, color: theme.colors.textSecondary },
   restoreError: { backgroundColor: theme.colors.dangerTint, paddingHorizontal: theme.spacing[4], paddingVertical: theme.spacing[3] },

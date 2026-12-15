@@ -497,7 +497,7 @@ function SocialButton({
       ]}
     >
       {loading ? (
-        <ActivityIndicator color={apple ? theme.colors.onAction : theme.colors.action} />
+        <ActivityIndicator color={apple ? theme.colors.onStrong : theme.colors.action} />
       ) : (
         <View style={styles.socialContent}>
           {apple ? <AppleLogo /> : <GoogleLogo />}
@@ -534,7 +534,7 @@ const styles = StyleSheet.create({
   welcomeCanvas: { flex: 1, backgroundColor: theme.colors.surface },
   welcome: { flexGrow: 1, backgroundColor: theme.colors.surface, paddingHorizontal: theme.controls.contentInset, paddingTop: theme.spacing[10], paddingBottom: theme.spacing[5], overflow: "hidden" },
   glow: { position: "absolute", width: 280, height: 280, borderRadius: 140, backgroundColor: theme.colors.actionTint, right: -120, top: -100 },
-  brandMark: { width: 58, height: 58, borderRadius: theme.radii.lg, backgroundColor: theme.colors.action, alignItems: "center", justifyContent: "center" },
+  brandMark: { width: 58, height: 58, borderRadius: theme.radii.lg, backgroundColor: theme.colors.actionFill, alignItems: "center", justifyContent: "center" },
   welcomeCopy: { marginTop: theme.spacing[10], gap: theme.spacing[3] },
   welcomeTitle: { ...theme.typography.h1, fontSize: 36, lineHeight: 43, color: theme.colors.text },
   welcomeText: { ...theme.typography.body, color: theme.colors.textSecondary, maxWidth: 330 },
@@ -553,13 +553,13 @@ const styles = StyleSheet.create({
   socialContent: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: theme.spacing[3] },
   socialLabel: theme.typography.button,
   googleLabel: { color: theme.colors.text },
-  appleLabel: { color: theme.colors.onAction },
+  appleLabel: { color: theme.colors.onStrong },
   authDivider: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: theme.spacing[3] },
   authDividerLine: { flex: 1, height: 1, backgroundColor: theme.colors.border },
   authDividerText: { ...theme.typography.captionMedium, color: theme.colors.textMuted, letterSpacing: 0.8 },
   formContent: { paddingHorizontal: theme.controls.contentInset, paddingTop: theme.spacing[5], paddingBottom: 48, gap: theme.spacing[4] },
   progressRow: { flexDirection: "row", gap: theme.spacing[2], marginBottom: theme.spacing[1] },
-  progressActive: { height: 4, flex: 1, borderRadius: theme.radii.pill, backgroundColor: theme.colors.action },
+  progressActive: { height: 4, flex: 1, borderRadius: theme.radii.pill, backgroundColor: theme.colors.actionAccent },
   progressIdle: { height: 4, flex: 1, borderRadius: theme.radii.pill, backgroundColor: theme.colors.border },
   backButton: { minHeight: theme.controls.minTarget, justifyContent: "center", alignSelf: "flex-start" },
   backLabel: { ...theme.typography.bodySmallMedium, color: theme.colors.action },

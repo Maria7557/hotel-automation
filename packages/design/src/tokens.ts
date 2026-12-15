@@ -4,6 +4,9 @@ export const colors = {
     primaryPressed: "#0B55DA",
     primarySoft: "#3D7BFA",
     primaryTint: "#EDF3FC",
+    primaryFill: "#D8E6FC",
+    primaryInk: "#274A80",
+    primaryAccent: "#586E9C",
   },
   neutral: {
     0: "#FFFFFF",

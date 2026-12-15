@@ -24,7 +24,7 @@ type ViewMode = "actions" | "all";
 type ActionFilter = "all" | DashboardActionStatus;
 type AllFilter = "all" | RequestStatus;
 
-const allFilterAppearance = { backgroundColor: theme.colors.actionTint, color: theme.colors.action };
+const allFilterAppearance = { backgroundColor: theme.colors.actionTint, color: theme.colors.actionAccent };
 const filterLabels = { ...requestStatusLabels, new: "New", attention: "Not delivered" };
 const filterGroups = [
   { title: "Automatic", statuses: ["new"], appearance: { backgroundColor: theme.colors.surface, color: theme.colors.textSecondary } },
@@ -307,7 +307,7 @@ function SetupPath(props: {
 
 function SetupStep({ index, title, detail, complete, icon: Icon, target, onPress }: { target: MainPage; index: number; title: string; detail: string; complete: boolean; icon: typeof Building2; onPress: () => void }) {
   return <NavigationLink href={href(target)} signalAction="ui.SetupStep.onPress.press" signalPlacement="SetupStep.onPress" accessibilityRole="button" accessibilityLabel={`${index}. ${title}. ${complete ? t("Completed") : t(detail)}`} onPress={onPress} style={({ pressed }) => [styles.setupStep, pressed && styles.pressed]}>
-    <View style={[styles.setupStepNumber, complete && styles.setupStepNumberComplete]}>{complete ? <Check size={18} color={theme.colors.onAction} strokeWidth={3} /> : <Text style={styles.setupStepNumberText}>{index}</Text>}</View>
+    <View style={[styles.setupStepNumber, complete && styles.setupStepNumberComplete]}>{complete ? <Check size={18} color={theme.colors.onStrong} strokeWidth={3} /> : <Text style={styles.setupStepNumberText}>{index}</Text>}</View>
     <View style={styles.setupStepIcon}><Icon size={20} color={complete ? theme.colors.success : theme.colors.action} /></View>
     <View style={styles.setupStepCopy}><Text style={styles.setupStepTitle}>{translateLabel(title)}</Text><Text style={styles.setupStepDetail}>{complete ? t("Completed") : t(detail)}</Text></View>
     <ChevronRight size={20} color={theme.colors.textMuted} />
@@ -459,14 +459,14 @@ const styles = StyleSheet.create({
   content: { paddingHorizontal: theme.controls.contentInset, paddingBottom: theme.spacing[8] },
   requestAlert: { marginBottom: theme.spacing[3] },
   createAction: { marginTop: theme.spacing[4], gap: theme.spacing[2] },
-  create: { ...actionStyles.control, backgroundColor: theme.colors.action, alignSelf: "flex-end" },
+  create: { ...actionStyles.control, backgroundColor: theme.colors.actionFill, alignSelf: "flex-end" },
   createText: { ...theme.typography.bodySmallMedium, color: theme.colors.onAction },
   createHint: { ...theme.typography.caption, color: theme.colors.textSecondary },
   setupContent: { paddingHorizontal: theme.controls.contentInset, paddingBottom: theme.spacing[8] },
   loading: { flex: 1, alignItems: "center", justifyContent: "center", gap: theme.spacing[3] }, loadingText: { ...theme.typography.bodySmall, color: theme.colors.textSecondary },
   errorState: { flex: 1, justifyContent: "center", padding: theme.spacing[5], gap: theme.spacing[3] },
   header: { flexDirection: "row", alignItems: "center", gap: theme.spacing[3], paddingTop: theme.spacing[3] },
-  hotelAvatar: { width: 40, height: 40, borderRadius: theme.radii.md, backgroundColor: theme.colors.action, alignItems: "center", justifyContent: "center" }, hotelAvatarText: { ...theme.typography.h4, color: theme.colors.onAction },
+  hotelAvatar: { width: 40, height: 40, borderRadius: theme.radii.md, backgroundColor: theme.colors.actionFill, alignItems: "center", justifyContent: "center" }, hotelAvatarText: { ...theme.typography.h4, color: theme.colors.onAction },
   greeting: { ...theme.typography.caption, color: theme.colors.textMuted }, hotelName: { ...theme.typography.bodySmallMedium, color: theme.colors.text },
   livePill: { minHeight: theme.controls.actionSize, flexDirection: "row", alignItems: "center", gap: theme.controls.actionGap, borderRadius: theme.radii.pill, paddingHorizontal: theme.spacing[3], backgroundColor: theme.colors.successTint }, liveDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: theme.colors.success }, liveLabel: { ...theme.typography.captionMedium, color: theme.colors.success },
   setupIntro: { marginTop: theme.spacing[8], marginBottom: theme.spacing[5] },
@@ -476,7 +476,7 @@ const styles = StyleSheet.create({
   setupProgressLabel: { ...theme.typography.bodySmallMedium, color: theme.colors.text },
   setupProgressPercent: { ...theme.typography.captionMedium, color: theme.colors.action },
   setupProgressTrack: { height: 7, overflow: "hidden", borderRadius: theme.radii.pill, backgroundColor: theme.colors.border },
-  setupProgressFill: { height: "100%", borderRadius: theme.radii.pill, backgroundColor: theme.colors.action },
+  setupProgressFill: { height: "100%", borderRadius: theme.radii.pill, backgroundColor: theme.colors.actionAccent },
   setupStep: { minHeight: 78, flexDirection: "row", alignItems: "center", gap: theme.spacing[3], paddingVertical: theme.spacing[3], paddingHorizontal: theme.spacing[3], backgroundColor: theme.colors.surface },
   setupSeparator: { height: 1, marginLeft: 88, backgroundColor: theme.colors.border },
   setupStepNumber: { width: 30, height: 30, borderRadius: 15, alignItems: "center", justifyContent: "center", backgroundColor: theme.colors.actionTint },

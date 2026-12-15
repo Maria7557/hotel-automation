@@ -51,5 +51,5 @@ const styles = StyleSheet.create({
   option: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, minHeight: 48 },
   pressed: { backgroundColor: theme.colors.actionTint },
   box: { width: 20, height: 20, borderRadius: 5, borderWidth: 1, borderColor: theme.colors.borderStrong, alignItems: "center", justifyContent: "center" },
-  checked: { backgroundColor: theme.colors.action, borderColor: theme.colors.action },
+  checked: { backgroundColor: theme.colors.actionFill, borderColor: theme.colors.actionAccent },
 });

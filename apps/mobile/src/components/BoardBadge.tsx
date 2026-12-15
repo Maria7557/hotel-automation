@@ -72,7 +72,7 @@ const styles = StyleSheet.create({
   filter: { minHeight: 36, flexDirection: "row", alignItems: "center", gap: theme.spacing[1], paddingHorizontal: theme.spacing[2], borderWidth: 1, borderColor: theme.colors.borderStrong, borderRadius: theme.radii.sm, backgroundColor: theme.colors.surface },
   filterChecked: { borderColor: theme.colors.action, backgroundColor: theme.colors.actionTint },
   filterCheckbox: { width: 14, height: 14, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: theme.colors.borderStrong, borderRadius: 3 },
-  filterCheckboxChecked: { borderColor: theme.colors.action, backgroundColor: theme.colors.action },
+  filterCheckboxChecked: { borderColor: theme.colors.actionAccent, backgroundColor: theme.colors.actionFill },
   filterLabel: { ...theme.typography.captionMedium, color: theme.colors.text },
   filterLabelChecked: { color: theme.colors.action },
 });

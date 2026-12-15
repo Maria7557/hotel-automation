@@ -21,14 +21,17 @@ export function CalendarGrid({ calendar, summary, compact = false }: {
       {week.map((date, index) => {
         if (!date) return <View key={index} style={styles.space} />;
         const selected = date === day;
+        const isToday = date === today;
         const { count, label, tone } = summary(date, month ? Number(date.slice(-2)) - 1 : index);
+        const empty = !tone && count === 0;
         return <Pressable key={date} signalPlacement="CalendarGrid.day" accessibilityRole="button"
           accessibilityLabel={label} accessibilityState={{ selected }} onPress={() => selectDay(date)}
-          style={({ pressed }) => [styles.day, month && styles.monthDay, compact && styles.compactDay, tone && { backgroundColor: theme.colors[`${tone}Tint`] },
-            date === today && styles.today, selected && styles.selected, pressed && styles.pressed]}>
-          {!month ? <Text style={[uiStyles.caption, selected && styles.inverse]}>{displayDate(date, { weekday: "short" })}</Text> : null}
-          <Text style={[month ? styles.monthNumber : styles.dayNumber, compact && styles.compactNumber, selected && styles.inverse]}>{Number(date.slice(-2))}</Text>
-          <Text style={[styles.count, tone && { color: theme.colors[tone] }, selected && styles.inverse]}>{tone ? count : count || "–"}</Text>
+          style={({ pressed }) => [styles.day, month && styles.monthDay, compact && styles.compactDay,
+            selected && !isToday && styles.selectedFill, empty && styles.empty, tone && { backgroundColor: theme.colors[`${tone}Tint`] },
+            isToday && styles.today, selected && styles.selected, pressed && styles.pressed]}>
+          {!month ? <Text style={uiStyles.caption}>{displayDate(date, { weekday: "short" })}</Text> : null}
+          <Text style={[month ? styles.monthNumber : styles.dayNumber, compact && styles.compactNumber]}>{Number(date.slice(-2))}</Text>
+          <Text style={[styles.count, empty && styles.emptyCount, tone && { color: theme.colors[tone] }]}>{empty ? "–" : count}</Text>
         </Pressable>;
       })}
     </View>)}
@@ -46,11 +49,13 @@ const styles = StyleSheet.create({
   compactGrid: { gap: 2 },
   compactDay: { gap: 0, minHeight: 36, paddingVertical: 0 },
   compactNumber: { ...theme.typography.captionMedium },
-  today: { borderColor: theme.colors.action },
-  selected: { backgroundColor: theme.colors.action, borderColor: theme.colors.action },
+  empty: { backgroundColor: theme.colors.surfaceMuted },
+  selectedFill: { backgroundColor: theme.colors.actionTint },
+  today: { borderColor: theme.colors.actionAccent },
+  selected: { borderColor: theme.colors.actionAccent, outlineColor: theme.colors.actionAccent, outlineWidth: 1, outlineStyle: "solid" },
   pressed: { opacity: 0.7 },
   dayNumber: { ...theme.typography.bodyMedium, lineHeight: 20, color: theme.colors.text },
   monthNumber: { ...theme.typography.bodySmallMedium, color: theme.colors.text },
-  count: { ...theme.typography.captionMedium, color: theme.colors.action },
-  inverse: { color: theme.colors.onAction },
+  count: { ...theme.typography.captionMedium, color: theme.colors.actionPressed },
+  emptyCount: { color: theme.colors.textMuted },
 });

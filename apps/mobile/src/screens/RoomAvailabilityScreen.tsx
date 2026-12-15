@@ -66,8 +66,8 @@ export function RoomAvailabilityScreen(props: CalendarProps) {
             <View style={styles.cells}>
               {dates.map((date, index) => <View key={date} style={[styles.day, date === today && styles.today]}>
                 <View style={[styles.dayLabel, desktop && styles.inlineDate]}>
-                  <Text style={[styles.weekday, date === today && styles.action]}>{displayDate(date, { weekday: "short" })}</Text>
-                  <Text style={[styles.title, date === today && styles.action]}>{Number(date.slice(-2))}</Text>
+                  <Text style={styles.weekday}>{displayDate(date, { weekday: "short" })}</Text>
+                  <Text style={styles.title}>{Number(date.slice(-2))}</Text>
                 </View>
                 <Text style={styles.total}>{rooms.reduce((sum, room) => sum + room.nights[index]!.available, 0)}</Text>
               </View>)}
@@ -267,8 +267,7 @@ const styles = StyleSheet.create({
   dayLabel: { alignItems: "center" },
   inlineDate: { flexDirection: "row", gap: 4, flexWrap: "wrap", justifyContent: "center" },
   weekday: { ...theme.typography.captionMedium, color: theme.colors.textSecondary },
-  today: { backgroundColor: theme.colors.actionTint },
-  action: { color: theme.colors.actionPressed },
+  today: { borderColor: theme.colors.actionAccent, borderWidth: 1, paddingVertical: 0 },
   total: { ...theme.typography.button, color: theme.colors.text },
   cell: { flex: 1, minHeight: theme.controls.minTarget, alignItems: "center", justifyContent: "center",
     borderRadius: theme.radii.sm, borderColor: theme.colors.surface, borderTopWidth: 1, borderBottomWidth: 1 },
