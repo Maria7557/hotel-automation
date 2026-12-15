@@ -8,6 +8,8 @@ type ViewRef = ComponentRef<typeof View>;
 type ActiveTooltip = {
   id: string;
   content: string;
+  preferBelow: boolean;
+  passive: boolean;
   anchor: ViewRef;
   onDismiss: () => void;
   onEnter: () => void;
@@ -73,17 +75,18 @@ export function TooltipProvider({ children }: { children: ReactNode }) {
   const maxWidth = Math.min(280, Math.max(0, bounds.width - gutter * 2));
   const width = size.width || maxWidth;
   const { height } = size;
-  const above = bounds.y - height >= gutter;
+  const fitsBelow = (active?.anchorBottom ?? 0) + height <= bounds.height - gutter;
+  const above = bounds.y - height >= gutter && !(active?.preferBelow && fitsBelow);
   const top = above ? bounds.y - height : Math.min(active?.anchorBottom ?? 0, bounds.height - height - gutter);
 
   return <Context.Provider value={value}>
     <View ref={host} style={styles.host} onLayout={() => dismiss()}>
       {children}
       {active ? <View pointerEvents="box-none" style={styles.layer}>
-        {Platform.OS !== "web" ? <Pressable signalAction="ui.TooltipProvider.dismiss.press" signalPlacement="TooltipProvider.dismiss" accessibilityRole="button" accessibilityLabel={t("Dismiss tooltip")} onPress={() => dismiss()} style={StyleSheet.absoluteFill} /> : null}
+        {Platform.OS !== "web" && !active.passive ? <Pressable signalAction="ui.TooltipProvider.dismiss.press" signalPlacement="TooltipProvider.dismiss" accessibilityRole="button" accessibilityLabel={t("Dismiss tooltip")} onPress={() => dismiss()} style={StyleSheet.absoluteFill} /> : null}
         <View
           key={active.id}
-          pointerEvents={height ? "auto" : "none"}
+          pointerEvents={height && !active.passive ? "auto" : "none"}
           nativeID={active.id}
           role="tooltip"
           onAccessibilityEscape={() => dismiss()}
@@ -103,7 +106,12 @@ export function TooltipProvider({ children }: { children: ReactNode }) {
 type PositionedTooltip = ActiveTooltip & { anchorBottom: number };
 type TriggerProps = Pick<PressableProps, "accessibilityHint" | "onHoverIn" | "onHoverOut" | "onFocus" | "onBlur" | "onAccessibilityEscape"> & { "aria-describedby": string | undefined };
 
-export function Tooltip({ content, children }: { content: string; children: (props: { triggerProps: TriggerProps; visible: boolean; toggle: () => void }) => ReactNode }) {
+export function Tooltip({ content, children, preferBelow = false, passive = false }: {
+  content: string;
+  preferBelow?: boolean;
+  passive?: boolean;
+  children: (props: { triggerProps: TriggerProps; visible: boolean; toggle: () => void; dismiss: () => void }) => ReactNode;
+}) {
   const context = useContext(Context);
   if (!context) throw new Error("TooltipProvider is required.");
   const { activeId, show, dismiss } = context;
@@ -124,7 +132,7 @@ export function Tooltip({ content, children }: { content: string; children: (pro
   const leave = () => { interaction.current.hovered = false; scheduleDismiss(); };
   const open = () => {
     clearTimer();
-    if (anchor.current) show({ id, content, anchor: anchor.current, onDismiss: reset, onEnter: enter, onLeave: leave });
+    if (anchor.current) show({ id, content, preferBelow, passive, anchor: anchor.current, onDismiss: reset, onEnter: enter, onLeave: leave });
   };
   useEffect(() => () => { clearTimeout(timer.current); dismiss(id); }, [dismiss, id]);
   const visible = activeId === id;
@@ -132,6 +140,7 @@ export function Tooltip({ content, children }: { content: string; children: (pro
   return <View ref={anchor} nativeID={`${id}-anchor`} collapsable={false} style={styles.trigger}>
     {children({
       visible,
+      dismiss: () => dismiss(id),
       toggle: () => { if (interaction.current.opened) dismiss(id); else { interaction.current.opened = true; open(); } },
       triggerProps: {
         "aria-describedby": visible ? id : undefined,

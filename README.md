@@ -94,7 +94,7 @@ The authenticated editor endpoints are `GET /v1/inquiries/:inquiryId/offer-edito
 
 ## Staff calendars
 
-Schedule and Availability show the date or date range in the heading. Use the eye icon to switch views, the calendar icon to pick a date and the bed icon to filter stays or rooms. The arrows move by the displayed period. **Today** returns to the current date in the hotel’s time zone. Select the refresh icon to reload the displayed period.
+In Schedule and Availability, select the title between the arrows to open the date picker. The title omits the current year. Choose a date or use **Today** inside the picker to return to the current date in the hotel’s time zone. The calendar keeps your view and filters. Weeks run from Sunday through Saturday. Use the calendar icon to switch views and the bed icon to filter stays or rooms. The arrows move by the displayed period.
 
 **Schedule** (`#/schedule`) shows only **Full confirmed** bookings. Verify receipt of the required payment, then select **Confirm booking** on the reservation. Guest acceptance, payment requests, sending a link and even a recorded PayPal deposit all leave final confirmation to hotel staff.
 
@@ -108,7 +108,7 @@ To cancel a confirmed stay, choose **Cancel booking** on the stay or reservation
 
 **Availability** (`#/availability`) offers **Week**, **Month** and **4 months** views. Choose all rooms or one category. In either monthly view, select a date to see room names, room numbers and available counts below the calendars. Select a count to edit the nightly limit or a room number to block or release that room. In Week, expand **Room numbers** to edit individual rooms. The name, guest capacity, beds and room count link to the room’s settings.
 
-Expand **Search filters** to set adults and children per room and select required features. The calendar totals and room list include only categories that can fit the whole group and have every selected feature. Filters stay active when you collapse the panel or change dates and views. **Reset filters** restores all categories.
+Select the **Settings** gear at the top right to set adults and children per room and select required features. The calendar totals and room list include only categories that can fit the whole group and have every selected feature. Filters stay active when you close the panel or change dates and views. **Reset filters** restores all categories.
 
 Each accepted stay consumes one room in the selected category from check-in through the night before checkout. The available count is the smaller of the nightly limit and the number of unblocked rooms, minus occupied rooms, with a minimum of zero. A block follows the physical room when its category changes. The first and last nights in the editor are both included.
 

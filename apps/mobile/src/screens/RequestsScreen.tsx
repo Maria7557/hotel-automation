@@ -24,15 +24,22 @@ type ViewMode = "actions" | "all";
 type ActionFilter = "all" | DashboardActionStatus;
 type AllFilter = "all" | RequestStatus;
 
-const allFilterAppearance = { backgroundColor: theme.colors.actionTint, color: theme.colors.actionAccent };
+const countColors = {
+  neutral: { backgroundColor: theme.colors.border, color: theme.colors.textSecondary },
+  action: { backgroundColor: "#F6D0D3", color: "#93323D" },
+  waiting: { backgroundColor: "#F7DFAE", color: "#775016" },
+  total: { backgroundColor: "#BFE7D3", color: "#176345" },
+} as const satisfies Record<string, StatusColors>;
+type CountTone = keyof typeof countColors;
+
 const filterLabels = { ...requestStatusLabels, new: "New", attention: "Not delivered" };
 const filterGroups = [
-  { title: "Automatic", statuses: ["new"], appearance: { backgroundColor: theme.colors.surface, color: theme.colors.textSecondary } },
-  { title: "Action needed", statuses: dashboardActionStatuses, appearance: { backgroundColor: "#F8EDEE", color: theme.colors.danger } },
-  { title: "Waiting for client", statuses: ["completed", "waiting"], appearance: { backgroundColor: "#F6F1E7", color: "#796136" } },
-  { title: "Finalised", statuses: ["booked"], appearance: requestStatusAppearance.bookingFinalised },
-  { title: "Cancelled", statuses: ["cancelled"], appearance: requestStatusAppearance.bookingCancelled },
-] as const satisfies readonly { title: string; statuses: readonly RequestStatus[]; appearance: StatusColors }[];
+  { title: "Automatic", statuses: ["new"], countTone: "neutral" },
+  { title: "Action needed", statuses: dashboardActionStatuses, countTone: "action" },
+  { title: "Waiting for client", statuses: ["completed", "waiting"], countTone: "waiting" },
+  { title: "Finalised", statuses: ["booked"], countTone: "neutral" },
+  { title: "Cancelled", statuses: ["cancelled"], countTone: "neutral" },
+] as const satisfies readonly { title: string; statuses: readonly RequestStatus[]; countTone: CountTone }[];
 
 type RequestsScreenProps = {
   page: MainPage;
@@ -342,8 +349,8 @@ function DashboardHeader(props: {
     </View>
     <View style={styles.createAction}><NewRequestButton onPress={onCreateRequest} /></View>
     <View style={styles.modeSwitch}>
-      <ModeButton target="requests" selected={viewMode === "actions"} label={t("To do")} count={actionableCount} appearance={requestStatusAppearance.deliveryFailed} onPress={() => setViewMode("actions")} />
-      <ModeButton target="requests/all" selected={viewMode === "all"} label={t("All")} count={allCount} appearance={requestStatusAppearance.bookingFinalised} onPress={() => setViewMode("all")} />
+      <ModeButton target="requests" selected={viewMode === "actions"} label={t("To do")} count={actionableCount} countTone="action" onPress={() => setViewMode("actions")} />
+      <ModeButton target="requests/all" selected={viewMode === "all"} label={t("All")} count={allCount} countTone="total" onPress={() => setViewMode("all")} />
     </View>
 
     {viewMode === "actions" ? <>
@@ -362,16 +369,16 @@ function DashboardHeader(props: {
       </View>
       <View style={styles.filters}>
         <View style={styles.allFilter}>
-          <FilterChip appearance={allFilterAppearance} selected={allFilter === "all"} label="All" count={allCount}
+          <FilterChip countTone="neutral" selected={allFilter === "all"} label="All" count={allCount}
             description={t("All requests, regardless of their status.")} onPress={() => setAllFilter("all")} />
         </View>
-        {filterGroups.map(({ title, statuses, appearance }) => {
+        {filterGroups.map(({ title, statuses, countTone }) => {
           const visibleStatuses = statuses.filter((status) => statusCounts[status] > 0);
           if (!visibleStatuses.length) return null;
           return <View key={title} style={styles.filterGroup}>
-            <Text accessibilityRole="header" style={[styles.filterGroupTitle, { color: appearance.color }]}>{t(title)}</Text>
+            <Text accessibilityRole="header" style={styles.filterGroupTitle}>{t(title)}</Text>
             <View style={styles.filterOptions}>
-              {visibleStatuses.map((status) => <FilterChip key={status} appearance={appearance} selected={allFilter === status}
+              {visibleStatuses.map((status) => <FilterChip key={status} countTone={countTone} selected={allFilter === status}
                 label={filterLabels[status]} count={statusCounts[status]} description={requestStatusDescriptions[status]} onPress={() => setAllFilter(status)} />)}
             </View>
           </View>;
@@ -408,13 +415,20 @@ function RequestPagination({ shownCount, total, page, limit, loading, onPage }: 
   </View>;
 }
 
-function ModeButton({ target, selected, label, count, appearance, onPress }: { target: MainPage; selected: boolean; label: string; count: number; appearance: StatusColors; onPress: () => void }) {
+function CountBadge({ tone, value, large = false }: { tone: CountTone; value: string; large?: boolean }) {
+  const { backgroundColor, color } = countColors[tone];
+  return <View style={[styles.countBadge, large && styles.modeCount, { backgroundColor }]}>
+    <Text style={[styles.countText, { color }]}>{value}</Text>
+  </View>;
+}
+
+function ModeButton({ target, selected, label, count, countTone, onPress }: { target: MainPage; selected: boolean; label: string; count: number; countTone: CountTone; onPress: () => void }) {
   const formattedCount = new Intl.NumberFormat(locale()).format(count);
   return <NavigationLink href={href(target)} signalAction="ui.ModeButton.onPress.press" signalPlacement="ModeButton.onPress"
     accessibilityRole="tab" accessibilityLabel={count > 0 ? t("{{v0}}: {{v1}}", { v0: label, v1: formattedCount }) : label} accessibilityState={{ selected }}
-    onPress={onPress} style={({ pressed }) => [styles.modeButton, { backgroundColor: appearance.backgroundColor, borderColor: selected ? appearance.color : "transparent" }, pressed && styles.pressed]}>
-    <Text style={[styles.modeLabel, { color: appearance.color }]}>{label}</Text>
-    {count > 0 ? <View style={[styles.modeCount, { backgroundColor: selected ? appearance.color : theme.colors.surface }]}><Text style={[styles.countText, { color: selected ? theme.colors.surface : appearance.color }]}>{formattedCount}</Text></View> : null}
+    onPress={onPress} style={({ pressed }) => [styles.filter, styles.modeButton, selected && styles.filterSelected, pressed && styles.pressed]}>
+    <Text style={[styles.filterText, selected && styles.filterSelectedText]}>{label}</Text>
+    {count > 0 ? <CountBadge tone={countTone} value={formattedCount} large /> : null}
   </NavigationLink>;
 }
 
@@ -429,7 +443,7 @@ function ActionMetric({ selected, appearance, icon: Icon, count, label, onPress 
 
 function NewRequestButton({ onPress }: { onPress: () => void }) {
   return <NavigationLink href={href("requests/new")} signalAction="ui.NewRequestButton.onPress.press" signalPlacement="NewRequestButton.onPress" accessibilityRole="button" accessibilityLabel={t("New request")} onPress={onPress} style={({ pressed }) => [styles.create, pressed && styles.pressed]}>
-    <Plus size={theme.controls.actionIconSize} color={theme.colors.onAction} />
+    <Plus size={theme.controls.actionIconSize} color={theme.colors.text} />
     <Text style={styles.createText}>{t("New request")}</Text>
   </NavigationLink>;
 }
@@ -438,7 +452,7 @@ function ActionEmptyState() {
   return <EmptyState title={t("No requests to act on")} description={t("Payment links to send and delivery issues will appear here.")} />;
 }
 
-function FilterChip({ selected, label, count, description, onPress, appearance }: { selected: boolean; label: string; count: number; description: string; onPress: () => void; appearance: StatusColors }) {
+function FilterChip({ selected, label, count, description, onPress, countTone }: { selected: boolean; label: string; count: number; description: string; onPress: () => void; countTone: CountTone }) {
   const translatedLabel = t(label);
   const formattedCount = new Intl.NumberFormat(locale()).format(count);
   return <Tooltip content={translateLabel(description)}>{({ triggerProps, toggle }) => <Pressable signalAction="ui.FilterChip.onPress.press" signalPlacement="FilterChip.onPress"
@@ -448,10 +462,10 @@ function FilterChip({ selected, label, count, description, onPress, appearance }
     accessibilityState={{ selected }}
     onPress={onPress}
     onLongPress={toggle}
-    style={[styles.filter, { borderColor: selected ? appearance.color : theme.colors.border }]}
+    style={[styles.filter, styles.filterChip, selected && styles.filterSelected]}
   >
-    <Text style={[styles.filterText, { color: appearance.color }]}>{translatedLabel}</Text>
-    {count > 0 ? <View style={[styles.filterCount, { backgroundColor: selected ? appearance.color : appearance.backgroundColor }]}><Text style={[styles.countText, { color: selected ? theme.colors.surface : appearance.color }]}>{formattedCount}</Text></View> : null}
+    <Text style={[styles.filterText, selected && styles.filterSelectedText]}>{translatedLabel}</Text>
+    {count > 0 ? <CountBadge tone={countTone} value={formattedCount} /> : null}
   </Pressable>}</Tooltip>;
 }
 
@@ -459,8 +473,8 @@ const styles = StyleSheet.create({
   content: { paddingHorizontal: theme.controls.contentInset, paddingBottom: theme.spacing[8] },
   requestAlert: { marginBottom: theme.spacing[3] },
   createAction: { marginTop: theme.spacing[4], gap: theme.spacing[2] },
-  create: { ...actionStyles.control, backgroundColor: theme.colors.actionFill, alignSelf: "flex-end" },
-  createText: { ...theme.typography.bodySmallMedium, color: theme.colors.onAction },
+  create: { ...actionStyles.control, backgroundColor: theme.colors.border, alignSelf: "flex-end", outlineColor: theme.colors.textSecondary, outlineOffset: 2 },
+  createText: { ...theme.typography.bodySmallMedium, color: theme.colors.text },
   createHint: { ...theme.typography.caption, color: theme.colors.textSecondary },
   setupContent: { paddingHorizontal: theme.controls.contentInset, paddingBottom: theme.spacing[8] },
   loading: { flex: 1, alignItems: "center", justifyContent: "center", gap: theme.spacing[3] }, loadingText: { ...theme.typography.bodySmall, color: theme.colors.textSecondary },
@@ -468,7 +482,9 @@ const styles = StyleSheet.create({
   header: { flexDirection: "row", alignItems: "center", gap: theme.spacing[3], paddingTop: theme.spacing[3] },
   hotelAvatar: { width: 40, height: 40, borderRadius: theme.radii.md, backgroundColor: theme.colors.actionFill, alignItems: "center", justifyContent: "center" }, hotelAvatarText: { ...theme.typography.h4, color: theme.colors.onAction },
   greeting: { ...theme.typography.caption, color: theme.colors.textMuted }, hotelName: { ...theme.typography.bodySmallMedium, color: theme.colors.text },
-  livePill: { minHeight: theme.controls.actionSize, flexDirection: "row", alignItems: "center", gap: theme.controls.actionGap, borderRadius: theme.radii.pill, paddingHorizontal: theme.spacing[3], backgroundColor: theme.colors.successTint }, liveDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: theme.colors.success }, liveLabel: { ...theme.typography.captionMedium, color: theme.colors.success },
+  livePill: { minHeight: theme.controls.actionSize, flexDirection: "row", alignItems: "center", gap: theme.controls.actionGap, borderRadius: theme.radii.pill, paddingHorizontal: theme.spacing[3], backgroundColor: theme.colors.surfaceMuted },
+  liveDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: theme.colors.textSecondary },
+  liveLabel: { ...theme.typography.captionMedium, color: theme.colors.textSecondary },
   setupIntro: { marginTop: theme.spacing[8], marginBottom: theme.spacing[5] },
   setupTitle: { ...theme.typography.h2, color: theme.colors.text },
   setupSubtitle: { ...theme.typography.bodySmall, color: theme.colors.textSecondary, marginTop: theme.spacing[2] },
@@ -488,9 +504,9 @@ const styles = StyleSheet.create({
   setupStepDetail: { ...theme.typography.caption, color: theme.colors.textMuted, marginTop: 3 },
   setupFooter: { ...theme.typography.caption, color: theme.colors.textMuted, textAlign: "center", marginTop: theme.spacing[5], paddingHorizontal: theme.spacing[4] },
   modeSwitch: { flexDirection: "row", gap: theme.controls.actionGap, marginTop: theme.spacing[5] },
-  modeButton: { flex: 1, minHeight: theme.controls.actionSize, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: theme.controls.actionGap, borderWidth: 1, borderRadius: theme.radii.md },
-  modeLabel: { ...theme.typography.bodySmallMedium },
-  modeCount: { minWidth: 25, minHeight: 25, borderRadius: theme.radii.pill, paddingHorizontal: 7, alignItems: "center", justifyContent: "center" },
+  modeButton: { flex: 1, justifyContent: "center", gap: theme.controls.actionGap, borderRadius: theme.radii.md },
+  countBadge: { minWidth: 22, minHeight: 22, borderRadius: theme.radii.pill, paddingHorizontal: theme.spacing[1], alignItems: "center", justifyContent: "center" },
+  modeCount: { minWidth: 25, minHeight: 25, paddingHorizontal: 7 },
   countText: { ...theme.typography.captionMedium, fontVariant: ["tabular-nums"] },
   actionMetrics: { flexDirection: "row", flexWrap: "wrap", gap: theme.spacing[3], marginTop: theme.spacing[5], marginBottom: theme.spacing[2] },
   actionMetric: { flex: 1, minWidth: 140, minHeight: 92, padding: theme.spacing[3], borderRadius: theme.radii.lg, backgroundColor: theme.colors.surface, borderWidth: 1, borderColor: theme.colors.border }, metricTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: theme.spacing[2] }, metricCount: { ...theme.typography.h2 }, metricLabel: { ...theme.typography.bodySmallMedium, color: theme.colors.text },
@@ -506,10 +522,12 @@ const styles = StyleSheet.create({
   filters: { flexDirection: "row", flexWrap: "wrap", columnGap: theme.spacing[6], rowGap: theme.spacing[4], marginTop: theme.spacing[3] },
   allFilter: { alignSelf: "flex-end" },
   filterGroup: { maxWidth: "100%", gap: theme.spacing[2] },
-  filterGroupTitle: { ...theme.typography.captionMedium, marginHorizontal: theme.spacing[1] },
+  filterGroupTitle: { ...theme.typography.captionMedium, color: theme.colors.textSecondary, marginHorizontal: theme.spacing[1] },
   filterOptions: { flexDirection: "row", flexWrap: "wrap", gap: theme.spacing[1] },
-  filter: { minHeight: theme.controls.actionSize, maxWidth: "100%", alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: theme.spacing[2], borderRadius: theme.radii.pill, borderWidth: 1, paddingHorizontal: theme.spacing[3], backgroundColor: theme.colors.surface },
-  filterCount: { minWidth: 22, minHeight: 22, borderRadius: theme.radii.pill, paddingHorizontal: theme.spacing[1], alignItems: "center", justifyContent: "center" },
-  filterText: { ...actionStyles.label, flexShrink: 1 },
+  filter: { minHeight: theme.controls.actionSize, flexDirection: "row", alignItems: "center", borderWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.surface, outlineColor: theme.colors.textSecondary, outlineOffset: 2 },
+  filterChip: { maxWidth: "100%", alignSelf: "flex-start", gap: theme.spacing[2], borderRadius: theme.radii.pill, paddingHorizontal: theme.spacing[3] },
+  filterSelected: { borderColor: theme.colors.textSecondary, backgroundColor: theme.colors.surfaceMuted },
+  filterText: { ...actionStyles.label, flexShrink: 1, color: theme.colors.textSecondary },
+  filterSelectedText: { color: theme.colors.text },
   pressed: { opacity: 0.7 },
 });

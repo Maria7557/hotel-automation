@@ -42,7 +42,7 @@ dialog.ospio-picker::backdrop { background:rgba(20,30,50,.32) }
 .ospio-picker [aria-current=date]::after {
   content:""; position:absolute; bottom:4px; background:currentColor; width:4px; height:4px; border-radius:50%;
 }
-.ospio-picker footer { border-top:1px solid ${colors.border}; margin-top:10px; padding-top:10px; justify-content:flex-end }
+.ospio-picker footer { position:sticky; bottom:0; background:${colors.surface}; border-top:1px solid ${colors.border}; margin-top:10px; padding-top:10px; justify-content:flex-end }
 .ospio-picker footer button { font:14px/20px Inter_600SemiBold,Inter,system-ui,sans-serif; padding:0 14px; color:${colors.textSecondary} }
 .ospio-picker footer .today { color:${colors.onAction}; background:${colors.actionTint}; margin-left:auto; padding:0 18px }
 @media (hover:hover) { .ospio-picker button:enabled:hover { background:${colors.actionTint}; color:${colors.actionPressed} } }
@@ -155,6 +155,7 @@ export function openDatePicker(dialog: HTMLDialogElement, props: DatePickerProps
 
   show(cursor, level, false);
   grid.querySelector('button[tabindex="0"]')!.setAttribute("autofocus", "");
-  dialog.showModal();
+  if (dialog.hasAttribute("data-dropdown")) dialog.show();
+  else dialog.showModal();
   return () => dialog.close();
 }

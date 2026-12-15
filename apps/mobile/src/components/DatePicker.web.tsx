@@ -7,10 +7,10 @@ import { actions } from "../monitoring/actions";
 
 const dropdownStyles = `
   dialog.ospio-picker[data-dropdown] {
-    inset:auto; margin:0; border:1px solid ${theme.colors.border}; border-radius:${theme.radii.lg}px;
+    inset:auto; margin:0; pointer-events:auto; overflow:auto;
+    border:1px solid ${theme.colors.border}; border-radius:${theme.radii.lg}px;
     box-shadow:0 6px 24px rgba(20,30,50,.14),0 1px 4px rgba(20,30,50,.06);
   }
-  dialog.ospio-picker[data-dropdown]::backdrop { background:transparent }
   dialog.ospio-picker[data-dropdown] header { display:none }
   dialog.ospio-picker[data-dropdown] .panel { padding:8px }
 `;

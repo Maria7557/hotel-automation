@@ -26,8 +26,12 @@ function monthPeriod(view: "month" | "fourMonths", start: string, day: string): 
 
 export function periodFor(view: CalendarView, day: string): Period {
   if (view === "month" || view === "fourMonths") return monthPeriod(view, monthStart(day), day);
-  const start = view === "week" && day > "9999-12-24" ? "9999-12-24" : day;
-  return { view, day, start, endExclusive: shiftDate(start, view === "week" ? 7 : 1) };
+  if (view === "day") return { view, day, start: day, endExclusive: shiftDate(day, 1) };
+  // Only the first and last supported weeks can be shorter than seven days.
+  const weekday = new Date(day + "T00:00:00Z").getUTCDay();
+  const start = movePicker(day, "day", -weekday);
+  const saturday = movePicker(day, "day", 6 - weekday);
+  return { view, day, start, endExclusive: shiftDate(saturday, 1) };
 }
 
 export function adjacentPeriod({ start, endExclusive, view, day }: Period, direction: -1 | 1): Period | null {
@@ -36,9 +40,7 @@ export function adjacentPeriod({ start, endExclusive, view, day }: Period, direc
     const months = direction * (view === "fourMonths" ? 4 : 1);
     return monthPeriod(view, movePicker(start, "month", months), movePicker(day, "month", months));
   }
-  const step = direction * (view === "week" ? 7 : 1);
-  if (view === "week" && (direction === 1 ? endExclusive > "9999-12-24" : start < "0100-01-08")) return null;
-  return { ...periodFor(view, shiftDate(start, step)), day: shiftDate(day, step) };
+  return periodFor(view, movePicker(day, "day", direction * (view === "week" ? 7 : 1)));
 }
 
 // Each grid counts from day one, but the room nights span the entire period.
@@ -51,9 +53,9 @@ export function calendarMonths(dates: string[]) {
   return months;
 }
 
-// Monday first, as in the rate calendar. Padding stays outside the API range.
+// getUTCDay starts at Sunday. Padding stays outside the API range.
 export function monthRows(dates: string[]) {
-  const offset = (new Date(dates[0]! + "T00:00:00Z").getUTCDay() + 6) % 7;
+  const offset = new Date(dates[0]! + "T00:00:00Z").getUTCDay();
   const rows = Math.ceil((offset + dates.length) / 7);
   return Array.from({ length: rows }, (_, row) =>
     Array.from({ length: 7 }, (_, column) => dates[row * 7 + column - offset]));

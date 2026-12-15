@@ -22,56 +22,57 @@ export function DatePicker(props: AppDatePickerProps) {
       <Icon size={20} color={theme.colors.text} />
     </Pressable>;
   };
+  const panel = <ScrollView onAccessibilityEscape={onClose} style={[styles.panel, dropdown && styles.dropdown, dropdown]} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+    {!dropdown && <View style={[styles.row, styles.header]}>
+      <CalendarDays size={18} color={theme.colors.action} />
+      <Text accessibilityRole="header" style={styles.label}>{label}</Text>
+      <Pressable accessibilityRole="button" signalPlacement="DatePicker.close" accessibilityLabel={t("Close")}
+        onPress={onClose} style={actionStyles.iconButton}><X size={20} color={theme.colors.textSecondary} /></Pressable>
+    </View>}
+    <View style={styles.row}>
+      {arrow(false)}
+      <Pressable signalPlacement="DatePicker.level" accessibilityRole="button" accessibilityLabel={page.title}
+        style={styles.title} onPress={() => setLevel(level === "year" ? "day" : page.up)}>
+        <Text accessibilityLiveRegion="polite" style={styles.titleText}>{page.title}</Text>
+        {level !== "year" && <ChevronDown size={16} color={theme.colors.text} />}
+      </Pressable>
+      {arrow(true)}
+    </View>
+    {level === "day" && <View style={styles.row}>
+      {page.weekdays.map((day) => <Text style={styles.weekday} key={day}>{day}</Text>)}
+    </View>}
+    {Array.from({ length: page.cells.length / page.columns }, (_, row) => <View style={styles.row} key={row}>
+      {page.cells.slice(row * page.columns, (row + 1) * page.columns).map((cell, index) => {
+        if (!cell) return <View style={styles.cell} key={index} />;
+        const selected = page.matches(cell.value, value);
+        const current = page.matches(cell.value, today);
+        return <Pressable key={cell.value} accessibilityRole="button" signalPlacement="DatePicker.select"
+          accessibilityLabel={current && level === "day" ? t("Today") + ", " + cell.label : cell.label}
+          accessibilityState={{ selected }} onPress={() => {
+            if (level === "day") onSelect(cell.value);
+            else { setCursor(cell.value); setLevel(page.down); }
+          }} style={({ pressed }) => [styles.cell, level !== "day" && styles.choice, pressed && styles.pressed, selected && styles.selected]}>
+          <Text style={[styles.text, cell.outside && styles.outside, current && styles.current, selected && styles.selectedText]}>{cell.text}</Text>
+          {current && <View style={[styles.dot, selected && styles.selectedDot]} />}
+        </Pressable>;
+      })}
+    </View>)}
+    <View style={[styles.row, styles.footer]}>
+      {clearable && value ? <Button signalPlacement="DatePicker.clear" size="compact" variant="tertiary" onPress={() => onSelect("")}>{t("Clear date")}</Button> : null}
+      <View style={styles.space} />
+      <Button signalPlacement="DatePicker.today" size="compact" onPress={() => onSelect(today)}>{t("Today")}</Button>
+    </View>
+  </ScrollView>;
+  if (dropdown) return panel;
   return <Modal visible transparent animationType="fade" onRequestClose={onClose}>
-    <View style={dropdown ? styles.overlay : styles.backdrop} onAccessibilityEscape={onClose}>
+    <View style={styles.backdrop}>
       <Pressable signalPlacement="DatePicker.backdrop" accessible={false} style={StyleSheet.absoluteFill} onPress={onClose} />
-      <ScrollView style={[styles.panel, dropdown && styles.dropdown, dropdown]} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        {!dropdown && <View style={[styles.row, styles.header]}>
-          <CalendarDays size={18} color={theme.colors.action} />
-          <Text accessibilityRole="header" style={styles.label}>{label}</Text>
-          <Pressable accessibilityRole="button" signalPlacement="DatePicker.close" accessibilityLabel={t("Close")}
-            onPress={onClose} style={actionStyles.iconButton}><X size={20} color={theme.colors.textSecondary} /></Pressable>
-        </View>}
-        <View style={styles.row}>
-          {arrow(false)}
-          <Pressable signalPlacement="DatePicker.level" accessibilityRole="button" accessibilityLabel={page.title}
-            style={styles.title} onPress={() => setLevel(level === "year" ? "day" : page.up)}>
-            <Text accessibilityLiveRegion="polite" style={styles.titleText}>{page.title}</Text>
-            {level !== "year" && <ChevronDown size={16} color={theme.colors.text} />}
-          </Pressable>
-          {arrow(true)}
-        </View>
-        {level === "day" && <View style={styles.row}>
-          {page.weekdays.map((day) => <Text style={styles.weekday} key={day}>{day}</Text>)}
-        </View>}
-        {Array.from({ length: page.cells.length / page.columns }, (_, row) => <View style={styles.row} key={row}>
-          {page.cells.slice(row * page.columns, (row + 1) * page.columns).map((cell, index) => {
-            if (!cell) return <View style={styles.cell} key={index} />;
-            const selected = page.matches(cell.value, value);
-            const current = page.matches(cell.value, today);
-            return <Pressable key={cell.value} accessibilityRole="button" signalPlacement="DatePicker.select"
-              accessibilityLabel={current && level === "day" ? t("Today") + ", " + cell.label : cell.label}
-              accessibilityState={{ selected }} onPress={() => {
-                if (level === "day") onSelect(cell.value);
-                else { setCursor(cell.value); setLevel(page.down); }
-              }} style={({ pressed }) => [styles.cell, level !== "day" && styles.choice, pressed && styles.pressed, selected && styles.selected]}>
-              <Text style={[styles.text, cell.outside && styles.outside, current && styles.current, selected && styles.selectedText]}>{cell.text}</Text>
-              {current && <View style={[styles.dot, selected && styles.selectedDot]} />}
-            </Pressable>;
-          })}
-        </View>)}
-        <View style={[styles.row, styles.footer]}>
-          {clearable && value ? <Button signalPlacement="DatePicker.clear" size="compact" variant="tertiary" onPress={() => onSelect("")}>{t("Clear date")}</Button> : null}
-          <View style={styles.space} />
-          <Button signalPlacement="DatePicker.today" size="compact" onPress={() => onSelect(today)}>{t("Today")}</Button>
-        </View>
-      </ScrollView>
+      {panel}
     </View>
   </Modal>;
 }
 
 const styles = StyleSheet.create({
-  overlay: { flex: 1 },
   dropdown: { position: "absolute", borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.radii.lg,
     elevation: 5, shadowColor: "#142132", shadowOpacity: 0.14, shadowRadius: 12, shadowOffset: { width: 0, height: 6 } },
   backdrop: { flex: 1, alignItems: "center", justifyContent: "center", padding: 8, backgroundColor: "rgba(20,30,50,.32)" },

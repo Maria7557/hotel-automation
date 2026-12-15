@@ -2,7 +2,6 @@
 export const italian = {
   "Schedule": "Agenda",
   "Availability": "Disponibilità",
-  "Search filters": "Filtri di ricerca",
   "Required features": "Dotazioni richieste",
   "Add room features in Rooms & rates.": "Aggiungi le dotazioni delle camere in Camere e tariffe.",
   "No matching rooms": "Nessuna camera corrispondente",
