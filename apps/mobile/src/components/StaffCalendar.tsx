@@ -49,6 +49,7 @@ type StaffCalendarProps<T> = CalendarProps & {
 export function StaffCalendar<T>({ timezone, demo, title, description, allowDay, wide = false, active = true, filters, load, pinned, children, reloadVersion }: StaffCalendarProps<T>) {
   const { width } = useWindowDimensions();
   const stacked = width < 800;
+  const inline = wide && width >= 1120 && !description;
   const today = new Intl.DateTimeFormat("sv-SE", { timeZone: timezone }).format(new Date());
   const [period, setPeriod] = useState(() => periodFor("week", today));
   const [jump, setJump] = useState<string | null>(null);
@@ -83,16 +84,16 @@ export function StaffCalendar<T>({ timezone, demo, title, description, allowDay,
   const filter = filters?.(view, result && "data" in result ? result.data : []);
   return <ScrollView style={uiStyles.screen} contentContainerStyle={[styles.content, wide && styles.wide, width < 360 && styles.narrow]} keyboardShouldPersistTaps="handled"
     stickyHeaderIndices={header ? [1] : []}>
-    <View style={[styles.intro, wide && styles.dense]}>
+    <View style={[styles.intro, wide && styles.dense, inline && styles.inlineIntro]}>
       <View style={styles.heading}>
-        <Text accessibilityRole="header" style={[width < 420 ? uiStyles.h2 : uiStyles.h1, styles.grow]}>{title}</Text>
+        <Text accessibilityRole="header" style={[width < 420 || inline ? uiStyles.h2 : uiStyles.h1, !inline && styles.grow]}>{title}</Text>
         <Pressable signalPlacement="Calendar.refresh" accessibilityRole="button" accessibilityLabel={t("Refresh")}
           onPress={refresh} style={actionStyles.iconButton}>
           {refreshing ? <ActivityIndicator color={theme.colors.action} /> : <RefreshCw size={19} color={theme.colors.textSecondary} />}
         </Pressable>
       </View>
       {description ? <Text style={styles.description}>{description}</Text> : null}
-      <View style={styles.controls}>
+      <View style={[styles.controls, inline && styles.inlineControls]}>
         <View style={[styles.fields, stacked && styles.stackedFields]}>
           <View style={stacked ? styles.narrowView : styles.grow}>
             <SelectField toolbar label={t("View")} value={view} options={[
@@ -132,7 +133,7 @@ export function StaffCalendar<T>({ timezone, demo, title, description, allowDay,
     {!result ? <ActivityIndicator color={theme.colors.action} /> : "error" in result ? <>
       <InlineState tone="danger">{result.error}</InlineState>
       <Button signalPlacement="Calendar.retry" variant="secondary" onPress={refresh}>{t("Try again")}</Button>
-    </> : <View style={[styles.body, refreshing && styles.refreshing]} pointerEvents={refreshing ? "none" : "auto"}>
+    </> : <View style={[styles.body, wide && styles.fill, refreshing && styles.refreshing]} pointerEvents={refreshing ? "none" : "auto"}>
       {children(result.data, calendar, refresh)}
     </View>}
   </ScrollView>;
@@ -142,10 +143,13 @@ const controlWidth = 256;
 const controlGap = theme.spacing[3];
 const styles = StyleSheet.create({
   content: { alignSelf: "center", width: "100%", maxWidth: 1120, padding: 16, paddingBottom: 40 },
-  wide: { maxWidth: 1320, paddingTop: 10, paddingBottom: 10 },
+  wide: { flexGrow: 1, maxWidth: 1480, paddingTop: 8, paddingBottom: 8 },
+  fill: { flexGrow: 1 },
   narrow: { paddingHorizontal: 8, paddingTop: 6 },
   intro: { gap: 16, marginBottom: 16 },
   dense: { gap: 8, marginBottom: 12 },
+  inlineIntro: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", columnGap: 24, marginBottom: 8 },
+  inlineControls: { flexGrow: 1, flexBasis: "65%", justifyContent: "flex-end" },
   body: { gap: 16 },
   refreshing: { opacity: 0.6 },
   heading: { flexDirection: "row", alignItems: "center", gap: 8 },
