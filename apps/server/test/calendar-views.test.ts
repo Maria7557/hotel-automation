@@ -3,7 +3,7 @@ import { availabilityQuerySchema, calendarQuerySchema, type AvailabilityRoom } f
 import { enumerateNights } from "@hotel/domain";
 import { availabilityFeatures, defaultAvailabilityFilters, filterAvailability } from "../../mobile/src/calendar/availability.js";
 import { periodLabel } from "../../mobile/src/calendar/date-label.js";
-import { adjacentPeriod, calendarMonths, firstDay, lastDay, monthRows, periodFor } from "../../mobile/src/calendar/period.js";
+import { adjacentPeriod, calendarMonths, firstDay, lastDay, monthRows, monthStripStart, periodFor } from "../../mobile/src/calendar/period.js";
 import { scheduleForDay, searchScheduledStays, toggleType } from "../../mobile/src/calendar/schedule.js";
 import { formatStayPricing } from "../../mobile/src/calendar/stay-pricing.js";
 import { stayPricing } from "../src/lib/accepted-stay.js";
@@ -45,6 +45,18 @@ describe("availability search", () => {
 });
 
 describe("staff calendar views", () => {
+  it("opens the scrolling month on the selected week without scrolling beyond the first or last day", () => {
+    expect(monthStripStart("2026-12-01", 31)).toBe(0);
+    expect(monthStripStart("2026-12-15", 31)).toBe(12);
+    expect(monthStripStart("2026-12-19", 31)).toBe(12);
+    expect(monthStripStart("2026-12-20", 31)).toBe(19);
+    expect(monthStripStart("2026-12-31", 31)).toBe(24);
+    expect(monthStripStart("2028-02-29", 29)).toBe(22);
+    expect(monthStripStart("2026-12-01", 31, 1)).toBe(5);
+    expect(monthStripStart("2026-12-25", 31, -1)).toBe(19);
+    expect(monthStripStart("2026-12-20", 31, -1)).toBe(12);
+  });
+
   it("shows confirmed receipts separately from payment requests and computes the check-in balance in cents", () => {
     const option = { totalCents: 32005, currency: "EUR", depositCents: 9602 };
     const now = new Date("2026-12-01T10:00:00Z");

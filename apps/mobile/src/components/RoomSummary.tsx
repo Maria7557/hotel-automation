@@ -17,15 +17,22 @@ export function bedSummary(room: Pick<Room, "beds">): string {
   }).join(" · ");
 }
 
-export function RoomSummary({ room, compact = false }: { room: Pick<Room, "maxGuests" | "beds" | "roomCount">; compact?: boolean }) {
+type SummaryRoom = Pick<Room, "maxGuests" | "beds" | "roomCount">;
+
+export function roomSummaryText(room: SummaryRoom) {
+  return [t("up to") + " " + room.maxGuests, bedSummary(room), t("{{count}} room", { count: room.roomCount })].join(" · ");
+}
+
+export function RoomSummary({ room, compact = false, singleLine = false }: { room: SummaryRoom; compact?: boolean; singleLine?: boolean }) {
   return <View style={[styles.row, compact && styles.compact]}>
     <Users size={14} color={theme.colors.textMuted} />
-    <Text style={styles.text}>{t("up to")}{" "}{room.maxGuests} · {bedSummary(room)} · {t("{{count}} room", { count: room.roomCount })}</Text>
+    <Text style={[styles.text, singleLine && styles.single]} numberOfLines={singleLine ? 1 : undefined}>{roomSummaryText(room)}</Text>
   </View>;
 }
 
 const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: theme.spacing[1], marginTop: theme.spacing[2] },
   compact: { marginTop: 2 },
+  single: { fontFamily: theme.typography.caption.fontFamily, lineHeight: 14, color: theme.colors.textMuted },
   text: { ...theme.typography.captionMedium, color: theme.colors.textSecondary, flexShrink: 1 },
 });
