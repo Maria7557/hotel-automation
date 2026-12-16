@@ -10,7 +10,7 @@ import { AvailabilitySettings } from "../calendar/AvailabilitySettings";
 import { availabilityFeatures, defaultAvailabilityFilters, filterAvailability } from "../calendar/availability";
 import { CalendarIconButton } from "../calendar/CalendarMenu";
 import { calendarMonths, isWeeklyView, shiftDate } from "../calendar/period";
-import { calendarTable, CalendarGrid } from "../components/CalendarGrid";
+import { calendarTable, CalendarGrid, CalendarWeekCells } from "../components/CalendarGrid";
 import { RoomLink, useRoomNavigation } from "../components/RoomLink";
 import { RoomSummary, roomSummaryText } from "../components/RoomSummary";
 import { displayDate } from "../calendar/date-label";
@@ -160,7 +160,7 @@ export function RoomAvailabilityScreen(props: CalendarProps) {
             </View>
             {!compact && numbers}
             <View style={monthly ? styles.single : cells}>
-              {nights.map((night) => {
+              <CalendarWeekCells calendar={calendar}>{nights.map((night) => {
                 const appearance = availabilityAppearance(night.available, room.roomCount);
                 return <Pressable key={night.date} signalPlacement="RoomAvailability.limit" accessibilityRole="button"
                   accessibilityLabel={t("{{v0}} · {{v1}} · Available: {{v2}}", { v0: room.name, v1: displayDate(night.date), v2: night.available })}
@@ -172,7 +172,7 @@ export function RoomAvailabilityScreen(props: CalendarProps) {
                     style={[styles.value, compactColumns && styles.compactValue, { color: appearance.textColor }]}>{night.available}</Text>}
                   {night.limit !== null ? <View style={[styles.marker, { backgroundColor: appearance.textColor }]} /> : null}
                 </Pressable>;
-              })}
+              })}</CalendarWeekCells>
             </View>
           </View>
           {compact && numbers}
@@ -181,8 +181,10 @@ export function RoomAvailabilityScreen(props: CalendarProps) {
             {room.units.map((unit) => <View key={unit.id} style={[weekRow, styles.weekDivider]}>
               <Text style={[styles.unit, styles.weekLabel, sideBySide && [roomColumn, styles.unitLabel]]}>#{unit.number}</Text>
               <View style={cells}>
-                {nights.map((night) => <RoomNumber key={night.date} unit={unit} night={night} showNumber={false}
-                  onPress={() => setEdit({ room, night, unit })} />)}
+                <CalendarWeekCells calendar={calendar}>
+                  {nights.map((night) => <RoomNumber key={night.date} unit={unit} night={night} showNumber={false}
+                    onPress={() => setEdit({ room, night, unit })} />)}
+                </CalendarWeekCells>
               </View>
             </View>)}
           </>}

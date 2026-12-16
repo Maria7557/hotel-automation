@@ -19,6 +19,19 @@ export const calendarTable = StyleSheet.create({
   cell: { flex: 1, minWidth: 0, borderRadius: theme.radii.sm, alignItems: "center", justifyContent: "center" },
 });
 
+export function CalendarWeekCells({ calendar, children }: {
+  calendar: Pick<CalendarDaysProps, "view" | "dates">; children: ReactNode[];
+}) {
+  if (calendar.view !== "twoWeeks") return children;
+  const secondWeek = calendar.dates.findIndex((date, index) => index > 0 && new Date(date + "T00:00:00Z").getUTCDay() === 0);
+  if (secondWeek < 0) return children;
+  return <>
+    {children.slice(0, secondWeek)}
+    <View pointerEvents="none" style={styles.weekBoundary} />
+    {children.slice(secondWeek)}
+  </>;
+}
+
 function MonthStrip({ calendar, children }: { calendar: CalendarDaysProps; children: ReactNode }) {
   const { dates, day } = calendar;
   const { width } = useWindowDimensions();
@@ -75,12 +88,14 @@ export function CalendarGrid({ calendar, summary, readOnly = false, scrollMonth 
   const columns = [calendarTable.columns, compactColumns && calendarTable.compactColumns];
   const grid = <View style={styles.grid}>
     <View style={columns}>
-      {weekdays.map((date) => <Text key={date} style={styles.weekday} numberOfLines={1}>
-        {displayDate(date!, { weekday: compactColumns ? "narrow" : "short" })}
-      </Text>)}
+      <CalendarWeekCells calendar={calendar}>
+        {weekdays.map((date) => <Text key={date} style={styles.weekday} numberOfLines={1}>
+          {displayDate(date!, { weekday: compactColumns ? "narrow" : "short" })}
+        </Text>)}
+      </CalendarWeekCells>
     </View>
     {rows.map((week, row) => <View key={row} style={columns}>
-      {week.map((date, index) => {
+      <CalendarWeekCells calendar={calendar}>{week.map((date, index) => {
         if (!date) return <View key={index} style={styles.space} />;
         const selected = !readOnly && date === day;
         const isToday = date === today;
@@ -103,7 +118,7 @@ export function CalendarGrid({ calendar, summary, readOnly = false, scrollMonth 
           style={({ pressed }) => [cell, pressed && styles.pressed]}>
           {content}
         </Pressable>;
-      })}
+      })}</CalendarWeekCells>
     </View>)}
   </View>;
   return strip ? <MonthStrip calendar={calendar}>{grid}</MonthStrip> : grid;
@@ -116,6 +131,7 @@ const styles = StyleSheet.create({
   muted: { opacity: 0.35 },
   empty: { backgroundColor: theme.colors.surfaceMuted },
   space: { flex: 1 },
+  weekBoundary: { width: 1, flexShrink: 0, alignSelf: "stretch", backgroundColor: theme.colors.border },
   weekday: { ...uiStyles.caption, flex: 1, minWidth: 0, textAlign: "center" },
   day: { ...calendarTable.cell, minHeight: theme.controls.minTarget, paddingVertical: 4,
     backgroundColor: theme.colors.surface, borderWidth: 1, borderColor: theme.colors.border },
