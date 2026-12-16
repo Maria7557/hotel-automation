@@ -18,6 +18,13 @@ export const calendarTable = StyleSheet.create({
 });
 
 export const desktopCalendarCellSize = 48;
+const weekDividerWidth = 1.5;
+
+export function weekCalendarCellSize(width: number, { dates, view }: Pick<CalendarDaysProps, "view" | "dates">) {
+  const gap = calendarTable.columns.gap;
+  const divider = view === "twoWeeks" ? weekDividerWidth + gap : 0;
+  return Math.min(desktopCalendarCellSize, Math.floor((width - (dates.length - 1) * gap - divider) / dates.length));
+}
 
 export function CalendarWeekCells({ calendar, children }: {
   calendar: Pick<CalendarDaysProps, "view" | "dates">; children: ReactNode[];
@@ -122,7 +129,7 @@ const styles = StyleSheet.create({
   rightAligned: { justifyContent: "flex-end" },
   empty: { backgroundColor: theme.colors.surfaceMuted },
   space: { flex: 1 },
-  weekBoundary: { width: 1, flexShrink: 0, alignSelf: "stretch", backgroundColor: theme.colors.border },
+  weekBoundary: { width: weekDividerWidth, flexShrink: 0, alignSelf: "stretch", backgroundColor: theme.colors.border },
   weekday: { ...uiStyles.caption, flex: 1, minWidth: 0, textAlign: "center" },
   day: { ...calendarTable.cell, minHeight: theme.controls.minTarget, paddingVertical: 4,
     backgroundColor: theme.colors.surface, borderWidth: 1, borderColor: theme.colors.border },

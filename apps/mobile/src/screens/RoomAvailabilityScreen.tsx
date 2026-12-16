@@ -10,7 +10,7 @@ import { AvailabilitySettings } from "../calendar/AvailabilitySettings";
 import { availabilityFeatures, defaultAvailabilityFilters, filterAvailability } from "../calendar/availability";
 import { CalendarIconButton } from "../calendar/CalendarMenu";
 import { isWeeklyView, shiftDate } from "../calendar/period";
-import { calendarCellSquare, calendarTable, CalendarGrid, CalendarMonthGrids, CalendarWeekCells, desktopCalendarCellSize, useDesktopCalendar } from "../components/CalendarGrid";
+import { calendarCellSquare, calendarTable, CalendarGrid, CalendarMonthGrids, CalendarWeekCells, desktopCalendarCellSize, useDesktopCalendar, weekCalendarCellSize } from "../components/CalendarGrid";
 import { RoomLink, useRoomNavigation } from "../components/RoomLink";
 import { RoomSummary, roomSummaryText } from "../components/RoomSummary";
 import { displayDate } from "../calendar/date-label";
@@ -98,12 +98,7 @@ export function RoomAvailabilityScreen(props: CalendarProps) {
     ? { width: Math.max(48, (width - dayCount * calendarTable.columns.gap) / (dayCount + 1)) }
     : styles.expandedColumn;
   // Reserve space for the room label, edit button, and table gutters in a narrow desktop window.
-  const weekCellSize = ({ dates, view }: CalendarDaysProps) => {
-    const days = dates.length;
-    const gap = calendarTable.columns.gap;
-    const divider = view === "twoWeeks" ? 1 + gap : 0;
-    return Math.min(desktopCalendarCellSize, Math.floor((width - 164 - (days - 1) * gap - divider) / days));
-  };
+  const weekCellSize = (calendar: CalendarDaysProps) => weekCalendarCellSize(width - 164, calendar);
   const { roomOpen } = useRoomNavigation();
   const [filters, setFilters] = useState(defaultAvailabilityFilters);
   const [settingsOpen, setSettingsOpen] = useState(false);

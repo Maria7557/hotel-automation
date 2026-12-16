@@ -9,7 +9,7 @@ import { isWeeklyView } from "../calendar/period";
 import { scheduleForDay, searchScheduledStays, type StayType } from "../calendar/schedule";
 import { formatSchedulePricing } from "../calendar/stay-pricing";
 import { StayTypeFilter } from "../calendar/StayTypeFilter";
-import { CalendarGrid, CalendarMonthGrids } from "../components/CalendarGrid";
+import { CalendarGrid, CalendarMonthGrids, weekCalendarCellSize } from "../components/CalendarGrid";
 import { displayDate, scheduleStayDates } from "../calendar/date-label";
 import { StaffCalendar, type CalendarDaysProps, type CalendarProps } from "../components/StaffCalendar";
 import { DetailLink } from "../components/DetailLink";
@@ -65,7 +65,8 @@ function Agenda({ calendar, stays, roomCapacity, searching, types, onOpenStay }:
   }
   return <>
     {isWeeklyView(view) ? <View style={styles.calendarInset}>
-      <CalendarGrid calendar={calendar} readOnly compactColumns={view === "twoWeeks" && width < 700} summary={summary} />
+      <CalendarGrid calendar={calendar} readOnly compactColumns={view === "twoWeeks" && width < 700}
+        desktopCellSize={weekCalendarCellSize(width - 2 * styles.calendarInset.paddingHorizontal, calendar)} summary={summary} />
     </View> : view !== "day" && <CalendarMonthGrids calendar={calendar} summary={summary} />}
     {view !== "day" && <Text accessibilityRole="header" style={[uiStyles.h3, styles.dateHeading]}>
       {displayDate(day, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}
