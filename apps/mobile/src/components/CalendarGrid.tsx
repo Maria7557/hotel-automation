@@ -22,7 +22,7 @@ export const desktopCalendarCellSize = 48;
 const desktopMonthWidth = 7 * desktopCalendarCellSize + 6 * calendarTable.columns.gap;
 const monthGap = theme.spacing[4];
 const monthInset = theme.spacing[2];
-const weekBoundaryWidth = 1;
+const weekBoundaryWidth = 1.5;
 
 function desktopMonthRowWidth(columns: number) {
   return columns * desktopMonthWidth + (columns - 1) * monthGap;

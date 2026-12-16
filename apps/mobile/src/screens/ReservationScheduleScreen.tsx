@@ -68,7 +68,7 @@ function Agenda({ calendar, stays, roomCapacity, searching, types, onOpenStay }:
   }
   return <>
     {isWeeklyView(view) ? <View style={styles.calendarInset}>
-      <CalendarGrid calendar={calendar} compactColumns={view === "twoWeeks" && width < 700}
+      <CalendarGrid calendar={calendar} readOnly compactColumns={view === "twoWeeks" && width < 700}
         desktopCellSize={weeklyCellSize} summary={summary} />
     </View> : view !== "day" && <CalendarMonthGrids calendar={calendar} summary={summary} />}
     {view !== "day" && <Text accessibilityRole="header" style={[uiStyles.h3, styles.dateHeading]}>
