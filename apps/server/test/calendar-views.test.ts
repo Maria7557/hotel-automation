@@ -178,6 +178,29 @@ describe("staff calendar views", () => {
     }
   });
 
+  it("shows two Sunday-to-Saturday weeks and pages by 14 nights across New Year", () => {
+    const period = periodFor("twoWeeks", "2026-12-29");
+    const { start, endExclusive } = period;
+    expect({ start, endExclusive }).toEqual({ start: "2026-12-27", endExclusive: "2027-01-10" });
+    expect(enumerateNights(start, endExclusive)).toHaveLength(14);
+    expect(availabilityQuerySchema.safeParse({ start, endExclusive }).success).toBe(true);
+    const next = adjacentPeriod(period, 1)!;
+    expect(next).toEqual({ view: "twoWeeks", start: endExclusive, endExclusive: "2027-01-24", day: "2027-01-12" });
+    expect(adjacentPeriod(next, -1)).toEqual(period);
+  });
+
+  it("keeps consecutive two-week pages inside the supported date range", () => {
+    const first = periodFor("twoWeeks", firstDay);
+    const last = periodFor("twoWeeks", lastDay);
+    expect(adjacentPeriod(first, -1)).toBeNull();
+    expect(adjacentPeriod(first, 1)?.start).toBe(first.endExclusive);
+    expect(adjacentPeriod(last, 1)).toBeNull();
+    expect(adjacentPeriod(last, -1)?.endExclusive).toBe(last.start);
+    const nearStart = periodFor("twoWeeks", "0100-01-03");
+    const previous = adjacentPeriod(nearStart, -1)!;
+    expect(previous).toMatchObject({ start: firstDay, endExclusive: nearStart.start, day: firstDay });
+  });
+
   it("spaces the date range and omits only the hotel's current year in the title", () => {
     const today = "2026-12-15";
     expect(periodLabel("day", today, today, today)).toBe("15 Dec");

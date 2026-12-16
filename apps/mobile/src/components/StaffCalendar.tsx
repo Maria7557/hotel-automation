@@ -4,7 +4,7 @@ import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react-native";
 import { theme } from "@hotel/design";
 import type { CalendarRange } from "@hotel/contracts";
 import { enumerateNights } from "@hotel/domain";
-import { adjacentPeriod, periodFor, type CalendarView, type Period } from "../calendar/period";
+import { adjacentPeriod, isWeeklyView, periodFor, type CalendarView, type Period } from "../calendar/period";
 import { CalendarMenu, useCalendarDropdown } from "../calendar/CalendarMenu";
 import { DatePicker } from "./DatePicker";
 import { periodLabel } from "../calendar/date-label";
@@ -25,6 +25,7 @@ export type CalendarDaysProps = {
 const navigationLabels = {
   day: ["Previous day", "Next day"],
   week: ["Previous week", "Next week"],
+  twoWeeks: ["Previous 2 weeks", "Next 2 weeks"],
   month: ["Previous month", "Next month"],
   fourMonths: ["Previous 4 months", "Next 4 months"],
 } as const;
@@ -48,7 +49,7 @@ export function StaffCalendar<T>({ timezone, demo, mode, active = true, filters,
   const [revision, setRevision] = useState(0);
   const [result, setResult] = useState<{ data: T; revision: number } | { error: string } | null>(null);
   const { view, start, endExclusive, day } = period;
-  const fit = availability && view === "week";
+  const fit = availability && isWeeklyView(view);
   const dates = enumerateNights(start, endExclusive);
   const rangeLabel = periodLabel(view, start, dates[dates.length - 1]!, today);
   // Keep the second row of actions accessible while the picker is open.
@@ -77,11 +78,11 @@ export function StaffCalendar<T>({ timezone, demo, mode, active = true, filters,
   const header = result && "data" in result && pinned?.(result.data, calendar);
   const data = result && "data" in result ? result.data : undefined;
   const settings = belowToolbar?.(data);
-  const views: { value: CalendarView; label: string }[] = [
-    { value: "week", label: t("Week") }, { value: "month", label: t("Month") },
-  ];
-  if (availability) views.push({ value: "fourMonths", label: t("4 months") });
+  const views: { value: CalendarView; label: string }[] = [{ value: "week", label: t("Week") }];
+  if (availability) views.push({ value: "twoWeeks", label: t("2 weeks") });
   else views.unshift({ value: "day", label: t("Day") });
+  views.push({ value: "month", label: t("Month") });
+  if (availability) views.push({ value: "fourMonths", label: t("4 months") });
 
   const controls = <View style={styles.controls}>
     <View style={[styles.toolbar, stacked && styles.stacked]}>
