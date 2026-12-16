@@ -278,7 +278,7 @@ describe.each(databaseUrl ? ["memory", "postgres"] : ["memory"])("staff calendar
       offer: { id: offerId, inquiryId: id, hotelId: a.hotelId, publicTokenHash, version: 1, state: "active",
         expiresAt: new Date(Date.now() + 60_000), acceptedAt: null, revokedAt: null, selectedOptionIndex: null,
         snapshot: { options: [{ roomName: "Alternative" }, { roomId, roomName: "Double", checkIn: "2027-03-26",
-          checkOut: "2027-03-28", mealPlan: "BB", occupancy: { adults: 2, childAges: [] }, totalCents: 32000, currency: "EUR" }] } },
+          checkOut: "2027-03-28", mealPlan: "BB", occupancy: { adults: 2, childAges: [7] }, totalCents: 32000, currency: "EUR" }] } },
     });
     expect(await a.stays({ start: "2027-06-01", endExclusive: "2027-06-05" })).toEqual([]);
     expect(await a.change(roomId, 0)).toBe(204);
@@ -297,6 +297,7 @@ describe.each(databaseUrl ? ["memory", "postgres"] : ["memory"])("staff calendar
     expect(confirmed.json().data.inquiry.workflowState).toBe("booking_finalised");
     const stays = await a.stays();
     expect(stays).toEqual([{ id, reservationNumber: inquiry.reservationNumber, guestName: "Ada", roomName: "Double", categoryRoomNumbers: roomNumbers,
+      guestCounts: { adults: 2, children: 1 },
       checkIn: "2027-03-26", checkOut: "2027-03-28", pricing: { totalCents: 32000, currency: "EUR",
         accommodationCents: 32000, extras: [], discountPercent: 0, discountCents: 0,
         depositPaidCents: null, depositPaidAt: null, bankTransferRequestedAt: null, nexiRequestedAt: null } }]);

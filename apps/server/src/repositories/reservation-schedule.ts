@@ -27,6 +27,7 @@ export class PostgresReservationScheduleRepository implements ReservationSchedul
       id: inquiries.id,
       reservationNumber: sql<string>`${inquiries.reservationNumber}::text`,
       guestName: inquiries.guestName, checkIn: inquiries.checkIn, checkOut: inquiries.checkOut,
+      occupancies: inquiries.occupancies,
       roomName: sql<string | null>`${option}->>'roomName'`,
       categoryRoomNumbers: rooms.roomNumbers,
       selected: option,
@@ -44,8 +45,13 @@ export class PostgresReservationScheduleRepository implements ReservationSchedul
         isNotNull(inquiries.bookingFinalisedAt), isNull(inquiries.bookingCancelledAt),
         lt(inquiries.checkIn, endExclusive), gte(inquiries.checkOut, start)))
       .orderBy(asc(inquiries.checkIn), asc(inquiries.reservationNumber));
-    return rows.map(({ selected, payment, categoryRoomNumbers, ...stay }) => ({
-      ...stay, categoryRoomNumbers: categoryRoomNumbers ?? [], pricing: stayPricing(selected, payment),
-    }));
+    return rows.map(({ selected, payment, categoryRoomNumbers, occupancies, ...stay }) => {
+      const guestCounts = occupancies.reduce((counts, occupancy) => ({
+        adults: counts.adults + occupancy.adults,
+        children: counts.children + occupancy.childrenAges.length,
+      }), { adults: 0, children: 0 });
+      return { ...stay, ...(occupancies.length ? { guestCounts } : {}),
+        categoryRoomNumbers: categoryRoomNumbers ?? [], pricing: stayPricing(selected, payment) };
+    });
   }
 }

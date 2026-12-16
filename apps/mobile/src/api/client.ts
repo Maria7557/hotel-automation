@@ -471,8 +471,9 @@ return {
       const stays = mockDashboard.requests.filter((item) => item.status === "booked" &&
         item.checkIn < range.endExclusive && item.checkOut >= range.start)
         .map((request) => {
-          const { id, reservationNumber, guestName, checkIn, checkOut, roomLabel } = request;
+          const { id, reservationNumber, guestName, checkIn, checkOut, roomLabel, occupancy } = request;
           return { id, reservationNumber, guestName, checkIn, checkOut, roomName: roomLabel,
+            guestCounts: { adults: occupancy.adults, children: occupancy.childAges.length },
             categoryRoomNumbers: demoCategoryRoomNumbers(request), pricing: stayPricingForRequest(request) };
         });
       const roomCapacity = demoRooms.reduce((total, room) => total + (room.active ? room.roomCount : 0), 0);
