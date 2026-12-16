@@ -27,7 +27,7 @@ const navigationLabels = {
   week: ["Previous week", "Next week"],
   twoWeeks: ["Previous week", "Next week"],
   month: ["Previous month", "Next month"],
-  fourMonths: ["Previous 4 months", "Next 4 months"],
+  fourMonths: ["Previous month", "Next month"],
 } as const;
 
 type StaffCalendarProps<T> = CalendarProps & {

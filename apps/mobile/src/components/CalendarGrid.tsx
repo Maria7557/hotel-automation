@@ -10,7 +10,7 @@ import type { CalendarDaysProps } from "./StaffCalendar";
 import { uiStyles } from "./ui";
 import { actionStyles } from "./actionStyles";
 
-type Summary = { count: number; label: string };
+type Summary = { count: number; label: string; backgroundColor?: string; textColor?: string; showZero?: boolean };
 
 // Keep dates, totals and room counts aligned across all columns.
 export const calendarTable = StyleSheet.create({
@@ -83,11 +83,19 @@ export function CalendarGrid({ calendar, summary, readOnly = false, scrollMonth 
       {week.map((date, index) => {
         if (!date) return <View key={index} style={styles.space} />;
         const selected = !readOnly && date === day;
-        const { count, label } = summary(date, month ? Number(date.slice(-2)) - 1 : index);
-        const cell = [styles.day, date === today && styles.today, selected && styles.selected, count === 0 && styles.empty];
+        const isToday = date === today;
+        const { count, label, backgroundColor, textColor, showZero } = summary(date, month ? Number(date.slice(-2)) - 1 : index);
+        const cell = [styles.day, selected && !isToday && styles.selected,
+          backgroundColor ? { backgroundColor } : count === 0 && styles.empty];
         const content = <>
-          <Text style={styles.number}>{Number(date.slice(-2))}</Text>
-          <Text style={[styles.count, compactColumns && styles.compactCount]} numberOfLines={1}>{count || ""}</Text>
+          <View style={styles.dateNumber}>
+            {isToday && <View style={[styles.todayCircle, compactColumns && styles.compactCircle]} />}
+            <Text style={[styles.number, compactColumns && styles.compactNumber, isToday && styles.todayNumber]}>
+              {Number(date.slice(-2))}
+            </Text>
+          </View>
+          <Text style={[styles.count, compactColumns && styles.compactCount, textColor && { color: textColor }]}
+            numberOfLines={1}>{count || showZero ? count : ""}</Text>
         </>;
         if (readOnly) return <View key={date} accessible accessibilityLabel={label} style={cell}>{content}</View>;
         return <Pressable key={date} signalPlacement="CalendarGrid.day" accessibilityRole="button"
@@ -111,10 +119,14 @@ const styles = StyleSheet.create({
   weekday: { ...uiStyles.caption, flex: 1, minWidth: 0, textAlign: "center" },
   day: { ...calendarTable.cell, minHeight: theme.controls.minTarget, paddingVertical: 4,
     backgroundColor: theme.colors.surface, borderWidth: 1, borderColor: theme.colors.border },
+  dateNumber: { height: 20, alignItems: "center", justifyContent: "center" },
   number: { fontFamily: "Inter_600SemiBold", fontSize: 16, lineHeight: 20, color: theme.colors.text },
+  compactNumber: { fontSize: 13 },
+  todayCircle: { position: "absolute", width: 24, height: 24, borderRadius: 12, backgroundColor: theme.colors.actionPressed },
+  compactCircle: { width: 18, height: 18, borderRadius: 9 },
+  todayNumber: { color: theme.colors.onStrong },
   count: { ...theme.typography.caption, minHeight: 18, fontSize: 13, paddingTop: 2, color: theme.colors.textSecondary },
   compactCount: { fontSize: 11 },
-  today: { borderColor: theme.colors.actionAccent },
   selected: { backgroundColor: theme.colors.actionTint, borderColor: theme.colors.actionAccent,
     outlineColor: theme.colors.actionAccent, outlineWidth: 2, outlineOffset: -2, outlineStyle: "solid" },
   pressed: { opacity: 0.7 },

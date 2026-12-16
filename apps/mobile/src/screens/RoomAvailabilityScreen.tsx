@@ -1,14 +1,14 @@
 import { useState } from "react";
 import { KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View, type PressableStateCallbackType } from "react-native";
-import { Ban, BedDouble, Minus, PanelLeftClose, PanelLeftOpen, Settings, X } from "lucide-react-native";
+import { Ban, Minus, PanelLeftClose, PanelLeftOpen, Settings, X } from "lucide-react-native";
 import { availabilityUpdateSchema, isoDateSchema, type AvailabilityRoom } from "@hotel/contracts";
 import { theme } from "@hotel/design";
 import { apiClient, scopedApiClient } from "../api/client";
 import { FilterDateField } from "../clients/FilterDateField";
 import { actionStyles } from "../components/actionStyles";
 import { AvailabilitySettings } from "../calendar/AvailabilitySettings";
-import { defaultAvailabilityFilters, filterAvailability } from "../calendar/availability";
-import { CalendarIconButton, CalendarMenu } from "../calendar/CalendarMenu";
+import { availabilityFeatures, defaultAvailabilityFilters, filterAvailability } from "../calendar/availability";
+import { CalendarIconButton } from "../calendar/CalendarMenu";
 import { calendarMonths, isWeeklyView, shiftDate } from "../calendar/period";
 import { calendarTable, CalendarGrid } from "../components/CalendarGrid";
 import { RoomLink, useRoomNavigation } from "../components/RoomLink";
@@ -42,6 +42,7 @@ function dayAvailability(rooms: AvailabilityRoom[], date: string, index: number)
 function AvailabilityMonths({ calendar, rooms }: { calendar: CalendarDaysProps; rooms: AvailabilityRoom[] }) {
   const { width } = useWindowDimensions();
   const multiple = calendar.view === "fourMonths";
+  const capacity = rooms.reduce((sum, room) => sum + room.roomCount, 0);
   const columns = !multiple || width < 640 ? styles.oneColumn : width < 1220 ? styles.twoColumns : styles.fourColumns;
   return <View style={styles.months}>
     {calendarMonths(calendar.dates).map(({ dates, offset }) => <View key={dates[0]} style={[styles.month, columns]}>
@@ -49,7 +50,14 @@ function AvailabilityMonths({ calendar, rooms }: { calendar: CalendarDaysProps; 
         {displayDate(dates[0]!, { month: "long", year: "numeric" })}
       </Text>}
       <CalendarGrid calendar={{ ...calendar, view: "month", dates }}
-        summary={(date, index) => dayAvailability(rooms, date, offset + index)} />
+        summary={(date, index) => {
+          const summary = dayAvailability(rooms, date, offset + index);
+          if (!multiple) return summary;
+          const appearance = summary.count === 0
+            ? { backgroundColor: theme.colors.dangerTint, textColor: theme.colors.danger }
+            : availabilityAppearance(summary.count, capacity);
+          return { ...summary, ...appearance, showZero: true };
+        }} />
     </View>)}
   </View>;
 }
@@ -81,20 +89,17 @@ export function RoomAvailabilityScreen(props: CalendarProps) {
   const [filters, setFilters] = useState(defaultAvailabilityFilters);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const toggleSettings = () => setSettingsOpen((open) => !open);
-  const settingsActive = filters.adults > 1 || filters.children > 0 || filters.features.length > 0;
+  const guestCountsChanged = filters.adults > 1 || filters.children > 0;
   const [expanded, setExpanded] = useState<string | null>(null);
   const [edit, setEdit] = useState<Edit | null>(null);
   return <StaffCalendar {...props} mode="availability" active={!roomOpen} load={apiClient.getRoomAvailability}
-    filters={(_, rooms = []) => <>
-      <CalendarMenu icon={BedDouble} placement="Calendar.room" label={t("Room category")}
-        value={filters.category} active={rooms.some((room) => room.roomId === filters.category)}
-        onChange={(category) => setFilters({ ...filters, category })}
-        options={[{ value: "", label: t("All rooms") }, ...rooms.map((room) => ({ value: room.roomId, label: room.name }))]} />
+    filters={(_, rooms = []) =>
       <CalendarIconButton icon={Settings} placement="RoomAvailability.settings" label={t("Settings")}
-        expanded={settingsOpen} onPress={toggleSettings} active={settingsActive} />
-    </>}
+        expanded={settingsOpen} onPress={toggleSettings}
+        active={guestCountsChanged || rooms.some((room) => room.roomId === filters.category)
+          || availabilityFeatures(rooms).some((feature) => filters.features.includes(feature))} />}
     belowToolbar={(rooms = []) => settingsOpen && <AvailabilitySettings rooms={rooms} value={filters} onChange={setFilters}
-      canReset={settingsActive || !!filters.category} />}
+      canReset={guestCountsChanged || filters.features.length > 0 || !!filters.category} />}
     pinned={(data, calendar) => {
       if (!isWeeklyView(calendar.view)) return null;
       const rooms = filterAvailability(data, filters);

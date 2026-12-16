@@ -15,11 +15,11 @@ vi.mock("../../mobile/src/monitoring", () => ({ monitor: null }));
 describe("availability search", () => {
   const suite: AvailabilityRoom = {
     roomId: "suite", name: "Suite", maxAdults: 3, maxChildren: 2, maxGuests: 4, roomCount: 2,
-    beds: [], amenities: ["wifi", "Balcone", "Piano"], units: [],
+    beds: [], amenities: ["wifi", "Balcone", "Balcony", "Piano"], units: [],
     nights: [{ date: "2027-01-10", available: 0, reserved: 2, limit: null, blockedUnitIds: [] }],
   };
   const double = { ...suite, roomId: "double", maxAdults: 2, maxChildren: 0, maxGuests: 2, amenities: ["Wi-Fi", "Balcony"] };
-  const family = { ...suite, roomId: "family", maxAdults: 2, maxChildren: 3, maxGuests: 5, amenities: ["Piano"] };
+  const family = { ...suite, roomId: "family", maxAdults: 2, maxChildren: 3, maxGuests: 5, amenities: ["Wi-Fi", "Piano"] };
   const rooms = [suite, double, family];
 
   it("requires a single category to fit the adults, children and combined party", () => {
@@ -33,14 +33,20 @@ describe("availability search", () => {
   });
 
   it("matches all required features together, including translated names and custom features", () => {
-    expect(availabilityFeatures(rooms, [])).toEqual(["Wi-Fi", "Balcony", "Piano"]);
     const filters = { ...defaultAvailabilityFilters, features: ["Balcony", "Piano"] };
     expect(filterAvailability(rooms, filters)).toEqual([suite]);
     expect(filterAvailability(rooms, { ...filters, category: "double" })).toEqual([]);
     expect(filterAvailability(rooms, { ...filters, children: 3 })).toEqual([]);
     expect(filterAvailability(rooms, { ...filters, category: "suite" })[0]!.nights).toBe(suite.nights);
-    expect(availabilityFeatures([double], filters.features)).toContain("Piano");
-    expect(filterAvailability([double], filters)).toEqual([]);
+  });
+
+  it("offers each feature once when it belongs to some active categories and ignores obsolete selections", () => {
+    expect(availabilityFeatures(rooms)).toEqual(["Balcony", "Piano"]);
+    expect(availabilityFeatures([double])).toEqual([]);
+    expect(availabilityFeatures([])).toEqual([]);
+    const filters = { ...defaultAvailabilityFilters, features: ["Wi-Fi", "Piano"] };
+    expect(filterAvailability(rooms, filters)).toEqual([suite, family]);
+    expect(filterAvailability([double], filters)).toEqual([double]);
   });
 });
 
@@ -148,9 +154,9 @@ describe("staff calendar views", () => {
       dates.forEach((date, index) => expect(nights[offset + index]).toBe(date));
     }
     const selected = { ...period, day: "2028-02-29" };
-    expect(adjacentPeriod(selected, 1)).toMatchObject({ start: "2028-04-01", endExclusive: "2028-08-01", day: "2028-06-29" });
-    expect(adjacentPeriod(selected, -1)).toMatchObject({ start: "2027-08-01", endExclusive: "2027-12-01", day: "2027-10-29" });
-    expect(adjacentPeriod(periodFor("fourMonths", "2027-10-31"), 1)?.day).toBe("2028-02-29");
+    expect(adjacentPeriod(selected, 1)).toMatchObject({ start: "2028-01-01", endExclusive: "2028-05-01", day: "2028-03-29" });
+    expect(adjacentPeriod(selected, -1)).toMatchObject({ start: "2027-11-01", endExclusive: "2028-03-01", day: "2028-01-29" });
+    expect(adjacentPeriod(periodFor("fourMonths", "2028-01-31"), 1)?.day).toBe("2028-02-29");
   });
 
   it("keeps all four calendars inside the selectable date range", () => {
