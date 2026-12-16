@@ -41,8 +41,7 @@ export function periodFor(view: CalendarView, day: string): Period {
 export function adjacentPeriod({ start, endExclusive, view, day }: Period, direction: -1 | 1): Period | null {
   if (direction === 1 ? endExclusive > lastDay : start <= firstDay) return null;
   if (view === "month" || view === "fourMonths") {
-    const months = direction * (view === "fourMonths" ? 4 : 1);
-    return monthPeriod(view, movePicker(start, "month", months), movePicker(day, "month", months));
+    return monthPeriod(view, movePicker(start, "month", direction), movePicker(day, "month", direction));
   }
   if (view === "twoWeeks") {
     const newStart = direction === 1 ? endExclusive : movePicker(start, "day", -14);

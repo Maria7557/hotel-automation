@@ -37,7 +37,7 @@ export function ReservationScheduleScreen({ onOpenStay, ...props }: CalendarProp
       {(query || types.length > 0) ? <Button signalPlacement="Schedule.resetFilters" variant="tertiary" size="compact"
         onPress={() => { setQuery(""); setTypes([]); }}>{t("Reset filters")}</Button> : null}
     </>}>
-    {({ stays }, calendar) => <Agenda stays={searchScheduledStays(stays, query)} searching={!!query.trim()}
+    {({ stays, roomCapacity }, calendar) => <Agenda stays={searchScheduledStays(stays, query)} roomCapacity={roomCapacity} searching={!!query.trim()}
       calendar={calendar} types={types} onOpenStay={onOpenStay} />}
   </StaffCalendar>;
 }
@@ -48,8 +48,8 @@ const sections = [
   { title: "Departures", icon: LogOut },
 ] as const;
 
-function Agenda({ calendar, stays, searching, types, onOpenStay }: StayNavigation & {
-  calendar: CalendarDaysProps; stays: ScheduledStay[]; searching: boolean; types: StayType[];
+function Agenda({ calendar, stays, roomCapacity, searching, types, onOpenStay }: StayNavigation & {
+  calendar: CalendarDaysProps; stays: ScheduledStay[]; roomCapacity: number; searching: boolean; types: StayType[];
 }) {
   const { width } = useWindowDimensions();
   const stacked = width < 960;
@@ -60,7 +60,8 @@ function Agenda({ calendar, stays, searching, types, onOpenStay }: StayNavigatio
     {view !== "day" && <View style={view === "week" && styles.weekGrid}>
       <CalendarGrid calendar={calendar} scrollMonth summary={(date, index) => {
         const count = days[index]!.count;
-        return { count, label: t("{{v0}} · Reservations: {{v1}}", { v0: displayDate(date), v1: count }) };
+        const backgroundColor = count <= roomCapacity / 2 ? "rgba(33, 122, 85, 0.07)" : "rgba(255, 213, 74, 0.16)";
+        return { count, backgroundColor, label: t("{{v0}} · Reservations: {{v1}}", { v0: displayDate(date), v1: count }) };
       }} />
     </View>}
     {view !== "day" && <Text accessibilityRole="header" style={[uiStyles.h3, styles.dateHeading]}>
@@ -78,26 +79,27 @@ function Agenda({ calendar, stays, searching, types, onOpenStay }: StayNavigatio
           <Text style={styles.label}>{t(title)}</Text>
           <Text style={styles.badge}>{items.length}</Text>
         </View>
-        {items.map((stay) => <ScheduleEntry key={stay.id} stay={stay} stacked={stacked}
+        {items.map((stay) => <ScheduleEntry key={stay.id} stay={stay} showPricing={title === "Arrivals"} stacked={stacked}
           narrow={width < 560} onOpenStay={onOpenStay} />)}
       </View>;
     })}
   </>;
 }
 
-function ScheduleEntry({ stay, stacked, narrow, onOpenStay }: StayNavigation & {
-  stay: ScheduledStay; stacked: boolean; narrow: boolean;
+function ScheduleEntry({ stay, showPricing, stacked, narrow, onOpenStay }: StayNavigation & {
+  stay: ScheduledStay; showPricing: boolean; stacked: boolean; narrow: boolean;
 }) {
   const { id, guestName, reservationNumber, checkIn, checkOut, roomName, pricing } = stay;
   const room = roomName || t("Room unspecified");
   const dates = displayDate(checkIn) + " – " + displayDate(checkOut);
-  const price = pricing ? formatStayPricing(pricing) : null;
+  const price = showPricing && pricing ? formatStayPricing(pricing) : null;
   const amounts = price ? [price.total, price.paid, price.due] : [];
   const details = [
     ...(price?.charges ?? []).map((row) => [row.label, row.amount, row.calculation, row.description].filter(Boolean).join(" · ")),
     price?.quotedDeposit, price?.paid.description,
   ].filter(Boolean);
-  const label = [guestName + " #" + reservationNumber, room, dates, !price && t("Price unavailable"),
+  const unavailable = showPricing && !price ? t("Price unavailable") : null;
+  const label = [guestName + " #" + reservationNumber, room, dates, unavailable,
     ...amounts.map((row) => row.label + " " + row.amount), ...details].filter(Boolean).join(" · ");
   return <DetailLink kind="scheduleItem" id={id} onOpen={() => onOpenStay(id)} label={label}
     style={({ pressed, hovered }: PressableStateCallbackType & { hovered?: boolean }) =>
@@ -115,17 +117,17 @@ function ScheduleEntry({ stay, stacked, narrow, onOpenStay }: StayNavigation & {
           {!narrow && <Text style={uiStyles.caption}>{t("Room")}</Text>}
           <Text style={styles.detail}>{room}</Text>
         </View>
-        <View style={!narrow && styles.dateField}>
+        <View style={!narrow && styles.field}>
           {!narrow && <Text style={uiStyles.caption}>{t("Stay dates")}</Text>}
           <Text style={styles.detail}>{dates}</Text>
         </View>
       </View>
       {price ? <View style={[styles.totals, !stacked && styles.totalsWide]}>
-        {amounts.map((row) => <View key={row.label} style={styles.amount}>
-          <Text style={[uiStyles.caption, styles.right]}>{row.label}</Text>
+        {amounts.map((row) => <View key={row.label} style={[styles.field, styles.amount]}>
+          <Text style={uiStyles.caption}>{row.label}</Text>
           <Text style={[styles.value, row === price.due && styles.due]}>{row.amount}</Text>
         </View>)}
-      </View> : <Text style={uiStyles.caption}>{t("Price unavailable")}</Text>}
+      </View> : unavailable && <Text style={uiStyles.caption}>{unavailable}</Text>}
     </View>
     {!!details.length && <View style={styles.breakdown}>
       {details.map((line, index) => <Text key={index} style={styles.note}>{line}</Text>)}
@@ -147,19 +149,18 @@ const styles = StyleSheet.create({
   hovered: { borderColor: theme.colors.actionAccent },
   summary: { padding: 14, gap: 14 },
   horizontal: { flexDirection: "row", gap: 16 },
-  info: { gap: 4 },
-  infoWide: { flex: 1.4 },
-  field: { flex: 1, gap: 3, minWidth: 0 },
-  dateField: { minWidth: 132, gap: 3 },
+  info: { gap: 8 },
+  infoWide: { flexGrow: 1, flexBasis: 0, minWidth: 0 },
+  field: { flexGrow: 1, flexBasis: 0, minWidth: 0, gap: 3 },
   guest: { flexDirection: "row", alignItems: "center", gap: 6 },
   name: { ...theme.typography.button, color: theme.colors.text, flexShrink: 1 },
   reference: { ...theme.typography.captionMedium, color: theme.colors.textMuted },
   detail: { ...theme.typography.bodySmall, color: theme.colors.text },
-  totals: { flexDirection: "row", gap: 8, justifyContent: "space-between" },
-  totalsWide: { flex: 1, alignSelf: "flex-start", borderLeftWidth: 1, borderLeftColor: theme.colors.border, paddingLeft: 12 },
-  amount: { flex: 1, minWidth: 0, gap: 3, justifyContent: "space-between" },
-  right: { textAlign: "right" },
-  value: { ...theme.typography.bodySmallMedium, color: theme.colors.text, textAlign: "right", fontVariant: ["tabular-nums"] },
+  totals: { flexDirection: "row", gap: 16 },
+  totalsWide: { flexGrow: 1, flexBasis: 0, minWidth: 0, alignSelf: "flex-start",
+    borderLeftWidth: 1, borderLeftColor: theme.colors.border, paddingLeft: 16 },
+  amount: { justifyContent: "space-between" },
+  value: { ...theme.typography.bodySmallMedium, color: theme.colors.text, fontVariant: ["tabular-nums"] },
   due: { fontFamily: theme.typography.button.fontFamily, color: theme.colors.actionPressed },
   breakdown: { flexDirection: "row", flexWrap: "wrap", columnGap: 24, rowGap: 5, paddingVertical: 9, paddingHorizontal: 14,
     borderTopWidth: 1, borderTopColor: theme.colors.border, backgroundColor: "rgba(35, 57, 82, 0.025)" },
