@@ -100,12 +100,22 @@ describe("deposit payment links", () => {
     const { repositories, offerUrl, queue } = await setup(true);
     const path = new URL(offerUrl).pathname;
     expect((await app.inject(path)).body).toContain("Payer l’acompte");
+    const previewPath = `${path}/preview?lang=en`;
+    const preview = await app.inject(previewPath);
+    expect(preview.body).toContain("Offer preview · Read-only");
+    const methodButtons = preview.body.match(/<button\b[^>]*>\s*<span class="payment-method-icon">/g);
+    expect(methodButtons).toHaveLength(3);
+    expect(methodButtons?.every((button) => button.includes('type="button" disabled'))).toBe(true);
+    expect(preview.body).not.toMatch(/<form\b|formaction=|guest-payment\.js/);
     expect([...repositories.automation.deliveries.values()].filter(({ kind }) => kind === "payment_link")).toEqual([]);
     const payment = [...repositories.automation.payments.values()][0]!;
     expect(payment.amountCents).toBe(7_200);
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(payment.expiresAt!);
     expect((await app.inject(path)).body).not.toContain('class="payment-form"');
+    const expiredPreview = await app.inject(previewPath);
+    expect(expiredPreview.body).toContain("This payment link has expired");
+    expect(expiredPreview.body).not.toContain('class="payment-methods"');
     expect((await queue()).statusCode).toBe(202);
     const renewed = [...repositories.automation.deliveries.values()].filter(({ kind }) => kind === "payment_link");
     expect(renewed.map(({ payload }) => unsealPrivateValue(String(payload.urlCiphertext), env.AUTH_SECRET))).toEqual([offerUrl, offerUrl]);
@@ -550,6 +560,9 @@ describe("deposit payment links", () => {
     expect(italian).toMatch(/<p class="payment-balance"><strong>Da pagare il giorno del check-in<\/strong><strong class="payment-amount">168,00\s€<\/strong><\/p>/);
     expect(italian).not.toMatch(/class="payment-(form|rows|action)"/);
     expect((await app.inject(`${path}?lang=en`)).body).toContain('<h2 id="payment-title">Paid successfully</h2>');
+    const paidPreview = await app.inject(`${path}/preview?lang=en`);
+    expect(paidPreview.body).toContain('<h2 id="payment-title">Paid successfully</h2>');
+    expect(paidPreview.body).not.toContain('class="payment-methods"');
     const staffView = await app.inject({ method: "GET", url: `/v1/inquiries/${inquiryId}`, headers });
     expect(staffView.json().data.inquiry).toMatchObject({ depositPaidAt: paid!.toISOString(), bookingFinalisedAt: null });
     const schedule = async () => (await app.inject({

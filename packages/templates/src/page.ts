@@ -155,7 +155,7 @@ export function renderPublicOfferPage(snapshot: OfferSnapshot, context: PageRend
     const url = new URL(context.monitoring?.collectorOrigin ?? "");
     if (["http:", "https:"].includes(url.protocol) && url.origin === context.monitoring?.collectorOrigin) collectorOrigin = url.origin;
   } catch { /* Invalid optional telemetry must not change page rendering. */ }
-  const paymentScript = context.payment && !context.readOnly;
+  const paymentScript = context.payment && !context.payment.readOnly && !context.readOnly;
   const scriptPolicy = collectorOrigin || paymentScript ? "; script-src 'self'" : "";
   const monitoringPolicy = collectorOrigin ? `; connect-src ${collectorOrigin}` : "";
   const languageHref = (language: TemplateLanguage): string => {

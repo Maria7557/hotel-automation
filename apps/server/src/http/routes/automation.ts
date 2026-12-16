@@ -162,8 +162,9 @@ export async function registerAutomationRoutes(
       bookingFinalised,
       previewMode,
       locale: requestedLanguage ?? snapshot.guestSnapshot.language ?? guestLanguage,
-      ...(!previewMode && state === "accepted" && payment ? { payment: {
+      ...(state === "accepted" && payment ? { payment: {
         ...payments.offerOptions(payment, offer.hotelId),
+        readOnly: previewMode,
         actionPath: offerPaymentPath(token), amountCents: payment.amountCents, currency: payment.currency,
         cancellationPolicy: acceptedCancellationPolicy(offer.snapshot, offer.selectedOptionIndex),
         expiresAt: payment.expiresAt, ...(hotel?.timezone ? { timeZone: hotel.timezone } : {}),
