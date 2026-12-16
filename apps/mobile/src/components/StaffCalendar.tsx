@@ -25,7 +25,7 @@ export type CalendarDaysProps = {
 const navigationLabels = {
   day: ["Previous day", "Next day"],
   week: ["Previous week", "Next week"],
-  twoWeeks: ["Previous 2 weeks", "Next 2 weeks"],
+  twoWeeks: ["Previous week", "Next week"],
   month: ["Previous month", "Next month"],
   fourMonths: ["Previous 4 months", "Next 4 months"],
 } as const;

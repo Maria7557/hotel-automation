@@ -39,17 +39,19 @@ export function periodFor(view: CalendarView, day: string): Period {
 }
 
 export function adjacentPeriod({ start, endExclusive, view, day }: Period, direction: -1 | 1): Period | null {
+  if (view === "twoWeeks") {
+    if (direction === -1 && start <= firstDay) return null;
+    // At the earliest date the grid can start midweek. Step from its Sunday.
+    const weekday = new Date(start + "T00:00:00Z").getUTCDay();
+    const sunday = dateToEpochDay(start) + direction * 7 - weekday;
+    if (sunday > dateToEpochDay(lastDay)) return null;
+    const target = periodFor(view, epochDayToDate(Math.max(sunday, dateToEpochDay(firstDay))));
+    return { ...target, day: movePicker(day, "day", direction * 7) };
+  }
   if (direction === 1 ? endExclusive > lastDay : start <= firstDay) return null;
   if (view === "month" || view === "fourMonths") {
     const months = direction * (view === "fourMonths" ? 4 : 1);
     return monthPeriod(view, movePicker(start, "month", months), movePicker(day, "month", months));
-  }
-  if (view === "twoWeeks") {
-    const newStart = direction === 1 ? endExclusive : movePicker(start, "day", -14);
-    const newEnd = direction === 1 ? shiftDate(movePicker(endExclusive, "day", 13), 1) : start;
-    const shifted = movePicker(day, "day", direction * 14);
-    const last = shiftDate(newEnd, -1);
-    return { view, start: newStart, endExclusive: newEnd, day: shifted < newStart ? newStart : shifted > last ? last : shifted };
   }
   return periodFor(view, movePicker(day, "day", direction * (view === "week" ? 7 : 1)));
 }

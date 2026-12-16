@@ -16,8 +16,6 @@ export const italian = {
   "View": "Vista",
   "Week": "Settimana",
   "2 weeks": "2 settimane",
-  "Previous 2 weeks": "2 settimane precedenti",
-  "Next 2 weeks": "2 settimane successive",
   "4 months": "4 mesi",
   "Previous 4 months": "4 mesi precedenti",
   "Next 4 months": "4 mesi successivi",
