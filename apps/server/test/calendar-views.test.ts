@@ -184,6 +184,7 @@ describe("staff calendar views", () => {
     expect({ start, endExclusive }).toEqual({ start: "2026-12-27", endExclusive: "2027-01-10" });
     expect(enumerateNights(start, endExclusive)).toHaveLength(14);
     expect(availabilityQuerySchema.safeParse({ start, endExclusive }).success).toBe(true);
+    expect(calendarQuerySchema.safeParse({ start, endExclusive }).success).toBe(true);
     const next = adjacentPeriod(period, 1)!;
     expect(next).toEqual({ view: "twoWeeks", start: endExclusive, endExclusive: "2027-01-24", day: "2027-01-12" });
     expect(adjacentPeriod(next, -1)).toEqual(period);
