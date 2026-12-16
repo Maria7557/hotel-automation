@@ -5,6 +5,7 @@ import { theme } from "@hotel/design";
 import type { ScheduledStay } from "@hotel/contracts";
 import { apiClient } from "../api/client";
 import { CalendarIconButton } from "../calendar/CalendarMenu";
+import { isWeeklyView } from "../calendar/period";
 import { scheduleForDay, searchScheduledStays, type StayType } from "../calendar/schedule";
 import { formatStayPricing } from "../calendar/stay-pricing";
 import { StayTypeFilter } from "../calendar/StayTypeFilter";
@@ -57,8 +58,8 @@ function Agenda({ calendar, stays, roomCapacity, searching, types, onOpenStay }:
   const days = dates.map((date) => scheduleForDay(stays, date, types));
   const { groups, count } = days[dates.indexOf(day)]!;
   return <>
-    {view !== "day" && <View style={view === "week" && styles.weekGrid}>
-      <CalendarGrid calendar={calendar} scrollMonth summary={(date, index) => {
+    {view !== "day" && <View style={isWeeklyView(view) && styles.weekGrid}>
+      <CalendarGrid calendar={calendar} scrollMonth compactColumns={view === "twoWeeks" && width < 700} summary={(date, index) => {
         const count = days[index]!.count;
         const backgroundColor = count <= roomCapacity / 2 ? "rgba(33, 122, 85, 0.07)" : "rgba(255, 213, 74, 0.16)";
         return { count, backgroundColor, label: t("{{v0}} · Reservations: {{v1}}", { v0: displayDate(date), v1: count }) };
