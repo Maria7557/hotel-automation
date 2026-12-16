@@ -16,6 +16,7 @@ export function roomDescriptions(option: Option): string[] {
 export function offerAccommodationLines(
   option: Pick<Option, "accommodationCents" | "currency"> & Partial<Pick<Option, "nights">>,
   locale?: string,
+  stayNightsAlreadyShown?: number,
 ): { label: string; cents: number; calculation?: string }[] {
   const copy = copyFor(locale);
   if (!option.nights?.length) {
@@ -51,8 +52,11 @@ export function offerAccommodationLines(
     }
     return [...groups.values()].map(({ unitCents, guests, nights }) => {
       const guestCount = category === "extraChild" || category === "boardChild" ? copy.children : copy.adults;
-      const rate = guests === undefined ? `${money(unitCents)} ${copy.perNight}` : `${money(unitCents)} × ${guestCount(guests)}`;
-      return { label: copy[category], cents: unitCents * (guests ?? 1) * nights, calculation: `${rate} × ${copy.nights(nights)}` };
+      const allNightsShown = nights === stayNightsAlreadyShown;
+      const rate = guests === undefined || allNightsShown ? `${money(unitCents)} ${copy.perNight}` : money(unitCents);
+      const calculation = allNightsShown && nights === 1 && guests === undefined ? undefined
+        : [rate, guests === undefined ? null : guestCount(guests), allNightsShown ? null : copy.nights(nights)].filter(Boolean).join(" × ");
+      return { label: copy[category], cents: unitCents * (guests ?? 1) * nights, ...(calculation ? { calculation } : {}) };
     });
   });
 }
@@ -72,18 +76,20 @@ export function hasAlternativeStay(snapshot: OfferSnapshot, option: Option): boo
     || offered.occupancy.childAges.join(",") !== requested.occupancy.childAges.join(",");
 }
 
-function offerPricing(option: PricingOption, locale?: string) {
+function offerPricing(option: PricingOption, locale?: string, stayNightsAlreadyShown?: number) {
   const copy = copyFor(locale);
   const money = (cents: number) => formatMoney(cents, locale, option.currency);
   const deposit = option.depositCents ?? 0;
   const discount = option.discountCents ?? 0;
   const rateDiscount = option.rateDiscountCents ?? 0;
   return {
-    accommodation: offerAccommodationLines(option, locale).map(({ label, cents, calculation }) => ({ label, amount: money(cents), calculation })),
+    accommodation: offerAccommodationLines(option, locale, stayNightsAlreadyShown)
+      .map(({ label, cents, calculation }) => ({ label, amount: money(cents), calculation })),
     extras: (option.extras ?? []).map((extra) => ({
       label: extra.name,
       amount: money(extra.totalCents),
-      calculation: `${extra.quantity} × ${money(extra.unitPriceCents)}`,
+      calculation: stayNightsAlreadyShown !== undefined && extra.quantity === 1 && extra.unitPriceCents === extra.totalCents
+        ? null : `${extra.quantity} × ${money(extra.unitPriceCents)}`,
       chargeMode: copy.extraChargeModes[extra.chargeMode],
       description: extra.description,
     })),
@@ -100,12 +106,13 @@ function offerPricing(option: PricingOption, locale?: string) {
   };
 }
 
-export function offerPriceBreakdown(option: PricingOption, locale?: string) {
+export function offerPriceBreakdown(option: PricingOption, locale?: string, stayNightsAlreadyShown?: number) {
   const copy = copyFor(locale);
-  const { accommodation, extras, adjustments, total, payments } = offerPricing(option, locale);
+  const { accommodation, extras, adjustments, total, payments } = offerPricing(option, locale, stayNightsAlreadyShown);
   const charges: OfferPriceRow[] = [
     ...accommodation,
-    ...extras.map(({ chargeMode, ...extra }) => ({ ...extra, label: `${copy.extras} · ${extra.label}`, calculation: `${extra.calculation} · ${chargeMode}` })),
+    ...extras.map(({ chargeMode, ...extra }) => ({ ...extra, label: `${copy.extras} · ${extra.label}`,
+      calculation: extra.calculation ? `${extra.calculation} · ${chargeMode}` : chargeMode })),
     ...adjustments,
   ];
   return { charges, total: { label: copy.perStay, amount: total }, payments };

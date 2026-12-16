@@ -1,16 +1,13 @@
-import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from "react";
-import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
-import { ChevronLeft, ChevronRight } from "lucide-react-native";
+import { Platform, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { theme } from "@hotel/design";
-import { monthRows, monthStripStart } from "../calendar/period";
-import { t } from "../i18n";
+import { calendarMonths, monthRows } from "../calendar/period";
 import { Pressable } from "../monitoring/Pressable";
 import { displayDate } from "../calendar/date-label";
 import type { CalendarDaysProps } from "./StaffCalendar";
 import { uiStyles } from "./ui";
-import { actionStyles } from "./actionStyles";
 
 type Summary = { count: number; label: string; backgroundColor?: string; textColor?: string; showZero?: boolean };
+type SummarizeDay = (date: string, index: number) => Summary;
 
 // Keep dates, totals and room counts aligned across all columns.
 export const calendarTable = StyleSheet.create({
@@ -19,82 +16,71 @@ export const calendarTable = StyleSheet.create({
   cell: { flex: 1, minWidth: 0, borderRadius: theme.radii.sm, alignItems: "center", justifyContent: "center" },
 });
 
-function MonthStrip({ calendar, children }: { calendar: CalendarDaysProps; children: ReactNode }) {
-  const { dates, day } = calendar;
-  const { width } = useWindowDimensions();
-  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
-  const [viewport, setViewport] = useState(0);
-  const [offset, setOffset] = useState(0);
-  const step = (viewport + calendarTable.columns.gap) / 7;
-  const last = dates.length - 7;
-  const index = dates.indexOf(day);
-  // Reveal the chosen week on entry, resize or a date-picker jump. Tapping a visible day keeps the row still.
-  const position = useRef<number | null>(null);
-  useEffect(() => {
-    if (!viewport) return;
-    const x = position.current;
-    if (x !== null && index * step >= x - 1 && index * step <= x + 6 * step + 1) return;
-    position.current = monthStripStart(day, dates.length) * step;
-    scroll.current?.scrollTo({ x: position.current, animated: false });
-  }, [day, index, step, viewport, dates.length]);
+export const desktopCalendarCellSize = 48;
 
-  function arrow(direction: -1 | 1) {
-    const Icon = direction < 0 ? ChevronLeft : ChevronRight;
-    const disabled = direction < 0 ? offset <= 0 : offset >= last;
-    return width >= 700 && <Pressable signalPlacement="CalendarGrid.scroll" accessibilityRole="button"
-      accessibilityLabel={t(direction < 0 ? "Previous week" : "Next week")} disabled={disabled}
-      accessibilityState={{ disabled }} style={({ pressed }) => [actionStyles.iconButton, (pressed || disabled) && styles.muted]}
-      onPress={() => scroll.current?.scrollTo({ x: monthStripStart(dates[offset]!, dates.length, direction) * step })}>
-      <Icon size={18} color={theme.colors.textSecondary} />
-    </Pressable>;
-  }
-  return <View style={styles.strip}>
-    {arrow(-1)}
-    <ScrollView ref={scroll} horizontal style={styles.scroller} keyboardShouldPersistTaps="handled"
-      onLayout={({ nativeEvent }) => setViewport(nativeEvent.layout.width)}
-      scrollEventThrottle={32} onScroll={({ nativeEvent }) => {
-        position.current = nativeEvent.contentOffset.x;
-        setOffset(Math.max(0, Math.min(last, Math.round(position.current / step))));
-      }}>
-      {viewport > 0 && <View style={{ width: step * dates.length - calendarTable.columns.gap }}>{children}</View>}
-    </ScrollView>
-    {arrow(1)}
+export function useDesktopCalendar() {
+  const { width } = useWindowDimensions();
+  return Platform.OS === "web" && width >= 700;
+}
+
+export function calendarCellSquare(size: number) {
+  return { flexGrow: 0, flexShrink: 0, flexBasis: size, width: size, height: size, minHeight: 0 };
+}
+
+export function CalendarMonthGrids({ calendar, summary }: { calendar: CalendarDaysProps; summary: SummarizeDay }) {
+  const { width } = useWindowDimensions();
+  const desktop = useDesktopCalendar();
+  const columns = desktop ? styles.desktopMonth
+    : calendar.view === "month" || width < 640 ? styles.oneColumn : width < 1220 ? styles.twoColumns : styles.fourColumns;
+  return <View style={[styles.months, desktop && styles.rightAligned]}>
+    {calendarMonths(calendar.dates).map(({ dates, offset }) => <View key={dates[0]} style={[styles.month, columns]}>
+      <Text accessibilityRole="header" style={styles.monthTitle}>
+        {displayDate(dates[0]!, { month: "long", year: "numeric" })}
+      </Text>
+      <CalendarGrid calendar={{ ...calendar, view: "month", dates }}
+        summary={(date, index) => summary(date, offset + index)} />
+    </View>)}
   </View>;
 }
 
-export function CalendarGrid({ calendar, summary, readOnly = false, scrollMonth = false, compactColumns = false }: {
-  scrollMonth?: boolean; compactColumns?: boolean;
-  calendar: CalendarDaysProps; readOnly?: boolean; summary: (date: string, index: number) => Summary;
+export function CalendarGrid({ calendar, summary, readOnly = false, compactColumns = false,
+  desktopCellSize = desktopCalendarCellSize }: {
+  compactColumns?: boolean; desktopCellSize?: number;
+  calendar: CalendarDaysProps; readOnly?: boolean; summary: SummarizeDay;
 }) {
   const { view, dates, day, today, selectDay } = calendar;
-  const strip = scrollMonth && view === "month";
-  const month = view === "month" && !strip;
+  const desktop = useDesktopCalendar();
+  const square = desktop ? calendarCellSquare(desktopCellSize) : undefined;
+  const shortSquare = desktop && desktopCellSize < desktopCalendarCellSize;
+  const compactText = compactColumns || shortSquare;
+  const month = view === "month";
   const rows = month ? monthRows(dates) : [dates];
   // The second row of a month is always a full week, without leading blanks.
   const weekdays = month ? rows[1]! : dates;
-  const columns = [calendarTable.columns, compactColumns && calendarTable.compactColumns];
-  const grid = <View style={styles.grid}>
+  const columns = [calendarTable.columns, compactColumns && calendarTable.compactColumns, desktop && styles.rightAligned];
+  return <View style={styles.grid}>
     <View style={columns}>
-      {weekdays.map((date) => <Text key={date} style={styles.weekday} numberOfLines={1}>
+      {weekdays.map((date) => <Text key={date} style={[styles.weekday, desktop
+        && { flexGrow: 0, flexShrink: 0, flexBasis: desktopCellSize, width: desktopCellSize }]} numberOfLines={1}>
         {displayDate(date!, { weekday: compactColumns ? "narrow" : "short" })}
       </Text>)}
     </View>
     {rows.map((week, row) => <View key={row} style={columns}>
       {week.map((date, index) => {
-        if (!date) return <View key={index} style={styles.space} />;
-        const selected = !readOnly && date === day;
+        if (!date) return <View key={index} style={square ?? styles.space} />;
+        const selected = date === day;
         const isToday = date === today;
         const { count, label, backgroundColor, textColor, showZero } = summary(date, month ? Number(date.slice(-2)) - 1 : index);
-        const cell = [styles.day, selected && !isToday && styles.selected,
+        const cell = [styles.day, square, shortSquare && styles.shortDay, selected && styles.selected,
           backgroundColor ? { backgroundColor } : count === 0 && styles.empty];
         const content = <>
-          <View style={styles.dateNumber}>
-            {isToday && <View style={[styles.todayCircle, compactColumns && styles.compactCircle]} />}
-            <Text style={[styles.number, compactColumns && styles.compactNumber, isToday && styles.todayNumber]}>
+          <View style={[styles.dateNumber, shortSquare && styles.shortNumber]}>
+            {isToday && <View style={[styles.todayCircle, compactText && styles.compactCircle]} />}
+            <Text style={[styles.number, compactText && styles.compactNumber, shortSquare && styles.shortNumber, isToday && styles.todayNumber]}>
               {Number(date.slice(-2))}
             </Text>
           </View>
-          <Text style={[styles.count, compactColumns && styles.compactCount, textColor && { color: textColor }]}
+          <Text style={[styles.count, compactText && styles.compactCount, shortSquare && styles.shortCount, textColor && { color: textColor }]}
             numberOfLines={1}>{count || showZero ? count : ""}</Text>
         </>;
         if (readOnly) return <View key={date} accessible accessibilityLabel={label} style={cell}>{content}</View>;
@@ -106,28 +92,34 @@ export function CalendarGrid({ calendar, summary, readOnly = false, scrollMonth 
       })}
     </View>)}
   </View>;
-  return strip ? <MonthStrip calendar={calendar}>{grid}</MonthStrip> : grid;
 }
 
 const styles = StyleSheet.create({
+  months: { flexDirection: "row", flexWrap: "wrap", gap: 16, paddingHorizontal: theme.spacing[2] },
+  month: { flexGrow: 1, minWidth: 0, gap: 8 },
+  desktopMonth: { flexGrow: 0, width: 7 * desktopCalendarCellSize + 6 * calendarTable.columns.gap },
+  oneColumn: { flexBasis: "100%" },
+  twoColumns: { flexBasis: "47%" },
+  fourColumns: { flexBasis: "23%" },
+  monthTitle: { ...theme.typography.h4, color: theme.colors.text, textAlign: "center" },
   grid: { gap: theme.spacing[1] },
-  strip: { flexDirection: "row", alignItems: "center" },
-  scroller: { flex: 1, minWidth: 0 },
-  muted: { opacity: 0.35 },
+  rightAligned: { justifyContent: "flex-end" },
   empty: { backgroundColor: theme.colors.surfaceMuted },
   space: { flex: 1 },
   weekday: { ...uiStyles.caption, flex: 1, minWidth: 0, textAlign: "center" },
   day: { ...calendarTable.cell, minHeight: theme.controls.minTarget, paddingVertical: 4,
     backgroundColor: theme.colors.surface, borderWidth: 1, borderColor: theme.colors.border },
+  shortDay: { paddingVertical: 0 },
   dateNumber: { height: 20, alignItems: "center", justifyContent: "center" },
   number: { fontFamily: "Inter_600SemiBold", fontSize: 16, lineHeight: 20, color: theme.colors.text },
   compactNumber: { fontSize: 13 },
+  shortNumber: { height: 16, lineHeight: 16 },
   todayCircle: { position: "absolute", width: 24, height: 24, borderRadius: 12, backgroundColor: theme.colors.actionPressed },
   compactCircle: { width: 18, height: 18, borderRadius: 9 },
   todayNumber: { color: theme.colors.onStrong },
   count: { ...theme.typography.caption, minHeight: 18, fontSize: 13, paddingTop: 2, color: theme.colors.textSecondary },
   compactCount: { fontSize: 11 },
-  selected: { backgroundColor: theme.colors.actionTint, borderColor: theme.colors.actionAccent,
-    outlineColor: theme.colors.actionAccent, outlineWidth: 2, outlineOffset: -2, outlineStyle: "solid" },
+  shortCount: { lineHeight: 14, minHeight: 14, paddingTop: 0 },
+  selected: { borderColor: "#7C8EAD" },
   pressed: { opacity: 0.7 },
 });

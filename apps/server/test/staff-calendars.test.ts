@@ -114,7 +114,7 @@ describe.each(databaseUrl ? ["memory", "postgres"] : ["memory"])("staff calendar
     expect(await a.capacity()).toBe(0);
   });
 
-  it("loads four months of availability in one request and keeps the schedule limit at 31 days", async () => {
+  it("loads up to 123 days in one request for either staff calendar", async () => {
     const a = await owner();
     const roomId = await a.create("Double");
     const dates = { start: "2027-07-01", endExclusive: "2027-11-01" };
@@ -123,8 +123,9 @@ describe.each(databaseUrl ? ["memory", "postgres"] : ["memory"])("staff calendar
     expect(room!.nights).toHaveLength(123);
     expect(room!.nights[0]).toMatchObject({ date: "2027-07-01", available: 4 });
     expect(room!.nights[122]).toMatchObject({ date: "2027-10-31", available: 0 });
-    for (const [url, endExclusive] of [[availability, "2027-11-02"], [schedule, "2027-08-02"]] as const) {
-      const response = await app.inject({ method: "GET", headers: a.headers, url, query: { ...dates, endExclusive } });
+    expect(await a.stays(dates)).toEqual([]);
+    for (const url of [availability, schedule]) {
+      const response = await app.inject({ method: "GET", headers: a.headers, url, query: { ...dates, endExclusive: "2027-11-02" } });
       expect(response.statusCode).toBe(400);
     }
   });
@@ -307,6 +308,9 @@ describe.each(databaseUrl ? ["memory", "postgres"] : ["memory"])("staff calendar
     });
     expect((await app.inject({ method: "GET", headers: b.headers, url })).statusCode).toBe(404);
     expect(await b.stays()).toEqual([]);
+    const fourMonths = { start: "2026-12-01", endExclusive: "2027-04-01" };
+    expect(await a.stays(fourMonths)).toEqual(stays);
+    expect(await b.stays(fourMonths)).toEqual([]);
     expect(await a.stays({ ...range, start: "2027-03-28" })).toEqual(stays);
     expect(await a.stays({ ...range, start: "2027-03-29" })).toEqual([]);
     expect(await a.stays({ start: "2027-03-20", endExclusive: "2027-03-26" })).toEqual([]);

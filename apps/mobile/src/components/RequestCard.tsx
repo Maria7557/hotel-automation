@@ -21,6 +21,7 @@ import { RequestClientStatus, useRequestClient } from "./RequestClientStatus";
 import { requestAppearance, requestSendingDetails, requestStatusHelp } from "../requests/status";
 import { contactUrl, formatOccupancyParts, formatPaymentLinkWait, formatStay, formatTimestamp, requestWait, roomsForRequest } from "../requests/presentation";
 import { demoRoomReference } from "../api/demo-offers";
+import { scheduleStayDates } from "../calendar/date-label";
 import { requestSourceLabels } from "../requests/sources";
 import { StayPriceDetails } from "../requests/OfferDetails";
 
@@ -103,7 +104,9 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
         <View pointerEvents={textPointerEvents} style={request.mealPlan ? styles.boardSlot : undefined}><BoardBadge mealPlan={request.mealPlan} requestedMealPlan={request.details?.requestedMealPlan} selectable={selectable} /></View>
         <View pointerEvents="box-none" style={styles.stayDetails}>
           <View pointerEvents={textPointerEvents} style={styles.stayCopy}>
-            <Text selectable={selectable} style={styles.stayText}>{formatStay(request.checkIn, request.checkOut)} · {occupancy.nights}{" "}<Text style={styles.nightUnit}>{occupancy.nights === 1 ? t("night") : t("nights")}</Text> ·</Text>
+            <Text selectable={selectable} style={styles.stayText}>{isStay
+              ? scheduleStayDates(request.checkIn, request.checkOut).label
+              : <>{formatStay(request.checkIn, request.checkOut)} · {occupancy.nights}{" "}<Text style={styles.nightUnit}>{occupancy.nights === 1 ? t("night") : t("nights")}</Text></>} ·</Text>
             <View accessible accessibilityLabel={`${occupancy.people} ${occupancy.people === 1 ? t("person") : t("people")}`} style={styles.peopleCount}>
               <Text selectable={selectable} style={styles.stayText}>{occupancy.people}</Text>
               <Users aria-hidden size={theme.controls.helperIconSize} color={theme.colors.text} />

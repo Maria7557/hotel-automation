@@ -15,6 +15,20 @@ const dropdownStyles = `
   dialog.ospio-picker[data-dropdown] .panel { padding:8px }
 `;
 
+const desktopCellStyles = `
+  @media (min-width: 700px) {
+    .ospio-picker[data-staff-picker] .weekdays,
+    .ospio-picker[data-staff-picker] .cells {
+      grid-template-columns: repeat(7, 44px);
+      justify-content: end;
+      min-height: 0;
+    }
+    .ospio-picker[data-staff-picker] .cells.choices { grid-template-columns: repeat(3, 64px) }
+    .ospio-picker[data-staff-picker] .cells button { height: 44px }
+    .ospio-picker[data-staff-picker] .cells.choices button { height: 64px }
+  }
+`;
+
 export function DatePicker({ label, value, today, initialDate, clearable = false, dropdown, onSelect, onClose }: AppDatePickerProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const callbacks = useRef({ onSelect, onClose });
@@ -26,7 +40,8 @@ export function DatePicker({ label, value, today, initialDate, clearable = false
     onClose: () => actions.run("ui.control.dismiss", "DatePicker.close", () => callbacks.current.onClose(), "manual"),
   }, language, t), [label, value, today, initialDate, clearable, language]);
   return <>
+    <style>{desktopCellStyles}</style>
     {dropdown && <style>{dropdownStyles}</style>}
-    <dialog ref={dialog} data-dropdown={dropdown ? "" : undefined} style={dropdown} />
+    <dialog ref={dialog} data-staff-picker="" data-dropdown={dropdown ? "" : undefined} style={dropdown} />
   </>;
 }

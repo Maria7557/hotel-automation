@@ -2,10 +2,10 @@ import { describe, expect, it, vi } from "vitest";
 import { availabilityQuerySchema, calendarQuerySchema, type AvailabilityRoom } from "@hotel/contracts";
 import { enumerateNights } from "@hotel/domain";
 import { availabilityFeatures, defaultAvailabilityFilters, filterAvailability } from "../../mobile/src/calendar/availability.js";
-import { periodLabel } from "../../mobile/src/calendar/date-label.js";
-import { adjacentPeriod, calendarMonths, firstDay, lastDay, monthRows, monthStripStart, periodFor } from "../../mobile/src/calendar/period.js";
+import { periodLabel, scheduleStayDates } from "../../mobile/src/calendar/date-label.js";
+import { adjacentPeriod, calendarMonths, firstDay, lastDay, monthRows, periodFor } from "../../mobile/src/calendar/period.js";
 import { scheduleForDay, searchScheduledStays, toggleType } from "../../mobile/src/calendar/schedule.js";
-import { formatStayPricing } from "../../mobile/src/calendar/stay-pricing.js";
+import { formatSchedulePricing, formatStayPricing } from "../../mobile/src/calendar/stay-pricing.js";
 import { stayPricing } from "../src/lib/accepted-stay.js";
 
 vi.mock("react-native", () => ({ Platform: { OS: "web" } }));
@@ -51,16 +51,30 @@ describe("availability search", () => {
 });
 
 describe("staff calendar views", () => {
-  it("opens the scrolling month on the selected week without scrolling beyond the first or last day", () => {
-    expect(monthStripStart("2026-12-01", 31)).toBe(0);
-    expect(monthStripStart("2026-12-15", 31)).toBe(12);
-    expect(monthStripStart("2026-12-19", 31)).toBe(12);
-    expect(monthStripStart("2026-12-20", 31)).toBe(19);
-    expect(monthStripStart("2026-12-31", 31)).toBe(24);
-    expect(monthStripStart("2028-02-29", 29)).toBe(22);
-    expect(monthStripStart("2026-12-01", 31, 1)).toBe(5);
-    expect(monthStripStart("2026-12-25", 31, -1)).toBe(19);
-    expect(monthStripStart("2026-12-20", 31, -1)).toBe(12);
+  it("shows nights first and labels both years when the stay crosses New Year", () => {
+    expect(scheduleStayDates("2026-12-14", "2026-12-24")).toEqual({ nights: 10, label: "10 nights · 14 – 24 Dec" });
+    expect(scheduleStayDates("2026-12-31", "2027-01-01").label).toBe("1 night · 31 Dec 2026 – 1 Jan 2027");
+  });
+
+  it("shows shared amounts and the full-stay night count only once on an arrival card", () => {
+    const nights = Array.from({ length: 10 }, (_, index) => ({
+      date: `2026-12-${14 + index}`, ratePeriodId: "winter", baseCents: 12000, extraAdultCents: 0, extraChildCents: 0,
+      boardCents: 0, totalCents: 12000,
+    }));
+    const pricing = stayPricing({ nights, accommodationCents: 120000, totalCents: 120000, depositCents: 24000, currency: "EUR" }, null)!;
+    expect(formatSchedulePricing(pricing, 10)).toEqual({
+      amounts: [
+        { label: "Final price · Pay at check-in", amount: "€1,200.00", due: true },
+        { label: "Paid", amount: "€0.00", due: false },
+      ],
+      details: ["€120.00 per night", "Quoted deposit · €240.00"],
+    });
+    const splitNights = nights.map((night, index) => index < 8 ? night : { ...night, baseCents: 15000, totalCents: 15000 });
+    expect(formatSchedulePricing({ ...pricing, nights: splitNights, totalCents: 126000 }, 10).details).toEqual([
+      "Room · €960.00 · €120.00 per night × 8 nights",
+      "Room · €300.00 · €150.00 per night × 2 nights",
+      "Quoted deposit · €240.00",
+    ]);
   });
 
   it("shows confirmed receipts separately from payment requests and computes the check-in balance in cents", () => {

@@ -65,15 +65,6 @@ export function calendarMonths(dates: string[]) {
   return months;
 }
 
-// The scrolling month starts on Sunday when a complete week fits inside the month.
-export function monthStripStart(day: string, daysInMonth: number, direction?: -1 | 1) {
-  const index = Number(day.slice(-2)) - 1;
-  const sunday = index - new Date(day + "T00:00:00Z").getUTCDay();
-  // After a partial week at either end, return to the nearest Sunday.
-  const delta = direction === 1 ? 7 : direction === -1 && index === sunday ? -7 : 0;
-  return Math.max(0, Math.min(sunday + delta, daysInMonth - 7));
-}
-
 // getUTCDay starts at Sunday. Padding stays outside the API range.
 export function monthRows(dates: string[]) {
   const offset = new Date(dates[0]! + "T00:00:00Z").getUTCDay();
