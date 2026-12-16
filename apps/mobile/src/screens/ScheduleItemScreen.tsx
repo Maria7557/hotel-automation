@@ -2,6 +2,7 @@ import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from "react-nat
 import { ArrowLeft, ArrowRight, UserRound } from "lucide-react-native";
 import { theme } from "@hotel/design";
 import type { HotelProfile } from "../api/types";
+import { hotelToday } from "../calendar/date-label";
 import { actionStyles } from "../components/actionStyles";
 import { DetailLink } from "../components/DetailLink";
 import { RequestCard } from "../components/RequestCard";
@@ -45,7 +46,7 @@ export function ScheduleItemScreen({ id, hotel, demo, onBack, onChanged, onOpenC
       <EmptyState title={t("Reservation unavailable")} description={t("Try again or go back to the schedule.")} />
       <Button signalPlacement="ScheduleItem.retry" onPress={reload}>{t("Try again")}</Button>
     </> : null}
-    {stay ? <RequestCard variant="stay" request={stay} hotel={hotel} demo={demo} onOpenClient={onOpenClient}>
+    {stay ? <RequestCard variant="stay" today={hotelToday(hotel.timezone)} request={stay} hotel={hotel} demo={demo} onOpenClient={onOpenClient}>
       <CancelBooking request={stay} demo={demo} disabled={loading} onCancelled={() => { onChanged(); onBack(); }} />
     </RequestCard> : null}
   </ScrollView>;

@@ -31,14 +31,13 @@ type Props = {
   demo?: boolean;
   onOpen?: () => void;
   onOpenClient: (clientId: string) => void;
-  variant?: "card" | "page" | "stay";
   onManualSent?: (request: HotelRequest) => void;
   children?: ReactNode;
-};
+} & ({ variant?: "card" | "page"; today?: never } | { variant: "stay"; today: string });
 
-export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient, variant = "card", onManualSent, children }: Props) {
+export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient, variant, today, onManualSent, children }: Props) {
   const [expanded, setExpanded] = useState(false);
-  const isPage = variant !== "card";
+  const isPage = variant === "page" || variant === "stay";
   const isStay = variant === "stay";
   const { status, clientId } = useRequestClient(request.id);
   const appearance: StatusColors = requestAppearance(request);
@@ -105,7 +104,7 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
         <View pointerEvents="box-none" style={styles.stayDetails}>
           <View pointerEvents={textPointerEvents} style={styles.stayCopy}>
             <Text selectable={selectable} style={styles.stayText}>{isStay
-              ? scheduleStayDates(request.checkIn, request.checkOut).label
+              ? scheduleStayDates(request.checkIn, request.checkOut, today).label
               : <>{formatStay(request.checkIn, request.checkOut)} · {occupancy.nights}{" "}<Text style={styles.nightUnit}>{occupancy.nights === 1 ? t("night") : t("nights")}</Text></>} ·</Text>
             <View accessible accessibilityLabel={`${occupancy.people} ${occupancy.people === 1 ? t("person") : t("people")}`} style={styles.peopleCount}>
               <Text selectable={selectable} style={styles.stayText}>{occupancy.people}</Text>

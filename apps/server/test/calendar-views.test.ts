@@ -52,8 +52,10 @@ describe("availability search", () => {
 
 describe("staff calendar views", () => {
   it("shows nights first and labels both years when the stay crosses New Year", () => {
-    expect(scheduleStayDates("2026-12-14", "2026-12-24")).toEqual({ nights: 10, label: "10 nights · 14 – 24 Dec" });
-    expect(scheduleStayDates("2026-12-31", "2027-01-01").label).toBe("1 night · 31 Dec 2026 – 1 Jan 2027");
+    const today = "2026-12-15";
+    expect(scheduleStayDates("2026-12-14", "2026-12-24", today)).toEqual({ nights: 10, label: "10 nights · 14 – 24 Dec" });
+    expect(scheduleStayDates("2027-12-14", "2027-12-24", today).label).toBe("10 nights · 14 – 24 Dec 2027");
+    expect(scheduleStayDates("2026-12-31", "2027-01-01", today).label).toBe("1 night · 31 Dec 2026 – 1 Jan 2027");
   });
 
   it("shows shared amounts and the full-stay night count only once on an arrival card", () => {
@@ -226,15 +228,17 @@ describe("staff calendar views", () => {
     expect(adjacentPeriod(periodFor("twoWeeks", "0100-01-03"), -1)).toEqual(first);
   });
 
-  it("spaces the date range and omits only the hotel's current year in the title", () => {
+  it("compacts calendar titles and shows both years for ranges across New Year", () => {
     const today = "2026-12-15";
     expect(periodLabel("day", today, today, today)).toBe("15 Dec");
     expect(periodLabel("month", "2026-12-01", "2026-12-31", today)).toBe("December");
+    expect(periodLabel("week", "2026-12-01", "2026-12-01", today)).toBe("1 Dec");
     expect(periodLabel("week", "2026-12-13", "2026-12-19", today)).toBe("13 – 19 Dec");
-    expect(periodLabel("week", "2026-12-27", "2027-01-02", today)).toBe("27 Dec – 2 Jan 2027");
-    expect(periodLabel("week", "2026-12-27", "2027-01-02", "2027-01-01")).toBe("27 Dec 2026 – 2 Jan");
+    expect(periodLabel("twoWeeks", "2026-11-29", "2026-12-12", today)).toBe("29 Nov – 12 Dec");
+    expect(periodLabel("week", "2026-12-27", "2027-01-02", today)).toBe("27 Dec 2026 – 2 Jan 2027");
+    expect(periodLabel("week", "2026-12-27", "2027-01-02", "2027-01-01")).toBe("27 Dec 2026 – 2 Jan 2027");
     expect(periodLabel("week", "2027-01-10", "2027-01-16", today)).toBe("10 – 16 Jan 2027");
-    expect(periodLabel("fourMonths", "2026-11-01", "2027-02-28", today)).toBe("Nov – Feb\u00a02027");
+    expect(periodLabel("fourMonths", "2026-11-01", "2027-02-28", today)).toBe("Nov 2026 – Feb 2027");
   });
 
   it("preserves the selected date, clamps short months and crosses years", () => {

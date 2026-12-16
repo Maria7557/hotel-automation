@@ -54,7 +54,7 @@ function Agenda({ calendar, stays, roomCapacity, searching, types, onOpenStay }:
 }) {
   const { width } = useWindowDimensions();
   const stacked = width < 960;
-  const { day, dates, view } = calendar;
+  const { day, dates, view, today } = calendar;
   const days = dates.map((date) => scheduleForDay(stays, date, types));
   const { groups, count } = days[dates.indexOf(day)]!;
   function summary(date: string, index: number) {
@@ -82,19 +82,19 @@ function Agenda({ calendar, stays, roomCapacity, searching, types, onOpenStay }:
           <Text style={styles.label}>{t(title)}</Text>
           <Text style={styles.badge}>{items.length}</Text>
         </View>
-        {items.map((stay) => <ScheduleEntry key={stay.id} stay={stay} showPricing={title === "Arrivals"} stacked={stacked}
+        {items.map((stay) => <ScheduleEntry key={stay.id} stay={stay} today={today} showPricing={title === "Arrivals"} stacked={stacked}
           narrow={width < 560} onOpenStay={onOpenStay} />)}
       </View>;
     })}
   </>;
 }
 
-function ScheduleEntry({ stay, showPricing, stacked, narrow, onOpenStay }: StayNavigation & {
-  stay: ScheduledStay; showPricing: boolean; stacked: boolean; narrow: boolean;
+function ScheduleEntry({ stay, today, showPricing, stacked, narrow, onOpenStay }: StayNavigation & {
+  stay: ScheduledStay; today: string; showPricing: boolean; stacked: boolean; narrow: boolean;
 }) {
   const { id, guestName, reservationNumber, checkIn, checkOut, roomName, pricing } = stay;
   const room = roomName || t("Room unspecified");
-  const { nights, label: dates } = scheduleStayDates(checkIn, checkOut);
+  const { nights, label: dates } = scheduleStayDates(checkIn, checkOut, today);
   const price = showPricing && pricing ? formatSchedulePricing(pricing, nights) : null;
   const { amounts = [], details = [] } = price ?? {};
   const unavailable = showPricing && !price ? t("Price unavailable") : null;

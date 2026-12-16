@@ -76,8 +76,8 @@ function renderPaymentMethods(input: OfferPaymentControls, language: TemplateLan
   const { deadline } = guestPaymentDetails({ expiresAt: input.expiresAt ?? null, ...(input.timeZone ? { timeZone: input.timeZone } : {}) }, language);
   const languageQuery = requestedLanguage ? `?${new URLSearchParams({ lang: requestedLanguage })}` : "";
   const method = (key: keyof typeof paymentMethodLogos, label: string, disabled: boolean) => {
-    const action = input.readOnly ? 'type="button" aria-disabled="true"' : `type="submit" formaction="${escapeHtml(`${path}/${key}${languageQuery}`)}"`;
-    return `<button${key === "bank" ? ' class="payment-method-primary"' : ""} ${action}${disabled ? " disabled" : ""}><span class="payment-method-icon">${paymentMethodLogos[key]}</span><span>${escapeHtml(label)}</span></button>`;
+    const action = input.readOnly ? 'type="button"' : `type="submit" formaction="${escapeHtml(`${path}/${key}${languageQuery}`)}"`;
+    return `<button${key === "bank" ? ' class="payment-method-primary"' : ""} ${action}${input.readOnly || disabled ? " disabled" : ""}><span class="payment-method-icon">${paymentMethodLogos[key]}</span><span>${escapeHtml(label)}</span></button>`;
   };
   if (paid) return `<p class="payment-notice paid" role="status">${escapeHtml(copy.paid)}</p>`;
   if (expired) return `<p class="payment-notice" role="status">${escapeHtml(expiredPaymentNotice(language))}</p>`;
@@ -92,7 +92,7 @@ function renderPaymentMethods(input: OfferPaymentControls, language: TemplateLan
   ${openControls}
     ${cancellationPolicy ? `<div class="payment-policy">
       <details><summary>${escapeHtml(copy.readPolicies)}</summary><div class="payment-policy-content">${renderGuestTermsContent(cancellationPolicy)}</div></details>
-      <label><input id="payment-policy-accepted" type="checkbox" role="switch" name="cancellationPolicyAccepted" value="1" autocomplete="off" required> ${escapeHtml(copy.acceptCancellation)}</label>
+      <label><input id="payment-policy-accepted" type="checkbox" role="switch" name="cancellationPolicyAccepted" value="1" autocomplete="off"${input.readOnly ? " disabled" : " required"}> ${escapeHtml(copy.acceptCancellation)}</label>
       <p class="payment-policy-error" id="payment-policy-required" role="alert" hidden>${escapeHtml(copy.cancellationRequired)}</p>
     </div>` : ""}
     <fieldset class="payment-methods" aria-label="${escapeHtml(details.action)}">

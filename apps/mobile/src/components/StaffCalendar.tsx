@@ -7,7 +7,7 @@ import { enumerateNights } from "@hotel/domain";
 import { adjacentPeriod, isWeeklyView, periodFor, type CalendarView, type Period } from "../calendar/period";
 import { CalendarMenu, useCalendarDropdown } from "../calendar/CalendarMenu";
 import { DatePicker } from "./DatePicker";
-import { periodLabel } from "../calendar/date-label";
+import { hotelToday, periodLabel } from "../calendar/date-label";
 import { t } from "../i18n";
 import { Pressable } from "../monitoring/Pressable";
 import { actionStyles } from "./actionStyles";
@@ -44,7 +44,7 @@ export function StaffCalendar<T>({ timezone, demo, mode, active = true, filters,
   const { width } = useWindowDimensions();
   const availability = mode === "availability";
   const stacked = width < 640;
-  const today = new Intl.DateTimeFormat("sv-SE", { timeZone: timezone }).format(new Date());
+  const today = hotelToday(timezone);
   const [period, setPeriod] = useState(() => periodFor("twoWeeks", today));
   const [revision, setRevision] = useState(0);
   const [result, setResult] = useState<{ data: T; revision: number } | { error: string } | null>(null);
@@ -98,7 +98,7 @@ export function StaffCalendar<T>({ timezone, demo, mode, active = true, filters,
           accessibilityLabel={rangeLabel} accessibilityHint={t("Select date")} accessibilityState={{ expanded: heading.open }}
           onPress={heading.toggle}
           style={({ pressed }) => [styles.dateButton, (pressed || heading.open) && styles.dateActive]}>
-          <Text accessibilityRole="header" accessibilityLiveRegion="polite" numberOfLines={1}
+          <Text accessibilityRole="header" accessibilityLiveRegion="polite"
             style={[styles.heading, width < 360 && styles.smallHeading]}>
             {rangeLabel}
           </Text>
