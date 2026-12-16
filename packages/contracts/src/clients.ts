@@ -1,3 +1,4 @@
+import type { Room } from "./entities.js";
 import { z } from "zod";
 
 const dateFilter = z.iso.date().optional();
@@ -48,7 +49,7 @@ export const clientFiltersSchema = z.object({
 
 export type ClientFilters = z.infer<typeof clientFiltersSchema>;
 export type ClientFilterOptions = {
-  rooms: Array<{ id: string; name: string; archived: boolean }>;
+  rooms: Array<Pick<Room, "id" | "name" | "nameTranslations"> & { archived: boolean }>;
   locales: string[];
 };
 

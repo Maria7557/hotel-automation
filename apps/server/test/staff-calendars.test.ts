@@ -130,11 +130,11 @@ describe.each(databaseUrl ? ["memory", "postgres"] : ["memory"])("staff calendar
     }
   });
 
-  it("returns current guest limits and room features with the calendar inventory", async () => {
+  it("returns current guest limits, room features and name translations with the calendar inventory", async () => {
     const a = await owner();
     const roomId = await a.create("Garden suite", ["101", "102"]);
     expect(await a.rooms()).toMatchObject([{ roomId, maxAdults: 2, maxChildren: 0, maxGuests: 2, amenities: [] }]);
-    const settings = { maxAdults: 3, maxChildren: 2, maxGuests: 4, amenities: ["Balcony", "Piano"] };
+    const settings = { maxAdults: 3, maxChildren: 2, maxGuests: 4, amenities: ["Balcony", "Piano"], nameTranslations: { it: "Suite con giardino", en: "Garden suite" } };
     await a.edit(roomId, settings);
     expect(await a.rooms()).toMatchObject([{ roomId, ...settings, nights: [{ available: 2 }, { available: 2 }, { available: 2 }] }]);
   });
@@ -278,7 +278,7 @@ describe.each(databaseUrl ? ["memory", "postgres"] : ["memory"])("staff calendar
       offer: { id: offerId, inquiryId: id, hotelId: a.hotelId, publicTokenHash, version: 1, state: "active",
         expiresAt: new Date(Date.now() + 60_000), acceptedAt: null, revokedAt: null, selectedOptionIndex: null,
         snapshot: { options: [{ roomName: "Alternative" }, { roomId, roomName: "Double", checkIn: "2027-03-26",
-          checkOut: "2027-03-28", mealPlan: "BB", occupancy: { adults: 2, childAges: [] }, totalCents: 32000, currency: "EUR" }] } },
+          checkOut: "2027-03-28", mealPlan: "BB", occupancy: { adults: 2, childAges: [7] }, totalCents: 32000, currency: "EUR" }] } },
     });
     expect(await a.stays({ start: "2027-06-01", endExclusive: "2027-06-05" })).toEqual([]);
     expect(await a.change(roomId, 0)).toBe(204);
@@ -295,8 +295,11 @@ describe.each(databaseUrl ? ["memory", "postgres"] : ["memory"])("staff calendar
     const confirmed = await finalise();
     expect(confirmed.statusCode, confirmed.body).toBe(200);
     expect(confirmed.json().data.inquiry.workflowState).toBe("booking_finalised");
+    await a.edit(roomId, { nameTranslations: { en: "Double Room", it: "Camera matrimoniale" } });
     const stays = await a.stays();
     expect(stays).toEqual([{ id, reservationNumber: inquiry.reservationNumber, guestName: "Ada", roomName: "Double", categoryRoomNumbers: roomNumbers,
+      roomNameTranslations: { en: "Double Room", it: "Camera matrimoniale" },
+      guestCounts: { adults: 2, children: 1 },
       checkIn: "2027-03-26", checkOut: "2027-03-28", pricing: { totalCents: 32000, currency: "EUR",
         accommodationCents: 32000, extras: [], discountPercent: 0, discountCents: 0,
         depositPaidCents: null, depositPaidAt: null, bankTransferRequestedAt: null, nexiRequestedAt: null } }]);
@@ -305,6 +308,7 @@ describe.each(databaseUrl ? ["memory", "postgres"] : ["memory"])("staff calendar
     expect(details.json().data.inquiry).toMatchObject({
       id, guestName: "Ada", guestEmail: "ada@example.com", checkIn: "2027-03-26", checkOut: "2027-03-28",
       offerSummary: { roomName: "Double", mealPlan: "BB", totalCents: 32000, currency: "EUR" },
+      offers: [expect.objectContaining({ roomId, roomNameTranslations: { en: "Double Room", it: "Camera matrimoniale" } })],
     });
     expect((await app.inject({ method: "GET", headers: b.headers, url })).statusCode).toBe(404);
     expect(await b.stays()).toEqual([]);

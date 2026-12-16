@@ -3,11 +3,11 @@ import { monitoredAction } from "../monitoring/actions";
 import { scopedApiClient } from "../api/client";
 import { t, translateLabel, locale } from "../i18n";
 import { DetailLink } from "@/components/DetailLink";
+import { CreateActionLink } from "@/components/CreateActionLink";
 import { actionStyles } from "@/components/actionStyles";
 import { RequestCard, ContactDetail, CopyValue } from "@/components/RequestCard";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, FlatList, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
-import { NavigationLink } from "../components/NavigationLink";
 import { href, type Navigate } from "../navigation/routes";
 import { Pressable } from "@/monitoring/Pressable";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -91,7 +91,7 @@ export function ClientsScreen({ demo, onOpenClient, reloadVersion, creating, nav
       keyboardShouldPersistTaps="handled"
       ListHeaderComponent={<>
         <View style={styles.heading}><View style={{ flex: 1 }}><Text style={styles.title}>{t("Clients")}</Text><Text style={styles.subtitle}>{t("Contacts and requests")}</Text></View>
-          <NavigationLink href={href("clients/new")} signalAction="ui.ClientsScreen.setSuccess.press" signalPlacement="ClientsScreen.setSuccess" accessibilityRole="button" accessibilityLabel={t("Create client")} onPress={() => { setSuccess(null); navigate("clients/new"); }} style={styles.create}><Plus size={theme.controls.actionIconSize} color={theme.colors.onAction} /><Text style={styles.createText}>{t("Add client")}</Text></NavigationLink>
+          <CreateActionLink href={href("clients/new")} signalAction="ui.ClientsScreen.setSuccess.press" signalPlacement="ClientsScreen.setSuccess" accessibilityLabel={t("Create client")} label={t("Add client")} onPress={() => { setSuccess(null); navigate("clients/new"); }} />
         </View>
         <View style={styles.search}><Search size={theme.controls.actionIconSize} color={theme.colors.textMuted} /><TextInput signalPlacement="ClientsScreen" accessibilityLabel={t("Search clients")} placeholder={t("Search name, email or phone")} placeholderTextColor={theme.colors.textMuted} value={search} onChangeText={setSearch} maxLength={160} style={styles.searchInput} />{search ? <Pressable signalAction="ui.ClientsScreen.setSearch.press" signalPlacement="ClientsScreen.setSearch" accessibilityRole="button" accessibilityLabel={t("Clear client search")} onPress={() => setSearch("")} style={actionStyles.iconButton}><X size={theme.controls.actionIconSize} color={theme.colors.textMuted} /></Pressable> : null}</View>
         <View style={styles.filterToolbar}>
@@ -220,7 +220,6 @@ function CreateClientModal({ demo, onClose, onCreated }: { demo: boolean; onClos
 const styles = StyleSheet.create({
   content: { paddingHorizontal: theme.controls.contentInset, paddingBottom: theme.spacing[8] },
   heading: { flexDirection: "row", alignItems: "center", gap: 12, marginTop: 24, marginBottom: 22 }, title: { ...theme.typography.h2, color: theme.colors.text }, subtitle: { ...theme.typography.bodySmall, color: theme.colors.textSecondary, marginTop: 4 },
-  create: { ...actionStyles.control, backgroundColor: theme.colors.actionFill }, createText: { ...theme.typography.bodySmallMedium, color: theme.colors.onAction },
   search: { minHeight: 50, flexDirection: "row", alignItems: "center", gap: theme.controls.actionGap, paddingHorizontal: 12, borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.radii.md, backgroundColor: theme.colors.surface }, searchInput: { flex: 1, ...theme.typography.bodySmall, color: theme.colors.text, paddingVertical: 12 },
   filterToolbar: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8, marginTop: 12 }, filterButton: { ...actionStyles.control, borderWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.surface }, filterButtonActive: { borderColor: theme.colors.action, backgroundColor: theme.colors.actionTint }, filterButtonText: { ...theme.typography.bodySmallMedium, color: theme.colors.action }, filterCount: { backgroundColor: theme.colors.actionFill, borderRadius: theme.radii.pill, minWidth: 22, height: 22, alignItems: "center", justifyContent: "center", paddingHorizontal: 5 }, filterCountText: { ...theme.typography.captionMedium, color: theme.colors.onAction }, clearText: { ...theme.typography.captionMedium, color: theme.colors.action }, results: { ...theme.typography.caption, color: theme.colors.textMuted, marginLeft: "auto" }, activeFilters: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 10 }, filterChip: { minHeight: theme.controls.minTarget, flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: theme.colors.actionTint, paddingHorizontal: 12, borderRadius: theme.radii.pill, maxWidth: "100%" }, filterChipText: { ...theme.typography.captionMedium, color: theme.colors.action, flexShrink: 1 },
   reservationLink: { alignSelf: "flex-start", minHeight: theme.controls.actionSize, justifyContent: "center" }, reservationLinkText: { ...theme.typography.captionMedium, color: theme.colors.action, textDecorationLine: "underline" },

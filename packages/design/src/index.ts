@@ -4,3 +4,4 @@ export * from "./board";
 export * from "./request-status";
 export * from "./date-picker";
 export * from "./date-range";
+export * from "./room-feature-icons";

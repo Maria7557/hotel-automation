@@ -1,8 +1,10 @@
+import { staffRoomName } from "../i18n/room-name";
 import { useState, type ReactNode } from "react";
 import { KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { Ban, Minus, PanelLeftClose, PanelLeftOpen, Pen, Settings, X } from "lucide-react-native";
 import { availabilityUpdateSchema, isoDateSchema, type AvailabilityRoom } from "@hotel/contracts";
 import { theme } from "@hotel/design";
+import { roomAmenityLabel, roomFeatureMarker } from "@hotel/i18n";
 import { apiClient, scopedApiClient } from "../api/client";
 import { FilterDateField } from "../clients/FilterDateField";
 import { actionStyles } from "../components/actionStyles";
@@ -10,18 +12,21 @@ import { AvailabilitySettings } from "../calendar/AvailabilitySettings";
 import { availabilityFeatures, defaultAvailabilityFilters, filterAvailability } from "../calendar/availability";
 import { CalendarIconButton } from "../calendar/CalendarMenu";
 import { isWeeklyView, shiftDate } from "../calendar/period";
-import { calendarCellSquare, calendarTable, CalendarGrid, CalendarMonthGrids, CalendarWeekCells, desktopCalendarCellSize, useDesktopCalendar } from "../components/CalendarGrid";
+import { calendarCellSquare, calendarRowGaps, calendarTable, CalendarGrid, CalendarMonthGrids, CalendarWeekCells, desktopCalendarCellSize, useDesktopCalendar } from "../components/CalendarGrid";
 import { RoomLink, useRoomNavigation } from "../components/RoomLink";
 import { RoomSummary, roomSummaryText } from "../components/RoomSummary";
 import { displayDate } from "../calendar/date-label";
 import { StaffCalendar, type CalendarDaysProps, type CalendarProps } from "../components/StaffCalendar";
 import { Button, EmptyState, Field, InlineState, uiStyles } from "../components/ui";
-import { t } from "../i18n";
+import { getLanguage, t } from "../i18n";
 import { Pressable } from "../monitoring/Pressable";
 import { monitoredAction } from "../monitoring/actions";
 
 type Night = AvailabilityRoom["nights"][number];
 type Edit = { room: AvailabilityRoom; night: Night; unit?: AvailabilityRoom["units"][number] };
+
+const desktopRoomNameWidth = 220;
+const editButtonWidth = 28;
 
 const availabilityColors = {
   open: { backgroundColor: theme.colors.successTint, textColor: theme.colors.success },
@@ -54,7 +59,7 @@ function AvailabilityMonths({ calendar, rooms }: { calendar: CalendarDaysProps; 
 
 function EditAvailabilityButton({ edit, onEdit }: { edit: Edit; onEdit: (edit: Edit) => void }) {
   const { room, night, unit } = edit;
-  const target = unit ? t("Room {{v0}}", { v0: unit.number }) : room.name;
+  const target = unit ? t("Room {{v0}}", { v0: unit.number }) : staffRoomName(room);
   return <Pressable signalPlacement={unit ? "RoomAvailability.block" : "RoomAvailability.limit"} accessibilityRole="button"
     accessibilityLabel={[t("Edit availability"), target, displayDate(night.date)].join(" · ")}
     onPress={() => onEdit(edit)}
@@ -94,15 +99,17 @@ export function RoomAvailabilityScreen(props: CalendarProps) {
   const weekRow = compact ? styles.stackedRow : [styles.weekRow, desktop && styles.desktopWeekRow];
   const [collapsed, setCollapsed] = useState(false);
   const CollapseIcon = collapsed ? PanelLeftOpen : PanelLeftClose;
-  const nameColumn = (dayCount: number) => desktop ? collapsed ? styles.desktopCollapsedColumn : styles.grow : collapsed
-    ? { width: Math.max(48, (width - dayCount * calendarTable.columns.gap) / (dayCount + 1)) }
-    : styles.expandedColumn;
-  // Reserve space for the room label, edit button, and table gutters in a narrow desktop window.
-  const weekCellSize = ({ dates, view }: CalendarDaysProps) => {
+  const weekLayout = ({ dates, view }: CalendarDaysProps) => {
     const days = dates.length;
     const gap = calendarTable.columns.gap;
-    const divider = view === "twoWeeks" ? 1 + gap : 0;
-    return Math.min(desktopCalendarCellSize, Math.floor((width - 164 - (days - 1) * gap - divider) / days));
+    const gaps = calendarRowGaps({ dates, view });
+    // Budget for the edit button, row gutters and a desktop scrollbar.
+    const controls = editButtonWidth + 2 * (theme.spacing[2] + gap) + 20;
+    const cellSize = Math.min(desktopCalendarCellSize, Math.floor((width - controls - 92 - gaps) / days));
+    const labelWidth = Math.min(desktopRoomNameWidth * 0.75, width - controls - gaps - days * cellSize);
+    const nameColumn = desktop ? { width: collapsed ? desktopCalendarCellSize : labelWidth }
+      : collapsed ? { width: Math.max(48, (width - days * gap) / (days + 1)) } : styles.expandedColumn;
+    return { cellSize, nameColumn };
   };
   const { roomOpen } = useRoomNavigation();
   const [filters, setFilters] = useState(defaultAvailabilityFilters);
@@ -123,18 +130,19 @@ export function RoomAvailabilityScreen(props: CalendarProps) {
       if (!isWeeklyView(calendar.view)) return null;
       const rooms = filterAvailability(data, filters);
       if (!rooms.length) return null;
+      const { cellSize, nameColumn } = weekLayout(calendar);
       return <View style={[styles.tableHeader, styles.weekRow, desktop && styles.desktopWeekRow]}>
         {!compact && <Pressable signalPlacement="RoomAvailability.names" accessibilityRole="button"
           accessibilityLabel={t(collapsed ? "Expand room names" : "Collapse room names")}
           accessibilityState={{ expanded: !collapsed }} onPress={() => setCollapsed(!collapsed)}
-          style={({ pressed }) => [nameColumn(calendar.dates.length), styles.nameHeading, pressed && styles.pressed]}>
+          style={({ pressed }) => [nameColumn, styles.nameHeading, pressed && styles.pressed]}>
           <Text numberOfLines={1} style={styles.nameLabel}>{t("Room")}</Text>
           <CollapseIcon pointerEvents="none" size={17} color={theme.colors.actionPressed} />
         </Pressable>}
         <View style={desktop ? styles.desktopWeekDates : styles.weekDates}>
           <View style={desktop ? styles.desktopDateColumns : styles.dateColumns}>
             <CalendarGrid calendar={calendar} readOnly compactColumns={compact && calendar.view === "twoWeeks"}
-              desktopCellSize={weekCellSize(calendar)}
+              desktopCellSize={cellSize}
               summary={(date, index) => dayAvailability(rooms, date, index)} />
           </View>
           <View style={styles.editSpacer} />
@@ -147,10 +155,11 @@ export function RoomAvailabilityScreen(props: CalendarProps) {
       if (!rooms.length) return <EmptyState title={t("No matching rooms")}
         description={t("Try another room category, fewer guests or fewer required features.")} />;
       const monthly = !isWeeklyView(calendar.view);
-      const cellSize = desktop ? monthly ? desktopCalendarCellSize : weekCellSize(calendar) : undefined;
+      const week = monthly ? null : weekLayout(calendar);
+      const cellSize = desktop ? week?.cellSize ?? desktopCalendarCellSize : undefined;
       const square = cellSize ? calendarCellSquare(cellSize) : undefined;
       const sideBySide = !monthly && !compact;
-      const roomColumn = sideBySide && nameColumn(calendar.dates.length);
+      const roomColumn = sideBySide && week?.nameColumn;
       const compactColumns = compact && calendar.view === "twoWeeks";
       const cells = [desktop ? styles.desktopDateColumns : styles.cells, compactColumns && calendarTable.compactColumns];
       const namesOnly = sideBySide && collapsed;
@@ -158,11 +167,15 @@ export function RoomAvailabilityScreen(props: CalendarProps) {
       const nameLines = (desktop && cellSize !== undefined && cellSize < desktopCalendarCellSize) ? 1
         : namesOnly || height >= 200 + rooms.length * 54 ? 2 : 1;
       const selected = calendar.dates.indexOf(calendar.day);
+      const rankedFeatures = availabilityFeatures(data);
       const rows = rooms.map((room, index) => {
+        const roomLabel = staffRoomName(room);
+        const feature = roomFeatureMarker(room.amenities, rankedFeatures);
+        const hint = [roomLabel, ...(feature ? [roomAmenityLabel(feature, getLanguage())] : []), roomSummaryText(room)].join("\n");
         const selectedNight = room.nights[selected]!;
         const nights = monthly ? [selectedNight] : room.nights;
         const open = room.roomId === expanded;
-        const numbers = monthly && room.units.length > 0 && <View style={[styles.numbers, !compact && styles.grow,
+        const numbers = monthly && room.units.length > 0 && <View style={[styles.numbers, !desktop && !compact && styles.grow,
           desktop && styles.desktopNumbers]}>
           {room.units.map((unit) => <RoomNumber key={unit.id} unit={unit} night={selectedNight}
             cellSize={cellSize}
@@ -173,7 +186,7 @@ export function RoomAvailabilityScreen(props: CalendarProps) {
           <CalendarWeekCells calendar={calendar}>{nights.map((night) => {
             const appearance = availabilityAppearance(night.available, room.roomCount);
             return <View key={night.date} accessible
-              accessibilityLabel={t("{{v0}} · {{v1}} · Available: {{v2}}", { v0: room.name, v1: displayDate(night.date), v2: night.available })}
+              accessibilityLabel={t("{{v0}} · {{v1}} · Available: {{v2}}", { v0: roomLabel, v1: displayDate(night.date), v2: night.available })}
               style={[styles.cell, monthly ? styles.grow : styles.weekCell,
                 shortDesktop && !monthly && styles.shortControl, square, { backgroundColor: appearance.backgroundColor }]}>
               <Text numberOfLines={1}
@@ -186,23 +199,24 @@ export function RoomAvailabilityScreen(props: CalendarProps) {
         return <View key={room.roomId} style={[monthly && styles.category, monthly && index > 0 && styles.divider,
           fitRow && styles.weekCategory]}>
           <View style={monthly ? styles.row : [weekRow, fitRow && styles.fillRow]}>
-            <View style={[styles.name, monthly ? styles.grow : [styles.weekLabel, styles.roomCard, roomColumn]]}>
+            <View style={[styles.name, monthly ? desktop ? styles.desktopMonthName : styles.grow : [styles.weekLabel, styles.roomCard, roomColumn]]}>
               <View style={styles.roomInfo}>
-                <RoomLink plain roomId={room.roomId} name={room.name} lines={sideBySide ? nameLines : undefined}
-                  hint={sideBySide ? room.name + "\n" + roomSummaryText(room) : undefined}
+                <RoomLink plain roomId={room.roomId} name={roomLabel} feature={feature} lines={sideBySide ? nameLines : undefined}
+                  hint={sideBySide ? hint : undefined}
                   style={[styles.roomName, sideBySide && styles.shortName]}>
                   {!namesOnly && <RoomSummary room={room} compact singleLine={sideBySide} />}
                 </RoomLink>
               </View>
               {!monthly && room.units.length > 0 && <Pressable signalPlacement="RoomAvailability.numbers" accessibilityRole="button"
-                accessibilityLabel={t("Room numbers for {{v0}}", { v0: room.name })} accessibilityState={{ expanded: open }}
+                accessibilityLabel={t("Room numbers for {{v0}}", { v0: roomLabel })} accessibilityState={{ expanded: open }}
                 style={({ pressed }) => [styles.toggle, shortDesktop && styles.shortControl, (pressed || open) && styles.toggleActive]}
                 onPress={() => setExpanded(open ? null : room.roomId)}>
                 <Text style={styles.toggleText}>#</Text>
               </Pressable>}
             </View>
-            {!compact && numbers}
-            {monthly ? <>{counts}{editButton}</> : <View style={desktop ? styles.desktopWeekDates : styles.weekDates}>{counts}{editButton}</View>}
+            {!desktop && !compact && numbers}
+            {monthly && desktop ? <View style={styles.desktopMonthValues}>{numbers}{counts}{editButton}</View>
+              : monthly ? <>{counts}{editButton}</> : <View style={desktop ? styles.desktopWeekDates : styles.weekDates}>{counts}{editButton}</View>}
           </View>
           {compact && numbers}
           {!monthly && open && <>
@@ -282,7 +296,7 @@ function AvailabilityEditor({ room, night, unit, demo, today, onClose, onSaved }
           <Pressable signalPlacement="RoomAvailability.close" accessibilityLabel={t("Close")} accessibilityRole="button"
             style={actionStyles.iconButton} disabled={saving} onPress={onClose}><X size={20} color={theme.colors.text} /></Pressable>
         </View>
-        <Text style={styles.title}>{room.name} · {t("Total rooms · {{v0}}", { v0: room.roomCount })}</Text>
+        <Text style={styles.title}>{staffRoomName(room)} · {t("Total rooms · {{v0}}", { v0: room.roomCount })}</Text>
         <Text style={styles.hint}>{t("{{v0}} · Reserved: {{v1}} · Available: {{v2}}", {
           v0: displayDate(night.date), v1: night.reserved, v2: night.available,
         })}</Text>
@@ -326,8 +340,8 @@ const styles = StyleSheet.create({
   stackedRow: { gap: theme.spacing[1] },
   weekLabel: { paddingHorizontal: theme.spacing[2] },
   weekDivider: { marginTop: theme.spacing[1] },
-  expandedColumn: { width: "18.75%" },
-  desktopCollapsedColumn: { width: desktopCalendarCellSize },
+  expandedColumn: { width: "14.0625%" },
+  desktopMonthName: { width: desktopRoomNameWidth },
   nameHeading: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", alignSelf: "flex-end",
     minHeight: 48, paddingHorizontal: 10, borderRadius: theme.radii.sm, backgroundColor: theme.colors.surface,
     borderWidth: 1, borderColor: theme.colors.border },
@@ -348,24 +362,25 @@ const styles = StyleSheet.create({
   toggleActive: { backgroundColor: theme.colors.actionTint },
   toggleText: { ...theme.typography.bodyMedium, color: theme.colors.actionPressed },
   weekDates: { ...calendarTable.columns, flex: 1, minWidth: 0 },
-  desktopWeekDates: { ...calendarTable.columns, flexShrink: 0, marginLeft: "auto" },
+  desktopWeekDates: { ...calendarTable.columns, flexShrink: 0 },
   dateColumns: { flex: 1, minWidth: 0 },
   desktopDateColumns: { ...calendarTable.columns, flexShrink: 0 },
-  editSpacer: { width: 28 },
-  editButton: { width: 28, height: 32, alignSelf: "center", alignItems: "center", justifyContent: "center" },
+  editSpacer: { width: editButtonWidth },
+  editButton: { width: editButtonWidth, height: 32, alignSelf: "center", alignItems: "center", justifyContent: "center" },
   cells: { ...calendarTable.columns, flex: 1, minWidth: 0 },
   cell: { minHeight: theme.controls.minTarget, alignItems: "center", justifyContent: "center", borderRadius: theme.radii.sm },
   weekCell: { ...calendarTable.cell, borderWidth: 1, borderColor: "rgba(25, 45, 50, 0.045)" },
   monthTable: { ...uiStyles.card, paddingVertical: 0, paddingHorizontal: 10, marginHorizontal: theme.spacing[2] },
   numbers: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
-  desktopNumbers: { justifyContent: "flex-end" },
+  desktopNumbers: { flexShrink: 1, minWidth: 0 },
+  desktopMonthValues: { flex: 1, flexDirection: "row", alignItems: "center", gap: 10 },
   numberWithEdit: { flexDirection: "row", alignItems: "center" },
   numberSquare: { paddingHorizontal: 2 },
   numberBadge: { maxWidth: "100%", flexDirection: "row", paddingLeft: 10, gap: 4, borderWidth: 1, borderColor: theme.colors.border },
   numberText: { flexShrink: 1 },
   blockedNumber: { color: theme.colors.danger },
   single: { flexDirection: "row", width: 72 },
-  desktopSingle: { width: desktopCalendarCellSize },
+  desktopSingle: { width: desktopCalendarCellSize, flexShrink: 0 },
   blocked: { backgroundColor: theme.colors.dangerTint },
   neutral: { backgroundColor: theme.colors.surface },
   marker: { position: "absolute", bottom: 4, height: 2, width: 12, borderRadius: 2 },

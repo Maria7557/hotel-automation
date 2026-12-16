@@ -1,3 +1,4 @@
+import type { Room } from "./entities.js";
 import { z } from "zod";
 import { isoDateSchema } from "./common.js";
 import { mealPlanSchema } from "./entities.js";
@@ -29,4 +30,4 @@ export const paymentAvailabilitySettingsSchema = z.object({
 });
 
 export type PaymentAvailabilitySettings = z.infer<typeof paymentAvailabilitySettingsSchema>;
-export type PaymentAvailabilityData = { rule: PaymentAvailabilitySettings; rooms: Array<{ id: string; name: string }> };
+export type PaymentAvailabilityData = { rule: PaymentAvailabilitySettings; rooms: Array<Pick<Room, "id" | "name" | "nameTranslations">> };

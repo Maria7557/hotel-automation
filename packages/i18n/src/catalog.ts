@@ -1394,6 +1394,8 @@ export const italian = {
   "Minibar": "Minibar",
   "Safe": "Cassaforte",
   "TV": "TV",
+  "Flat-screen TV": "TV a schermo piatto",
+  "Free Wi-Fi": "Wi-Fi gratuito",
   "Heating": "Riscaldamento",
   "Hair dryer": "Asciugacapelli",
   "Desk": "Scrivania",

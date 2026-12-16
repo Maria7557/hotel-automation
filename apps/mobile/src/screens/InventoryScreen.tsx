@@ -1,9 +1,11 @@
+import { staffRoomName } from "../i18n/room-name";
 import { RefreshControl, Switch } from "../monitoring/controls";
 import { monitoredAction } from "../monitoring/actions";
 import { scopedApiClient } from "../api/client";
 import { getLanguage, locale as uiLocale, t, translateLabel } from "../i18n";
-import { normalizeRoomAmenities, roomAmenityLabel, roomAmenityOptions } from "@hotel/i18n";
+import { normalizeRoomAmenities, rankRoomFeatures, roomAmenityLabel, roomAmenityOptions, roomFeatureMarker } from "@hotel/i18n";
 import { AmenityChoices } from "@/components/AmenityChoices";
+import { RoomFeatureIcon, RoomFeatureMarker } from "@/components/RoomFeatureIcon";
 import { BoardBadge, BoardFilter, BoardSelector } from "@/components/BoardBadge";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -84,7 +86,7 @@ export function LinkedRoomScreen({ page, demo, onBack, navigate }: InventoryNavi
 
   if (room && !room.sample && !room.archived) return <InventoryScreen page={page} navigate={navigate} initialRoom={room} onRoomChanged={setRoom} onBack={onBack} />;
   return <ScrollView style={uiStyles.screen} contentContainerStyle={styles.screenContent}>
-    <ScreenHeader title={room?.name ?? t("Room")} onBack={onBack} />
+    <ScreenHeader title={room ? staffRoomName(room) : t("Room")} onBack={onBack} />
     {room ? <>
       {room.archived ? <InlineState tone="warning">{t("This room is archived.")}</InlineState> : null}
       <RoomOverview room={room} />
@@ -107,6 +109,7 @@ export function InventoryScreen({ initialRoom, onRoomChanged, page, navigate, on
       detail: "Room", rates: "Rates", "rates/new": "RateEditor", "rate-edit": "RateEditor", preview: "RatePreview" } as const)[view]);
   }, [view]);
   const [rooms, setRooms] = useState<Room[]>([]);
+  const rankedFeatures = useMemo(() => rankRoomFeatures(rooms.filter((room) => room.active)), [rooms]);
   const selectedRoom = initialRoom ?? null;
   const rateId = typeof page === "object" && "rateId" in page ? page.rateId : null;
   const [selectedRate, setSelectedRate] = useState<RatePeriod | null>(null);
@@ -268,40 +271,46 @@ export function InventoryScreen({ initialRoom, onRoomChanged, page, navigate, on
               </View>
             ) : (
               <View style={styles.list}>
-                {rooms.map((room) => (
-                  <View key={room.id} style={[uiStyles.card, styles.roomCardShell]}>
-                    <NavigationLink href={href({ kind: "room", id: room.id })} signalAction="ui.InventoryScreen.setSelectedRoom.press" signalPlacement="InventoryScreen.setSelectedRoom"
-                      accessibilityRole="button"
-                      accessibilityLabel={t("{{v0}}, up to {{v1}} guests, {{v2}}", {
-                        v0: room.name,
-                        v1: room.maxGuests,
-                        v2: t("{{count}} room", { count: room.roomCount }),
-                      })}
-                      onPress={() => navigate({ kind: "room", id: room.id })}
-                      style={({ pressed }) => [styles.roomCardMain, pressed && styles.pressed]}
-                    >
-                      <RoomPhoto uri={room.photoUrls[0]} variant="card" />
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.roomName}>{room.name}</Text>
-                        {room.description?.trim() ? (
-                          <Text numberOfLines={2} style={styles.roomDescription}>{room.description}</Text>
-                        ) : null}
-                        <RoomSummary room={room} />
-                        <RoomNumberList numbers={room.roomNumbers} />
-                      </View>
-                      <ChevronRight size={20} color={theme.colors.textMuted} />
-                    </NavigationLink>
-                    <NavigationLink href={href({ kind: "room", id: room.id, view: "rates" })} signalAction="ui.InventoryScreen.setSelectedRoom.press" signalPlacement="InventoryScreen.setSelectedRoom"
-                      accessibilityRole="button"
-                      accessibilityLabel={t("Open rates calendar for {{v0}}", { v0: room.name })}
-                      onPress={() => navigate({ kind: "room", id: room.id, view: "rates" })}
-                      style={({ pressed }) => [styles.roomRatesButton, pressed && styles.pressed]}
-                    >
-                      <CalendarDays size={21} color={theme.colors.action} />
-                      <Text style={styles.roomRatesButtonText}>{t("Rates")}</Text>
-                    </NavigationLink>
-                  </View>
-                ))}
+                {rooms.map((room) => {
+                  const feature = room.active ? roomFeatureMarker(room.amenities, rankedFeatures) : undefined;
+                  return (
+                    <View key={room.id} style={[uiStyles.card, styles.roomCardShell]}>
+                      <NavigationLink href={href({ kind: "room", id: room.id })} signalAction="ui.InventoryScreen.setSelectedRoom.press" signalPlacement="InventoryScreen.setSelectedRoom"
+                        accessibilityRole="button"
+                        accessibilityLabel={t("{{v0}}, up to {{v1}} guests, {{v2}}", {
+                          v0: feature ? `${staffRoomName(room)} · ${roomAmenityLabel(feature, getLanguage())}` : staffRoomName(room),
+                          v1: room.maxGuests,
+                          v2: t("{{count}} room", { count: room.roomCount }),
+                        })}
+                        onPress={() => navigate({ kind: "room", id: room.id })}
+                        style={({ pressed }) => [styles.roomCardMain, pressed && styles.pressed]}
+                      >
+                        <RoomPhoto uri={room.photoUrls[0]} variant="card" />
+                        <View style={{ flex: 1 }}>
+                          <View style={styles.roomTitle}>
+                            {feature && <RoomFeatureMarker feature={feature} />}
+                            <Text style={[styles.roomName, styles.roomTitleText]}>{staffRoomName(room)}</Text>
+                          </View>
+                          {room.description?.trim() ? (
+                            <Text numberOfLines={2} style={styles.roomDescription}>{room.description}</Text>
+                          ) : null}
+                          <RoomSummary room={room} />
+                          <RoomNumberList numbers={room.roomNumbers} />
+                        </View>
+                        <ChevronRight size={20} color={theme.colors.textMuted} />
+                      </NavigationLink>
+                      <NavigationLink href={href({ kind: "room", id: room.id, view: "rates" })} signalAction="ui.InventoryScreen.setSelectedRoom.press" signalPlacement="InventoryScreen.setSelectedRoom"
+                        accessibilityRole="button"
+                        accessibilityLabel={t("Open rates calendar for {{v0}}", { v0: staffRoomName(room) })}
+                        onPress={() => navigate({ kind: "room", id: room.id, view: "rates" })}
+                        style={({ pressed }) => [styles.roomRatesButton, pressed && styles.pressed]}
+                      >
+                        <CalendarDays size={21} color={theme.colors.action} />
+                        <Text style={styles.roomRatesButtonText}>{t("Rates")}</Text>
+                      </NavigationLink>
+                    </View>
+                  );
+                })}
               </View>
             )}
           </View>
@@ -800,11 +809,11 @@ function RoomRatesView({ room, onBack, onAddRate, onEditRate }: { room: Room; on
 
   return (
     <ScrollView style={uiStyles.screen} contentContainerStyle={styles.screenContent} showsVerticalScrollIndicator={false}>
-      <ScreenHeader title={t("{{v0}} rates", { v0: room.name })} onBack={onBack} action={<HeaderAction icon={Plus} label={t("Add rate")} target={{ kind: "room", id: room.id, view: "rates/new" }} onPress={onAddRate} />} />
+      <ScreenHeader title={t("{{v0}} rates", { v0: staffRoomName(room) })} onBack={onBack} action={<HeaderAction icon={Plus} label={t("Add rate")} target={{ kind: "room", id: room.id, view: "rates/new" }} onPress={onAddRate} />} />
       <View style={styles.calendarRoomSummary}>
         <RoomPhoto uri={room.photoUrls[0]} variant="card" />
         <View style={{ flex: 1 }}>
-          <Text style={styles.roomName}>{room.name}</Text>
+          <Text style={styles.roomName}>{staffRoomName(room)}</Text>
           <Text style={styles.compactMetaText}>{t("Up to")}{" "}{room.maxGuests} {" "}{t("guests ·")}{" "}{bedSummary(room)}</Text>
         </View>
       </View>
@@ -844,7 +853,7 @@ function RoomDetail({ room, onBack, onEdit, onCopy, onAddRate, onEditRate }: { r
 
   return (
     <ScrollView style={uiStyles.screen} contentContainerStyle={styles.screenContent} showsVerticalScrollIndicator={false}>
-      <ScreenHeader title={room.name} onBack={onBack} action={
+      <ScreenHeader title={staffRoomName(room)} onBack={onBack} action={
         <View style={styles.roomActions}>
           <HeaderAction icon={Copy} label={t("Copy")} target={{ kind: "room", id: room.id, view: "copy" }} onPress={onCopy} />
           <HeaderAction icon={Edit3} label={t("Edit")} target={{ kind: "room", id: room.id, view: "edit" }} onPress={onEdit} />
@@ -872,7 +881,7 @@ function RoomDetail({ room, onBack, onEdit, onCopy, onAddRate, onEditRate }: { r
 
 function RoomOverview({ room }: { room: Room }) {
   const language = getLanguage();
-  const amenities = normalizeRoomAmenities(room.amenities).map((value) => roomAmenityLabel(value, language));
+  const amenities = normalizeRoomAmenities(room.amenities);
   return <View style={styles.detailHero}>
     <RoomPhoto uri={room.photoUrls[0]} variant="hero" />
     {room.description?.trim() ? <Text style={styles.detailDescription}>{room.description}</Text> : null}
@@ -882,7 +891,12 @@ function RoomOverview({ room }: { room: Room }) {
       <View style={styles.detailMeta}><BedDouble size={18} color={theme.colors.action} /><Text style={styles.detailMetaText}>{bedSummary(room)}</Text></View>
     </View>
     <RoomNumberList numbers={room.roomNumbers} />
-    {amenities.length ? <Text style={styles.amenities}>{amenities.join(" · ")}</Text> : null}
+    {amenities.length > 0 && <View style={styles.amenityList}>
+      {amenities.map((feature) => <View key={feature} style={styles.amenityChip}>
+        <RoomFeatureIcon feature={feature} />
+        <Text style={styles.amenities}>{roomAmenityLabel(feature, language)}</Text>
+      </View>)}
+    </View>}
   </View>;
 }
 
@@ -999,10 +1013,10 @@ function RateForm(props: RateFormProps) {
         {readOnly ? <View style={styles.rateTop}>
           <BoardBadge mealPlan={rate.mealPlan} />
           <View style={{ flex: 1 }}>
-            <Text style={styles.rateName}>{room.name}</Text>
+            <Text style={styles.rateName}>{staffRoomName(room)}</Text>
             <Text style={styles.rateConditions}>{formatDate(rate.start)} — {formatDate(rate.endInclusive)}</Text>
           </View>
-        </View> : <Text style={styles.lead}>{room.name}</Text>}
+        </View> : <Text style={styles.lead}>{staffRoomName(room)}</Text>}
         {error ? <InlineState tone="danger">{translateLabel(error)}</InlineState> : null}
         <View style={styles.formSection}>
           <SectionTitle>{t("Board basis")}</SectionTitle>
@@ -1564,6 +1578,8 @@ const styles = StyleSheet.create({
   roomHeroImage: { width: "100%", height: 190, borderRadius: theme.radii.lg, backgroundColor: theme.colors.actionTint },
   roomPreviewImage: { width: 120, height: 88, borderRadius: theme.radii.md, backgroundColor: theme.colors.actionTint },
   roomImageFallback: { alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: theme.colors.border },
+  roomTitle: { flexDirection: "row", alignItems: "center", gap: theme.spacing[1] },
+  roomTitleText: { flexShrink: 1 },
   roomName: { ...theme.typography.h4, color: theme.colors.text },
   roomDescription: { ...theme.typography.caption, color: theme.colors.textMuted, marginTop: 2 },
   compactMetaText: { ...theme.typography.captionMedium, color: theme.colors.textSecondary },
@@ -1615,7 +1631,11 @@ const styles = StyleSheet.create({
   detailMetaRow: { flexDirection: "row", flexWrap: "wrap", gap: theme.spacing[2] },
   detailMeta: { flexDirection: "row", alignItems: "center", gap: theme.spacing[2], backgroundColor: theme.colors.actionTint, borderRadius: theme.radii.pill, paddingHorizontal: theme.spacing[3], minHeight: 36 },
   detailMetaText: { ...theme.typography.captionMedium, color: theme.colors.action },
-  amenities: { ...theme.typography.caption, color: theme.colors.textMuted },
+  amenityList: { flexDirection: "row", flexWrap: "wrap", gap: theme.spacing[1] },
+  amenityChip: { flexDirection: "row", alignItems: "center", gap: theme.spacing[1], maxWidth: "100%",
+    paddingHorizontal: theme.spacing[2], paddingVertical: theme.spacing[1], borderWidth: 1,
+    borderColor: theme.colors.border, borderRadius: theme.radii.pill },
+  amenities: { ...theme.typography.caption, color: theme.colors.textMuted, flexShrink: 1 },
   rateGrid: { flexDirection: "row", flexWrap: "wrap", marginHorizontal: -theme.spacing[1], rowGap: theme.spacing[2] },
   rateCell: { width: "33.3333%", paddingHorizontal: theme.spacing[1] },
   rateCard: { flexGrow: 1, gap: theme.spacing[2] },

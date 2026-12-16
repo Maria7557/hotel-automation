@@ -1,3 +1,4 @@
+import { staffRoomName } from "../i18n/room-name";
 import { useRef, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { Plus, X } from "lucide-react-native";
@@ -16,7 +17,7 @@ export function useRoomNumbers(rooms: Room[], current?: Room | null) {
   const taken = new Map<string, string>();
   for (const room of rooms) {
     if (room.id === current?.id) continue;
-    for (const number of room.roomNumbers ?? []) taken.set(number.toLowerCase(), room.name);
+    for (const number of room.roomNumbers ?? []) taken.set(number.toLowerCase(), staffRoomName(room));
   }
   const values = fields.map(({ value }) => value);
   const parsed = roomNumbersSchema.safeParse(values);

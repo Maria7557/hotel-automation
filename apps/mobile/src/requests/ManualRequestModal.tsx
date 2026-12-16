@@ -123,21 +123,24 @@ export function ManualRequestModal({ demo, initialRequest, onClose, onCreated }:
             <EnquiryFields value={draft} onChange={setDraft} errors={errors} disabled={saving} staff contactsVisible={guestMode === "manual" || !!selectedClient} noteHelper={t("Record offers, prices or arrangements discussed by phone. Use the reservation to review and send up to ten offers.")} />
             {offers.length ? <View style={styles.fields}>
               <Text accessibilityRole="header" style={styles.sectionTitle}>{t("Copied offers")}</Text>
-              {offers.map((offer, index) => <View key={index} style={styles.delivery}>
-                <View style={styles.deliveryHeading}>
-                  <RoomLink roomId={offer.roomId} name={initialRequest?.offers?.find(({ roomId }) => roomId === offer.roomId)?.roomName ?? t("Room")} style={styles.label} />
-                  <Button signalAction="ui.ManualRequestModal.deactivateOffer.press" signalPlacement="ManualRequestModal.deactivateOffer" variant="secondary" icon={Ban} disabled={saving} onPress={() => setOfferWithActions(index)}>{t("Deactivate")}</Button>
-                </View>
-                <Field label={t("Name")} value={offer.planName ?? t("Stay offer")} onChangeText={(planName) => setOffers((current) => current.map((item, i) => i === index ? { ...item, planName } : item))} error={errors[`offers.${index}.planName`]} maxLength={160} editable={!saving} />
-                <View style={styles.deliveryHeading}>
-                  <Text style={styles.label}>{t("Attach payment")}</Text>
-                  <Switch signalPlacement="ManualRequestModal.attachPayment" accessibilityLabel={t("Attach payment")}
-                    value={offer.attachPayment ?? false} disabled={saving}
-                    onValueChange={(attachPayment) => setOffers((current) => current.map((item, i) => i === index ? { ...item, attachPayment } : item))} />
-                </View>
-                <Field label={t("Guest note")} value={offer.note} onChangeText={(note) => setOffers((current) => current.map((item, i) => i === index ? { ...item, note } : item))} error={errors[`offers.${index}.note`]} multiline maxLength={2_000} editable={!saving} />
-                {errors[`offers.${index}.roomId`] ? <Text accessibilityRole="alert" style={styles.error}>{errors[`offers.${index}.roomId`]}</Text> : null}
-              </View>)}
+              {offers.map((offer, index) => {
+                const initialOffer = initialRequest?.offers?.find(({ roomId }) => roomId === offer.roomId);
+                return <View key={index} style={styles.delivery}>
+                  <View style={styles.deliveryHeading}>
+                    <RoomLink roomId={offer.roomId} name={initialOffer?.roomName ?? t("Room")} nameTranslations={initialOffer?.roomNameTranslations} style={styles.label} />
+                    <Button signalAction="ui.ManualRequestModal.deactivateOffer.press" signalPlacement="ManualRequestModal.deactivateOffer" variant="secondary" icon={Ban} disabled={saving} onPress={() => setOfferWithActions(index)}>{t("Deactivate")}</Button>
+                  </View>
+                  <Field label={t("Name")} value={offer.planName ?? t("Stay offer")} onChangeText={(planName) => setOffers((current) => current.map((item, i) => i === index ? { ...item, planName } : item))} error={errors[`offers.${index}.planName`]} maxLength={160} editable={!saving} />
+                  <View style={styles.deliveryHeading}>
+                    <Text style={styles.label}>{t("Attach payment")}</Text>
+                    <Switch signalPlacement="ManualRequestModal.attachPayment" accessibilityLabel={t("Attach payment")}
+                      value={offer.attachPayment ?? false} disabled={saving}
+                      onValueChange={(attachPayment) => setOffers((current) => current.map((item, i) => i === index ? { ...item, attachPayment } : item))} />
+                  </View>
+                  <Field label={t("Guest note")} value={offer.note} onChangeText={(note) => setOffers((current) => current.map((item, i) => i === index ? { ...item, note } : item))} error={errors[`offers.${index}.note`]} multiline maxLength={2_000} editable={!saving} />
+                  {errors[`offers.${index}.roomId`] ? <Text accessibilityRole="alert" style={styles.error}>{errors[`offers.${index}.roomId`]}</Text> : null}
+                </View>;
+              })}
             </View> : null}
             <View style={styles.delivery}>
               <View style={styles.deliveryHeading}><Text style={styles.label}>{t("Send offer now")}</Text><Switch signalPlacement="ManualRequestModal" accessibilityLabel={t("Send offer now")} value={sendOffer && !needsReview} onValueChange={setSendOffer} disabled={saving || needsReview} /></View>

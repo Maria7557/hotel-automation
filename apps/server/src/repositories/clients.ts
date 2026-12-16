@@ -1,4 +1,4 @@
-import type { ClientFilters, ClientFilterOptions, MealPlan } from "@hotel/contracts";
+import type { ClientFilters, ClientFilterOptions, MealPlan, RoomNameTranslations } from "@hotel/contracts";
 import postgres, { type Sql, type TransactionSql } from "postgres";
 import { AppError, errors } from "../lib/errors.js";
 import { clientIdentity, clientMatch, ensureClientIdentity, type ClientInput } from "../services/client-identity.js";
@@ -56,10 +56,14 @@ export class PostgresClientRepository implements ClientRepository {
 
   async filterOptions(userId: string): Promise<ClientFilterOptions> {
     const hotelId = await this.hotel(userId);
-    const rooms = await this.db`select id, name, deleted_at is not null or not active as archived from rooms where hotel_id = ${hotelId} order by name, id`;
+    const rooms = await this.db`select id, name, name_translations, deleted_at is not null or not active as archived from rooms where hotel_id = ${hotelId} order by name, id`;
     const locales = await this.db`select distinct locale from clients where hotel_id = ${hotelId} order by locale`;
     return {
-      rooms: rooms.map((row) => ({ id: row.id as string, name: row.name as string, archived: Boolean(row.archived) })),
+      rooms: rooms.map((row) => {
+        const translations = row.name_translations as RoomNameTranslations;
+        return { id: row.id as string, name: row.name as string, archived: Boolean(row.archived),
+          ...(Object.keys(translations).length ? { nameTranslations: translations } : {}) };
+      }),
       locales: locales.map((row) => row.locale as string),
     };
   }

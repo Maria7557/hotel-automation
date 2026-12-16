@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Platform, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { theme } from "@hotel/design";
 import { calendarMonths, monthRows } from "../calendar/period";
@@ -9,6 +9,7 @@ import { uiStyles } from "./ui";
 
 type Summary = { count: number; label: string; backgroundColor?: string; textColor?: string; showZero?: boolean };
 type SummarizeDay = (date: string, index: number) => Summary;
+type CalendarRow = Pick<CalendarDaysProps, "view" | "dates">;
 
 // Keep dates, totals and room counts aligned across all columns.
 export const calendarTable = StyleSheet.create({
@@ -18,12 +19,27 @@ export const calendarTable = StyleSheet.create({
 });
 
 export const desktopCalendarCellSize = 48;
+const desktopMonthWidth = 7 * desktopCalendarCellSize + 6 * calendarTable.columns.gap;
+const monthGap = theme.spacing[4];
+const monthInset = theme.spacing[2];
+const weekBoundaryWidth = 1;
 
-export function CalendarWeekCells({ calendar, children }: {
-  calendar: Pick<CalendarDaysProps, "view" | "dates">; children: ReactNode[];
-}) {
-  if (calendar.view !== "twoWeeks") return children;
-  const secondWeek = calendar.dates.findIndex((date, index) => index > 0 && new Date(date + "T00:00:00Z").getUTCDay() === 0);
+function desktopMonthRowWidth(columns: number) {
+  return columns * desktopMonthWidth + (columns - 1) * monthGap;
+}
+
+function secondWeekIndex({ view, dates }: CalendarRow) {
+  return view === "twoWeeks" ? dates.findIndex((date, index) =>
+    index > 0 && new Date(date + "T00:00:00Z").getUTCDay() === 0) : -1;
+}
+
+export function calendarRowGaps(calendar: CalendarRow) {
+  const gap = calendarTable.columns.gap;
+  return (calendar.dates.length - 1) * gap + (secondWeekIndex(calendar) < 0 ? 0 : weekBoundaryWidth + gap);
+}
+
+export function CalendarWeekCells({ calendar, children }: { calendar: CalendarRow; children: ReactNode[] }) {
+  const secondWeek = secondWeekIndex(calendar);
   if (secondWeek < 0) return children;
   return <>
     {children.slice(0, secondWeek)}
@@ -44,16 +60,21 @@ export function calendarCellSquare(size: number) {
 export function CalendarMonthGrids({ calendar, summary }: { calendar: CalendarDaysProps; summary: SummarizeDay }) {
   const { width } = useWindowDimensions();
   const desktop = useDesktopCalendar();
+  const [containerWidth, setContainerWidth] = useState<number>();
+  const availableWidth = (containerWidth ?? width) - 2 * monthInset;
+  const desktopColumns = availableWidth >= desktopMonthRowWidth(4) ? 4 : availableWidth >= desktopMonthRowWidth(2) ? 2 : 1;
   const columns = desktop ? styles.desktopMonth
     : calendar.view === "month" || width < 640 ? styles.oneColumn : width < 1220 ? styles.twoColumns : styles.fourColumns;
-  return <View style={[styles.months, desktop && styles.rightAligned]}>
-    {calendarMonths(calendar.dates).map(({ dates, offset }) => <View key={dates[0]} style={[styles.month, columns]}>
-      <Text accessibilityRole="header" style={styles.monthTitle}>
-        {displayDate(dates[0]!, { month: "long", year: "numeric" })}
-      </Text>
-      <CalendarGrid calendar={{ ...calendar, view: "month", dates }}
-        summary={(date, index) => summary(date, offset + index)} />
-    </View>)}
+  return <View style={styles.monthInset} onLayout={({ nativeEvent }) => setContainerWidth(nativeEvent.layout.width)}>
+    <View style={[styles.months, desktop && { maxWidth: desktopMonthRowWidth(desktopColumns) }]}>
+      {calendarMonths(calendar.dates).map(({ dates, offset }) => <View key={dates[0]} style={[styles.month, columns]}>
+        <Text accessibilityRole="header" style={styles.monthTitle}>
+          {displayDate(dates[0]!, { month: "long", year: "numeric" })}
+        </Text>
+        <CalendarGrid calendar={{ ...calendar, view: "month", dates }}
+          summary={(date, index) => summary(date, offset + index)} />
+      </View>)}
+    </View>
   </View>;
 }
 
@@ -71,7 +92,7 @@ export function CalendarGrid({ calendar, summary, readOnly = false, compactColum
   const rows = month ? monthRows(dates) : [dates];
   // The second row of a month is always a full week, without leading blanks.
   const weekdays = month ? rows[1]! : dates;
-  const columns = [calendarTable.columns, compactColumns && calendarTable.compactColumns, desktop && styles.rightAligned];
+  const columns = [calendarTable.columns, compactColumns && calendarTable.compactColumns];
   return <View style={styles.grid}>
     <View style={columns}>
       <CalendarWeekCells calendar={calendar}>
@@ -111,18 +132,18 @@ export function CalendarGrid({ calendar, summary, readOnly = false, compactColum
 }
 
 const styles = StyleSheet.create({
-  months: { flexDirection: "row", flexWrap: "wrap", gap: 16, paddingHorizontal: theme.spacing[2] },
+  monthInset: { paddingHorizontal: monthInset },
+  months: { flexDirection: "row", flexWrap: "wrap", gap: monthGap },
   month: { flexGrow: 1, minWidth: 0, gap: 8 },
-  desktopMonth: { flexGrow: 0, width: 7 * desktopCalendarCellSize + 6 * calendarTable.columns.gap },
+  desktopMonth: { flexGrow: 0, width: desktopMonthWidth },
   oneColumn: { flexBasis: "100%" },
   twoColumns: { flexBasis: "47%" },
   fourColumns: { flexBasis: "23%" },
   monthTitle: { ...theme.typography.h4, color: theme.colors.text, textAlign: "center" },
   grid: { gap: theme.spacing[1] },
-  rightAligned: { justifyContent: "flex-end" },
   empty: { backgroundColor: theme.colors.surfaceMuted },
   space: { flex: 1 },
-  weekBoundary: { width: 1, flexShrink: 0, alignSelf: "stretch", backgroundColor: theme.colors.border },
+  weekBoundary: { width: weekBoundaryWidth, flexShrink: 0, alignSelf: "stretch", backgroundColor: theme.colors.border },
   weekday: { ...uiStyles.caption, flex: 1, minWidth: 0, textAlign: "center" },
   day: { ...calendarTable.cell, minHeight: theme.controls.minTarget, paddingVertical: 4,
     backgroundColor: theme.colors.surface, borderWidth: 1, borderColor: theme.colors.border },

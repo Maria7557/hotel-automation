@@ -20,7 +20,7 @@ const desktopCellStyles = `
     .ospio-picker[data-staff-picker] .weekdays,
     .ospio-picker[data-staff-picker] .cells {
       grid-template-columns: repeat(7, 44px);
-      justify-content: end;
+      justify-content: start;
       min-height: 0;
     }
     .ospio-picker[data-staff-picker] .cells.choices { grid-template-columns: repeat(3, 64px) }

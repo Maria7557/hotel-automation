@@ -6,10 +6,10 @@ import type { ScheduledStay } from "@hotel/contracts";
 import { apiClient } from "../api/client";
 import { CalendarIconButton } from "../calendar/CalendarMenu";
 import { isWeeklyView } from "../calendar/period";
-import { scheduleForDay, searchScheduledStays, type StayType } from "../calendar/schedule";
+import { scheduledRoomName, scheduleForDay, searchScheduledStays, type StayType } from "../calendar/schedule";
 import { formatSchedulePricing } from "../calendar/stay-pricing";
 import { StayTypeFilter } from "../calendar/StayTypeFilter";
-import { CalendarGrid, CalendarMonthGrids } from "../components/CalendarGrid";
+import { CalendarGrid, CalendarMonthGrids, calendarRowGaps, desktopCalendarCellSize } from "../components/CalendarGrid";
 import { displayDate, scheduleStayDates } from "../calendar/date-label";
 import { StaffCalendar, type CalendarDaysProps, type CalendarProps } from "../components/StaffCalendar";
 import { DetailLink } from "../components/DetailLink";
@@ -55,6 +55,9 @@ function Agenda({ calendar, stays, roomCapacity, searching, types, onOpenStay }:
   const { width } = useWindowDimensions();
   const stacked = width < 960;
   const { day, dates, view, today } = calendar;
+  // Leave room for the side insets and scrollbar when all fourteen dates are visible.
+  const weeklyCellSize = Math.min(desktopCalendarCellSize,
+    Math.floor((width - 2 * theme.spacing[2] - 20 - calendarRowGaps(calendar)) / dates.length));
   const days = dates.map((date) => scheduleForDay(stays, date, types));
   const { groups, count } = days[dates.indexOf(day)]!;
   function summary(date: string, index: number) {
@@ -65,7 +68,8 @@ function Agenda({ calendar, stays, roomCapacity, searching, types, onOpenStay }:
   }
   return <>
     {isWeeklyView(view) ? <View style={styles.calendarInset}>
-      <CalendarGrid calendar={calendar} readOnly compactColumns={view === "twoWeeks" && width < 700} summary={summary} />
+      <CalendarGrid calendar={calendar} compactColumns={view === "twoWeeks" && width < 700}
+        desktopCellSize={weeklyCellSize} summary={summary} />
     </View> : view !== "day" && <CalendarMonthGrids calendar={calendar} summary={summary} />}
     {view !== "day" && <Text accessibilityRole="header" style={[uiStyles.h3, styles.dateHeading]}>
       {displayDate(day, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}
@@ -82,23 +86,29 @@ function Agenda({ calendar, stays, roomCapacity, searching, types, onOpenStay }:
           <Text style={styles.label}>{t(title)}</Text>
           <Text style={styles.badge}>{items.length}</Text>
         </View>
-        {items.map((stay) => <ScheduleEntry key={stay.id} stay={stay} today={today} showPricing={title === "Arrivals"} stacked={stacked}
+        {items.map((stay) => <ScheduleEntry key={stay.id} stay={stay} today={today} arrival={title === "Arrivals"} stacked={stacked}
           narrow={width < 560} onOpenStay={onOpenStay} />)}
       </View>;
     })}
   </>;
 }
 
-function ScheduleEntry({ stay, today, showPricing, stacked, narrow, onOpenStay }: StayNavigation & {
-  stay: ScheduledStay; today: string; showPricing: boolean; stacked: boolean; narrow: boolean;
+function ScheduleEntry({ stay, today, arrival, stacked, narrow, onOpenStay }: StayNavigation & {
+  stay: ScheduledStay; today: string; arrival: boolean; stacked: boolean; narrow: boolean;
 }) {
-  const { id, guestName, reservationNumber, checkIn, checkOut, roomName, pricing } = stay;
-  const room = roomName || t("Room unspecified");
-  const { nights, label: dates } = scheduleStayDates(checkIn, checkOut, today);
-  const price = showPricing && pricing ? formatSchedulePricing(pricing, nights) : null;
+  const { id, guestName, reservationNumber, checkIn, checkOut, pricing } = stay;
+  const guests = arrival ? stay.guestCounts : undefined;
+  const guestTotal = guests ? guests.adults + guests.children : null;
+  const guestBreakdown = guests
+    ? `(${t("{{count}} adult", { count: guests.adults })}, ${t("{{count}} child", { count: guests.children })})`
+    : null;
+  const room = scheduledRoomName(stay) || t("Room unspecified");
+  const { label: dates } = scheduleStayDates(checkIn, checkOut, today);
+  const price = arrival && pricing ? formatSchedulePricing(pricing) : null;
   const { amounts = [], details = [] } = price ?? {};
-  const unavailable = showPricing && !price ? t("Price unavailable") : null;
-  const label = [guestName + " #" + reservationNumber, room, dates, unavailable,
+  const unavailable = arrival && !price ? t("Price unavailable") : null;
+  const party = guestTotal === null ? null : `${t("{{count}} guest", { count: guestTotal })} ${guestBreakdown}`;
+  const label = [guestName + " #" + reservationNumber, room, dates, party, unavailable,
     ...amounts.map((row) => row.label + " " + row.amount), ...details].filter(Boolean).join(" · ");
   return <DetailLink kind="scheduleItem" id={id} onOpen={() => onOpenStay(id)} label={label}
     style={({ pressed, hovered }: PressableStateCallbackType & { hovered?: boolean }) =>
@@ -118,7 +128,11 @@ function ScheduleEntry({ stay, today, showPricing, stacked, narrow, onOpenStay }
         </View>
         <View style={!narrow && styles.field}>
           {!narrow && <Text style={uiStyles.caption}>{t("Stay dates")}</Text>}
-          <Text style={styles.detail}>{dates}</Text>
+          <Text style={styles.detail}>{guestTotal === null ? dates : `${dates} ·`}</Text>
+          {guestTotal !== null && <>
+            <Text style={styles.detail}>{guestTotal}</Text>
+            <Text style={styles.detail}>{guestBreakdown}</Text>
+          </>}
         </View>
       </View>
       {price ? <View style={[styles.totals, !stacked && styles.totalsWide]}>

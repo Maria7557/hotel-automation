@@ -1,3 +1,4 @@
+import { staffRoomName } from "../i18n/room-name";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from "react-native";
 import { ArrowLeft } from "lucide-react-native";
@@ -109,8 +110,8 @@ export function PaymentAvailabilityScreen({ demo, onBack }: { demo: boolean; onB
       {rule.enabled ? <View style={styles.card}>
         <Text accessibilityRole="header" style={uiStyles.h2}>{t("Available rooms")}</Text>
         {data.rooms.length ? data.rooms.map((room) => <View key={room.id} style={styles.row}>
-          <Text style={styles.label}>{room.name}</Text>
-          <Switch signalPlacement="PaymentAvailabilityScreen.rooms" accessibilityLabel={room.name} value={rule.roomIds.includes(room.id)}
+          <Text style={styles.label}>{staffRoomName(room)}</Text>
+          <Switch signalPlacement="PaymentAvailabilityScreen.rooms" accessibilityLabel={staffRoomName(room)} value={rule.roomIds.includes(room.id)}
             disabled={saving} onValueChange={(enabled) => update({ roomIds: toggleItem(rule.roomIds, room.id, enabled) })} />
         </View>) : <Text style={styles.hint}>{t("Add active rooms in Rooms & rates.")}</Text>}
         <FilterDateField label={t("Check-in from")} value={rule.checkInFrom ?? ""} disabled={saving} onChange={(value) => update({ checkInFrom: value || null })} />

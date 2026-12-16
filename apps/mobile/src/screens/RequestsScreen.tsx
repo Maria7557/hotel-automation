@@ -5,6 +5,7 @@ import { t, translateLabel, getLanguage, locale } from "../i18n";
 import { requestStatusDescriptions } from "../requests/status";
 import { DASHBOARD_PAGE_SIZE, dashboardActionStatuses, requestStatusLabels, type DashboardActionStatus, type DashboardQuery } from "@hotel/contracts";
 import { RequestCard } from "@/components/RequestCard";
+import { CreateActionLink } from "@/components/CreateActionLink";
 import { actionStyles } from "@/components/actionStyles";
 import { PAYMENT_LINK_POLL_INTERVAL_MS, PaymentLinkActions, paymentLinkQueued } from "@/components/PaymentLinkActions";
 import { Tooltip } from "@/components/Tooltip";
@@ -13,7 +14,7 @@ import { ActivityIndicator, FlatList, StyleSheet, Text, useWindowDimensions, Vie
 import { NavigationLink } from "../components/NavigationLink";
 import { href, type Navigate, type MainPage } from "../navigation/routes";
 import { Pressable } from "@/monitoring/Pressable";
-import { AlertTriangle, ArrowDown, ArrowUp, BedDouble, Building2, Check, CheckCircle2, ChevronRight, Code2, Mail, MessageCircle, Plus, Search, X } from "lucide-react-native";
+import { AlertTriangle, ArrowDown, ArrowUp, BedDouble, Building2, Check, CheckCircle2, ChevronRight, Code2, Mail, MessageCircle, Search, X } from "lucide-react-native";
 import { requestStatusAppearance, theme, type StatusColors } from "@hotel/design";
 import { apiClient } from "@/api/client";
 import type { ConnectionStatus, DashboardSnapshot, HotelProfile, HotelRequest, RequestStatus } from "@/api/types";
@@ -295,11 +296,7 @@ function SetupPath(props: {
     keyExtractor={(item) => item.title}
     refreshControl={<RefreshControl signalPlacement="RequestsScreen" refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.colors.action} />}
     ListHeaderComponent={<>
-      <View style={styles.header}>
-        <View style={styles.hotelAvatar}><Text style={styles.hotelAvatarText}>{profile.name.slice(0, 1).toUpperCase()}</Text></View>
-        <View style={{ flex: 1 }}><Text style={styles.greeting}>{t("Welcome to")}</Text><Text style={styles.hotelName} numberOfLines={1}>{profile.name}</Text></View>
-      </View>
-      <View style={styles.createAction}><NewRequestButton onPress={onCreateRequest} /></View>
+      <RequestsHeader hotelName={profile.name} greeting={t("Welcome to")} onCreateRequest={onCreateRequest} />
       <View style={styles.setupIntro}>
         <Text style={styles.setupTitle}>{completed === steps.length ? t("Ready for your first request") : t("Set up your hotel")}</Text>
         <Text style={styles.setupSubtitle}>{completed === steps.length ? t("Your form and sending channels are ready.") : t("Complete these steps to receive and send offers automatically.")}</Text>
@@ -346,11 +343,7 @@ function DashboardHeader(props: {
   ])];
 
   return <View>
-    <View style={styles.header}>
-      <View style={styles.hotelAvatar}><Text style={styles.hotelAvatarText}>{hotelName.slice(0, 1).toUpperCase()}</Text></View>
-      <View style={{ flex: 1 }}><Text style={styles.greeting}>{t("Today at")}</Text><Text style={styles.hotelName} numberOfLines={1}>{hotelName}</Text></View>
-    </View>
-    <View style={styles.createAction}><NewRequestButton onPress={onCreateRequest} /></View>
+    <RequestsHeader hotelName={hotelName} greeting={t("Today at")} onCreateRequest={onCreateRequest} />
     <View style={styles.modeSwitch}>
       <ModeButton target="requests" selected={viewMode === "actions"} label={t("To do")} count={actionableCount} countTone="action" onPress={() => setViewMode("actions")} />
       <ModeButton target="requests/all" selected={viewMode === "all"} label={t("All")} count={allCount} countTone="total" onPress={() => setViewMode("all")} />
@@ -444,11 +437,15 @@ function ActionMetric({ selected, appearance, icon: Icon, count, label, onPress 
   </Pressable>;
 }
 
-function NewRequestButton({ onPress }: { onPress: () => void }) {
-  return <NavigationLink href={href("requests/new")} signalAction="ui.NewRequestButton.onPress.press" signalPlacement="NewRequestButton.onPress" accessibilityRole="button" accessibilityLabel={t("New request")} onPress={onPress} style={({ pressed }) => [styles.create, pressed && styles.pressed]}>
-    <Plus size={theme.controls.actionIconSize} color={theme.colors.text} />
-    <Text style={styles.createText}>{t("New request")}</Text>
-  </NavigationLink>;
+function RequestsHeader({ hotelName, greeting, onCreateRequest }: { hotelName: string; greeting: string; onCreateRequest: () => void }) {
+  return <View style={styles.header}>
+    <View style={styles.hotelAvatar}><Text style={styles.hotelAvatarText}>{hotelName.slice(0, 1).toUpperCase()}</Text></View>
+    <View style={styles.hotelIdentity}>
+      <Text style={styles.greeting}>{greeting}</Text>
+      <Text style={styles.hotelName} numberOfLines={1}>{hotelName}</Text>
+    </View>
+    <CreateActionLink href={href("requests/new")} signalAction="ui.NewRequestButton.onPress.press" signalPlacement="NewRequestButton.onPress" label={t("New request")} onPress={onCreateRequest} />
+  </View>;
 }
 
 function ActionEmptyState() {
@@ -475,14 +472,11 @@ function FilterChip({ selected, label, count, description, onPress, countTone }:
 const styles = StyleSheet.create({
   content: { paddingHorizontal: theme.controls.contentInset, paddingBottom: theme.spacing[8] },
   requestAlert: { marginBottom: theme.spacing[3] },
-  createAction: { marginTop: theme.spacing[4], gap: theme.spacing[2] },
-  create: { ...actionStyles.control, backgroundColor: theme.colors.surface, borderWidth: 1, borderColor: theme.colors.border, alignSelf: "flex-end", outlineColor: theme.colors.textSecondary, outlineOffset: 2 },
-  createText: { ...theme.typography.bodySmallMedium, color: theme.colors.text },
-  createHint: { ...theme.typography.caption, color: theme.colors.textSecondary },
   setupContent: { paddingHorizontal: theme.controls.contentInset, paddingBottom: theme.spacing[8] },
   loading: { flex: 1, alignItems: "center", justifyContent: "center", gap: theme.spacing[3] }, loadingText: { ...theme.typography.bodySmall, color: theme.colors.textSecondary },
   errorState: { flex: 1, justifyContent: "center", padding: theme.spacing[5], gap: theme.spacing[3] },
   header: { flexDirection: "row", alignItems: "center", gap: theme.spacing[3], paddingTop: theme.spacing[3] },
+  hotelIdentity: { flex: 1, minWidth: 0 },
   hotelAvatar: { width: 40, height: 40, borderRadius: theme.radii.md, backgroundColor: theme.colors.actionFill, alignItems: "center", justifyContent: "center" }, hotelAvatarText: { ...theme.typography.h4, color: theme.colors.onAction },
   greeting: { ...theme.typography.caption, color: theme.colors.textMuted }, hotelName: { ...theme.typography.bodySmallMedium, color: theme.colors.text },
   setupIntro: { marginTop: theme.spacing[8], marginBottom: theme.spacing[5] },

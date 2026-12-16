@@ -1,3 +1,4 @@
+import { staffRoomName } from "../i18n/room-name";
 import { locale as uiLocale, t, locale } from "../i18n";
 import type { ClientFilters, ClientFilterOptions } from "../api/types";
 import { requestStatusLabels } from "@hotel/contracts";
@@ -36,7 +37,10 @@ export function clientFilterSummary(filters: ClientFilters, options: ClientFilte
       keys: [min, max],
     });
   }
-  if (filters.roomId) summary.push({ label: t("Room: {{v0}}", { v0: options.rooms.find((room) => room.id === filters.roomId)?.name ?? "Selected room" }), keys: ["roomId"] });
+  if (filters.roomId) {
+    const room = options.rooms.find(({ id }) => id === filters.roomId);
+    summary.push({ label: t("Room: {{v0}}", { v0: room ? staffRoomName(room) : t("Selected room") }), keys: ["roomId"] });
+  }
   if (filters.mealPlan) summary.push({ label: t("Board: {{v0}}", { v0: filters.mealPlan }), keys: ["mealPlan"] });
   if (filters.status) summary.push({ label: t(statusOptions.find((option) => option.value === filters.status)!.label), keys: ["status"] });
   if (filters.source) summary.push({ label: filters.source === "manual" ? t("Added manually") : t("From request"), keys: ["source"] });
