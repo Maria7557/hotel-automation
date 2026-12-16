@@ -8,9 +8,9 @@ const withinDays = (days: number) => ({ start, endExclusive }: CalendarRange) =>
   Date.parse(endExclusive) - Date.parse(start) <= days * 86_400_000;
 
 export type CalendarRange = z.infer<typeof calendarRange>;
-export const calendarQuerySchema = calendarRange.refine(withinDays(31));
 // Four consecutive calendar months can span up to 123 nights.
-export const availabilityQuerySchema = calendarRange.refine(withinDays(123));
+export const calendarQuerySchema = calendarRange.refine(withinDays(123));
+export const availabilityQuerySchema = calendarQuerySchema;
 
 // A null count removes a limit or releases the block on an individual room.
 export const availabilityUpdateSchema = calendarRange.safeExtend({

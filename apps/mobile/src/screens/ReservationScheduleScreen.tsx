@@ -7,10 +7,10 @@ import { apiClient } from "../api/client";
 import { CalendarIconButton } from "../calendar/CalendarMenu";
 import { isWeeklyView } from "../calendar/period";
 import { scheduleForDay, searchScheduledStays, type StayType } from "../calendar/schedule";
-import { formatStayPricing } from "../calendar/stay-pricing";
+import { formatSchedulePricing } from "../calendar/stay-pricing";
 import { StayTypeFilter } from "../calendar/StayTypeFilter";
-import { CalendarGrid } from "../components/CalendarGrid";
-import { displayDate } from "../calendar/date-label";
+import { CalendarGrid, CalendarMonthGrids } from "../components/CalendarGrid";
+import { displayDate, scheduleStayDates } from "../calendar/date-label";
 import { StaffCalendar, type CalendarDaysProps, type CalendarProps } from "../components/StaffCalendar";
 import { DetailLink } from "../components/DetailLink";
 import { Button, EmptyState, Field, uiStyles } from "../components/ui";
@@ -57,14 +57,16 @@ function Agenda({ calendar, stays, roomCapacity, searching, types, onOpenStay }:
   const { day, dates, view } = calendar;
   const days = dates.map((date) => scheduleForDay(stays, date, types));
   const { groups, count } = days[dates.indexOf(day)]!;
+  function summary(date: string, index: number) {
+    const count = days[index]!.count;
+    const backgroundColor = count === 0 ? "#ECEDEF"
+      : count <= roomCapacity / 2 ? theme.colors.successTint : theme.colors.warningTint;
+    return { count, backgroundColor, label: t("{{v0}} · Reservations: {{v1}}", { v0: displayDate(date), v1: count }) };
+  }
   return <>
-    {view !== "day" && <View style={isWeeklyView(view) && styles.weekGrid}>
-      <CalendarGrid calendar={calendar} scrollMonth compactColumns={view === "twoWeeks" && width < 700} summary={(date, index) => {
-        const count = days[index]!.count;
-        const backgroundColor = count <= roomCapacity / 2 ? "rgba(33, 122, 85, 0.07)" : "rgba(255, 213, 74, 0.16)";
-        return { count, backgroundColor, label: t("{{v0}} · Reservations: {{v1}}", { v0: displayDate(date), v1: count }) };
-      }} />
-    </View>}
+    {isWeeklyView(view) ? <View style={styles.calendarInset}>
+      <CalendarGrid calendar={calendar} readOnly compactColumns={view === "twoWeeks" && width < 700} summary={summary} />
+    </View> : view !== "day" && <CalendarMonthGrids calendar={calendar} summary={summary} />}
     {view !== "day" && <Text accessibilityRole="header" style={[uiStyles.h3, styles.dateHeading]}>
       {displayDate(day, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}
     </Text>}
@@ -92,13 +94,9 @@ function ScheduleEntry({ stay, showPricing, stacked, narrow, onOpenStay }: StayN
 }) {
   const { id, guestName, reservationNumber, checkIn, checkOut, roomName, pricing } = stay;
   const room = roomName || t("Room unspecified");
-  const dates = displayDate(checkIn) + " – " + displayDate(checkOut);
-  const price = showPricing && pricing ? formatStayPricing(pricing) : null;
-  const amounts = price ? [price.total, price.paid, price.due] : [];
-  const details = [
-    ...(price?.charges ?? []).map((row) => [row.label, row.amount, row.calculation, row.description].filter(Boolean).join(" · ")),
-    price?.quotedDeposit, price?.paid.description,
-  ].filter(Boolean);
+  const { nights, label: dates } = scheduleStayDates(checkIn, checkOut);
+  const price = showPricing && pricing ? formatSchedulePricing(pricing, nights) : null;
+  const { amounts = [], details = [] } = price ?? {};
   const unavailable = showPricing && !price ? t("Price unavailable") : null;
   const label = [guestName + " #" + reservationNumber, room, dates, unavailable,
     ...amounts.map((row) => row.label + " " + row.amount), ...details].filter(Boolean).join(" · ");
@@ -126,7 +124,7 @@ function ScheduleEntry({ stay, showPricing, stacked, narrow, onOpenStay }: StayN
       {price ? <View style={[styles.totals, !stacked && styles.totalsWide]}>
         {amounts.map((row) => <View key={row.label} style={[styles.field, styles.amount]}>
           <Text style={uiStyles.caption}>{row.label}</Text>
-          <Text style={[styles.value, row === price.due && styles.due]}>{row.amount}</Text>
+          <Text style={[styles.value, row.due && styles.due]}>{row.amount}</Text>
         </View>)}
       </View> : unavailable && <Text style={uiStyles.caption}>{unavailable}</Text>}
     </View>
@@ -139,7 +137,7 @@ function ScheduleEntry({ stay, showPricing, stacked, narrow, onOpenStay }: StayN
 const styles = StyleSheet.create({
   search: { flexGrow: 1, flexBasis: 340, minWidth: 0, maxWidth: "100%" },
   pressed: { opacity: 0.7 },
-  weekGrid: { paddingHorizontal: 8 },
+  calendarInset: { paddingHorizontal: theme.spacing[2] },
   dateHeading: { paddingHorizontal: theme.spacing[3], fontSize: 18 },
   section: { paddingHorizontal: theme.spacing[3], gap: 8 },
   groupTitle: { flexDirection: "row", alignItems: "center", gap: 7 },

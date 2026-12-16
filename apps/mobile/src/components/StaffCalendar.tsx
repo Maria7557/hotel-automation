@@ -82,9 +82,9 @@ export function StaffCalendar<T>({ timezone, demo, mode, active = true, filters,
     { value: "week", label: t("Week") },
     { value: "twoWeeks", label: t("2 weeks") },
     { value: "month", label: t("Month") },
+    { value: "fourMonths", label: t("4 months") },
   ];
-  if (availability) views.push({ value: "fourMonths", label: t("4 months") });
-  else views.unshift({ value: "day", label: t("Day") });
+  if (!availability) views.unshift({ value: "day", label: t("Day") });
 
   const controls = <View style={styles.controls}>
     <View style={[styles.toolbar, stacked && styles.stacked]}>

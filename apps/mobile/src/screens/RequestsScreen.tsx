@@ -9,7 +9,7 @@ import { actionStyles } from "@/components/actionStyles";
 import { PAYMENT_LINK_POLL_INTERVAL_MS, PaymentLinkActions, paymentLinkQueued } from "@/components/PaymentLinkActions";
 import { Tooltip } from "@/components/Tooltip";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, FlatList, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, FlatList, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { NavigationLink } from "../components/NavigationLink";
 import { href, type Navigate, type MainPage } from "../navigation/routes";
 import { Pressable } from "@/monitoring/Pressable";
@@ -40,6 +40,8 @@ const filterGroups = [
   { title: "Finalised", statuses: ["booked"], countTone: "neutral" },
   { title: "Cancelled", statuses: ["cancelled"], countTone: "neutral" },
 ] as const satisfies readonly { title: string; statuses: readonly RequestStatus[]; countTone: CountTone }[];
+const searchHeight = 52;
+const filterTitleSpace = theme.typography.captionMedium.lineHeight + theme.spacing[2];
 
 type RequestsScreenProps = {
   page: MainPage;
@@ -331,6 +333,8 @@ function DashboardHeader(props: {
   onCreateRequest: () => void;
 }) {
   const { hotelName, dashboard, connectionIssues, viewMode, setViewMode, actionFilter, setActionFilter, allFilter, setAllFilter, searchQuery, setSearchQuery, sort, setSort, onCreateRequest } = props;
+  const { width } = useWindowDimensions();
+  const inlineSearch = width >= 768;
   const { statusCounts } = dashboard;
   const allCount = Object.values(statusCounts).reduce((total, count) => total + count, 0);
   const actionableCount = dashboardActionStatuses.reduce((total, status) => total + statusCounts[status], 0);
@@ -345,7 +349,6 @@ function DashboardHeader(props: {
     <View style={styles.header}>
       <View style={styles.hotelAvatar}><Text style={styles.hotelAvatarText}>{hotelName.slice(0, 1).toUpperCase()}</Text></View>
       <View style={{ flex: 1 }}><Text style={styles.greeting}>{t("Today at")}</Text><Text style={styles.hotelName} numberOfLines={1}>{hotelName}</Text></View>
-      <View style={styles.livePill}><View style={styles.liveDot} /><Text style={styles.liveLabel}>{t("LIVE")}</Text></View>
     </View>
     <View style={styles.createAction}><NewRequestButton onPress={onCreateRequest} /></View>
     <View style={styles.modeSwitch}>
@@ -361,14 +364,14 @@ function DashboardHeader(props: {
             onPress={() => setActionFilter(actionFilter === status ? "all" : status)} />)}
       </View> : null}
       {connectionNames.length > 0 && actionFilter !== "payment" && statusCounts.attention > 0 ? <View style={styles.requestAlert}><InlineState tone="danger">{t("Check sending channels:")}{" "}{connectionNames.join(" and ")}.</InlineState></View> : null}
-    </> : <>
-      <View style={styles.searchField}>
+    </> : <View style={[styles.searchFilters, inlineSearch && styles.searchFiltersInline]}>
+      <View style={[styles.searchField, inlineSearch && styles.searchFieldInline, inlineSearch && allCount > 0 && styles.searchFieldBelowTitles]}>
         <Search size={20} color={theme.colors.textMuted} />
-        <TextInput signalPlacement="RequestsScreen" accessibilityLabel={t("Search requests by request number, guest, room or board")} value={searchQuery} onChangeText={setSearchQuery} maxLength={160} placeholder={t("Search #number, guest, room or board")} placeholderTextColor={theme.colors.textMuted} style={styles.searchInput} returnKeyType="search" />
+        <TextInput signalPlacement="RequestsScreen" accessibilityLabel={t("Search requests by request number, guest, room or board")} value={searchQuery} onChangeText={setSearchQuery} maxLength={160} placeholder={inlineSearch ? t("Search") : t("Search #number, guest, room or board")} placeholderTextColor={theme.colors.textMuted} style={styles.searchInput} returnKeyType="search" />
         {searchQuery ? <Pressable signalAction="ui.DashboardHeader.setSearchQuery.press" signalPlacement="DashboardHeader.setSearchQuery" accessibilityRole="button" accessibilityLabel={t("Clear search")} onPress={() => setSearchQuery("")} style={styles.clearSearch}><X size={theme.controls.actionIconSize} color={theme.colors.textMuted} /></Pressable> : null}
       </View>
-      <View style={styles.filters}>
-        <View style={styles.allFilter}>
+      <View style={[styles.filters, inlineSearch && styles.filtersInline]}>
+        <View style={allCount > 0 ? styles.allFilterBelowTitles : undefined}>
           <FilterChip countTone="neutral" selected={allFilter === "all"} label="All" count={allCount}
             description={t("All requests, regardless of their status.")} onPress={() => setAllFilter("all")} />
         </View>
@@ -384,7 +387,7 @@ function DashboardHeader(props: {
           </View>;
         })}
       </View>
-    </>}
+    </View>}
     <View style={styles.listHeading}>
       <Text style={styles.listTitle}>{t("Requests")}</Text>
       <View accessibilityLabel={t("Sort by time received")} style={styles.sortControls}>
@@ -473,7 +476,7 @@ const styles = StyleSheet.create({
   content: { paddingHorizontal: theme.controls.contentInset, paddingBottom: theme.spacing[8] },
   requestAlert: { marginBottom: theme.spacing[3] },
   createAction: { marginTop: theme.spacing[4], gap: theme.spacing[2] },
-  create: { ...actionStyles.control, backgroundColor: theme.colors.border, alignSelf: "flex-end", outlineColor: theme.colors.textSecondary, outlineOffset: 2 },
+  create: { ...actionStyles.control, backgroundColor: theme.colors.surface, borderWidth: 1, borderColor: theme.colors.border, alignSelf: "flex-end", outlineColor: theme.colors.textSecondary, outlineOffset: 2 },
   createText: { ...theme.typography.bodySmallMedium, color: theme.colors.text },
   createHint: { ...theme.typography.caption, color: theme.colors.textSecondary },
   setupContent: { paddingHorizontal: theme.controls.contentInset, paddingBottom: theme.spacing[8] },
@@ -482,9 +485,6 @@ const styles = StyleSheet.create({
   header: { flexDirection: "row", alignItems: "center", gap: theme.spacing[3], paddingTop: theme.spacing[3] },
   hotelAvatar: { width: 40, height: 40, borderRadius: theme.radii.md, backgroundColor: theme.colors.actionFill, alignItems: "center", justifyContent: "center" }, hotelAvatarText: { ...theme.typography.h4, color: theme.colors.onAction },
   greeting: { ...theme.typography.caption, color: theme.colors.textMuted }, hotelName: { ...theme.typography.bodySmallMedium, color: theme.colors.text },
-  livePill: { minHeight: theme.controls.actionSize, flexDirection: "row", alignItems: "center", gap: theme.controls.actionGap, borderRadius: theme.radii.pill, paddingHorizontal: theme.spacing[3], backgroundColor: theme.colors.surfaceMuted },
-  liveDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: theme.colors.textSecondary },
-  liveLabel: { ...theme.typography.captionMedium, color: theme.colors.textSecondary },
   setupIntro: { marginTop: theme.spacing[8], marginBottom: theme.spacing[5] },
   setupTitle: { ...theme.typography.h2, color: theme.colors.text },
   setupSubtitle: { ...theme.typography.bodySmall, color: theme.colors.textSecondary, marginTop: theme.spacing[2] },
@@ -503,7 +503,7 @@ const styles = StyleSheet.create({
   setupStepTitle: { ...theme.typography.bodySmallMedium, color: theme.colors.text },
   setupStepDetail: { ...theme.typography.caption, color: theme.colors.textMuted, marginTop: 3 },
   setupFooter: { ...theme.typography.caption, color: theme.colors.textMuted, textAlign: "center", marginTop: theme.spacing[5], paddingHorizontal: theme.spacing[4] },
-  modeSwitch: { flexDirection: "row", gap: theme.controls.actionGap, marginTop: theme.spacing[5] },
+  modeSwitch: { flexDirection: "row", gap: theme.spacing[2], marginTop: theme.spacing[5] },
   modeButton: { flex: 1, justifyContent: "center", gap: theme.controls.actionGap, borderRadius: theme.radii.md },
   countBadge: { minWidth: 22, minHeight: 22, borderRadius: theme.radii.pill, paddingHorizontal: theme.spacing[1], alignItems: "center", justifyContent: "center" },
   modeCount: { minWidth: 25, minHeight: 25, paddingHorizontal: 7 },
@@ -518,15 +518,22 @@ const styles = StyleSheet.create({
   pagination: { alignItems: "center", gap: theme.spacing[3], marginTop: theme.spacing[5] },
   paginationControls: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "center", gap: theme.spacing[3] },
   paginationButton: { width: 112 },
-  searchField: { marginTop: theme.spacing[5], minHeight: 52, flexDirection: "row", alignItems: "center", gap: theme.spacing[2], paddingHorizontal: theme.spacing[3], borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.radii.md, backgroundColor: theme.colors.surface }, searchInput: { flex: 1, ...theme.typography.bodySmall, color: theme.colors.text, paddingVertical: theme.spacing[2] }, clearSearch: { ...actionStyles.iconButton, borderRadius: theme.radii.pill, backgroundColor: theme.colors.surfaceMuted },
-  filters: { flexDirection: "row", flexWrap: "wrap", columnGap: theme.spacing[6], rowGap: theme.spacing[4], marginTop: theme.spacing[3] },
-  allFilter: { alignSelf: "flex-end" },
+  searchFilters: { marginTop: theme.spacing[5], gap: theme.spacing[3] },
+  searchFiltersInline: { flexDirection: "row", alignItems: "flex-start" },
+  searchField: { minHeight: searchHeight, flexDirection: "row", alignItems: "center", gap: theme.spacing[2], paddingHorizontal: theme.spacing[3], borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.radii.md, backgroundColor: theme.colors.surface },
+  searchFieldInline: { width: "20%" },
+  searchFieldBelowTitles: { marginTop: filterTitleSpace },
+  searchInput: { flex: 1, minWidth: 0, ...theme.typography.bodySmall, color: theme.colors.text, paddingVertical: theme.spacing[2] },
+  clearSearch: { ...actionStyles.iconButton, borderRadius: theme.radii.pill, backgroundColor: theme.colors.surfaceMuted },
+  filters: { flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start", columnGap: theme.spacing[3], rowGap: theme.spacing[2] },
+  filtersInline: { flex: 1, minWidth: 0, paddingTop: (searchHeight - theme.controls.actionSize) / 2 },
+  allFilterBelowTitles: { marginTop: filterTitleSpace },
   filterGroup: { maxWidth: "100%", gap: theme.spacing[2] },
   filterGroupTitle: { ...theme.typography.captionMedium, color: theme.colors.textSecondary, marginHorizontal: theme.spacing[1] },
   filterOptions: { flexDirection: "row", flexWrap: "wrap", gap: theme.spacing[1] },
   filter: { minHeight: theme.controls.actionSize, flexDirection: "row", alignItems: "center", borderWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.surface, outlineColor: theme.colors.textSecondary, outlineOffset: 2 },
   filterChip: { maxWidth: "100%", alignSelf: "flex-start", gap: theme.spacing[2], borderRadius: theme.radii.pill, paddingHorizontal: theme.spacing[3] },
-  filterSelected: { borderColor: theme.colors.textSecondary, backgroundColor: theme.colors.surfaceMuted },
+  filterSelected: { borderColor: theme.colors.textSecondary },
   filterText: { ...actionStyles.label, flexShrink: 1, color: theme.colors.textSecondary },
   filterSelectedText: { color: theme.colors.text },
   pressed: { opacity: 0.7 },

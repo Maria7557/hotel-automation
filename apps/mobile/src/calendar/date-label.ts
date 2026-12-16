@@ -1,8 +1,18 @@
-import { locale } from "../i18n";
+import { locale, t } from "../i18n";
 import type { CalendarView } from "./period";
 
 export function displayDate(date: string, options: Intl.DateTimeFormatOptions = { day: "numeric", month: "short" }) {
   return new Intl.DateTimeFormat(locale(), { ...options, timeZone: "UTC" }).format(new Date(date + "T00:00:00Z"));
+}
+
+export function scheduleStayDates(checkIn: string, checkOut: string) {
+  const nights = (Date.parse(checkOut) - Date.parse(checkIn)) / 86_400_000;
+  if (!Number.isFinite(nights)) return { nights: 0, label: t("Dates unavailable") };
+  const crossesYear = checkIn.slice(0, 4) !== checkOut.slice(0, 4);
+  const options: Intl.DateTimeFormatOptions = { day: "numeric", month: "short", year: crossesYear ? "numeric" : undefined };
+  const start = displayDate(checkIn, checkIn.slice(0, 7) === checkOut.slice(0, 7) ? { day: "numeric" } : options);
+  const label = `${t("{{count}} night", { count: nights })} · ${start} – ${displayDate(checkOut, options)}`;
+  return { nights, label };
 }
 
 // Use the hotel's local year and label each non-current year only once.
