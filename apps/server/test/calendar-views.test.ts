@@ -178,7 +178,7 @@ describe("staff calendar views", () => {
     }
   });
 
-  it("shows two Sunday-to-Saturday weeks and pages by 14 nights across New Year", () => {
+  it("shows two Sunday-to-Saturday weeks and moves by one week across New Year", () => {
     const period = periodFor("twoWeeks", "2026-12-29");
     const { start, endExclusive } = period;
     expect({ start, endExclusive }).toEqual({ start: "2026-12-27", endExclusive: "2027-01-10" });
@@ -186,20 +186,24 @@ describe("staff calendar views", () => {
     expect(availabilityQuerySchema.safeParse({ start, endExclusive }).success).toBe(true);
     expect(calendarQuerySchema.safeParse({ start, endExclusive }).success).toBe(true);
     const next = adjacentPeriod(period, 1)!;
-    expect(next).toEqual({ view: "twoWeeks", start: endExclusive, endExclusive: "2027-01-24", day: "2027-01-12" });
+    expect(next).toEqual({ view: "twoWeeks", start: "2027-01-03", endExclusive: "2027-01-17", day: "2027-01-05" });
+    expect(enumerateNights(next.start, next.endExclusive).slice(0, 7)).toEqual(enumerateNights(start, endExclusive).slice(7));
     expect(adjacentPeriod(next, -1)).toEqual(period);
+    const selected = { ...period, day: "2027-01-04" };
+    expect(adjacentPeriod(selected, 1)).toEqual({ ...next, day: "2027-01-11" });
+    expect(adjacentPeriod(selected, -1)).toEqual({ view: "twoWeeks", start: "2026-12-20", endExclusive: "2027-01-03", day: "2026-12-28" });
   });
 
-  it("keeps consecutive two-week pages inside the supported date range", () => {
+  it("keeps overlapping two-week windows inside the supported date range", () => {
     const first = periodFor("twoWeeks", firstDay);
     const last = periodFor("twoWeeks", lastDay);
     expect(adjacentPeriod(first, -1)).toBeNull();
-    expect(adjacentPeriod(first, 1)?.start).toBe(first.endExclusive);
+    expect(adjacentPeriod(first, 1)?.start).toBe("0100-01-03");
     expect(adjacentPeriod(last, 1)).toBeNull();
-    expect(adjacentPeriod(last, -1)?.endExclusive).toBe(last.start);
-    const nearStart = periodFor("twoWeeks", "0100-01-03");
-    const previous = adjacentPeriod(nearStart, -1)!;
-    expect(previous).toMatchObject({ start: firstDay, endExclusive: nearStart.start, day: firstDay });
+    const beforeLast = adjacentPeriod(last, -1)!;
+    expect(beforeLast.endExclusive).toBe(last.endExclusive);
+    expect(adjacentPeriod(beforeLast, 1)).toEqual(last);
+    expect(adjacentPeriod(periodFor("twoWeeks", "0100-01-03"), -1)).toEqual(first);
   });
 
   it("spaces the date range and omits only the hotel's current year in the title", () => {
