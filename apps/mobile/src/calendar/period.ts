@@ -2,9 +2,13 @@ import type { CalendarRange } from "@hotel/contracts";
 import { firstPickerDay as firstDay, lastPickerDay as lastDay, movePicker } from "@hotel/design";
 import { dateToEpochDay, epochDayToDate } from "@hotel/domain";
 
-export type CalendarView = "day" | "week" | "month" | "fourMonths";
+export type CalendarView = "day" | "week" | "twoWeeks" | "month" | "fourMonths";
 export type Period = CalendarRange & { view: CalendarView; day: string };
 export { firstDay, lastDay };
+
+export function isWeeklyView(view: CalendarView) {
+  return view === "week" || view === "twoWeeks";
+}
 
 export function shiftDate(date: string, days: number) {
   return epochDayToDate(dateToEpochDay(date) + days);
@@ -27,10 +31,10 @@ function monthPeriod(view: "month" | "fourMonths", start: string, day: string): 
 export function periodFor(view: CalendarView, day: string): Period {
   if (view === "month" || view === "fourMonths") return monthPeriod(view, monthStart(day), day);
   if (view === "day") return { view, day, start: day, endExclusive: shiftDate(day, 1) };
-  // Only the first and last supported weeks can be shorter than seven days.
+  // Week views start on Sunday and are clipped at the date picker limits.
   const weekday = new Date(day + "T00:00:00Z").getUTCDay();
   const start = movePicker(day, "day", -weekday);
-  const saturday = movePicker(day, "day", 6 - weekday);
+  const saturday = movePicker(day, "day", (view === "twoWeeks" ? 13 : 6) - weekday);
   return { view, day, start, endExclusive: shiftDate(saturday, 1) };
 }
 
@@ -39,6 +43,13 @@ export function adjacentPeriod({ start, endExclusive, view, day }: Period, direc
   if (view === "month" || view === "fourMonths") {
     const months = direction * (view === "fourMonths" ? 4 : 1);
     return monthPeriod(view, movePicker(start, "month", months), movePicker(day, "month", months));
+  }
+  if (view === "twoWeeks") {
+    const newStart = direction === 1 ? endExclusive : movePicker(start, "day", -14);
+    const newEnd = direction === 1 ? shiftDate(movePicker(endExclusive, "day", 13), 1) : start;
+    const shifted = movePicker(day, "day", direction * 14);
+    const last = shiftDate(newEnd, -1);
+    return { view, start: newStart, endExclusive: newEnd, day: shifted < newStart ? newStart : shifted > last ? last : shifted };
   }
   return periodFor(view, movePicker(day, "day", direction * (view === "week" ? 7 : 1)));
 }

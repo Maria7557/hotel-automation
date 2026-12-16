@@ -57,10 +57,12 @@ function Agenda({ calendar, stays, searching, types, onOpenStay }: StayNavigatio
   const days = dates.map((date) => scheduleForDay(stays, date, types));
   const { groups, count } = days[dates.indexOf(day)]!;
   return <>
-    {view !== "day" ? <CalendarGrid calendar={calendar} scrollMonth summary={(date, index) => {
-      const count = days[index]!.count;
-      return { count, label: t("{{v0}} · Reservations: {{v1}}", { v0: displayDate(date), v1: count }) };
-    }} /> : null}
+    {view !== "day" && <View style={view === "week" && styles.weekGrid}>
+      <CalendarGrid calendar={calendar} scrollMonth summary={(date, index) => {
+        const count = days[index]!.count;
+        return { count, label: t("{{v0}} · Reservations: {{v1}}", { v0: displayDate(date), v1: count }) };
+      }} />
+    </View>}
     {view !== "day" && <Text accessibilityRole="header" style={[uiStyles.h3, styles.dateHeading]}>
       {displayDate(day, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}
     </Text>}
@@ -134,6 +136,7 @@ function ScheduleEntry({ stay, stacked, narrow, onOpenStay }: StayNavigation & {
 const styles = StyleSheet.create({
   search: { flexGrow: 1, flexBasis: 340, minWidth: 0, maxWidth: "100%" },
   pressed: { opacity: 0.7 },
+  weekGrid: { paddingHorizontal: 8 },
   dateHeading: { paddingHorizontal: theme.spacing[3], fontSize: 18 },
   section: { paddingHorizontal: theme.spacing[3], gap: 8 },
   groupTitle: { flexDirection: "row", alignItems: "center", gap: 7 },

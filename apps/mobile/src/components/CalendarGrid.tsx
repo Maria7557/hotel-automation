@@ -12,10 +12,11 @@ import { actionStyles } from "./actionStyles";
 
 type Summary = { count: number; label: string };
 
-// Keep dates, totals and room counts aligned across all seven columns.
+// Keep dates, totals and room counts aligned across all columns.
 export const calendarTable = StyleSheet.create({
   columns: { flexDirection: "row", gap: theme.spacing[1] },
-  cell: { flex: 1, borderRadius: theme.radii.sm, alignItems: "center", justifyContent: "center" },
+  compactColumns: { gap: 2 },
+  cell: { flex: 1, minWidth: 0, borderRadius: theme.radii.sm, alignItems: "center", justifyContent: "center" },
 });
 
 function MonthStrip({ calendar, children }: { calendar: CalendarDaysProps; children: ReactNode }) {
@@ -61,8 +62,8 @@ function MonthStrip({ calendar, children }: { calendar: CalendarDaysProps; child
   </View>;
 }
 
-export function CalendarGrid({ calendar, summary, readOnly = false, scrollMonth = false }: {
-  scrollMonth?: boolean;
+export function CalendarGrid({ calendar, summary, readOnly = false, scrollMonth = false, compactColumns = false }: {
+  scrollMonth?: boolean; compactColumns?: boolean;
   calendar: CalendarDaysProps; readOnly?: boolean; summary: (date: string, index: number) => Summary;
 }) {
   const { view, dates, day, today, selectDay } = calendar;
@@ -71,11 +72,14 @@ export function CalendarGrid({ calendar, summary, readOnly = false, scrollMonth 
   const rows = month ? monthRows(dates) : [dates];
   // The second row of a month is always a full week, without leading blanks.
   const weekdays = month ? rows[1]! : dates;
+  const columns = [calendarTable.columns, compactColumns && calendarTable.compactColumns];
   const grid = <View style={styles.grid}>
-    <View style={calendarTable.columns}>
-      {weekdays.map((date) => <Text key={date} style={styles.weekday}>{displayDate(date!, { weekday: "short" })}</Text>)}
+    <View style={columns}>
+      {weekdays.map((date) => <Text key={date} style={styles.weekday} numberOfLines={1}>
+        {displayDate(date!, { weekday: compactColumns ? "narrow" : "short" })}
+      </Text>)}
     </View>
-    {rows.map((week, row) => <View key={row} style={calendarTable.columns}>
+    {rows.map((week, row) => <View key={row} style={columns}>
       {week.map((date, index) => {
         if (!date) return <View key={index} style={styles.space} />;
         const selected = !readOnly && date === day;
@@ -83,7 +87,7 @@ export function CalendarGrid({ calendar, summary, readOnly = false, scrollMonth 
         const cell = [styles.day, date === today && styles.today, selected && styles.selected, count === 0 && styles.empty];
         const content = <>
           <Text style={styles.number}>{Number(date.slice(-2))}</Text>
-          <Text style={styles.count}>{count || ""}</Text>
+          <Text style={[styles.count, compactColumns && styles.compactCount]} numberOfLines={1}>{count || ""}</Text>
         </>;
         if (readOnly) return <View key={date} accessible accessibilityLabel={label} style={cell}>{content}</View>;
         return <Pressable key={date} signalPlacement="CalendarGrid.day" accessibilityRole="button"
@@ -104,11 +108,12 @@ const styles = StyleSheet.create({
   muted: { opacity: 0.35 },
   empty: { backgroundColor: theme.colors.surfaceMuted },
   space: { flex: 1 },
-  weekday: { ...uiStyles.caption, flex: 1, textAlign: "center" },
+  weekday: { ...uiStyles.caption, flex: 1, minWidth: 0, textAlign: "center" },
   day: { ...calendarTable.cell, minHeight: theme.controls.minTarget, paddingVertical: 4,
     backgroundColor: theme.colors.surface, borderWidth: 1, borderColor: theme.colors.border },
   number: { fontFamily: "Inter_600SemiBold", fontSize: 16, lineHeight: 20, color: theme.colors.text },
   count: { ...theme.typography.caption, minHeight: 18, fontSize: 13, paddingTop: 2, color: theme.colors.textSecondary },
+  compactCount: { fontSize: 11 },
   today: { borderColor: theme.colors.actionAccent },
   selected: { backgroundColor: theme.colors.actionTint, borderColor: theme.colors.actionAccent,
     outlineColor: theme.colors.actionAccent, outlineWidth: 2, outlineOffset: -2, outlineStyle: "solid" },
