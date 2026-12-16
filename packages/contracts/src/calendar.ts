@@ -43,6 +43,7 @@ export type ScheduledStay = {
   categoryRoomNumbers?: string[];
   checkIn: string;
   checkOut: string;
+  guestCounts?: { adults: number; children: number };
   pricing: StayPricing | null;
 };
 

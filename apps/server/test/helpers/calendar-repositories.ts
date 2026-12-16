@@ -60,11 +60,13 @@ export function memoryReservationSchedule(rooms: Map<string, RoomProfile>, reser
     async list(hotelId, { start, endExclusive }) {
       return acceptedStays(reservations, hotelId)
         .filter(({ inquiry }) => inquiry.bookingFinalisedAt && inquiry.checkIn < endExclusive && inquiry.checkOut >= start)
-        .map(({ inquiry: { id, checkIn, checkOut, guestName, reservationNumber, currentOfferId }, roomId, roomName, selected }) => {
+        .map(({ inquiry: { id, checkIn, checkOut, guestName, reservationNumber, currentOfferId, occupancy }, roomId, roomName, selected }) => {
           const payment = [...reservations.payments.values()].find((row) => row.inquiryId === id && row.offerVersionId === currentOfferId);
           const room = roomId ? rooms.get(roomId) : undefined;
           const categoryRoomNumbers = room?.hotelId === hotelId && !room.archived ? room.roomNumbers : [];
-          return { id, reservationNumber, guestName, checkIn, checkOut, roomName, categoryRoomNumbers, pricing: stayPricing(selected, payment) };
+          return { id, reservationNumber, guestName, checkIn, checkOut, roomName,
+            guestCounts: { adults: occupancy.adults, children: occupancy.childAges.length },
+            categoryRoomNumbers, pricing: stayPricing(selected, payment) };
         })
         .sort((a, b) => a.checkIn.localeCompare(b.checkIn) || Number(a.reservationNumber) - Number(b.reservationNumber));
     },

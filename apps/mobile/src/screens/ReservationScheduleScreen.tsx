@@ -83,23 +83,29 @@ function Agenda({ calendar, stays, roomCapacity, searching, types, onOpenStay }:
           <Text style={styles.label}>{t(title)}</Text>
           <Text style={styles.badge}>{items.length}</Text>
         </View>
-        {items.map((stay) => <ScheduleEntry key={stay.id} stay={stay} today={today} showPricing={title === "Arrivals"} stacked={stacked}
+        {items.map((stay) => <ScheduleEntry key={stay.id} stay={stay} today={today} arrival={title === "Arrivals"} stacked={stacked}
           narrow={width < 560} onOpenStay={onOpenStay} />)}
       </View>;
     })}
   </>;
 }
 
-function ScheduleEntry({ stay, today, showPricing, stacked, narrow, onOpenStay }: StayNavigation & {
-  stay: ScheduledStay; today: string; showPricing: boolean; stacked: boolean; narrow: boolean;
+function ScheduleEntry({ stay, today, arrival, stacked, narrow, onOpenStay }: StayNavigation & {
+  stay: ScheduledStay; today: string; arrival: boolean; stacked: boolean; narrow: boolean;
 }) {
   const { id, guestName, reservationNumber, checkIn, checkOut, roomName, pricing } = stay;
+  const guests = arrival ? stay.guestCounts : undefined;
+  const guestTotal = guests ? guests.adults + guests.children : null;
+  const guestBreakdown = guests
+    ? `(${t("{{count}} adult", { count: guests.adults })}, ${t("{{count}} child", { count: guests.children })})`
+    : null;
   const room = roomName || t("Room unspecified");
-  const { nights, label: dates } = scheduleStayDates(checkIn, checkOut, today);
-  const price = showPricing && pricing ? formatSchedulePricing(pricing, nights) : null;
+  const { label: dates } = scheduleStayDates(checkIn, checkOut, today);
+  const price = arrival && pricing ? formatSchedulePricing(pricing) : null;
   const { amounts = [], details = [] } = price ?? {};
-  const unavailable = showPricing && !price ? t("Price unavailable") : null;
-  const label = [guestName + " #" + reservationNumber, room, dates, unavailable,
+  const unavailable = arrival && !price ? t("Price unavailable") : null;
+  const party = guestTotal === null ? null : `${t("{{count}} guest", { count: guestTotal })} ${guestBreakdown}`;
+  const label = [guestName + " #" + reservationNumber, room, dates, party, unavailable,
     ...amounts.map((row) => row.label + " " + row.amount), ...details].filter(Boolean).join(" · ");
   return <DetailLink kind="scheduleItem" id={id} onOpen={() => onOpenStay(id)} label={label}
     style={({ pressed, hovered }: PressableStateCallbackType & { hovered?: boolean }) =>
@@ -119,7 +125,11 @@ function ScheduleEntry({ stay, today, showPricing, stacked, narrow, onOpenStay }
         </View>
         <View style={!narrow && styles.field}>
           {!narrow && <Text style={uiStyles.caption}>{t("Stay dates")}</Text>}
-          <Text style={styles.detail}>{dates}</Text>
+          <Text style={styles.detail}>{guestTotal === null ? dates : `${dates} ·`}</Text>
+          {guestTotal !== null && <>
+            <Text style={styles.detail}>{guestTotal}</Text>
+            <Text style={styles.detail}>{guestBreakdown}</Text>
+          </>}
         </View>
       </View>
       {price ? <View style={[styles.totals, !stacked && styles.totalsWide]}>
