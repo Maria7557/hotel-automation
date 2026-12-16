@@ -1,4 +1,9 @@
 import type { ScheduledStay } from "@hotel/contracts";
+import { staffRoomName } from "../i18n/room-name";
+
+export function scheduledRoomName({ roomName, roomNameTranslations }: ScheduledStay) {
+  return roomName ? staffRoomName({ name: roomName, nameTranslations: roomNameTranslations }) : null;
+}
 
 function searchableText(value: string) {
   return value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
@@ -7,9 +12,10 @@ function searchableText(value: string) {
 export function searchScheduledStays(stays: ScheduledStay[], query: string) {
   const terms = searchableText(query.trim()).split(/\s+/).filter(Boolean);
   if (!terms.length) return stays;
-  return stays.filter(({ guestName, reservationNumber, roomName, categoryRoomNumbers = [] }) => {
+  return stays.filter((stay) => {
+    const { guestName, reservationNumber, roomName, categoryRoomNumbers = [] } = stay;
     const name = searchableText(guestName);
-    const category = searchableText(roomName ?? "");
+    const category = searchableText([roomName, scheduledRoomName(stay)].filter(Boolean).join(" "));
     const numbers = categoryRoomNumbers.map((number) => number.toLowerCase());
     return terms.every((term) => term.startsWith("#")
       ? term.slice(1) === reservationNumber

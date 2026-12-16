@@ -21,7 +21,7 @@ export class PostgresRoomAvailabilityRepository implements RoomAvailabilityRepos
     return this.db.transaction(async (tx) => {
       const inventory = new Map<string, AvailabilityInventory>();
       const rows = await tx.select({
-        roomId: rooms.id, name: rooms.name, roomCount: rooms.roomCount, beds: rooms.beds, amenities: rooms.amenities,
+        roomId: rooms.id, name: rooms.name, nameTranslations: rooms.nameTranslations, roomCount: rooms.roomCount, beds: rooms.beds, amenities: rooms.amenities,
         maxAdults: rooms.maxAdults, maxChildren: rooms.maxChildren, maxGuests: rooms.maxGuests,
         unit: { id: roomUnits.id, number: roomUnits.number },
       }).from(rooms)

@@ -11,6 +11,7 @@ import { quoteReservationOffer } from "./reservation-offer-pricing.js";
 
 import { toDomainHotel, toDomainInquiry, toDomainRatePeriod, toDomainRoom } from "../adapters/domain.js";
 import { AppError, errors } from "../lib/errors.js";
+import { snapshotRoomNameTranslations } from "../lib/room-name-translations.js";
 import { depositSummary, offerPriceFields } from "../lib/accepted-stay.js";
 import { createPublicToken, hashPublicToken, sealPrivateValue, unsealPrivateValue } from "../lib/public-token.js";
 import { hotelDate, matchesPaymentAvailability } from "../lib/payment-availability.js";
@@ -248,7 +249,7 @@ export class AutomationService {
       this.repository.findPaymentAvailabilityForHotel(facts.hotel.id),
       this.repository.listCatalogForHotel(facts.hotel.id),
     ]);
-    return { rule, rooms: catalog.rooms.map(({ id, name }) => ({ id, name })) };
+    return { rule, rooms: catalog.rooms.map(({ id, name, nameTranslations }) => ({ id, name, ...(nameTranslations ? { nameTranslations } : {}) })) };
   }
 
   async savePaymentAvailability(userId: string, rule: PaymentAvailabilitySettings) {
@@ -296,7 +297,7 @@ export class AutomationService {
       quoteReservationOffer(facts.hotel, inquiry, { roomId, planCode, pricingMode: "automatic", note: "" }, catalog, settings)) : [];
     const plans = [...new Map(catalog.ratePeriods.map((rate) => [`${rate.roomId}:${rate.planCode}:${rate.mealPlan}`,
       { roomId: rate.roomId, planCode: rate.planCode, planName: rate.planName, mealPlan: rate.mealPlan }])).values()];
-    return { settings, rooms: catalog.rooms.map(({ id, name, maxAdults, maxChildren, maxGuests }) => ({ id, name, maxAdults, maxChildren, maxGuests })), plans, suggestions };
+    return { settings, rooms: catalog.rooms.map(({ id, name, nameTranslations, maxAdults, maxChildren, maxGuests }) => ({ id, name, ...(nameTranslations ? { nameTranslations } : {}), maxAdults, maxChildren, maxGuests })), plans, suggestions };
   }
 
   async previewReservationOffer(userId: string, inquiryId: string, choice: SendReservationOffersInput["offers"][number]) {
@@ -626,10 +627,11 @@ export class AutomationService {
         text: rendered.text.replaceAll(canonicalUrl, proposalUrl),
         html: rendered.html.replaceAll(escapeHtml(canonicalUrl), escapeHtml(proposalUrl)) }
       : { ...rendered, text: rendered.text.replaceAll(canonicalUrl, proposalUrl) };
-    return { ...localized, language: language ?? guestEmailLanguageFor(inquiry.locale), proposalUrl, offerId: offer.id, offers: reservationOffers(offer, new Date()) };
+    return { ...localized, language: language ?? guestEmailLanguageFor(inquiry.locale), proposalUrl, offerId: offer.id, offers: reservationOffers(offer, new Date(), facts.roomTranslations ?? new Map()) };
   }
 
   private requestSummaries(facts: DashboardFacts, now = new Date()) {
+    const roomTranslations = facts.roomTranslations ?? new Map();
     return facts.inquiries.map((inquiry) => {
       const source = manualRequestSourceSchema.safeParse(inquiry.source.type === "manual"
         ? inquiry.source.receivedVia
@@ -691,7 +693,7 @@ export class AutomationService {
         details: receivedEnquiryDetailsSchema.safeParse(inquiry.source.enquiryDetails).data ?? null,
         offerSummary: summary,
         currentOfferId: latest?.id ?? null,
-        offers: heads.sort((a, b) => firstVersion(a) - firstVersion(b)).flatMap((offer) => reservationOffers(offer, now)),
+        offers: heads.sort((a, b) => firstVersion(a) - firstVersion(b)).flatMap((offer) => reservationOffers(offer, now, roomTranslations)),
         channelStates: {
           email: emailDelivery?.state ?? null,
           whatsapp: whatsappDelivery?.state ?? null,
@@ -891,7 +893,7 @@ function hotelOfferTerms({ termsText, bookingMethod }: HotelProfile) {
   };
 }
 
-function reservationOffers(offer: OfferRecord, now: Date): ReservationOffer[] {
+function reservationOffers(offer: OfferRecord, now: Date, staffTranslations?: DashboardFacts["roomTranslations"]): ReservationOffer[] {
   if (!Array.isArray(offer.snapshot.options)) return [];
   const guest = isRecord(offer.snapshot.guestSnapshot) ? offer.snapshot.guestSnapshot : {};
   return offer.snapshot.options.flatMap((option, index) => {
@@ -901,7 +903,10 @@ function reservationOffers(offer: OfferRecord, now: Date): ReservationOffer[] {
       : offer.state === "revoked" || offer.revokedAt ? "revoked" as const
       : offer.state === "active" && offer.expiresAt > now ? "available" as const : "expired" as const;
     const occupancy = occupancySchema.safeParse(option.occupancy ?? guest.occupancy);
-    return [{ id: `${offer.id}:${index}`, proposalVersionId: offer.id, roomId: option.roomId, roomName: option.roomName,
+    const translations = staffTranslations
+      ? staffTranslations.get(option.roomId) ?? snapshotRoomNameTranslations(option.roomSnapshot)
+      : undefined;
+    return [{ ...(translations && Object.keys(translations).length ? { roomNameTranslations: translations } : {}), id: `${offer.id}:${index}`, proposalVersionId: offer.id, roomId: option.roomId, roomName: option.roomName,
       planName: typeof option.planName === "string" ? option.planName : "Personal offer",
       planCode: typeof option.planCode === "string" ? option.planCode : "personal",
       ...(typeof (option.checkIn ?? guest.checkIn) === "string" ? { checkIn: String(option.checkIn ?? guest.checkIn) } : {}),

@@ -41,8 +41,8 @@ export function roomsForRequest({ offers }: Pick<HotelRequest, "offers">): RoomR
 
 export function distinctRooms(rooms: readonly RoomReference[]): RoomReference[] {
   const unique = new Map<string, RoomReference>();
-  for (const { roomId, roomName } of rooms) {
-    if (roomId && !unique.has(roomId)) unique.set(roomId, { roomId, roomName });
+  for (const { roomId, roomName, roomNameTranslations } of rooms) {
+    if (roomId && !unique.has(roomId)) unique.set(roomId, { roomId, roomName, ...(roomNameTranslations ? { roomNameTranslations } : {}) });
   }
   return [...unique.values()];
 }

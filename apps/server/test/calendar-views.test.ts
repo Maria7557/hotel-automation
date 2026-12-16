@@ -4,7 +4,8 @@ import { enumerateNights } from "@hotel/domain";
 import { availabilityFeatures, defaultAvailabilityFilters, filterAvailability } from "../../mobile/src/calendar/availability.js";
 import { periodLabel, scheduleStayDates } from "../../mobile/src/calendar/date-label.js";
 import { adjacentPeriod, calendarMonths, firstDay, lastDay, monthRows, periodFor } from "../../mobile/src/calendar/period.js";
-import { scheduleForDay, searchScheduledStays, toggleType } from "../../mobile/src/calendar/schedule.js";
+import { i18n } from "../../mobile/src/i18n/index.js";
+import { scheduledRoomName, scheduleForDay, searchScheduledStays, toggleType } from "../../mobile/src/calendar/schedule.js";
 import { formatSchedulePricing, formatStayPricing } from "../../mobile/src/calendar/stay-pricing.js";
 import { stayPricing } from "../src/lib/accepted-stay.js";
 
@@ -58,23 +59,23 @@ describe("staff calendar views", () => {
     expect(scheduleStayDates("2026-12-31", "2027-01-01", today).label).toBe("1 night · 31 Dec 2026 – 1 Jan 2027");
   });
 
-  it("shows shared amounts and the full-stay night count only once on an arrival card", () => {
+  it("shows the arrival totals and charge amounts without nightly rates", () => {
     const nights = Array.from({ length: 10 }, (_, index) => ({
       date: `2026-12-${14 + index}`, ratePeriodId: "winter", baseCents: 12000, extraAdultCents: 0, extraChildCents: 0,
       boardCents: 0, totalCents: 12000,
     }));
     const pricing = stayPricing({ nights, accommodationCents: 120000, totalCents: 120000, depositCents: 24000, currency: "EUR" }, null)!;
-    expect(formatSchedulePricing(pricing, 10)).toEqual({
+    expect(formatSchedulePricing(pricing)).toEqual({
       amounts: [
         { label: "Final price · Pay at check-in", amount: "€1,200.00", due: true },
         { label: "Paid", amount: "€0.00", due: false },
       ],
-      details: ["€120.00 per night", "Quoted deposit · €240.00"],
+      details: ["Quoted deposit · €240.00"],
     });
     const splitNights = nights.map((night, index) => index < 8 ? night : { ...night, baseCents: 15000, totalCents: 15000 });
-    expect(formatSchedulePricing({ ...pricing, nights: splitNights, totalCents: 126000 }, 10).details).toEqual([
-      "Room · €960.00 · €120.00 per night × 8 nights",
-      "Room · €300.00 · €150.00 per night × 2 nights",
+    expect(formatSchedulePricing({ ...pricing, nights: splitNights, totalCents: 126000 }).details).toEqual([
+      "Room · €960.00",
+      "Room · €300.00",
       "Quoted deposit · €240.00",
     ]);
   });
@@ -136,7 +137,8 @@ describe("staff calendar views", () => {
     expect((await schedule()).stays).toEqual([]);
     await apiClient.finaliseBooking(request.id, demo);
     expect((await schedule()).stays).toMatchObject([{
-      id: request.id, categoryRoomNumbers: ["101", "102", "103", "104"], pricing: { accommodationCents: 64000, depositCents: 19200 },
+      id: request.id, guestCounts: { adults: 2, children: 1 }, categoryRoomNumbers: ["101", "102", "103", "104"],
+      pricing: { accommodationCents: 64000, depositCents: 19200 },
     }]);
     await expect(apiClient.cancelBooking(request.id, "  ", demo)).rejects.toThrow();
     await apiClient.cancelBooking(request.id, " Guest called ", demo);
@@ -268,6 +270,24 @@ describe("staff calendar views", () => {
     expect(searchScheduledStays(stays, "rossi #91")).toEqual([second]);
     expect(scheduleForDay(searchScheduledStays(stays, "4A"), "2026-12-15", ["Arrivals"]).count).toBe(0);
     expect(scheduleForDay(searchScheduledStays(stays, "4A"), "2026-12-15", ["Stay over"]).groups["Stay over"]).toEqual([first]);
+  });
+
+  it("displays and searches room names in the current staff language", async () => {
+    const stay = { id: "stay", reservationNumber: "123", guestName: "Ada", roomName: "Camera",
+      roomNameTranslations: { en: "Garden Suite", it: "Suite con giardino" },
+      checkIn: "2026-12-14", checkOut: "2026-12-16", pricing: null };
+    const language = i18n.language;
+    try {
+      await i18n.changeLanguage("en");
+      expect(scheduledRoomName(stay)).toBe("Garden Suite");
+      expect(searchScheduledStays([stay], "garden")).toEqual([stay]);
+      expect(searchScheduledStays([stay], "camera")).toEqual([stay]);
+      await i18n.changeLanguage("it");
+      expect(scheduledRoomName(stay)).toBe("Suite con giardino");
+      expect(searchScheduledStays([stay], "giardino")).toEqual([stay]);
+    } finally {
+      await i18n.changeLanguage(language);
+    }
   });
 
   it("counts the same stay types in the grid and the daily list", () => {

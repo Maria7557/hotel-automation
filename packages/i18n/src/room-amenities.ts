@@ -11,7 +11,7 @@ export const roomAmenityOptions = [
 // Only match room features, so custom text never becomes a staff UI translation.
 const knownFeatures = [
   ...roomAmenityOptions, "Terrace", "Garden view", "Heating", "Hair dryer", "Desk",
-  "Pool", "Pets allowed", "Breakfast included",
+  "Pool", "Pets allowed", "Breakfast included", "Flat-screen TV", "Free Wi-Fi",
 ] as const satisfies readonly (keyof typeof italian)[];
 type Feature = typeof knownFeatures[number];
 const aliases = new Map<string, Feature>([
@@ -36,4 +36,24 @@ export function roomAmenityLabel(value: string, language: Language): string {
   const key = featureKey(value);
   if (!key) return value;
   return language === "it" ? italian[key] : key;
+}
+
+/** Features present in only part of the catalogue, ranked by the number of categories that have them. */
+export function rankRoomFeatures(rooms: readonly { amenities: readonly string[] }[]): string[] {
+  const counts = new Map<string, number>();
+  for (const { amenities } of rooms) {
+    for (const feature of normalizeRoomAmenities(amenities)) {
+      counts.set(feature, (counts.get(feature) ?? 0) + 1);
+    }
+  }
+  return [...counts]
+    .filter(([, count]) => count < rooms.length)
+    .sort(([left, leftCount], [right, rightCount]) =>
+      leftCount - rightCount || (left < right ? -1 : left === right ? 0 : 1))
+    .map(([feature]) => feature);
+}
+
+export function roomFeatureMarker(amenities: readonly string[], rankedFeatures: readonly string[]): string | undefined {
+  const ownFeatures = new Set(normalizeRoomAmenities(amenities));
+  return rankedFeatures.find((feature) => ownFeatures.has(feature));
 }

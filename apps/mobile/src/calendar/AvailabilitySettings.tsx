@@ -1,3 +1,4 @@
+import { staffRoomName } from "../i18n/room-name";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import type { AvailabilityRoom } from "@hotel/contracts";
 import { theme } from "@hotel/design";
@@ -22,7 +23,7 @@ export function AvailabilitySettings({ rooms, value, onChange, canReset }: {
   return <>
     <View style={styles.category}>
       <SelectField label={t("Room category")} value={category}
-        options={[{ value: "", label: t("All rooms") }, ...rooms.map((room) => ({ value: room.roomId, label: room.name }))]}
+        options={[{ value: "", label: t("All rooms") }, ...rooms.map((room) => ({ value: room.roomId, label: staffRoomName(room) }))]}
         onChange={(category) => onChange({ ...value, category })} />
     </View>
     <View style={styles.counts}>

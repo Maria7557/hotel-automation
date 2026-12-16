@@ -1,3 +1,4 @@
+import { staffRoomName } from "../i18n/room-name";
 import { Switch } from "../monitoring/controls";
 import { monitoredAction } from "../monitoring/actions";
 import { ApiError, scopedApiClient } from "../api/client";
@@ -126,7 +127,7 @@ export function ReservationOffers({ request, demo, createSignal = 0, onOpenMessa
       const proposal = offers.find((choice) => offerProposalId(choice) === proposalId)?.id === offer.id ? offerProposal : undefined;
       return <View key={offer.id} style={styles.offer}>
         <View style={styles.heading}>
-          <View style={styles.offerName}><Text style={styles.offerTitle}>{t("Offer")} {index + 1} ·</Text><RoomLink roomId={offer.roomId} name={offer.roomName} style={styles.offerTitle} /></View>
+          <View style={styles.offerName}><Text style={styles.offerTitle}>{t("Offer")} {index + 1} ·</Text><RoomLink roomId={offer.roomId} name={offer.roomName} nameTranslations={offer.roomNameTranslations} style={styles.offerTitle} /></View>
           <View style={styles.offerBadges}>
             <StatusPill label={t(offerStatusLabels[status])} tone={status === "accepted" ? "success" : status === "available" ? "action" : "neutral"} />
             <StatusPill label={t(paymentAttached ? "Payment attached" : "No payment attached")} tone={paymentAttached ? "action" : "neutral"} />
@@ -376,8 +377,10 @@ function DraftOffer({ draft, index, request, demo, data, expanded, busy, preview
     const plan = data.plans.find((plan) => plan.roomId === (patch.roomId ?? draft.roomId) && plan.mealPlan === (patch.mealPlan ?? draft.mealPlan));
     onChange({ ...patch, planCode: plan?.planCode ?? "", planName: plan?.planName ?? t("Stay offer") });
   };
-  const roomName = data.rooms.find(({ id }) => id === draft.roomId)?.name
-    ?? request.offers?.find(({ roomId }) => roomId === draft.roomId)?.roomName;
+  const room = data.rooms.find(({ id }) => id === draft.roomId);
+  const savedOffer = request.offers?.find(({ roomId }) => roomId === draft.roomId);
+  const roomName = room?.name ?? savedOffer?.roomName;
+  const nameTranslations = room ? room.nameTranslations : savedOffer?.roomNameTranslations;
   const activeExtras = data.settings.extras.filter((extra) => extra.active);
   const selectedExtraIds = draft.extraIds.filter((id) => activeExtras.some((extra) => extra.id === id));
   const extrasLabel = selectedExtraIds.length
@@ -389,7 +392,7 @@ function DraftOffer({ draft, index, request, demo, data, expanded, busy, preview
         <View style={styles.grow}>
           <View style={styles.offerName}>
             <Text style={styles.offerTitle}>{t("Offer")} {index + 1} ·</Text>
-            {roomName ? <RoomLink roomId={draft.roomId} name={roomName} style={styles.offerTitle} /> : <Text style={styles.offerTitle}>{t("Choose room")}</Text>}
+            {roomName ? <RoomLink roomId={draft.roomId} name={roomName} nameTranslations={nameTranslations} style={styles.offerTitle} /> : <Text style={styles.offerTitle}>{t("Choose room")}</Text>}
           </View>
           <Text style={styles.hint}>{draft.planName} · {draft.mealPlan}</Text>
         </View>
@@ -406,7 +409,7 @@ function DraftOffer({ draft, index, request, demo, data, expanded, busy, preview
         if ("mealPlan" in patch) selectRoomOrBoard({ mealPlan: patch.mealPlan ?? "" });
         else onChange({ ...(patch.adults !== undefined ? { adults: patch.adults } : {}), ...(patch.childAges !== undefined ? { childAges: patch.childAges } : {}) });
       }} />
-      <Choices label={t("Offer {{v0}} room", { v0: index + 1 })} value={draft.roomId} options={data.rooms.map((room) => ({ value: room.id, label: t("{{v0}} · up to {{v1}}", { v0: room.name, v1: room.maxGuests }) }))} onChange={(roomId) => selectRoomOrBoard({ roomId })} />
+      <Choices label={t("Offer {{v0}} room", { v0: index + 1 })} value={draft.roomId} options={data.rooms.map((room) => ({ value: room.id, label: t("{{v0}} · up to {{v1}}", { v0: staffRoomName(room), v1: room.maxGuests }) }))} onChange={(roomId) => selectRoomOrBoard({ roomId })} />
       <Choices label={t("Offer {{v0}} rate", { v0: index + 1 })} value={draft.planCode} options={plans.map((plan) => ({ value: plan.planCode, label: plan.planName }))} onChange={(planCode) => onChange({ planCode, planName: plans.find((plan) => plan.planCode === planCode)!.planName })} />
       {!plans.length ? <InlineState tone="warning">{t("No rate is configured for this room and board. Choose another combination or add rates in Settings.")}</InlineState> : null}
       <Field label={t("Name")} value={draft.planName} onChangeText={(planName) => onChange({ planName })} maxLength={160} />

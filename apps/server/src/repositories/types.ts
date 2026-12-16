@@ -316,6 +316,7 @@ export type DashboardFacts = {
   offers: OfferRecord[];
   deliveries: DeliveryRecord[];
   depositPayments?: DepositPayment[];
+  roomTranslations?: ReadonlyMap<string, RoomNameTranslations>;
 };
 
 export type DashboardPageFacts = DashboardFacts & {

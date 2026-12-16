@@ -123,7 +123,7 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
         <View pointerEvents={rooms.length ? "box-none" : textPointerEvents} style={styles.entityLine}>
           <View pointerEvents="none"><BedDouble size={theme.controls.actionIconSize} style={actionStyles.icon} color={theme.colors.textMuted} /></View>
           {rooms.length ? <View pointerEvents="box-none" style={styles.roomLinks}>
-            {rooms.map(({ roomId, roomName }) => <RoomLink key={roomId} roomId={roomId} name={roomName} style={styles.text} />)}
+            {rooms.map(({ roomId, roomName, roomNameTranslations }) => <RoomLink key={roomId} roomId={roomId} name={roomName} nameTranslations={roomNameTranslations} style={styles.text} />)}
           </View> : <Text selectable={selectable} style={styles.text}>{request.roomLabel === "No offer created" ? t("No offer created") : request.roomLabel}</Text>}
         </View>
       </View>
@@ -398,7 +398,7 @@ function OfferSharePreview({ channel, recipient, context, onClose }: { channel: 
       <ScrollView contentContainerStyle={styles.previewContent}>
         <Text style={styles.previewLabel}>{t("Offer")}</Text>
         {commonStay ? <Text style={styles.caption}>{commonStay}</Text> : null}
-        {message?.offers.map((offer) => <View key={offer.id} style={styles.previewOffer}><RoomLink roomId={offer.roomId} name={offer.roomName} style={styles.previewOfferTitle} />{!commonStay && offer.checkIn && offer.checkOut ? <Text style={styles.caption}>{formatStay(offer.checkIn, offer.checkOut)}</Text> : null}<Text style={styles.caption}>{offer.mealPlan} · {new Intl.NumberFormat(locale(), { style: "currency", currency: offer.currency }).format(offer.totalCents / 100)}</Text></View>)}
+        {message?.offers.map((offer) => <View key={offer.id} style={styles.previewOffer}><RoomLink roomId={offer.roomId} name={offer.roomName} nameTranslations={offer.roomNameTranslations} style={styles.previewOfferTitle} />{!commonStay && offer.checkIn && offer.checkOut ? <Text style={styles.caption}>{formatStay(offer.checkIn, offer.checkOut)}</Text> : null}<Text style={styles.caption}>{offer.mealPlan} · {new Intl.NumberFormat(locale(), { style: "currency", currency: offer.currency }).format(offer.totalCents / 100)}</Text></View>)}
         <Text style={styles.previewLabel}>{t("Language")}</Text>
         {channel === "email" ? (message ? <Text style={styles.caption}>{new Intl.DisplayNames(locale(), { type: "language" }).of(message.language)}</Text> : null)
           : <View style={styles.languageRow}>{([['it', 'Italiano'], ['en', 'English']] as const).map(([value, label]) => <Pressable signalAction="ui.OfferSharePreview.setLanguage.press" signalPlacement="OfferSharePreview.setLanguage" key={value} accessibilityRole="radio" accessibilityState={{ checked: language === value }} onPress={() => setLanguage(value)} style={[styles.languageChoice, language === value && styles.languageChoiceActive]}><Text style={[styles.languageText, language === value && styles.languageTextActive]}>{label}</Text></Pressable>)}</View>}

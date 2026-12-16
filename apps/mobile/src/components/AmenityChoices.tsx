@@ -3,6 +3,7 @@ import { Check } from "lucide-react-native";
 import { theme } from "@hotel/design";
 import { roomAmenityLabel } from "@hotel/i18n";
 import { getLanguage } from "../i18n";
+import { RoomFeatureIcon } from "./RoomFeatureIcon";
 import { Pressable } from "../monitoring/Pressable";
 
 type Props = {
@@ -28,6 +29,7 @@ export function AmenityChoices({ options, selected, onChange, disabled = false, 
         disabled={blocked}
         onPress={() => onChange(checked ? selected.filter((value) => value !== amenity) : [...selected, amenity])}
         style={({ pressed }) => [styles.choice, checked && styles.selected, pressed && styles.pressed]}>
+        <RoomFeatureIcon feature={amenity} color={checked ? theme.colors.onAction : theme.colors.textSecondary} />
         {checked && <Check size={15} color={theme.colors.onAction} />}
         <Text style={[styles.text, checked && styles.selectedText]}>{label}</Text>
       </Pressable>;

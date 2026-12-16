@@ -3,6 +3,7 @@ import type { CalendarRange, ScheduledStay } from "@hotel/contracts";
 import type { Database } from "../db/client.js";
 import { depositPayments, inquiries, offerVersions, rooms } from "../db/schema.js";
 import { stayPricing } from "../lib/accepted-stay.js";
+import { snapshotRoomNameTranslations } from "../lib/room-name-translations.js";
 import { activeRooms } from "./room-availability.js";
 
 export interface ReservationScheduleRepository {
@@ -27,8 +28,11 @@ export class PostgresReservationScheduleRepository implements ReservationSchedul
       id: inquiries.id,
       reservationNumber: sql<string>`${inquiries.reservationNumber}::text`,
       guestName: inquiries.guestName, checkIn: inquiries.checkIn, checkOut: inquiries.checkOut,
+      occupancies: inquiries.occupancies,
       roomName: sql<string | null>`${option}->>'roomName'`,
       categoryRoomNumbers: rooms.roomNumbers,
+      currentTranslations: rooms.nameTranslations,
+      roomSnapshot: sql<unknown>`${option}->'roomSnapshot'`,
       selected: option,
       payment: {
         amountCents: depositPayments.amountCents, currency: depositPayments.currency, paidAt: depositPayments.paidAt,
@@ -44,8 +48,15 @@ export class PostgresReservationScheduleRepository implements ReservationSchedul
         isNotNull(inquiries.bookingFinalisedAt), isNull(inquiries.bookingCancelledAt),
         lt(inquiries.checkIn, endExclusive), gte(inquiries.checkOut, start)))
       .orderBy(asc(inquiries.checkIn), asc(inquiries.reservationNumber));
-    return rows.map(({ selected, payment, categoryRoomNumbers, ...stay }) => ({
-      ...stay, categoryRoomNumbers: categoryRoomNumbers ?? [], pricing: stayPricing(selected, payment),
-    }));
+    return rows.map(({ selected, payment, categoryRoomNumbers, currentTranslations, roomSnapshot, occupancies, ...stay }) => {
+      const translations = currentTranslations ?? snapshotRoomNameTranslations(roomSnapshot);
+      const guestCounts = occupancies.reduce((counts, occupancy) => ({
+        adults: counts.adults + occupancy.adults,
+        children: counts.children + occupancy.childrenAges.length,
+      }), { adults: 0, children: 0 });
+      return { ...stay, ...(translations && Object.keys(translations).length ? { roomNameTranslations: translations } : {}),
+        ...(occupancies.length ? { guestCounts } : {}), categoryRoomNumbers: categoryRoomNumbers ?? [],
+        pricing: stayPricing(selected, payment) };
+    });
   }
 }

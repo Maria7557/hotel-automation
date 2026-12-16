@@ -146,10 +146,10 @@ describe.skipIf(!databaseUrl)("contacts PostgreSQL and HTTP integration", () => 
     await core.client`update inquiries set closed_at = now() where id = ${stay.id}`;
     expect((await filtered(a, { status: "completed" })).clients).toHaveLength(1);
     expect((await filtered(a, { status: "payment" })).clients).toEqual([]);
-    await core.client`update rooms set deleted_at = now() where id = ${roomB}`;
+    await core.client`update rooms set deleted_at = now(), name_translations = '{"it":"Camera selezionata"}'::jsonb where id = ${roomB}`;
     const options = await app.inject({ method: "GET", url: "/v1/clients/filter-options", headers: auth(a.token) });
     expect(options.statusCode).toBe(200);
-    expect(options.json().data.rooms).toEqual(expect.arrayContaining([{ id: roomB, name: "Selected room", archived: true }]));
+    expect(options.json().data.rooms).toEqual(expect.arrayContaining([{ id: roomB, name: "Selected room", archived: true, nameTranslations: { it: "Camera selezionata" } }]));
     expect(options.json().data.rooms.some((room: { id: string }) => room.id === foreignRoom)).toBe(false);
     expect(options.json().data.locales).toEqual(["en"]);
     expect((await app.inject({ method: "GET", url: "/v1/clients/filter-options" })).statusCode).toBe(401);

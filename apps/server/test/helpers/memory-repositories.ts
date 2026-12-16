@@ -817,6 +817,8 @@ class MemoryAutomationRepository implements AutomationRepository {
       hotel,
       inquiries: [...this.inquiries.values()].filter(({ hotelId, id }) => hotelId === hotel.id && (!inquiryIds || inquiryIds.includes(id))),
       offers: [...this.offers.values()].filter(({ hotelId }) => hotelId === hotel.id),
+      roomTranslations: new Map([...this.inventory.rooms.values()].filter((room) => room.hotelId === hotel.id && !room.archived)
+        .map(({ id, nameTranslations }) => [id, nameTranslations ?? {}])),
       deliveries: [...this.deliveries.values()].filter(({ hotelId }) => hotelId === hotel.id),
       depositPayments: [...this.payments.values()].filter(({ inquiryId }) => this.inquiries.get(inquiryId)?.hotelId === hotel.id),
     };

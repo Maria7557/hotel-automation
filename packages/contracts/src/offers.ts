@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { isoDateSchema } from "./common.js";
-import { mealPlanSchema, occupancySchema, type OfferNight } from "./entities.js";
+import { mealPlanSchema, occupancySchema, type OfferNight, type Room, type RoomNameTranslations } from "./entities.js";
 
 export const MAX_RESERVATION_OFFERS = 10;
 const HOUR_MS = 60 * 60 * 1_000;
@@ -108,7 +108,7 @@ export type OfferQuote = {
 };
 export type OfferEditorData = {
   settings: OfferSettings;
-  rooms: Array<{ id: string; name: string; maxAdults: number; maxChildren: number; maxGuests: number }>;
+  rooms: Array<Pick<Room, "id" | "name" | "nameTranslations" | "maxAdults" | "maxChildren" | "maxGuests">>;
   plans: Array<{ roomId: string; planCode: string; planName: string; mealPlan: "BB" | "HB" | "FB" }>;
   suggestions: OfferQuote[];
 };
@@ -136,6 +136,7 @@ export type ReservationProposal = {
 export type ReservationOffer = Partial<Omit<OfferQuote, "mealPlan">> & {
   id: string;
   proposalVersionId?: string;
+  roomNameTranslations?: RoomNameTranslations;
   roomId: string;
   roomName: string;
   planName: string;

@@ -1,10 +1,10 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ActivityIndicator, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react-native";
 import { theme } from "@hotel/design";
 import type { CalendarRange } from "@hotel/contracts";
 import { enumerateNights } from "@hotel/domain";
-import { adjacentPeriod, isWeeklyView, periodFor, type CalendarView, type Period } from "../calendar/period";
+import { adjacentPeriod, isWeeklyView, periodFor, type CalendarView } from "../calendar/period";
 import { CalendarMenu, useCalendarDropdown } from "../calendar/CalendarMenu";
 import { DatePicker } from "./DatePicker";
 import { hotelToday, periodLabel } from "../calendar/date-label";
@@ -41,17 +41,22 @@ type StaffCalendarProps<T> = CalendarProps & {
 };
 
 export function StaffCalendar<T>({ timezone, demo, mode, active = true, filters, belowToolbar, load, pinned, children, reloadVersion }: StaffCalendarProps<T>) {
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const availability = mode === "availability";
   const stacked = width < 640;
   const today = hotelToday(timezone);
-  const [period, setPeriod] = useState(() => periodFor("twoWeeks", today));
-  const [revision, setRevision] = useState(0);
-  const [result, setResult] = useState<{ data: T; revision: number } | { error: string } | null>(null);
+  const [requestedPeriod, show] = useState(() => periodFor("twoWeeks", today));
+  const request = useMemo(() => ({ period: requestedPeriod, demo, reloadVersion }), [requestedPeriod, demo, reloadVersion]);
+  const [result, setResult] = useState<{ request: typeof request; day: string; data: T }>();
+  const [failure, setFailure] = useState<{ request: typeof request; message: string }>();
+  const loaded = result?.request.demo === demo ? result : undefined;
+  const error = failure?.request === request ? failure.message : undefined;
+  const loading = active && loaded?.request !== request && error === undefined;
+  const selectedDay = loaded?.request.period === requestedPeriod ? loaded.day : requestedPeriod.day;
+  const period = { ...requestedPeriod, day: selectedDay };
   const { view, start, endExclusive, day } = period;
-  const fit = availability && isWeeklyView(view);
-  const dates = enumerateNights(start, endExclusive);
-  const rangeLabel = periodLabel(view, start, dates[dates.length - 1]!, today);
+  const requestedDates = enumerateNights(start, endExclusive);
+  const rangeLabel = periodLabel(view, start, requestedDates[requestedDates.length - 1]!, today);
   // Keep the second row of actions accessible while the picker is open.
   const heading = useCalendarDropdown({ offset: stacked ? theme.controls.actionSize + theme.spacing[2] : 0 });
   const previous = adjacentPeriod(period, -1);
@@ -60,24 +65,37 @@ export function StaffCalendar<T>({ timezone, demo, mode, active = true, filters,
   useEffect(() => {
     if (!active) return;
     let current = true;
-    void load({ start, endExclusive }, demo)
-      .then((data) => { if (current) setResult({ data, revision }); })
-      .catch((cause) => { if (current) setResult({ error: cause instanceof Error ? cause.message : "Could not load calendar." }); });
+    const { start, endExclusive, day } = request.period;
+    void load({ start, endExclusive }, request.demo)
+      .then((data) => {
+        if (!current) return;
+        setResult((previous) => ({
+          request, data,
+          day: previous?.request.period === request.period && previous.request.demo === request.demo ? previous.day : day,
+        }));
+        setFailure(undefined);
+      })
+      .catch((cause) => {
+        if (current) setFailure({ request, message: cause instanceof Error ? cause.message : t("Could not load calendar.") });
+      });
     return () => { current = false; };
-  }, [active, start, endExclusive, demo, revision, load, reloadVersion]);
+  }, [active, request, load]);
 
-  function show(target: Period) {
-    if (target.start !== start || target.endExclusive !== endExclusive) setResult(null);
-    setPeriod(target);
-    setRevision((value) => value + 1);
-  }
-  // Keep the list mounted during a refresh so room edits preserve the scroll position.
-  const refresh = () => setRevision((value) => value + 1);
-  const refreshing = !!result && "data" in result && result.revision !== revision;
-  const calendar = { view, dates, day, today, selectDay: (date: string) => setPeriod({ ...period, day: date }) };
-  const header = result && "data" in result && pinned?.(result.data, calendar);
-  const data = result && "data" in result ? result.data : undefined;
-  const settings = belowToolbar?.(data);
+  // Keep dates, view and results together until the requested range succeeds.
+  const displayed = loaded?.request.period ?? requestedPeriod;
+  const fit = availability && isWeeklyView(displayed.view);
+  const calendar: CalendarDaysProps = {
+    view: displayed.view,
+    dates: displayed === requestedPeriod ? requestedDates : enumerateNights(displayed.start, displayed.endExclusive),
+    day: loaded?.day ?? day,
+    today,
+    selectDay: (date) => setResult((previous) => previous && previous.request === loaded?.request
+      ? { ...previous, day: date }
+      : previous),
+  };
+  const refresh = () => show(period);
+  const header = loaded && pinned?.(loaded.data, calendar);
+  const settings = belowToolbar?.(loaded?.data);
   const views: { value: CalendarView; label: string }[] = [
     { value: "week", label: t("Week") },
     { value: "twoWeeks", label: t("2 weeks") },
@@ -108,6 +126,9 @@ export function StaffCalendar<T>({ timezone, demo, mode, active = true, filters,
           disabled={!next} onPress={() => next && show(next)} style={actionStyles.iconButton}>
           <ChevronRight size={20} color={theme.colors.text} />
         </Pressable>
+        <View style={styles.loader}>
+          {loading && <ActivityIndicator size="small" color={theme.colors.action} accessibilityLabel={t("Loading calendar…")} />}
+        </View>
       </View>
       {heading.popup((dropdown, close) => <DatePicker dropdown={dropdown}
         label={t("Select date")} value={day} today={today}
@@ -115,23 +136,34 @@ export function StaffCalendar<T>({ timezone, demo, mode, active = true, filters,
       <View style={[actionStyles.content, styles.actions]}>
         <CalendarMenu icon={CalendarDays} placement="Calendar.view" label={t("View")} value={view} options={views}
           onChange={(choice) => show(periodFor(choice, day))} />
-        {filters?.(view, data)}
+        {filters?.(view, loaded?.data)}
       </View>
     </View>
-    {settings ? <View style={styles.settings}>{settings}</View> : null}
+    {settings && (availability
+      ? <ScrollView style={[styles.settingsCard, { maxHeight: height * 0.4 }]}
+          contentContainerStyle={styles.settingsContent} keyboardShouldPersistTaps="handled">
+          {settings}
+        </ScrollView>
+      : <View style={[styles.settingsCard, styles.settingsContent]}>{settings}</View>)}
   </View>;
 
-  return <ScrollView style={uiStyles.screen} contentContainerStyle={[styles.content, fit && styles.fit]} keyboardShouldPersistTaps="handled"
-    stickyHeaderIndices={header ? [1] : []}>
-    {controls}
-    {header}
-    {!result ? <ActivityIndicator color={theme.colors.action} /> : "error" in result ? <>
-      <InlineState tone="danger">{result.error}</InlineState>
+  const timeline = <ScrollView style={uiStyles.screen} contentContainerStyle={[styles.content, fit && styles.fit]}
+    keyboardShouldPersistTaps="handled" stickyHeaderIndices={header ? [availability ? 0 : 1] : []}>
+    {availability ? header : controls}
+    {!availability && header}
+    {error !== undefined && <View style={styles.body}>
+      <InlineState tone="danger">{error}</InlineState>
       <Button signalPlacement="Calendar.retry" variant="secondary" onPress={refresh}>{t("Try again")}</Button>
-    </> : <View style={[styles.body, fit && styles.weekBody, refreshing && styles.refreshing]} pointerEvents={refreshing ? "none" : "auto"}>
-      {children(result.data, calendar, refresh)}
+    </View>}
+    {loaded && <View style={[styles.body, fit && styles.weekBody]}>
+      {children(loaded.data, calendar, refresh)}
     </View>}
   </ScrollView>;
+  if (!availability) return timeline;
+  return <View style={uiStyles.screen}>
+    <View style={styles.fixedControls}>{controls}</View>
+    {timeline}
+  </View>;
 }
 
 const styles = StyleSheet.create({
@@ -140,9 +172,11 @@ const styles = StyleSheet.create({
   // Keep the room list independently scrollable, even with the filters open on short screens.
   weekBody: { flexGrow: 1, flexBasis: 180 },
   controls: { zIndex: 2, paddingHorizontal: theme.spacing[2] },
+  fixedControls: { zIndex: 2, paddingTop: theme.spacing[1] },
   toolbar: { flexDirection: "row", alignItems: "center", gap: theme.spacing[1], marginBottom: theme.spacing[1], zIndex: 1 },
   stacked: { flexDirection: "column", alignItems: "stretch", gap: theme.spacing[2] },
   pager: { flexDirection: "row", alignItems: "center", justifyContent: "center", flexShrink: 1 },
+  loader: { width: 20, alignItems: "center" },
   dateButton: { minHeight: theme.controls.minTarget, flexShrink: 1, justifyContent: "center",
     paddingHorizontal: theme.spacing[2], borderRadius: theme.radii.sm },
   dateActive: { backgroundColor: theme.colors.surfaceMuted },
@@ -150,8 +184,8 @@ const styles = StyleSheet.create({
     color: theme.colors.text, textAlign: "center", fontVariant: ["tabular-nums"] },
   smallHeading: { fontSize: theme.typography.bodyMedium.fontSize },
   actions: { marginLeft: "auto" },
-  settings: { ...uiStyles.card, flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start",
-    gap: theme.spacing[4], padding: theme.spacing[3], marginBottom: theme.spacing[3] },
+  settingsCard: { ...uiStyles.card, flexGrow: 0, padding: 0, marginBottom: theme.spacing[3] },
+  settingsContent: { flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start",
+    gap: theme.spacing[4], padding: theme.spacing[3] },
   body: { gap: 16 },
-  refreshing: { opacity: 0.6 },
 });

@@ -1321,10 +1321,17 @@ class PostgresAutomationRepository implements AutomationRepository {
       ]);
       return { hotel: mapHotel(hotel), inquiries: pageRows.map(({ inquiry }) => mapInquiry(inquiry)),
         offers: offerRows.map(mapOffer), deliveries: deliveryRows.map(mapDelivery), depositPayments: paymentRows, counts, hasRequests,
+        ...(offerRows.length ? { roomTranslations: await this.staffRoomTranslations(db, hotel.id) } : {}),
         pagination: { page, limit: query.limit, total: filteredTotal },
         nextProcessingDeadlineAt: nextProcessingDeadlineAt ? new Date(nextProcessingDeadlineAt) : null,
         evaluatedAt: new Date(evaluatedAt) };
     }, { isolationLevel: "repeatable read", accessMode: "read only" });
+  }
+
+  private async staffRoomTranslations(db: Pick<Database, "select">, hotelId: string) {
+    const rows = await db.select({ id: rooms.id, nameTranslations: rooms.nameTranslations }).from(rooms)
+      .where(and(eq(rooms.hotelId, hotelId), isNull(rooms.deletedAt)));
+    return new Map(rows.map(({ id, nameTranslations }) => [id, nameTranslations]));
   }
 
   async dashboardFactsForUser(userId: string, inquiryIds?: string[]): Promise<DashboardFacts | null> {
@@ -1358,6 +1365,7 @@ class PostgresAutomationRepository implements AutomationRepository {
       offers: offerRows.map(mapOffer),
       deliveries: deliveryRows.map(mapDelivery),
       depositPayments: paymentRows,
+      ...(offerRows.length ? { roomTranslations: await this.staffRoomTranslations(this.db, membership.hotel.id) } : {}),
     };
   }
 }

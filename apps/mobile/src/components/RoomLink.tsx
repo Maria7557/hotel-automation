@@ -1,28 +1,37 @@
+import { staffRoomName } from "../i18n/room-name";
 import { createContext, useContext, type ReactNode } from "react";
-import { StyleSheet, Text, type StyleProp, type TextStyle } from "react-native";
+import { StyleSheet, Text, View, type StyleProp, type TextStyle } from "react-native";
+import type { RoomNameTranslations } from "@hotel/contracts";
 import { theme } from "@hotel/design";
-import { t } from "../i18n";
+import { roomAmenityLabel } from "@hotel/i18n";
+import { getLanguage, t } from "../i18n";
+import { RoomFeatureMarker } from "./RoomFeatureIcon";
 import { DetailLink } from "./DetailLink";
 import { Tooltip } from "./Tooltip";
 
 export const RoomNavigation = createContext({ openRoom: (_id: string) => {}, roomOpen: false });
 export const useRoomNavigation = () => useContext(RoomNavigation);
 
-export function RoomLink({ roomId, name, style, plain, children, lines, hint }: {
+export function RoomLink({ roomId, name, nameTranslations, style, plain, children, lines, hint, feature }: {
   roomId: string;
   name: string;
+  nameTranslations?: RoomNameTranslations | undefined;
   style?: StyleProp<TextStyle>;
   plain?: boolean;
   lines?: number | undefined;
   hint?: string | undefined;
+  feature?: string | undefined;
   children?: ReactNode;
 }) {
   const { openRoom } = useRoomNavigation();
+  const label = staffRoomName({ name, nameTranslations });
+  const title = <Text numberOfLines={lines} style={[style, !plain && styles.label, feature && styles.markedLabel]}>{label}</Text>;
   const content = <>
-    <Text numberOfLines={lines} style={[style, !plain && styles.label]}>{name}</Text>
+    {feature ? <View style={styles.title}><RoomFeatureMarker feature={feature} />{title}</View> : title}
     {children}
   </>;
-  const link = { kind: "room" as const, id: roomId, label: t("View room {{v0}}", { v0: name }), style: styles.link };
+  const linkLabel = t("View room {{v0}}", { v0: label });
+  const link = { kind: "room" as const, id: roomId, label: feature ? `${linkLabel} · ${roomAmenityLabel(feature, getLanguage())}` : linkLabel, style: styles.link };
   if (!hint) return <DetailLink {...link} onOpen={() => openRoom(roomId)}>{content}</DetailLink>;
   return <Tooltip passive content={hint}>{({ triggerProps, dismiss }) =>
     <DetailLink {...link} {...triggerProps} onOpen={() => { dismiss(); openRoom(roomId); }}>{content}</DetailLink>}
@@ -31,5 +40,7 @@ export function RoomLink({ roomId, name, style, plain, children, lines, hint }: 
 
 const styles = StyleSheet.create({
   link: { minHeight: theme.controls.helperSize, maxWidth: "100%", flexShrink: 1, alignSelf: "flex-start", justifyContent: "center" },
+  title: { flexDirection: "row", alignItems: "flex-start", gap: 4 },
+  markedLabel: { flexShrink: 1 },
   label: { color: theme.colors.action, textDecorationLine: "underline" },
 });

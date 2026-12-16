@@ -1,3 +1,4 @@
+import { staffRoomName } from "../i18n/room-name";
 import { t, translateLabel, getLanguage, locale } from "../i18n";
 import { validationMessage } from "@hotel/i18n";
 
@@ -62,7 +63,7 @@ export function ClientFiltersModal({ filters, options, optionsLoading, optionsEr
             <View style={styles.sectionTitle}><BedDouble size={18} color={theme.colors.textMuted} /><Text style={styles.label}>{t("Room & board")}</Text></View>
             {optionsLoading ? <View style={styles.loading}><ActivityIndicator color={theme.colors.action} /><Text style={styles.hint}>{t("Loading rooms and languages…")}</Text></View> : null}
             {optionsError ? <><InlineState tone="danger">{t("Could not load rooms and languages.")}</InlineState><Button signalAction="ui.ClientFiltersModal.onRetryOptions.press" signalPlacement="ClientFiltersModal.onRetryOptions" variant="tertiary" onPress={onRetryOptions}>{t("Retry filter options")}</Button></> : null}
-            {choice("roomId", t("Room category"), options.rooms.map((room) => ({ value: room.id, label: `${room.name}${room.archived ? t(" (archived)") : ""}` })))}
+            {choice("roomId", t("Room category"), options.rooms.map((room) => ({ value: room.id, label: `${staffRoomName(room)}${room.archived ? t(" (archived)") : ""}` })))}
             {choice("mealPlan", t("Board basis"), boardOptions)}
             {countRange(t("Nights"), "minNights", "maxNights")}
           </View>

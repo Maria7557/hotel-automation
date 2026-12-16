@@ -18,7 +18,7 @@ export type OfferShareMessage = { offerId: string; offers: ReservationOffer[]; p
   | { channel: "whatsapp"; text: string }
 );
 
-export type RoomReference = Pick<ReservationOffer, "roomId" | "roomName">;
+export type RoomReference = Pick<ReservationOffer, "roomId" | "roomName" | "roomNameTranslations">;
 
 export type HotelRequest = {
   id: string;

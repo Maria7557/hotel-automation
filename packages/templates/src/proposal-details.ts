@@ -1,4 +1,5 @@
 import { guestEmailLanguageFor, type TemplateLanguage } from "@hotel/contracts";
+import { roomFeatureSvg } from "@hotel/design";
 import { normalizeRoomAmenities, roomAmenityLabel } from "@hotel/i18n";
 import { copyFor, formatGuests, formatStay } from "./content.js";
 import { offerPriceBreakdown, roomDescriptions, type OfferPriceRow } from "./offer-details.js";
@@ -43,11 +44,18 @@ function roomDetails(option: Option, locale?: string): string {
     ? `<div class="room-facts">${details.map((detail) => `<span style="${chipStyle}">${escapeHtml(detail)}</span>`).join("")}</div>`
     : "";
   const features = snapshot?.amenities ?? [];
-  const amenities = language === "en" || language === "it"
-    ? normalizeRoomAmenities(features).map((value) => roomAmenityLabel(value, language))
-    : features;
+  const localized = language === "en" || language === "it";
+  const amenities = localized ? normalizeRoomAmenities(features) : features;
   const amenityMarkup = amenities.length
-    ? `<div class="amenities">${amenities.map((amenity) => `<span style="${chipStyle}">${escapeHtml(amenity)}</span>`).join("")}</div>` : "";
+    ? `<div class="amenities">${amenities.map((feature) => {
+      const label = localized ? roomAmenityLabel(feature, language) : feature;
+      const [iconKey] = normalizeRoomAmenities([feature]);
+      const icon = iconKey && roomFeatureSvg(iconKey);
+      const content = icon
+        ? `<span aria-hidden="true" style="display:inline-block;vertical-align:middle;margin-right:4px;height:16px">${icon}</span><span>${escapeHtml(label)}</span>`
+        : escapeHtml(label);
+      return `<span style="${chipStyle}">${content}</span>`;
+    }).join("")}</div>` : "";
 
   return `${detailMarkup}${amenityMarkup}`;
 }

@@ -16,7 +16,7 @@ export function stayPricingForRequest(request: HotelRequest): StayPricing | null
   };
 }
 
-export function formatStayPricing(price: StayPricing, stayNightsAlreadyShown?: number) {
+export function formatStayPricing(price: StayPricing) {
   const { totalCents, currency, depositPaidAt, bankTransferRequestedAt, nexiRequestedAt } = price;
   // A quoted deposit or a request for payment doesn't confirm receipt.
   const paidCents = depositPaidAt ? price.depositPaidCents : 0;
@@ -26,7 +26,7 @@ export function formatStayPricing(price: StayPricing, stayNightsAlreadyShown?: n
   ].filter(Boolean);
   return {
     heading: copyFor(locale()).priceBreakdown,
-    charges: offerPriceBreakdown(price, locale(), stayNightsAlreadyShown).charges,
+    charges: offerPriceBreakdown(price, locale()).charges,
     quotedDeposit: !depositPaidAt && price.depositCents
       ? `${t("Quoted deposit")} · ${offerMoney(price.depositCents, currency)}` : null,
     total: { label: t("Final price"), amount: offerMoney(totalCents, currency) },
@@ -35,8 +35,8 @@ export function formatStayPricing(price: StayPricing, stayNightsAlreadyShown?: n
   };
 }
 
-export function formatSchedulePricing(pricing: StayPricing, nights: number) {
-  const { charges, total, paid, due, quotedDeposit } = formatStayPricing(pricing, nights);
+export function formatSchedulePricing(pricing: StayPricing) {
+  const { charges, total, paid, due, quotedDeposit } = formatStayPricing(pricing);
   const amounts = new Map<string, { labels: string[]; amount: string; due: boolean }>();
   for (const row of [total, paid, due]) {
     const sameAmount = amounts.get(row.amount);
@@ -47,10 +47,9 @@ export function formatSchedulePricing(pricing: StayPricing, nights: number) {
       amounts.set(row.amount, { labels: [row.label], amount: row.amount, due: row === due });
     }
   }
-  const details = charges.map(({ label, amount, calculation, description }) =>
-    charges.length === 1 && !pricing.extras?.length && amount === total.amount
-      ? calculation
-      : [label, amount, calculation, description].filter(Boolean).join(" · "));
+  const details = charges.length === 1 && !pricing.extras?.length && charges[0]?.amount === total.amount
+    ? []
+    : charges.map(({ label, amount, description }) => [label, amount, description].filter(Boolean).join(" · "));
   return {
     amounts: [...amounts.values()].map(({ labels, amount, due }) => ({ label: labels.join(" · "), amount, due })),
     details: [...details, quotedDeposit, paid.description].filter(Boolean),
