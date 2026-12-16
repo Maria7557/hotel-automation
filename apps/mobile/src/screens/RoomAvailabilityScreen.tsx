@@ -10,7 +10,7 @@ import { AvailabilitySettings } from "../calendar/AvailabilitySettings";
 import { availabilityFeatures, defaultAvailabilityFilters, filterAvailability } from "../calendar/availability";
 import { CalendarIconButton } from "../calendar/CalendarMenu";
 import { isWeeklyView, shiftDate } from "../calendar/period";
-import { calendarCellSquare, calendarTable, CalendarGrid, CalendarMonthGrids, desktopCalendarCellSize, useDesktopCalendar } from "../components/CalendarGrid";
+import { calendarCellSquare, calendarTable, CalendarGrid, CalendarMonthGrids, CalendarWeekCells, desktopCalendarCellSize, useDesktopCalendar } from "../components/CalendarGrid";
 import { RoomLink, useRoomNavigation } from "../components/RoomLink";
 import { RoomSummary, roomSummaryText } from "../components/RoomSummary";
 import { displayDate } from "../calendar/date-label";
@@ -98,8 +98,12 @@ export function RoomAvailabilityScreen(props: CalendarProps) {
     ? { width: Math.max(48, (width - dayCount * calendarTable.columns.gap) / (dayCount + 1)) }
     : styles.expandedColumn;
   // Reserve space for the room label, edit button, and table gutters in a narrow desktop window.
-  const weekCellSize = (days: number) => Math.min(desktopCalendarCellSize,
-    Math.floor((width - 164 - (days - 1) * calendarTable.columns.gap) / days));
+  const weekCellSize = ({ dates, view }: CalendarDaysProps) => {
+    const days = dates.length;
+    const gap = calendarTable.columns.gap;
+    const divider = view === "twoWeeks" ? 1 + gap : 0;
+    return Math.min(desktopCalendarCellSize, Math.floor((width - 164 - (days - 1) * gap - divider) / days));
+  };
   const { roomOpen } = useRoomNavigation();
   const [filters, setFilters] = useState(defaultAvailabilityFilters);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -130,7 +134,7 @@ export function RoomAvailabilityScreen(props: CalendarProps) {
         <View style={desktop ? styles.desktopWeekDates : styles.weekDates}>
           <View style={desktop ? styles.desktopDateColumns : styles.dateColumns}>
             <CalendarGrid calendar={calendar} readOnly compactColumns={compact && calendar.view === "twoWeeks"}
-              desktopCellSize={weekCellSize(calendar.dates.length)}
+              desktopCellSize={weekCellSize(calendar)}
               summary={(date, index) => dayAvailability(rooms, date, index)} />
           </View>
           <View style={styles.editSpacer} />
@@ -143,7 +147,7 @@ export function RoomAvailabilityScreen(props: CalendarProps) {
       if (!rooms.length) return <EmptyState title={t("No matching rooms")}
         description={t("Try another room category, fewer guests or fewer required features.")} />;
       const monthly = !isWeeklyView(calendar.view);
-      const cellSize = desktop ? monthly ? desktopCalendarCellSize : weekCellSize(calendar.dates.length) : undefined;
+      const cellSize = desktop ? monthly ? desktopCalendarCellSize : weekCellSize(calendar) : undefined;
       const square = cellSize ? calendarCellSquare(cellSize) : undefined;
       const sideBySide = !monthly && !compact;
       const roomColumn = sideBySide && nameColumn(calendar.dates.length);
@@ -166,7 +170,7 @@ export function RoomAvailabilityScreen(props: CalendarProps) {
         </View>;
         const fitRow = !monthly && !compact && !desktop && !open;
         const counts = <View style={monthly ? [styles.single, desktop && styles.desktopSingle] : cells}>
-          {nights.map((night) => {
+          <CalendarWeekCells calendar={calendar}>{nights.map((night) => {
             const appearance = availabilityAppearance(night.available, room.roomCount);
             return <View key={night.date} accessible
               accessibilityLabel={t("{{v0}} · {{v1}} · Available: {{v2}}", { v0: room.name, v1: displayDate(night.date), v2: night.available })}
@@ -176,7 +180,7 @@ export function RoomAvailabilityScreen(props: CalendarProps) {
                 style={[styles.value, compactColumns && styles.compactValue, { color: appearance.textColor }]}>{night.available}</Text>
               {night.limit !== null ? <View style={[styles.marker, { backgroundColor: appearance.textColor }]} /> : null}
             </View>;
-          })}
+          })}</CalendarWeekCells>
         </View>;
         const editButton = <EditAvailabilityButton edit={{ room, night: selectedNight }} onEdit={setEdit} />;
         return <View key={room.roomId} style={[monthly && styles.category, monthly && index > 0 && styles.divider,
@@ -207,7 +211,9 @@ export function RoomAvailabilityScreen(props: CalendarProps) {
                 style={[styles.unit, styles.weekLabel, sideBySide && [roomColumn, styles.unitLabel]]}>#{unit.number}</Text>
               <View style={desktop ? styles.desktopWeekDates : styles.weekDates}>
                 <View style={cells}>
-                  {nights.map((night) => <RoomNumber key={night.date} unit={unit} night={night} cellSize={cellSize} />)}
+                  <CalendarWeekCells calendar={calendar}>
+                    {nights.map((night) => <RoomNumber key={night.date} unit={unit} night={night} cellSize={cellSize} />)}
+                  </CalendarWeekCells>
                 </View>
                 <EditAvailabilityButton edit={{ room, night: selectedNight, unit }} onEdit={setEdit} />
               </View>

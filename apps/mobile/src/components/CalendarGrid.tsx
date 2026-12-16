@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Platform, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { theme } from "@hotel/design";
 import { calendarMonths, monthRows } from "../calendar/period";
@@ -17,6 +18,19 @@ export const calendarTable = StyleSheet.create({
 });
 
 export const desktopCalendarCellSize = 48;
+
+export function CalendarWeekCells({ calendar, children }: {
+  calendar: Pick<CalendarDaysProps, "view" | "dates">; children: ReactNode[];
+}) {
+  if (calendar.view !== "twoWeeks") return children;
+  const secondWeek = calendar.dates.findIndex((date, index) => index > 0 && new Date(date + "T00:00:00Z").getUTCDay() === 0);
+  if (secondWeek < 0) return children;
+  return <>
+    {children.slice(0, secondWeek)}
+    <View pointerEvents="none" style={styles.weekBoundary} />
+    {children.slice(secondWeek)}
+  </>;
+}
 
 export function useDesktopCalendar() {
   const { width } = useWindowDimensions();
@@ -60,13 +74,15 @@ export function CalendarGrid({ calendar, summary, readOnly = false, compactColum
   const columns = [calendarTable.columns, compactColumns && calendarTable.compactColumns, desktop && styles.rightAligned];
   return <View style={styles.grid}>
     <View style={columns}>
-      {weekdays.map((date) => <Text key={date} style={[styles.weekday, desktop
-        && { flexGrow: 0, flexShrink: 0, flexBasis: desktopCellSize, width: desktopCellSize }]} numberOfLines={1}>
-        {displayDate(date!, { weekday: compactColumns ? "narrow" : "short" })}
-      </Text>)}
+      <CalendarWeekCells calendar={calendar}>
+        {weekdays.map((date) => <Text key={date} style={[styles.weekday, desktop
+          && { flexGrow: 0, flexShrink: 0, flexBasis: desktopCellSize, width: desktopCellSize }]} numberOfLines={1}>
+          {displayDate(date!, { weekday: compactColumns ? "narrow" : "short" })}
+        </Text>)}
+      </CalendarWeekCells>
     </View>
     {rows.map((week, row) => <View key={row} style={columns}>
-      {week.map((date, index) => {
+      <CalendarWeekCells calendar={calendar}>{week.map((date, index) => {
         if (!date) return <View key={index} style={square ?? styles.space} />;
         const selected = date === day;
         const isToday = date === today;
@@ -89,7 +105,7 @@ export function CalendarGrid({ calendar, summary, readOnly = false, compactColum
           style={({ pressed }) => [cell, pressed && styles.pressed]}>
           {content}
         </Pressable>;
-      })}
+      })}</CalendarWeekCells>
     </View>)}
   </View>;
 }
@@ -106,6 +122,7 @@ const styles = StyleSheet.create({
   rightAligned: { justifyContent: "flex-end" },
   empty: { backgroundColor: theme.colors.surfaceMuted },
   space: { flex: 1 },
+  weekBoundary: { width: 1, flexShrink: 0, alignSelf: "stretch", backgroundColor: theme.colors.border },
   weekday: { ...uiStyles.caption, flex: 1, minWidth: 0, textAlign: "center" },
   day: { ...calendarTable.cell, minHeight: theme.controls.minTarget, paddingVertical: 4,
     backgroundColor: theme.colors.surface, borderWidth: 1, borderColor: theme.colors.border },
