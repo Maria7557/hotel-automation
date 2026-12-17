@@ -1,3 +1,4 @@
+import type { BankTransferSettings, PayPalConnectionInput, PaymentMethodsSettings } from "@hotel/contracts";
 import type { ActionScope } from "@hotel/monitoring/actions";
 import { cancelBookingSchema, type AvailabilityRoom, type AvailabilityUpdate, type CalendarRange, type ReservationSchedule } from "@hotel/contracts";
 import { demoCategoryRoomNumbers, demoRoomAvailability, updateDemoRoomAvailability } from "./demo-availability";
@@ -1043,6 +1044,20 @@ return {
       token,
     );
     return { inquiry: mapRequest(response.data.inquiry), expiresAt: response.data.expiresAt };
+  },
+  async getPaymentMethods(): Promise<PaymentMethodsSettings> {
+    const response = await apiRequest<{ data: PaymentMethodsSettings }>("/v1/hotel/payment-methods", {}, await requireToken());
+    return response.data;
+  },
+  async saveBankTransfer(bankTransfer: BankTransferSettings | null): Promise<BankTransferSettings | null> {
+    const response = await apiRequest<{ data: BankTransferSettings | null }>("/v1/hotel/payment-methods/bank-transfer",
+      { method: "PUT", body: JSON.stringify({ bankTransfer }) }, await requireToken());
+    return response.data;
+  },
+  async connectPayPal(input: PayPalConnectionInput): Promise<PaymentMethodsSettings> {
+    const response = await apiRequest<{ data: PaymentMethodsSettings }>("/v1/hotel/payment-methods/paypal",
+      { method: "PUT", body: JSON.stringify(input) }, await requireToken());
+    return response.data;
   },
   async getPaymentAvailability(options: { demo?: boolean } = {}): Promise<PaymentAvailabilityData> {
     if (options.demo) return getDemoPaymentAvailability();

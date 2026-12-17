@@ -798,7 +798,7 @@ class MemoryAutomationRepository implements AutomationRepository {
       const option = Array.isArray(options) ? options[latest?.selectedOptionIndex ?? 0] as Record<string, unknown> | undefined : undefined;
       return { inquiry, status, option, processingDeadlineAt };
     });
-    const reservationNumber = /^#?\s*(\d+)$/.exec(query.search)?.[1];
+    const reservationNumber = /^#?\s*0*(\d+)$/.exec(query.search)?.[1];
     const filtered = items.filter(({ inquiry, status, option }) => dashboardIncludesRequest(query, status, receivedToday(inquiry)) && (query.status === "all" || query.status === status) && (!query.search ||
       (reservationNumber !== undefined ? inquiry.reservationNumber === reservationNumber :
         [inquiry.guestName, inquiry.guestEmail, inquiry.guestPhone, inquiry.mealPlan, option?.roomName, inquiry.checkIn, inquiry.checkOut,

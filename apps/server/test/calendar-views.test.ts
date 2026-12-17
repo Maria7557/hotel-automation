@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { availabilityQuerySchema, calendarQuerySchema, type AvailabilityRoom } from "@hotel/contracts";
 import { enumerateNights } from "@hotel/domain";
-import { availabilityFeatures, defaultAvailabilityFilters, filterAvailability } from "../../mobile/src/calendar/availability.js";
+import { availabilityFeatures, availabilityRoomFeatureIcons, defaultAvailabilityFilters, filterAvailability } from "../../mobile/src/calendar/availability.js";
 import { periodLabel, scheduleStayDates } from "../../mobile/src/calendar/date-label.js";
 import { adjacentPeriod, calendarMonths, firstDay, lastDay, monthRows, periodFor } from "../../mobile/src/calendar/period.js";
 import { i18n } from "../../mobile/src/i18n/index.js";
@@ -39,6 +39,21 @@ describe("availability search", () => {
     expect(filterAvailability(rooms, { ...filters, category: "double" })).toEqual([]);
     expect(filterAvailability(rooms, { ...filters, children: 3 })).toEqual([]);
     expect(filterAvailability(rooms, { ...filters, category: "suite" })[0]!.nights).toBe(suite.nights);
+  });
+
+  it("limits the icon grids to features that vary across the full catalogue, including icon aliases", () => {
+    const common = ["Air conditioning", "Private bathroom"];
+    const catalogue = [
+      { roomId: "suite", amenities: [...common, "Free Wi-Fi", "Accessible", "City view", "Balcony", "Minibar", "Sea view"] },
+      { roomId: "double", amenities: [...common, "wifi", "Vista mare"] },
+      { roomId: "family", amenities: [...common, "Wi-Fi"] },
+    ];
+    expect([...availabilityRoomFeatureIcons(catalogue)]).toEqual([
+      ["suite", ["Accessible", "Balcony", "City view", "Minibar"]],
+      ["double", ["Sea view"]],
+      ["family", []],
+    ]);
+    expect(availabilityRoomFeatureIcons([catalogue[0]!]).get("suite")).toEqual([]);
   });
 
   it("offers each feature once when it belongs to some active categories and ignores obsolete selections", () => {

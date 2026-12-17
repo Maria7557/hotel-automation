@@ -1301,7 +1301,7 @@ class PostgresAutomationRepository implements AutomationRepository {
         .leftJoin(deliveryVersion, eq(deliveryVersion.id, latest.deliveryVersionId))
         .where(eq(inquiries.hotelId, hotel.id)));
 
-      const reservationNumber = /^#?\s*(\d+)$/.exec(query.search)?.[1];
+      const reservationNumber = /^#?\s*0*(\d+)$/.exec(query.search)?.[1];
       const escapedSearch = query.search.replace(/[\\%_]/g, "\\$&");
       const scope = query.scope === "actions" ? inArray(rows.status, [...dashboardActionStatuses])
         : query.scope === "today" && !query.search ? eq(rows.receivedToday, true) : undefined;
