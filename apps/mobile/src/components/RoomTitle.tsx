@@ -8,11 +8,12 @@ import { RoomFeatureIcon } from "./RoomFeatureIcon";
 
 const RoomTitleContext = createContext<{
   features: ReadonlyMap<string, readonly string[]>;
+  roomIdByName: ReadonlyMap<string, string | null>;
   refresh: () => void;
-}>({ features: new Map(), refresh: () => {} });
+}>({ features: new Map(), roomIdByName: new Map(), refresh: () => {} });
 
 export function RoomTitleProvider({ demo, children }: { demo: boolean; children: ReactNode }) {
-  const [rooms, setRooms] = useState<Array<Pick<Room, "id" | "active" | "amenities">>>(() => demo ? demoRooms : []);
+  const [rooms, setRooms] = useState<Array<Pick<Room, "id" | "name" | "nameTranslations" | "active" | "amenities">>>(() => demo ? demoRooms : []);
   const [revision, setRevision] = useState(0);
   const refresh = useCallback(() => setRevision((value) => value + 1), []);
   useEffect(() => {
@@ -23,8 +24,19 @@ export function RoomTitleProvider({ demo, children }: { demo: boolean; children:
     }).catch(() => undefined);
     return () => { active = false; };
   }, [demo, revision]);
-  const features = useMemo(() => roomTitleFeaturesByRoom(rooms.filter(({ active }) => active)), [rooms]);
-  const value = useMemo(() => ({ features, refresh }), [features, refresh]);
+  const value = useMemo(() => {
+    const activeRooms = rooms.filter(({ active }) => active);
+    const roomIdByName = new Map<string, string | null>();
+    for (const { id, name, nameTranslations } of activeRooms) {
+      for (const label of [name, ...Object.values(nameTranslations ?? {})]) {
+        if (!label) continue;
+        const key = label.trim().toLowerCase();
+        if (!roomIdByName.has(key)) roomIdByName.set(key, id);
+        else if (roomIdByName.get(key) !== id) roomIdByName.set(key, null);
+      }
+    }
+    return { features: roomTitleFeaturesByRoom(activeRooms), roomIdByName, refresh };
+  }, [rooms, refresh]);
   return <RoomTitleContext.Provider value={value}>{children}</RoomTitleContext.Provider>;
 }
 
@@ -33,12 +45,13 @@ export function useRefreshRoomTitles() {
 }
 
 export function useRoomTitle(roomId: string | null | undefined, name: string, features?: readonly string[]) {
-  const catalogue = useContext(RoomTitleContext).features;
+  const catalogue = useContext(RoomTitleContext);
   const demoId = roomId?.startsWith("demo-") ? findDemoRoom(roomId)?.id : undefined;
-  return roomTitle(name, features ?? (roomId ? catalogue.get(demoId ?? roomId) : undefined));
+  const id = demoId ?? roomId;
+  return roomTitle(name, features ?? (id ? catalogue.features.get(id) : undefined));
 }
 
-export function RoomTitle({ roomId, name, features, style, lines, iconsOnly, children, grid }: {
+export function RoomTitle({ roomId, name, features, style, lines, iconsOnly, children, grid, matchName, selectable }: {
   roomId?: string | null | undefined;
   name: string;
   features?: readonly string[] | undefined;
@@ -46,11 +59,15 @@ export function RoomTitle({ roomId, name, features, style, lines, iconsOnly, chi
   lines?: number | undefined;
   iconsOnly?: boolean | undefined;
   grid?: boolean | undefined;
+  matchName?: boolean;
+  selectable?: boolean | undefined;
   children?: ReactNode;
 }) {
-  const title = useRoomTitle(roomId, name, features);
+  const { roomIdByName } = useContext(RoomTitleContext);
+  const id = roomId ?? (matchName ? roomIdByName.get(name.trim().toLowerCase()) : undefined);
+  const title = useRoomTitle(id, name, features);
   const details = <>
-    <Text numberOfLines={lines} style={style}>{title.name}</Text>
+    <Text selectable={selectable} numberOfLines={lines} style={style}>{title.name}</Text>
     {children}
   </>;
   if (!title.features.length) return details;

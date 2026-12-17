@@ -1,3 +1,4 @@
+import { RoomTitle } from "./RoomTitle";
 import { monitoredAction } from "../monitoring/actions";
 import { scopedApiClient } from "../api/client";
 import { t, translateLabel, locale } from "../i18n";
@@ -118,7 +119,8 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
           <View pointerEvents="none"><BedDouble size={theme.controls.actionIconSize} style={actionStyles.icon} color={theme.colors.textMuted} /></View>
           {rooms.length ? <View pointerEvents="box-none" style={styles.roomLinks}>
             {rooms.map(({ roomId, roomName, roomNameTranslations }) => <RoomLink key={roomId} roomId={roomId} name={roomName} nameTranslations={roomNameTranslations} style={styles.text} />)}
-          </View> : <Text selectable={selectable} style={styles.text}>{request.roomLabel === "No offer created" ? t("No offer created") : request.roomLabel}</Text>}
+          </View> : <RoomTitle matchName={request.roomLabel !== "No offer created"} selectable={selectable} style={styles.text}
+            name={request.roomLabel === "No offer created" ? t("No offer created") : request.roomLabel} />}
         </View>
       </View>
       {isStay ? <View style={[styles.additionalDetails, styles.detailsInset]}>

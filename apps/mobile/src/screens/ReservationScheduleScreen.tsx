@@ -153,7 +153,7 @@ function ScheduleEntry({ stay, today, arrival, stacked, narrow, onOpenStay }: St
         </View>
         <View style={!narrow && styles.field}>
           {!narrow && <Text style={uiStyles.caption}>{t("Room")}</Text>}
-          <RoomTitle roomId={stay.roomId} name={room} style={styles.detail} />
+          <RoomTitle roomId={stay.roomId} matchName={Boolean(stay.roomName)} name={room} style={styles.detail} />
         </View>
         <View style={!narrow && styles.field}>
           {!narrow && <Text style={uiStyles.caption}>{t("Stay dates")}</Text>}
