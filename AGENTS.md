@@ -64,8 +64,9 @@ the codes for staff workflows, pricing, storage, and form submissions.
 
 # Email action buttons
 
-Limit each email to one or two links for the main actions the recipient needs.
-Informational emails can have zero links. This limit also applies to email
+Use up to three buttons for the main actions the recipient needs. Use a single
+button when the email has one purpose. Informational emails can have zero
+buttons. Keep other contact details and URLs as display text, including in
 previews and drafts. Place every email action button directly after the heading
 and short introduction, before summaries, prices, tables, and other details. Use the
 action slot in `packages/templates/src/guest-email-layout.ts` for HTML emails.

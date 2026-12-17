@@ -178,9 +178,12 @@ export class DeliveryWorker {
         ...(rendered.channel === "email" ? { subjectCiphertext: sealPrivateValue(rendered.subject, this.authSecret) } : {}),
       };
       if (rendered.channel === "email") {
-        const { subject, html } = rendered;
-        const replyTo = "replyTo" in rendered ? rendered.replyTo : undefined;
-        sent = await this.mailSender().send(job.connection, { to: delivery.recipient, subject, html, ...(replyTo ? { replyTo } : {}) });
+        const { subject, html, text } = rendered;
+        const replyTo = "replyTo" in rendered ? rendered.replyTo?.trim() : undefined;
+        sent = await this.mailSender().send(job.connection, {
+          to: delivery.recipient, subject, html, text,
+          ...(replyTo && replyTo.toLowerCase() !== delivery.recipient.trim().toLowerCase() ? { replyTo } : {}),
+        });
       } else {
         sent = await this.wahaProvider.sendText(
           wahaConfig(job.connection, this.authSecret, this.wahaPlatform),

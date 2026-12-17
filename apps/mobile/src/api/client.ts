@@ -1079,7 +1079,7 @@ return {
     const response = await apiRequest<{ data: PaymentAvailabilityData }>("/v1/payment-availability-settings", {}, await requireToken());
     return response.data;
   },
-  async savePaymentAvailability(rule: PaymentAvailabilitySettings, options: { demo?: boolean } = {}): Promise<PaymentAvailabilityData> {
+  async savePaymentAvailability(rule: Pick<PaymentAvailabilitySettings, "enabled">, options: { demo?: boolean } = {}): Promise<PaymentAvailabilityData> {
     if (options.demo) return saveDemoPaymentAvailability(rule);
     const response = await apiRequest<{ data: PaymentAvailabilityData }>("/v1/payment-availability-settings",
       { method: "PUT", body: JSON.stringify(rule) }, await requireToken());

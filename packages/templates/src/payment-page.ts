@@ -4,7 +4,7 @@ import { colors, requestStatusAppearance } from "@hotel/design";
 import { copyFor, formatMoney } from "./content.js";
 import { guestPageHeaderStyles, renderGuestPageHeader, type GuestPageHotel } from "./guest-page-header.js";
 import { guestPaymentCopy } from "./guest-payment-copy.js";
-import { guestPaymentDetails } from "./guest-payment-details.js";
+import { formatDepositPercent, guestPaymentDetails } from "./guest-payment-details.js";
 import { guestPaymentMessageCopy } from "./guest-payment-message-copy.js";
 import { expiredPaymentNotice } from "./guest-reminder.js";
 import { guestPageFooterStyles, renderHotelEmailFooter } from "./hotel-email-footer.js";
@@ -39,9 +39,10 @@ export const offerPaymentStyles = `
 .payment-heading{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:4px 12px;margin:0 0 14px}
 .payment-heading h2{margin:0;font-size:18px;line-height:1.35}
 .payment-amount{color:#17233b;font-size:clamp(18px,4vw,24px);font-weight:700;font-variant-numeric:tabular-nums}
+.payment-percent{font-size:14px;font-weight:600}
 .payment-heading.awaiting-payment{padding:12px 14px;border-radius:10px;background:${requestStatusAppearance.waitingForPayment.backgroundColor};color:${requestStatusAppearance.waitingForPayment.color}}
 .payment-heading:has(+.payment-options>.payment-deadline){margin-bottom:4px}
-.payment-deadline,.payment-method-note{color:#445471;font-size:13px;line-height:1.5;margin:0 0 14px}
+.payment-deadline,.payment-instructions,.payment-method-note{color:#445471;font-size:13px;line-height:1.5;margin:0 0 14px}
 .payment-method-note{margin:10px 0 0}
 .payment-methods{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(6px,1.8vw,10px);min-inline-size:0;margin:0;padding:0;border:0}
 .payment-methods button{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:6px;min-width:0;min-height:76px;padding:10px 4px;border:1px solid #c8d3e2;border-radius:10px;background:#fff;color:#17233b;font:inherit;font-size:clamp(12px,3vw,14px);line-height:1.25;font-weight:650;text-align:center;overflow-wrap:anywhere;cursor:pointer}
@@ -84,9 +85,11 @@ function renderPaymentMethods(input: OfferPaymentControls, language: TemplateLan
   const details = guestPaymentMessageCopy(language);
   const { deadline } = guestPaymentDetails({ expiresAt: input.expiresAt ?? null, ...(input.timeZone ? { timeZone: input.timeZone } : {}) }, language);
   const languageQuery = requestedLanguage ? `?${new URLSearchParams({ lang: requestedLanguage })}` : "";
+  const paypalLabel = !paypalAvailable ? "PayPal" : bankRequested || nexiRequested ? copy.switchToPayPal : copy.payWithPayPal;
   const method = (key: keyof typeof paymentMethodLogos, label: string, disabled: boolean) => {
     const action = input.readOnly ? 'type="button"' : `type="submit" formaction="${escapeHtml(`${path}/${key}${languageQuery}`)}"`;
-    return `<button${key === "bank" ? ' class="payment-method-primary"' : ""} ${action}${input.readOnly || disabled ? " disabled" : ""}><span class="payment-method-icon">${paymentMethodLogos[key]}</span><span>${escapeHtml(label)}</span></button>`;
+    const description = key === "paypal" && paypalAvailable ? ' aria-describedby="paypal-instructions"' : "";
+    return `<button${key === "bank" ? ' class="payment-method-primary"' : ""}${description} ${action}${input.readOnly || disabled ? " disabled" : ""}><span class="payment-method-icon">${paymentMethodLogos[key]}</span><span>${escapeHtml(label)}</span></button>`;
   };
   if (paid) return `<p class="payment-notice paid" role="status">${escapeHtml(copy.paid)}</p>`;
   if (expired) return `<p class="payment-notice" role="status">${escapeHtml(expiredPaymentNotice(language))}</p>`;
@@ -95,12 +98,13 @@ function renderPaymentMethods(input: OfferPaymentControls, language: TemplateLan
     ? renderBankTransferDetails(input.bankTransfer, { ...input, reservationNumber: input.reservationNumber }, language) : "";
   const followUpMethods = [!bankRequested && !input.bankTransfer && copy.bank, !nexiRequested && "Nexi"].filter(Boolean).join(" · ");
   const openControls = input.readOnly ? '<div class="payment-form">' : '<form class="payment-form" method="post">';
-  return `${deadline && !bankRequested && !nexiRequested ? `<p class="payment-deadline">${escapeHtml(details.linkExpiry)}: ${escapeHtml(deadline)}</p>` : ""}
+  return `${deadline ? `<p class="payment-deadline">${escapeHtml(details.linkExpiry)}: ${escapeHtml(deadline)}</p>` : ""}
   ${outcome === "pending" ? notice(copy.pending) : ""}
   ${outcome === "unavailable" ? notice(copy.paypalUnavailable) : ""}
   ${bankDetails || (bankRequested ? notice(`${copy.bank} · ${copy.requested} ${copy.followUp}`) : "")}
   ${nexiRequested ? notice(`Nexi · ${copy.requested} ${copy.followUp}`) : ""}
   ${openControls}
+    ${paypalAvailable ? `<p class="payment-instructions" id="paypal-instructions">${escapeHtml(copy.paypalInstructions)}</p>` : ""}
     ${cancellationPolicy ? `<div class="payment-policy">
       <details><summary>${escapeHtml(copy.readPolicies)}</summary><div class="payment-policy-content">${renderGuestTermsContent(cancellationPolicy)}</div></details>
       <label><input id="payment-policy-accepted" type="checkbox" role="switch" name="cancellationPolicyAccepted" value="1" autocomplete="off"${input.readOnly ? " disabled" : " required"}> ${escapeHtml(copy.acceptCancellation)}</label>
@@ -108,7 +112,7 @@ function renderPaymentMethods(input: OfferPaymentControls, language: TemplateLan
     </div>` : ""}
     <fieldset class="payment-methods" aria-label="${escapeHtml(details.action)}">
       ${method("bank", copy.bank, bankRequested)}
-      ${method("paypal", "PayPal", !paypalAvailable)}
+      ${method("paypal", paypalLabel, !paypalAvailable)}
       ${method("nexi", "Nexi", nexiRequested)}
     </fieldset>
   ${input.readOnly ? "</div>" : "</form>"}
@@ -120,7 +124,9 @@ export function renderOfferPayment(input: OfferPaymentControls, locale?: string,
   const copy = guestPaymentCopy(locale);
   const amount = formatMoney(input.amountCents, copy.language, input.currency);
   const { title } = guestPaymentMessageCopy(copy.language);
-  const heading = `<div class="payment-heading${input.paid || input.expired ? "" : " awaiting-payment"}"><h2 id="payment-title">${escapeHtml(input.paid ? copy.paid : title)}</h2><strong class="payment-amount">${escapeHtml(amount)}</strong></div>`;
+  const percent = !input.paid && !input.expired && input.depositPercent !== undefined
+    ? ` <span class="payment-percent">(${escapeHtml(formatDepositPercent(input.depositPercent, copy.language))})</span>` : "";
+  const heading = `<div class="payment-heading${input.paid || input.expired ? "" : " awaiting-payment"}"><h2 id="payment-title">${escapeHtml(input.paid ? copy.paid : title)}</h2><strong class="payment-amount">${escapeHtml(amount)}${percent}</strong></div>`;
   let content: string;
   if (input.paid) {
     const balance = stayTotalCents === undefined ? "" : formatMoney(Math.max(0, stayTotalCents - input.amountCents), copy.language, input.currency);

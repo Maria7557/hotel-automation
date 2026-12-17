@@ -44,8 +44,8 @@ describe("provider adapters", () => {
     expect(raw).not.toContain("=");
     expect(Buffer.from(raw, "base64url").toString("utf8")).toBe(
       "To: guest@example.com\r\nSubject: Offer\r\nMIME-Version: 1.0\r\n" +
-        "Content-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n" +
-        "<strong>Hello</strong>",
+        "Content-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" +
+        Buffer.from("<strong>Hello</strong>").toString("base64"),
     );
   });
 

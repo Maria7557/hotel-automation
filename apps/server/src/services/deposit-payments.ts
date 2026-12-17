@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import type { TemplateLanguage } from "@hotel/contracts";
+import { guestEmailLanguageFor, type TemplateLanguage } from "@hotel/contracts";
+import { copyFor } from "@hotel/templates";
 import { z } from "zod";
 import { AppError } from "../lib/errors.js";
 import { paymentLinkExpired } from "../lib/payment-delivery.js";
@@ -80,7 +81,7 @@ export class DepositPaymentsService {
 
   async startPaypal(token: string, origin: PaymentLinkOrigin, cancellationPolicyAccepted: boolean, language?: TemplateLanguage): Promise<{ outcome: PayPalOutcome } | { approvalUrl: string }> {
     const context = await this.openContext(token, origin, new Date(), cancellationPolicyAccepted);
-    const { payment, hotel } = context;
+    const { payment, hotel, inquiry } = context;
     if (payment.paidAt) return { outcome: "paid" };
     const provider = await this.methods.paypalForHotel(hotel.id);
     const amount = paypalAmount(payment.amountCents, payment.currency);
@@ -103,11 +104,14 @@ export class DepositPaymentsService {
       return this.startPaypal(token, origin, cancellationPolicyAccepted, language);
     }
 
-    const languageQuery = language ? `?${new URLSearchParams({ lang: language })}` : "";
+    const checkoutLanguage = language ?? guestEmailLanguageFor(inquiry.locale);
+    const languageQuery = `?${new URLSearchParams({ lang: checkoutLanguage })}`;
     const path = origin === "offer" ? offerPaymentPath(token) : legacyPaymentPath(token);
     const callback = new URL(path, this.publicBaseUrl).href;
     const order = await provider.createOrder({
       paymentId: payment.id, attempt: payment.paypalAttempt, amount, currency: payment.currency,
+      brandName: hotel.name, locale: checkoutLanguage,
+      description: `${copyFor(checkoutLanguage).deposit} #${inquiry.reservationNumber} | ${hotel.name}`,
       returnUrl: `${callback}/paypal/return${languageQuery}`, cancelUrl: `${callback}/paypal/cancel${languageQuery}`,
     });
     if (await this.repository.savePaypalOrder(payment.id, payment.paypalAttempt, order.id, order.approvalUrl, new Date())) {

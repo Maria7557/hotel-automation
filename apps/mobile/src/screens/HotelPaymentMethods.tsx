@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import { ChevronDown, ChevronUp } from "lucide-react-native";
 import { bankTransferSettingsSchema, paypalConnectionInputSchema, type BankTransferSettings, type PayPalConnectionInput, type PaymentMethodsSettings } from "@hotel/contracts";
 import { theme } from "@hotel/design";
 import { apiClient, scopedApiClient } from "../api/client";
 import { monitoredAction } from "../monitoring/actions";
 import { Button, Field, InlineState, uiStyles } from "../components/ui";
 import { t, translateLabel } from "../i18n";
+import { Pressable } from "../monitoring/Pressable";
 import { Switch } from "../monitoring/controls";
 
 const emptyBankDraft = { beneficiary: "", iban: "", bic: "", bank: "", businessDays: "3", referencePrefix: "" };
@@ -33,6 +35,7 @@ function bankDraft(settings: BankTransferSettings | null) {
 function BankTransferCard({ initial, demo }: { initial: BankTransferSettings | null; demo: boolean }) {
   const [settings, setSettings] = useState(initial);
   const [enabled, setEnabled] = useState(Boolean(initial));
+  const [detailsExpanded, setDetailsExpanded] = useState(false);
   const [draft, setDraft] = useState(() => bankDraft(initial));
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState<{ error: boolean; message: string } | null>(null);
@@ -40,6 +43,7 @@ function BankTransferCard({ initial, demo }: { initial: BankTransferSettings | n
   const save = monitoredAction("action.HotelPaymentMethods.bank.save", "HotelPaymentMethods.bankTransfer", async (scope) => {
     const parsed = bankTransferSettingsSchema.safeParse({ ...draft, businessDays: Number(draft.businessDays) });
     if (enabled && !parsed.success) {
+      setDetailsExpanded(true);
       setStatus({ error: true, message: t("Enter a valid account holder, IBAN, optional BIC and a deadline of 1–30 business days.") });
       return;
     }
@@ -62,10 +66,20 @@ function BankTransferCard({ initial, demo }: { initial: BankTransferSettings | n
     <View style={styles.row}>
       <Text style={styles.label}>{t("Show bank transfer instructions")}</Text>
       <Switch signalPlacement="HotelPaymentMethods.bankTransfer" accessibilityLabel={t("Show bank transfer instructions")}
-        value={enabled} disabled={saving} onValueChange={(value) => { setEnabled(value); setStatus(null); }} />
+        value={enabled} disabled={saving} onValueChange={(value) => {
+          setEnabled(value);
+          setDetailsExpanded(value && !settings);
+          setStatus(null);
+        }} />
     </View>
     <Text style={styles.hint}>{t("Guests see these instructions after choosing bank transfer. The app adds their reservation number to the transfer reference.")}</Text>
-    {enabled ? <>
+    {enabled ? <Pressable signalAction="ui.HotelPaymentMethods.bank.details.press" signalPlacement="HotelPaymentMethods.bankTransfer"
+      accessibilityRole="button" accessibilityState={{ expanded: detailsExpanded }} aria-expanded={detailsExpanded}
+      style={styles.detailsToggle} onPress={() => setDetailsExpanded((expanded) => !expanded)}>
+      <Text style={styles.label}>{t("Bank transfer details")}</Text>
+      {detailsExpanded ? <ChevronUp size={20} color={theme.colors.action} /> : <ChevronDown size={20} color={theme.colors.action} />}
+    </Pressable> : null}
+    {enabled && detailsExpanded ? <>
       {bankFields.map(([key, label, maxLength]) => <Field key={key} label={label} value={draft[key]} maxLength={maxLength}
         autoCapitalize={key === "iban" || key === "bic" ? "characters" : "sentences"} autoCorrect={false} editable={!saving}
         onChangeText={(value) => { setDraft((current) => ({ ...current, [key]: value })); setStatus(null); }} />)}
@@ -172,6 +186,7 @@ export function HotelPaymentMethods({ demo }: { demo: boolean }) {
 const styles = StyleSheet.create({
   card: { padding: theme.spacing[4], gap: theme.spacing[3], borderRadius: theme.radii.lg, borderWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.surface },
   row: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: theme.spacing[3] },
+  detailsToggle: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: theme.spacing[3], minHeight: 44 },
   label: { ...theme.typography.bodyMedium, color: theme.colors.text, flexShrink: 1 },
   hint: { ...theme.typography.bodySmall, color: theme.colors.textSecondary },
 });

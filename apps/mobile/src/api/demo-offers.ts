@@ -43,10 +43,10 @@ export function findDemoRoom(roomId: string): Room | undefined {
 }
 
 export function getDemoPaymentAvailability() {
-  return { rule: paymentAvailability, rooms: rooms.map(({ id, name }) => ({ id, name })) };
+  return { rule: paymentAvailability, rooms: [] };
 }
 
-export function saveDemoPaymentAvailability(rule: PaymentAvailabilitySettings) {
+export function saveDemoPaymentAvailability(rule: Pick<PaymentAvailabilitySettings, "enabled">) {
   paymentAvailability = paymentAvailabilitySettingsSchema.parse(rule);
   return getDemoPaymentAvailability();
 }

@@ -169,6 +169,7 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
   );
   const automationService = monitoredService(signalMonitor, new AutomationService(
     options.repositories.automation,
+    options.repositories.roomAvailability,
     options.env.AUTH_SECRET,
     publicBaseUrl,
     notificationService,

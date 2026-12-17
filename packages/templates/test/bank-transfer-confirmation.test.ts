@@ -17,7 +17,7 @@ it("acknowledges the bank transfer request and explains what the guest should ex
     "Deposit: €25.00",
     "team@hotel.example",
   ];
-  const positions = expected.map((value) => html.indexOf(value));
+  const positions = expected.map((value) => html.replaceAll("\u200B", "").indexOf(value));
   expect(positions.every((position, index) => position >= 0 && (index === 0 || position > positions[index - 1]!))).toBe(true);
   expect(subject).toBe("Bank transfer requested — Hotel Payment");
   const checkoutUrl = `${offerUrl}?payment=1#payment-methods`;

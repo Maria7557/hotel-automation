@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { asRecord, type ProviderFetch, ProviderError, providerJson } from "./http.js";
 
 export type GoogleOAuthConfig = {
@@ -19,6 +20,7 @@ export type GmailMessage = {
   replyTo?: string;
   subject: string;
   html: string;
+  text?: string;
 };
 
 export class GoogleProvider {
@@ -119,24 +121,39 @@ export class GoogleProvider {
 }
 
 export function buildRfc2822Base64Url(message: GmailMessage): string {
-  const to = safeHeader(message.to);
-  const subject = encodeHeader(message.subject);
-  const lines = message.html.split(/\r?\n/);
-  const encodeBody = lines.some((line) => Buffer.byteLength(line) > 998);
-  const body = encodeBody
-    ? (Buffer.from(lines.join("\r\n")).toString("base64").match(/.{1,76}/g) ?? []).join("\r\n")
-    : lines.join("\r\n");
-  const mime = [
-    `To: ${to}`,
+  const headers = [
+    `To: ${safeHeader(message.to)}`,
     ...(message.replyTo ? [`Reply-To: ${safeHeader(message.replyTo)}`] : []),
-    `Subject: ${subject}`,
+    `Subject: ${encodeHeader(message.subject)}`,
     "MIME-Version: 1.0",
-    "Content-Type: text/html; charset=UTF-8",
-    `Content-Transfer-Encoding: ${encodeBody ? "base64" : "8bit"}`,
+  ];
+  const html = encodeMimePart("text/html", message.html);
+  if (message.text === undefined) {
+    return Buffer.from([...headers, ...html].join("\r\n")).toString("base64url");
+  }
+  const boundary = randomUUID();
+  const mime = [
+    ...headers,
+    `Content-Type: multipart/alternative; boundary="${boundary}"`,
     "",
-    body,
+    `--${boundary}`,
+    ...encodeMimePart("text/plain", message.text),
+    `--${boundary}`,
+    ...html,
+    `--${boundary}--`,
+    "",
   ].join("\r\n");
   return Buffer.from(mime, "utf8").toString("base64url");
+}
+
+function encodeMimePart(type: "text/plain" | "text/html", value: string): string[] {
+  const body = Buffer.from(value.replace(/\r\n?|\n/g, "\r\n")).toString("base64");
+  return [
+    `Content-Type: ${type}; charset=UTF-8`,
+    "Content-Transfer-Encoding: base64",
+    "",
+    ...(body.match(/.{1,76}/g) ?? [""]),
+  ];
 }
 
 export function parseGoogleCredentials(value: unknown): GoogleCredentials {

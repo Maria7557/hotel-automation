@@ -41,8 +41,8 @@ export class SmtpProvider {
     signal?.addEventListener("abort", abort, { once: true });
     try {
       signal?.throwIfAborted();
-      const { to, subject, html, replyTo } = message;
-      const result = await transport.sendMail({ from: credentials.email, to, subject, html, ...(replyTo ? { replyTo } : {}) });
+      const { to, subject, html, text, replyTo } = message;
+      const result = await transport.sendMail({ from: credentials.email, to, subject, html, text, ...(replyTo ? { replyTo } : {}) });
       if (!result.accepted.length) throw new ProviderError("SMTP_NOT_ACCEPTED", false);
       return { providerMessageId: result.messageId || null };
     } catch (error) {

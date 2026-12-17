@@ -21,18 +21,59 @@ describe("guest email language", () => {
     expect(confirmation.subject).toBe("Grazie per la tua richiesta! — Hotel Sole");
     expect(proposal).toContain('data-board="HB"');
     expect(proposal).toContain(">Mezza pensione</strong>");
-    expect(confirmation.html).toContain("<strong>Trattamento</strong><br>Mezza pensione");
+    expect(confirmation.html).toMatch(/>Trattamento<\/th><td[^>]*>Mezza pensione<\/td>/);
     expect(proposal).not.toContain("HB · Mezza pensione");
     for (const fragment of [
       "font-family:Poppins,Inter,Arial,sans-serif", "max-width:600px;background:#ffffff;border-radius:20px",
       'width="64" style="display:block;max-width:64px', "font-size:24px;line-height:32px",
-      "padding:20px;background:#edf3fc;border-radius:16px", "border-radius:12px;background:#1769ff",
+      "border-radius:8px;background:#183c73",
     ]) {
       expect(confirmation.html).toContain(fragment);
       expect(proposal).toContain(fragment);
     }
-    expect(confirmation.html).toMatch(/<\/h1>\s*<p[^>]*>[^]*?<\/p>\s*<p[^>]*><a href="mailto:hotel@example\.com"[^]*?<\/p>\s*<div style="padding:20px/);
+    expect(confirmation.html).toMatch(/<\/h1>\s*<p[^>]*>[^]*?<\/p>\s*<p[^>]*><a href="mailto:hotel@example\.com"[^]*?<\/p>\s*<div style="padding:16px/);
     expect(proposal).toMatch(/<\/h1>\s*<p[^>]*>[^]*?<\/p>\s*<p[^>]*><a [^>]*>Vedi la proposta<\/a><\/p>[^]*?Camera Doppia/);
+  });
+
+  it("shows only supplied inquiry details and keeps reply as the only link", () => {
+    const guest = { name: "Anna", email: "anna@example.com", phone: "+375255482447", language: "en" };
+    const { html, text } = renderInquiryConfirmation(hotel, {
+      guest, checkIn, checkOut, occupancy: { adults: 2, childAges: [] }, mealPlan: null, note: "   ",
+    });
+    expect(html.match(/href="[^"]*"/g)).toEqual(['href="mailto:hotel@example.com"']);
+    for (const body of [html, text]) {
+      expect(body).not.toMatch(/Surname|Treatment|Children|Message|Total Adults/);
+      for (const contact of [guest.email, guest.phone, hotel.website]) {
+        expect(body).not.toContain(contact);
+        expect(body.replaceAll("\u200B", "")).toContain(contact);
+      }
+    }
+    expect(renderInquiryConfirmation(hotel, null, "en").html).not.toContain("Below is a summary");
+  });
+
+  it("renders URLs in saved copy as text and leaves only the proposal button clickable", () => {
+    const url = "https://offers.example/proposal/token";
+    const body = "Hello Anna!\nDetails at https://guide.example/hotel or www.guide.example.";
+    const context = { publicOfferUrl: url, hotel, locale: "en" };
+    const html = renderEmailHtml(snapshot, context, { subject: "Your proposal", body });
+    const text = renderEmailText(snapshot, context, { body });
+    expect(html.match(/href="[^"]*"/g)).toEqual([`href="${url}"`]);
+    for (const rendered of [html, text]) {
+      expect(rendered).not.toContain("https://guide.example");
+      expect(rendered).not.toContain("www.guide.example");
+      expect(rendered.replaceAll("\u200B", "")).toContain("Details at https://guide.example/hotel or www.guide.example.");
+    }
+  });
+
+  it("omits a reply action that would send the confirmation recipient to their own address", () => {
+    const confirmation = renderInquiryConfirmation(hotel, {
+      guest: { name: "Anna", email: hotel.email.toUpperCase(), phone: null, language: "en" },
+      checkIn, checkOut, occupancy, mealPlan: null, note: "",
+    });
+    expect(confirmation.replyTo).toBeUndefined();
+    expect(confirmation.html).not.toContain("mailto:");
+    expect(confirmation.text).not.toContain("Click here to answer");
+    expect(confirmation.text.replaceAll("\u200B", "")).toContain(hotel.email);
   });
 
   it("places the built-in proposal link before the stay details in the plain-text draft", () => {
@@ -138,7 +179,7 @@ describe("guest email language", () => {
     });
     expect(subject).toBe("Merci pour votre demande ! — Hotel Sole");
     for (const fragment of ["Date d’arrivée", "10 juin 2027", "Demi-pension", 'Téléphone / WhatsApp: +39', "Site web:", "Quiet room, please."]) {
-      expect(html).toContain(fragment);
+      expect(html.replaceAll("\u200B", "")).toContain(fragment);
     }
     expect(html).not.toContain("Half Board");
   });

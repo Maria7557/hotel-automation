@@ -6,6 +6,7 @@ import { sealPrivateValue } from "../src/lib/public-token.js";
 import { GoogleProvider } from "../src/providers/google.js";
 import { WahaProvider } from "../src/providers/waha.js";
 import { DeliveryWorker } from "../src/services/delivery-worker.js";
+import { decodeGmailMessage } from "./helpers/gmail-message.js";
 import { createMemoryRepositories } from "./helpers/memory-repositories.js";
 
 const origin = "https://hotel.example";
@@ -77,20 +78,23 @@ describe("website multipart enquiries", () => {
     expect(repositories.automation.deliveries.get(delivery!.id)).toMatchObject({ state: "provider_accepted", providerMessageId: "confirmation-1" });
     expect(fetcher).toHaveBeenCalledExactlyOnceWith("https://gmail.googleapis.com/gmail/v1/users/me/messages/send", expect.any(Object));
     const raw = JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body)).raw;
-    const mime = Buffer.from(raw, "base64url").toString("utf8");
-    const [headers, body] = mime.split("\r\n\r\n");
+    const { headers, html, text } = decodeGmailMessage(raw);
     expect(headers).toContain(`To: ${fields.email}`);
     expect(headers).toContain(`Reply-To: ${profile.email}`);
-    expect(headers).toContain("Content-Transfer-Encoding: base64");
-    const html = Buffer.from(body!, "base64").toString("utf8");
+    expect(headers).toContain("Content-Type: multipart/alternative");
+    expect(text).toContain(`Click here to answer: ${profile.email}`);
+    expect(text).toContain("é".repeat(900));
+    const display = html.replaceAll("\u200B", "");
     for (const fragment of [
       "Thank you for your request!", `href="mailto:${profile.email}" style="display:inline-block`, ">Click here to answer</a>",
       profile.logoUrl, "Hotel &amp; Spa", profile.address, profile.phone, profile.website,
-      'scope="row" width="36%"', ">Sample</td>", ">Guest</td>", `>${fields.email}</td>`, fields.telefono,
+      'scope="row" width="38%"', ">Sample</td>", ">Guest</td>", `>${fields.email}</td>`, fields.telefono,
       "13 June 2027", "20 June 2027", "Total Adults</th><td", ">5</td>", "Total Children</th><td", ">1</td>",
-      "All Inclusive", "<strong>Treatment</strong><br>Half Board", "<strong>Age</strong><br>0",
+      "All Inclusive", ">Half Board</td>", ">Room 1</h3>", ">Room 2</h3>", ">Age</th>", ">0</td>",
       "&lt;script&gt;guest note&lt;/script&gt;<br>", "é".repeat(900),
-    ]) expect(html).toContain(fragment);
+    ]) expect(display).toContain(fragment);
+    expect(html).not.toContain(fields.email);
+    expect(html).not.toContain(fields.telefono);
     expect(html.match(/href="[^"]*"/g)).toEqual([`href="mailto:${profile.email}"`]);
     expect(html).not.toContain("<script>");
 

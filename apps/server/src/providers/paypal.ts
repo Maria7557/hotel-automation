@@ -49,12 +49,20 @@ export class PayPalProvider {
     this.origin = connection.environment === "live" ? "https://api-m.paypal.com" : "https://api-m.sandbox.paypal.com";
   }
 
-  async createOrder(input: { paymentId: string; attempt: number; amount: string; currency: string; returnUrl: string; cancelUrl: string }) {
+  async createOrder(input: {
+    paymentId: string; attempt: number; amount: string; currency: string; returnUrl: string; cancelUrl: string;
+    brandName: string; locale: string; description: string;
+  }) {
     const order = orderResponse.parse(await this.post("/v2/checkout/orders", {
       intent: "CAPTURE",
-      purchase_units: [{ reference_id: input.paymentId, amount: { currency_code: input.currency, value: input.amount } }],
+      purchase_units: [{
+        reference_id: input.paymentId,
+        amount: { currency_code: input.currency, value: input.amount },
+        description: input.description,
+      }],
       payment_source: { paypal: { experience_context: {
         shipping_preference: "NO_SHIPPING", user_action: "PAY_NOW",
+        brand_name: Array.from(input.brandName).slice(0, 127).join(""), locale: input.locale,
         return_url: input.returnUrl, cancel_url: input.cancelUrl,
       } } },
     }, `create-${input.paymentId}-${input.attempt}`));

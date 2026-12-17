@@ -606,9 +606,11 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
     const context = await setup();
     const paymentSettings = "/v1/payment-availability-settings";
     const rule = { enabled: true, roomIds: [context.roomId], checkInFrom: "2027-01-01", checkOutBy: "2027-01-31",
-      minNights: 2, maxNights: null, maxGuests: null, mealPlans: ["BB"] };
+      minNights: 2, maxNights: 3, maxGuests: 1, mealPlans: ["BB"] };
     expect((await app.inject({ method: "PUT", url: paymentSettings, headers: context.headers, payload: rule })).statusCode).toBe(200);
-    expect((await app.inject({ url: paymentSettings, headers: context.headers })).json().data.rule).toEqual(rule);
+    expect((await app.inject({ url: paymentSettings, headers: context.headers })).json().data.rule)
+      .toEqual({ enabled: true, roomIds: [], checkInFrom: null, checkOutBy: null,
+        minNights: null, maxNights: null, maxGuests: null, mealPlans: [] });
     expect((await app.inject({ url: "/v1/offer-settings", headers: context.headers })).statusCode).toBe(200);
     const sent = await app.inject({ method: "POST", url: `/v1/inquiries/${context.inquiryId}/offers`, headers: { ...context.headers, "idempotency-key": randomUUID() }, payload: {
       baseOfferId: null, offers: [
