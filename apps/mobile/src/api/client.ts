@@ -803,7 +803,7 @@ return {
       const day = new Intl.DateTimeFormat("en-CA", { timeZone: mockProfile.timezone });
       const today = day.format(new Date());
       const receivedToday = (request: HotelRequest) => day.format(new Date(request.receivedAt)) === today;
-      const reservationNumber = /^#?\s*(\d+)$/.exec(query.search)?.[1];
+      const reservationNumber = /^#?\s*0*(\d+)$/.exec(query.search)?.[1];
       const filtered = requests.filter((request) => dashboardIncludesRequest(query, request.status, receivedToday(request)) && (query.status === "all" || request.status === query.status) && (!query.search ||
         (reservationNumber !== undefined ? request.reservationNumber === reservationNumber :
           [request.guestName, request.mealPlan ?? "", request.email.recipient ?? "", request.whatsapp.recipient ?? "", request.stayLabel, request.roomLabel, request.guestLabel, request.statusLabel, t(request.statusLabel)]

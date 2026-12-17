@@ -116,7 +116,7 @@ function PayPalCard({ initial, demo }: { initial: PaymentMethodsSettings; demo: 
           value={draft.environment === "sandbox"} disabled={saving}
           onValueChange={(sandbox) => setDraft((current) => ({ ...current, environment: sandbox ? "sandbox" : "live" }))} />
       </View> : null}
-      <Field label="PayPal webhook URL" value={settings.paypalWebhookUrl} editable={false} />
+      <Text style={styles.label}>{t("PayPal webhook URL")}</Text>
       <Text selectable style={styles.hint}>{settings.paypalWebhookUrl}</Text>
       <Text style={styles.hint}>{t("In the PayPal REST app, register this URL for CHECKOUT.ORDER.APPROVED and PAYMENT.CAPTURE.COMPLETED.")}</Text>
       {paypalFields.map(([key, label, maxLength]) => <Field key={key} label={label} value={draft[key]} maxLength={maxLength}
