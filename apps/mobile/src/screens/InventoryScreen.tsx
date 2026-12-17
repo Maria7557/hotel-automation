@@ -16,8 +16,10 @@ import {
   BedDouble,
   CalendarDays,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   Coffee,
   Copy,
   Edit3,
@@ -1329,6 +1331,7 @@ function RatePricingFields({ value, onChange, maxGuests, saving, minimumStayFiel
 }
 
 function PreviewCalculator({ room, rates, selectedRate }: { room: Room; rates: RatePeriod[]; selectedRate?: RatePeriod }) {
+  const [expanded, setExpanded] = useState(Boolean(selectedRate));
   const [mealPlan, setMealPlan] = useState<MealPlan>(selectedRate?.mealPlan ?? rates[0]?.mealPlan ?? "BB");
   const boardRates = rates.filter((rate) => rate.mealPlan === mealPlan);
   const planCode = selectedRate?.planCode ?? boardRates.find((rate) => rate.planCode === "standard")?.planCode ?? boardRates[0]?.planCode ?? "standard";
@@ -1396,56 +1399,67 @@ function PreviewCalculator({ room, rates, selectedRate }: { room: Room; rates: R
 
   return (
     <View style={styles.section}>
-      <SectionTitle>{t("Test a stay price")}</SectionTitle>
-      {selectedRate ? null :
-        <Text style={styles.previewIntro}>{t("Choose a board plan and sample stay. This does not create a request or change your rates.")}</Text>
-      }
-      <View style={[uiStyles.card, styles.previewCard]}>
-        <View style={styles.fieldRow}>
-          <View style={styles.fieldHalf}>
-            <FilterDateField label={t("Check-in")} value={checkIn} disabled={loading} onChange={(value) => {
-              setStayDates((dates) => ({ ...dates, checkIn: value }));
-              setPreview(null);
-              setError(null);
-            }} />
-          </View>
-          <View style={styles.fieldHalf}>
-            <FilterDateField label={t("Check-out")} value={checkOut} initialDate={checkIn} disabled={loading} onChange={(value) => {
-              setStayDates((dates) => ({ ...dates, checkOut: value }));
-              setPreview(null);
-              setError(null);
-            }} />
-          </View>
-        </View>
-        <RoomGuestFields value={{ mealPlan, adults, childAges }} disabled={loading} showMealPlan={!selectedRate} onChange={(patch) => { if (patch.mealPlan) setMealPlan(patch.mealPlan); if (patch.adults !== undefined) setAdults(patch.adults); if (patch.childAges !== undefined) setChildAges(patch.childAges); setPreview(null); setError(null); }} />
-        {error ? <InlineState tone="danger">{translateLabel(error)}</InlineState> : null}
-        {preview?.ok && breakdown ? (
-          <View style={styles.previewBreakdown}>
-            <View style={styles.previewBreakdownHeader}>
-              <View><Text style={styles.previewResultLabel}>{t("{{count}} night", { count: preview.price.nights.length })}</Text><Text style={styles.previewResultHint}>{t("Server calculation")}</Text></View>
-              <Text style={styles.previewTotal}>{formatCents(preview.price.totalCents)}</Text>
+      <Pressable signalAction="ui.PreviewCalculator.toggle.press" signalPlacement="PreviewCalculator.toggle"
+        accessibilityRole="button" accessibilityState={{ expanded }} aria-expanded={expanded}
+        onPress={() => setExpanded((current) => !current)}
+        style={({ pressed }) => [styles.previewToggle, pressed && styles.pressed]}>
+        <Text style={styles.previewTitle}>{t("Test a stay price")}</Text>
+        {expanded ? <ChevronUp size={20} color={theme.colors.action} /> : <ChevronDown size={20} color={theme.colors.action} />}
+      </Pressable>
+      {expanded ? <View style={styles.list}>
+        {selectedRate ? null :
+          <Text style={styles.previewIntro}>{t("Choose a board plan and sample stay. This does not create a request or change your rates.")}</Text>
+        }
+        <View style={[uiStyles.card, styles.previewCard]}>
+          <View style={styles.fieldRow}>
+            <View style={styles.fieldHalf}>
+              <FilterDateField label={t("Check-in")} value={checkIn} disabled={loading} onChange={(value) => {
+                setStayDates((dates) => ({ ...dates, checkIn: value }));
+                setPreview(null);
+                setError(null);
+              }} />
             </View>
-            <View style={styles.previewLine}><Text style={styles.previewLineLabel}>{t("Room")}</Text><Text style={styles.previewLineValue}>{formatCents(breakdown.room + tariffDiscountCents)}</Text></View>
-            {tariffDiscountCents > 0 ? <View style={styles.previewLine}><Text style={styles.previewLineLabel}>{t("Discount")}</Text><Text style={styles.previewLineValue}>{formatCents(-tariffDiscountCents)}</Text></View> : null}
-            {roomDiscounts.map(({ reason, amountCents }, index) => amountCents > 0 ? <View key={index} style={styles.previewLine}>
-              <Text style={styles.previewLineLabel}>{roomDiscountReasonLabel(reason, getLanguage())}</Text>
-              <Text style={styles.previewLineValue}>{formatCents(-amountCents)}</Text>
-            </View> : null)}
-            {breakdown.guests > 0 ? <View style={styles.previewLine}><Text style={styles.previewLineLabel}>{t("Extra guests")}</Text><Text style={styles.previewLineValue}>{formatCents(breakdown.guests)}</Text></View> : null}
-            {breakdown.board > 0 ? <View style={styles.previewLine}><Text style={styles.previewLineLabel}>{mealPlan} {" "}{t("board")}</Text><Text style={styles.previewLineValue}>{formatCents(breakdown.board)}</Text></View> : null}
+            <View style={styles.fieldHalf}>
+              <FilterDateField label={t("Check-out")} value={checkOut} initialDate={checkIn} disabled={loading} onChange={(value) => {
+                setStayDates((dates) => ({ ...dates, checkOut: value }));
+                setPreview(null);
+                setError(null);
+              }} />
+            </View>
           </View>
-        ) : preview && !preview.ok ? (
-          <InlineState tone="warning">{preview.issues.some(({ type }) => type === "weekly_stay_required")
-            ? t("Choose a stay of 7, 14, 21 nights or another multiple of 7.")
-            : `${t("No complete rate coverage:")} ${preview.issues.map((issue) => issue.date ?? issue.type).join(", ")}`}</InlineState>
-        ) : null}
-        <Button signalAction="ui.PreviewCalculator.calculate.press" signalPlacement="PreviewCalculator.calculate" variant="secondary" onPress={calculate} loading={loading}>{t("Calculate sample price")}</Button>
-      </View>
+          <RoomGuestFields value={{ mealPlan, adults, childAges }} disabled={loading} showMealPlan={!selectedRate} onChange={(patch) => { if (patch.mealPlan) setMealPlan(patch.mealPlan); if (patch.adults !== undefined) setAdults(patch.adults); if (patch.childAges !== undefined) setChildAges(patch.childAges); setPreview(null); setError(null); }} />
+          {error ? <InlineState tone="danger">{translateLabel(error)}</InlineState> : null}
+          {preview?.ok && breakdown ? (
+            <View style={styles.previewBreakdown}>
+              <View style={styles.previewBreakdownHeader}>
+                <View><Text style={styles.previewResultLabel}>{t("{{count}} night", { count: preview.price.nights.length })}</Text><Text style={styles.previewResultHint}>{t("Server calculation")}</Text></View>
+                <Text style={styles.previewTotal}>{formatCents(preview.price.totalCents)}</Text>
+              </View>
+              <View style={styles.previewLine}><Text style={styles.previewLineLabel}>{t("Room")}</Text><Text style={styles.previewLineValue}>{formatCents(breakdown.room + tariffDiscountCents)}</Text></View>
+              {tariffDiscountCents > 0 ? <View style={styles.previewLine}><Text style={styles.previewLineLabel}>{t("Discount")}</Text><Text style={styles.previewLineValue}>{formatCents(-tariffDiscountCents)}</Text></View> : null}
+              {roomDiscounts.map(({ reason, amountCents }, index) => amountCents > 0 ? <View key={index} style={styles.previewLine}>
+                <Text style={styles.previewLineLabel}>{roomDiscountReasonLabel(reason, getLanguage())}</Text>
+                <Text style={styles.previewLineValue}>{formatCents(-amountCents)}</Text>
+              </View> : null)}
+              {breakdown.guests > 0 ? <View style={styles.previewLine}><Text style={styles.previewLineLabel}>{t("Extra guests")}</Text><Text style={styles.previewLineValue}>{formatCents(breakdown.guests)}</Text></View> : null}
+              {breakdown.board > 0 ? <View style={styles.previewLine}><Text style={styles.previewLineLabel}>{mealPlan} {" "}{t("board")}</Text><Text style={styles.previewLineValue}>{formatCents(breakdown.board)}</Text></View> : null}
+            </View>
+          ) : preview && !preview.ok ? (
+            <InlineState tone="warning">{preview.issues.some(({ type }) => type === "weekly_stay_required")
+              ? t("Choose a stay of 7, 14, 21 nights or another multiple of 7.")
+              : `${t("No complete rate coverage:")} ${preview.issues.map((issue) => issue.date ?? issue.type).join(", ")}`}</InlineState>
+          ) : null}
+          <Button signalAction="ui.PreviewCalculator.calculate.press" signalPlacement="PreviewCalculator.calculate" variant="secondary" onPress={calculate} loading={loading}>{t("Calculate sample price")}</Button>
+        </View>
+      </View> : null}
     </View>
   );
 }
 
+const RATE_PREVIEW_LIMIT = 3;
+
 function RatePeriodsList({ rates, roomDiscountPercent, onEditRate }: { rates: RatePeriod[]; roomDiscountPercent: number; onEditRate: (rate: RatePeriod) => void }) {
+  const [showAll, setShowAll] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
   const { width } = useWindowDimensions();
   const plans = mealPlanSchema.options;
@@ -1453,6 +1467,7 @@ function RatePeriodsList({ rates, roomDiscountPercent, onEditRate }: { rates: Ra
     a.endInclusive.localeCompare(b.endInclusive) || plans.indexOf(a.mealPlan) - plans.indexOf(b.mealPlan));
   const current = ordered.filter((rate) => rate.active);
   const archived = ordered.filter((rate) => !rate.active);
+  const visible = showAll ? current : current.slice(0, RATE_PREVIEW_LIMIT);
   const grid = (items: RatePeriod[]) => <View style={styles.rateGrid}>
     {items.map((rate) => (
       <View key={rate.id} style={styles.rateCell}>
@@ -1462,7 +1477,22 @@ function RatePeriodsList({ rates, roomDiscountPercent, onEditRate }: { rates: Ra
   </View>;
 
   return <View style={styles.list}>
-    {current.length > 0 ? grid(current) : null}
+    {visible.length > 0 ? <>
+      {grid(visible)}
+      <View style={styles.rateListFooter}>
+        <Text accessibilityLiveRegion="polite" style={styles.rateConditions}>
+          {t("{{v0}} out of {{v1}}", { v0: visible.length, v1: current.length })}
+        </Text>
+        {current.length > RATE_PREVIEW_LIMIT ? (
+          <Pressable signalAction="ui.RatePeriodsList.showAll.press" signalPlacement="RatePeriodsList.showAll"
+            accessibilityRole="button" accessibilityState={{ expanded: showAll }} aria-expanded={showAll}
+            onPress={() => setShowAll((current) => !current)}
+            style={({ pressed }) => [styles.headerActionButton, pressed && styles.pressed]}>
+            <Text style={styles.headerActionLabel}>{showAll ? t("Show less") : t("Show all")}</Text>
+          </Pressable>
+        ) : null}
+      </View>
+    </> : null}
     {archived.length > 0 ? <Button signalAction="ui.RatePeriodsList.showArchived.press" signalPlacement="RatePeriodsList.showArchived"
       variant="secondary" onPress={() => setShowArchived(!showArchived)}>
       {showArchived ? t("Hide archived rates") : t("Show archived rates ({{count}})", { count: archived.length })}
@@ -1722,6 +1752,7 @@ const styles = StyleSheet.create({
     borderColor: theme.colors.border, borderRadius: theme.radii.pill },
   amenities: { ...theme.typography.caption, color: theme.colors.textMuted, flexShrink: 1 },
   rateGrid: { flexDirection: "row", flexWrap: "wrap", marginHorizontal: -theme.spacing[1], rowGap: theme.spacing[2] },
+  rateListFooter: { alignItems: "center" },
   rateCell: { width: "33.3333%", paddingHorizontal: theme.spacing[1] },
   rateCard: { flexGrow: 1, gap: theme.spacing[2] },
   rateCardCompact: { padding: theme.spacing[2], borderRadius: theme.radii.md },
@@ -1745,6 +1776,8 @@ const styles = StyleSheet.create({
   rateSummaryPeriod: { ...theme.typography.captionMedium, color: theme.colors.success },
   rateSummaryPrice: { ...theme.typography.bodySmallMedium, color: theme.colors.success },
   previewCard: { gap: theme.spacing[4] },
+  previewToggle: { minHeight: theme.controls.minTarget, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  previewTitle: { ...theme.typography.h4, color: theme.colors.text },
   previewIntro: { ...theme.typography.bodySmall, color: theme.colors.textSecondary },
   previewBreakdown: { gap: theme.spacing[2], backgroundColor: theme.colors.successTint, borderRadius: theme.radii.md, padding: theme.spacing[3] },
   previewBreakdownHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: theme.spacing[3] },

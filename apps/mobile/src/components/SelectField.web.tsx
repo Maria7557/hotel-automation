@@ -7,7 +7,7 @@ import type { SelectFieldProps } from "./SelectField";
 import { selectStyles } from "./selectStyles";
 import { actions } from "../monitoring/actions";
 
-export function SelectField({ label, value, options, onChange, toolbar = false, disabled = false, error }: SelectFieldProps) {
+export function SelectField({ label, value, placeholder, options, onChange, toolbar = false, disabled = false, error }: SelectFieldProps) {
   const errorId = useId();
   const control = toolbar ? selectStyles.toolbar : selectStyles.field;
   const text = toolbar ? selectStyles.toolbarValue : selectStyles.value;
@@ -21,7 +21,10 @@ export function SelectField({ label, value, options, onChange, toolbar = false, 
         border: `${error ? 2 : 1}px solid ${error ? theme.colors.danger : control.borderColor}`, borderRadius: theme.radii.md,
         backgroundColor: theme.colors.surface, color: text.color, fontFamily: `${text.fontFamily}, sans-serif`,
         fontSize: text.fontSize, lineHeight: `${text.lineHeight}px`,
-      }}>{options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select>
+      }}>
+        {placeholder && !options.some((option) => option.value === "") ? <option value="" disabled>{placeholder}</option> : null}
+        {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+      </select>
       <View aria-hidden style={{ position: "absolute", top: 0, bottom: 0, end: control.paddingHorizontal, justifyContent: "center", pointerEvents: "none" }}>
         <ChevronDown size={18} color={theme.colors.textMuted} />
       </View>

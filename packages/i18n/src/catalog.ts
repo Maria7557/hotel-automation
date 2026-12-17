@@ -878,6 +878,8 @@ export const italian = {
   "Weekly price": "Prezzo settimanale",
   "The amount after discount cannot exceed the price.": "L’importo dopo lo sconto non può superare il prezzo.",
   "Archived rates": "Tariffe archiviate",
+  "Show all": "Mostra tutto",
+  "Show less": "Mostra meno",
   "Archive rate": "Archivia tariffa",
   "Restore rate": "Ripristina tariffa",
   "Hide archived rates": "Nascondi le tariffe archiviate",
