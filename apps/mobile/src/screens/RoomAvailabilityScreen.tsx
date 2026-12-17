@@ -9,7 +9,7 @@ import { apiClient, scopedApiClient } from "../api/client";
 import { FilterDateField } from "../clients/FilterDateField";
 import { actionStyles } from "../components/actionStyles";
 import { AvailabilitySettings } from "../calendar/AvailabilitySettings";
-import { availabilityFeatures, defaultAvailabilityFilters, filterAvailability } from "../calendar/availability";
+import { availabilityFeatures, collapsedRoomFeatures, defaultAvailabilityFilters, filterAvailability } from "../calendar/availability";
 import { CalendarIconButton } from "../calendar/CalendarMenu";
 import { isWeeklyView, shiftDate } from "../calendar/period";
 import { calendarCellSquare, calendarRowGaps, calendarTable, CalendarGrid, CalendarMonthGrids, CalendarWeekCells, desktopCalendarCellSize, useDesktopCalendar } from "../components/CalendarGrid";
@@ -135,8 +135,8 @@ export function RoomAvailabilityScreen(props: CalendarProps) {
         {!compact && <Pressable signalPlacement="RoomAvailability.names" accessibilityRole="button"
           accessibilityLabel={t(collapsed ? "Expand room names" : "Collapse room names")}
           accessibilityState={{ expanded: !collapsed }} onPress={() => setCollapsed(!collapsed)}
-          style={({ pressed }) => [nameColumn, styles.nameHeading, pressed && styles.pressed]}>
-          <Text numberOfLines={1} style={styles.nameLabel}>{t("Room")}</Text>
+          style={({ pressed }) => [nameColumn, styles.nameHeading, collapsed && styles.collapsedHeading, pressed && styles.pressed]}>
+          {!collapsed && <Text numberOfLines={1} style={styles.nameLabel}>{t("Room")}</Text>}
           <CollapseIcon pointerEvents="none" size={17} color={theme.colors.actionPressed} />
         </Pressable>}
         <View style={desktop ? styles.desktopWeekDates : styles.weekDates}>
@@ -162,19 +162,21 @@ export function RoomAvailabilityScreen(props: CalendarProps) {
       const roomColumn = sideBySide && week?.nameColumn;
       const compactColumns = compact && calendar.view === "twoWeeks";
       const cells = [desktop ? styles.desktopDateColumns : styles.cells, compactColumns && calendarTable.compactColumns];
-      const namesOnly = sideBySide && collapsed;
+      const collapsedRooms = sideBySide && collapsed;
       // Allow two lines when each room has space for its title, summary and gutter.
-      const nameLines = (desktop && cellSize !== undefined && cellSize < desktopCalendarCellSize) ? 1
-        : namesOnly || height >= 200 + rooms.length * 54 ? 2 : 1;
+      const nameLines = collapsedRooms ? 2 : desktop && cellSize !== undefined && cellSize < desktopCalendarCellSize ? 1
+        : height >= 200 + rooms.length * 54 ? 2 : 1;
       const selected = calendar.dates.indexOf(calendar.day);
       const rankedFeatures = availabilityFeatures(data);
       const rows = rooms.map((room, index) => {
         const roomLabel = staffRoomName(room);
-        const feature = roomFeatureMarker(room.amenities, rankedFeatures);
-        const hint = [roomLabel, ...(feature ? [roomAmenityLabel(feature, getLanguage())] : []), roomSummaryText(room)].join("\n");
+        const compactFeatures = collapsedRooms ? collapsedRoomFeatures(room.amenities, rankedFeatures) : undefined;
+        const feature = collapsedRooms ? undefined : roomFeatureMarker(room.amenities, rankedFeatures);
+        const features = compactFeatures ?? (feature ? [feature] : []);
+        const hint = [roomLabel, ...features.map((value) => roomAmenityLabel(value, getLanguage())), roomSummaryText(room)].join("\n");
         const selectedNight = room.nights[selected]!;
         const nights = monthly ? [selectedNight] : room.nights;
-        const open = room.roomId === expanded;
+        const open = !collapsedRooms && room.roomId === expanded;
         const numbers = monthly && room.units.length > 0 && <View style={[styles.numbers, !desktop && !compact && styles.grow,
           desktop && styles.desktopNumbers]}>
           {room.units.map((unit) => <RoomNumber key={unit.id} unit={unit} night={selectedNight}
@@ -199,15 +201,16 @@ export function RoomAvailabilityScreen(props: CalendarProps) {
         return <View key={room.roomId} style={[monthly && styles.category, monthly && index > 0 && styles.divider,
           fitRow && styles.weekCategory]}>
           <View style={monthly ? styles.row : [weekRow, fitRow && styles.fillRow]}>
-            <View style={[styles.name, monthly ? desktop ? styles.desktopMonthName : styles.grow : [styles.weekLabel, styles.roomCard, roomColumn]]}>
+            <View style={[styles.name, monthly ? desktop ? styles.desktopMonthName : styles.grow
+              : [styles.weekLabel, styles.roomCard, roomColumn, collapsedRooms && styles.collapsedCard]]}>
               <View style={styles.roomInfo}>
-                <RoomLink plain roomId={room.roomId} name={roomLabel} feature={feature} lines={sideBySide ? nameLines : undefined}
-                  hint={sideBySide ? hint : undefined}
-                  style={[styles.roomName, sideBySide && styles.shortName]}>
-                  {!namesOnly && <RoomSummary room={room} compact singleLine={sideBySide} />}
+                <RoomLink plain roomId={room.roomId} name={roomLabel} feature={feature} compactFeatures={compactFeatures}
+                  lines={sideBySide ? nameLines : undefined} hint={sideBySide ? hint : undefined}
+                  style={[styles.roomName, sideBySide && styles.shortName, collapsedRooms && styles.collapsedName]}>
+                  {!collapsedRooms && <RoomSummary room={room} compact singleLine={sideBySide} />}
                 </RoomLink>
               </View>
-              {!monthly && room.units.length > 0 && <Pressable signalPlacement="RoomAvailability.numbers" accessibilityRole="button"
+              {!monthly && !collapsedRooms && room.units.length > 0 && <Pressable signalPlacement="RoomAvailability.numbers" accessibilityRole="button"
                 accessibilityLabel={t("Room numbers for {{v0}}", { v0: roomLabel })} accessibilityState={{ expanded: open }}
                 style={({ pressed }) => [styles.toggle, shortDesktop && styles.shortControl, (pressed || open) && styles.toggleActive]}
                 onPress={() => setExpanded(open ? null : room.roomId)}>
@@ -345,9 +348,12 @@ const styles = StyleSheet.create({
   nameHeading: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", alignSelf: "flex-end",
     minHeight: 48, paddingHorizontal: 10, borderRadius: theme.radii.sm, backgroundColor: theme.colors.surface,
     borderWidth: 1, borderColor: theme.colors.border },
+  collapsedHeading: { justifyContent: "center", paddingHorizontal: 0 },
   nameLabel: { ...theme.typography.bodySmallMedium, color: theme.colors.textSecondary, flexShrink: 1 },
   roomCard: { backgroundColor: theme.colors.surface, borderRadius: theme.radii.sm, borderWidth: 1,
     borderColor: theme.colors.border, paddingRight: 2, gap: 2 },
+  collapsedCard: { justifyContent: "center", paddingHorizontal: 3 },
+  collapsedName: { textAlign: "center" },
   unitLabel: { alignSelf: "center" },
   dateHeading: { paddingHorizontal: theme.spacing[3] },
   category: { paddingVertical: 10, gap: 10 },
