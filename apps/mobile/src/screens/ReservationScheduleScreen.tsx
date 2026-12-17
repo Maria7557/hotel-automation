@@ -11,12 +11,13 @@ import { scheduledRoomName, scheduleForDay, searchScheduledStays, type StayType 
 import { formatSchedulePricing } from "../calendar/stay-pricing";
 import { StayTypeFilter } from "../calendar/StayTypeFilter";
 import { CalendarGrid, CalendarMonthGrids, calendarRowGaps, calendarTable, desktopCalendarCellSize, useDesktopCalendar } from "../components/CalendarGrid";
-import { displayDate, scheduleStayDates } from "../calendar/date-label";
+import { displayDate } from "../calendar/date-label";
 import { StaffCalendar, type CalendarDaysProps, type CalendarProps } from "../components/StaffCalendar";
 import { DetailLink } from "../components/DetailLink";
+import { StaySummary } from "../components/StaySummary";
 import { Button, EmptyState, Field, uiStyles } from "../components/ui";
 import { t } from "../i18n";
-import { Pressable } from "../monitoring/Pressable";
+import { formatStaySummary } from "../requests/presentation";
 
 type StayNavigation = { onOpenStay: (id: string) => void };
 
@@ -56,7 +57,7 @@ function Agenda({ calendar, stays, roomCapacity, searching, types, onOpenStay }:
   const { width } = useWindowDimensions();
   const desktop = useDesktopCalendar();
   const stacked = width < 960;
-  const { day, dates, view, today } = calendar;
+  const { day, dates, view } = calendar;
   // Leave room for the side insets and scrollbar when all fourteen dates are visible.
   const weeklyCellSize = Math.min(desktopCalendarCellSize,
     Math.floor((width - 2 * theme.spacing[2] - 20 - calendarRowGaps(calendar)) / dates.length));
@@ -89,7 +90,7 @@ function Agenda({ calendar, stays, roomCapacity, searching, types, onOpenStay }:
           <Text style={styles.label}>{t(title)}</Text>
           <Text style={styles.badge}>{items.length}</Text>
         </View>
-        {items.map((stay) => <ScheduleEntry key={stay.id} stay={stay} today={today} arrival={title === "Arrivals"} stacked={stacked}
+        {items.map((stay) => <ScheduleEntry key={stay.id} stay={stay} arrival={title === "Arrivals"} stacked={stacked}
           narrow={width < 560} onOpenStay={onOpenStay} />)}
       </View>;
     })}
@@ -122,22 +123,21 @@ function ScheduleMonth({ calendar, summary }: {
   </View>;
 }
 
-function ScheduleEntry({ stay, today, arrival, stacked, narrow, onOpenStay }: StayNavigation & {
-  stay: ScheduledStay; today: string; arrival: boolean; stacked: boolean; narrow: boolean;
+function ScheduleEntry({ stay, arrival, stacked, narrow, onOpenStay }: StayNavigation & {
+  stay: ScheduledStay; arrival: boolean; stacked: boolean; narrow: boolean;
 }) {
-  const { id, guestName, reservationNumber, checkIn, checkOut, pricing } = stay;
-  const guests = arrival ? stay.guestCounts : undefined;
-  const guestTotal = guests ? guests.adults + guests.children : null;
-  const guestBreakdown = guests
-    ? `(${t("{{count}} adult", { count: guests.adults })}, ${t("{{count}} child", { count: guests.children })})`
+  const { id, guestName, reservationNumber, checkIn, checkOut, pricing, guestCounts } = stay;
+  const guestTotal = guestCounts ? guestCounts.adults + guestCounts.children : undefined;
+  const party = guestCounts
+    ? `${t("{{count}} adult", { count: guestCounts.adults })}, ${t("{{count}} child", { count: guestCounts.children })}`
     : null;
   const room = scheduledRoomName(stay) || t("Room unspecified");
-  const { label: dates } = scheduleStayDates(checkIn, checkOut, today);
+  const staySummary = formatStaySummary(checkIn, checkOut);
+  const nightsLabel = staySummary.nights === null ? null : `${staySummary.nights} ${staySummary.nightUnit}`;
   const price = arrival && pricing ? formatSchedulePricing(pricing) : null;
   const { amounts = [], details = [] } = price ?? {};
   const unavailable = arrival && !price ? t("Price unavailable") : null;
-  const party = guestTotal === null ? null : `${t("{{count}} guest", { count: guestTotal })} ${guestBreakdown}`;
-  const label = [guestName + " #" + reservationNumber, room, dates, party, unavailable,
+  const label = [guestName + " #" + reservationNumber, room, staySummary.dates, nightsLabel, party, unavailable,
     ...amounts.map((row) => row.label + " " + row.amount), ...details].filter(Boolean).join(" · ");
   return <DetailLink kind="scheduleItem" id={id} onOpen={() => onOpenStay(id)} label={label}
     style={({ pressed, hovered }: PressableStateCallbackType & { hovered?: boolean }) =>
@@ -146,36 +146,39 @@ function ScheduleEntry({ stay, today, arrival, stacked, narrow, onOpenStay }: St
       <View style={[styles.info, !stacked && styles.infoWide, !narrow && styles.horizontal]}>
         <View style={!narrow && styles.field}>
           {!narrow && <Text style={uiStyles.caption}>{t("Guest")}</Text>}
-          <View style={styles.guest}>
+          <View style={[styles.guest, !narrow && styles.guestValue]}>
             <Text style={styles.name}>{guestName}</Text>
             <Text style={styles.reference}>#{reservationNumber}</Text>
           </View>
         </View>
         <View style={!narrow && styles.field}>
           {!narrow && <Text style={uiStyles.caption}>{t("Room")}</Text>}
-          <RoomTitle roomId={stay.roomId} matchName={Boolean(stay.roomName)} name={room} style={styles.detail} />
+          <View style={!narrow && styles.fieldValue}>
+            <RoomTitle roomId={stay.roomId} matchName={Boolean(stay.roomName)} name={room} style={styles.detail} />
+          </View>
         </View>
         <View style={!narrow && styles.field}>
           {!narrow && <Text style={uiStyles.caption}>{t("Stay dates")}</Text>}
-          <Text style={styles.detail}>{guestTotal === null ? dates : `${dates} ·`}</Text>
-          {guestTotal !== null && <>
-            <Text style={styles.detail}>{guestTotal}</Text>
-            <Text style={styles.detail}>{guestBreakdown}</Text>
-          </>}
+          <StaySummary {...staySummary} people={guestTotal} />
         </View>
       </View>
-      {price ? <View style={[styles.totals, !stacked && styles.totalsWide]}>
-        {amounts.map((row) => <View key={row.label} style={[styles.field, styles.amount]}>
+      {(price || unavailable || !stacked) && <View style={[styles.horizontal, !stacked && styles.totalsWide]}>
+        {amounts.map((row) => <View key={row.label} style={styles.field}>
           <Text style={uiStyles.caption}>{row.label}</Text>
-          <Text style={[styles.value, row.due && styles.due]}>{row.amount}</Text>
+          <View style={!narrow && styles.fieldValue}>
+            <Text style={[styles.value, row.due && styles.due]}>{row.amount}</Text>
+          </View>
         </View>)}
-      </View> : unavailable && <Text style={uiStyles.caption}>{unavailable}</Text>}
+        {unavailable && <Text style={uiStyles.caption}>{unavailable}</Text>}
+      </View>}
     </View>
     {!!details.length && <View style={styles.breakdown}>
       {details.map((line, index) => <Text key={index} style={styles.note}>{line}</Text>)}
     </View>}
   </DetailLink>;
 }
+
+const columnGap = 16;
 
 const styles = StyleSheet.create({
   search: { flexGrow: 1, flexBasis: 340, minWidth: 0, maxWidth: "100%" },
@@ -191,18 +194,18 @@ const styles = StyleSheet.create({
   entry: { ...uiStyles.card, padding: 0, borderRadius: theme.radii.md, overflow: "hidden" },
   hovered: { borderColor: theme.colors.actionAccent },
   summary: { padding: 14, gap: 14 },
-  horizontal: { flexDirection: "row", gap: 16 },
+  horizontal: { flexDirection: "row", columnGap },
   info: { gap: 8 },
-  infoWide: { flexGrow: 1, flexBasis: 0, minWidth: 0 },
+  // Include interior gaps in each group's basis so its fields get the same width.
+  infoWide: { flexGrow: 3, flexBasis: 2 * columnGap, minWidth: 0 },
+  totalsWide: { flexGrow: 2, flexBasis: columnGap, minWidth: 0 },
   field: { flexGrow: 1, flexBasis: 0, minWidth: 0, gap: 3 },
+  fieldValue: { minHeight: theme.controls.actionSize, justifyContent: "center" },
+  guestValue: { minHeight: theme.controls.actionSize },
   guest: { flexDirection: "row", alignItems: "center", gap: 6 },
   name: { ...theme.typography.button, color: theme.colors.text, flexShrink: 1 },
   reference: { ...theme.typography.captionMedium, color: theme.colors.textMuted },
   detail: { ...theme.typography.bodySmall, color: theme.colors.text },
-  totals: { flexDirection: "row", gap: 16 },
-  totalsWide: { flexGrow: 1, flexBasis: 0, minWidth: 0, alignSelf: "flex-start",
-    borderLeftWidth: 1, borderLeftColor: theme.colors.border, paddingLeft: 16 },
-  amount: { justifyContent: "space-between" },
   value: { ...theme.typography.bodySmallMedium, color: theme.colors.text, fontVariant: ["tabular-nums"] },
   due: { fontFamily: theme.typography.button.fontFamily, color: theme.colors.actionPressed },
   breakdown: { flexDirection: "row", flexWrap: "wrap", columnGap: 24, rowGap: 5, paddingVertical: 9, paddingHorizontal: 14,
