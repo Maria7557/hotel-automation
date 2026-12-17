@@ -5,7 +5,7 @@ import type { OfferSnapshot } from "./types.js";
 
 type Option = OfferSnapshot["options"][number];
 type PricingOption = Pick<Option, "currency" | "totalCents" | "accommodationCents" | "extras" |
-  "discountPercent" | "discountCents" | "rateDiscountCents" | "roomDiscountLines" | "depositPercent" | "depositCents"> & Partial<Pick<Option, "nights">>;
+  "discountPercent" | "discountCents" | "rateDiscountCents" | "rateDiscountLines" | "roomDiscountLines" | "depositPercent" | "depositCents"> & Partial<Pick<Option, "nights">>;
 
 export type OfferPriceRow = { label: string; amount: string; calculation?: string | undefined; description?: string };
 
@@ -82,8 +82,25 @@ function offerPricing(option: PricingOption, locale?: string, stayNightsAlreadyS
   const deposit = option.depositCents ?? 0;
   const discount = option.discountCents ?? 0;
   const rateDiscount = option.rateDiscountCents ?? 0;
-  const roomDiscounts = option.roomDiscountLines?.filter(({ amountCents }) => amountCents > 0) ?? [];
-  const tariffDiscount = rateDiscount - roomDiscounts.reduce((sum, { amountCents }) => sum + amountCents, 0);
+  const roomDiscounts = option.roomDiscountLines ?? [];
+  const tariffDiscounts = option.rateDiscountLines ?? [];
+  const legacyRateDiscount = rateDiscount - [...roomDiscounts, ...tariffDiscounts].reduce((sum, { amountCents }) => sum + amountCents, 0);
+  const percentFormat = new Intl.NumberFormat(guestEmailLanguageFor(locale), { style: "percent", maximumFractionDigits: 2 });
+  const discountLabel = (label: string, percent: number) => `${label} (−${percentFormat.format(percent / 100)})`;
+  const adjustments: OfferPriceRow[] = option.discountPercent || rateDiscount || roomDiscounts.length || tariffDiscounts.length ? [
+    { label: copy.subtotal, amount: money(option.totalCents + discount) },
+    ...(legacyRateDiscount > 0 ? [{ label: copy.discount, amount: `−${money(legacyRateDiscount)}` }] : []),
+    ...tariffDiscounts.map(({ percent, amountCents }) => ({
+      label: discountLabel(copy.discount, percent),
+      amount: `−${money(amountCents)}`,
+    })),
+    ...roomDiscounts.map(({ reason, percent, note, amountCents }) => ({
+      label: discountLabel(reason ? roomDiscountReasonLabel(reason, locale) : copy.discount, percent),
+      amount: `−${money(amountCents)}`,
+      ...(note ? { description: note } : {}),
+    })),
+    ...(option.discountPercent ? [{ label: discountLabel(copy.discount, option.discountPercent), amount: `−${money(discount - rateDiscount)}` }] : []),
+  ] : [];
   return {
     accommodation: offerAccommodationLines(option, locale, stayNightsAlreadyShown)
       .map(({ label, cents, calculation }) => ({ label, amount: money(cents), calculation })),
@@ -95,12 +112,7 @@ function offerPricing(option: PricingOption, locale?: string, stayNightsAlreadyS
       chargeMode: copy.extraChargeModes[extra.chargeMode],
       description: extra.description,
     })),
-    adjustments: option.discountPercent || rateDiscount ? [
-      { label: copy.subtotal, amount: money(option.totalCents + discount) },
-      ...(tariffDiscount > 0 ? [{ label: copy.discount, amount: `−${money(tariffDiscount)}` }] : []),
-      ...roomDiscounts.map(({ reason, amountCents }) => ({ label: roomDiscountReasonLabel(reason, locale), amount: `−${money(amountCents)}` })),
-      ...(option.discountPercent ? [{ label: `${copy.discount} (${option.discountPercent}%)`, amount: `−${money(discount - rateDiscount)}` }] : []),
-    ] : [],
+    adjustments,
     total: money(option.totalCents),
     payments: option.depositPercent === undefined ? [] : [
       { label: `${copy.deposit} (${option.depositPercent}%)`, amount: money(deposit) },
@@ -136,7 +148,7 @@ export function offerDetailsText(snapshot: OfferSnapshot, option: Option, board:
     copy.priceBreakdown,
     ...accommodation.map(({ label, amount, calculation }) => `${label}: ${amount}${calculation ? ` (${calculation})` : ""}`),
     ...extras.map(({ label, amount, calculation, chargeMode, description }) => `${copy.extras} · ${label}: ${calculation} = ${amount} (${chargeMode})${description ? ` · ${description}` : ""}`),
-    ...adjustments.map(({ label, amount }) => `${label}: ${amount}`),
+    ...adjustments.map(({ label, amount, description }) => `${label}: ${amount}${description ? ` · ${description}` : ""}`),
     `${copy.perStay}: ${total}`,
     ...payments.map(({ label, amount }) => `${label}: ${amount}`),
     option.cancellationPolicy ? `\n${copy.cancellationPolicy}\n${option.cancellationPolicy}` : null,

@@ -14,7 +14,9 @@ import { ActivityIndicator, Image, KeyboardAvoidingView, Platform, ScrollView, S
 import { Pressable } from "@/monitoring/Pressable";
 import {
   ArrowLeft,
+  BadgePercent,
   BedDouble,
+  Calculator,
   CalendarDays,
   Check,
   ChevronDown,
@@ -31,15 +33,16 @@ import {
   Plus,
   Star,
   Trash2,
+  Upload,
   Users,
 } from "lucide-react-native";
 import * as Clipboard from "expo-clipboard";
 import * as ImagePicker from "expo-image-picker";
-import { DEFAULT_ROOM_COUNT, MAX_ROOM_DISCOUNTS, mealPlanSchema, packagePricingSchema, roomChartImportSchema, roomCountSchema, roomDiscountReasonLabel, roomDiscountReasonSchema, roomDiscountsSchema, type PackagePricing, type RoomDiscount, type RoomNameTranslations } from "@hotel/contracts";
+import { DEFAULT_ROOM_COUNT, MAX_ROOM_DISCOUNT_NOTE_LENGTH, MAX_ROOM_DISCOUNTS, mealPlanSchema, packagePricingSchema, roomChartImportSchema, roomCountSchema, roomDiscountReasonLabel, roomDiscountReasonSchema, roomDiscountsSchema, type PackagePricing, type RoomDiscount, type RoomNameTranslations } from "@hotel/contracts";
 import { RoomNameTranslationFields } from "@/components/RoomNameTranslationFields";
 import { RoomSummary, bedOptions, bedSummary } from "@/components/RoomSummary";
 import { RoomNumberFields, RoomNumberList, useRoomNumbers } from "@/components/RoomNumbers";
-import { dateToEpochDay, discountedRateAmount, epochDayToDate, rateDiscountPercent, ratePackageNights, ratePackagePrice, weeklyChartPricing } from "@hotel/domain";
+import { applyRateDiscounts, dateToEpochDay, epochDayToDate, ratePackageNights, ratePackagePrice, weeklyChartPricing } from "@hotel/domain";
 import { SelectField } from "@/components/SelectField";
 import { theme } from "@hotel/design";
 import { ApiError, apiClient, authErrorMessage } from "@/api/client";
@@ -245,7 +248,20 @@ export function InventoryScreen({ initialRoom, onRoomChanged, page, navigate, on
       showsVerticalScrollIndicator={false}
     >
       <ScreenHeader title={t("Rooms and rates")} onBack={onBack} />
-      <Text style={styles.lead}>{t("Room categories, capacity and date-based pricing.")}</Text>
+      <NavigationLink
+        href={href("settings/offers")}
+        signalAction="ui.InventoryScreen.openOfferSettings.press"
+        signalPlacement="InventoryScreen.openOfferSettings"
+        accessibilityRole="link"
+        onPress={() => navigate("settings/offers")}
+        style={({ pressed }) => [styles.offerSettingsLink, pressed && styles.pressed]}
+      >
+        <Text style={uiStyles.h2}>{t("Extras & defaults")}</Text>
+        <ChevronRight size={20} color={theme.colors.textMuted} aria-hidden />
+      </NavigationLink>
+      <View style={styles.roomsHeading}>
+        <SectionTitle>{t("Rooms")}</SectionTitle>
+      </View>
       {importedCount > 0 ? <InlineState tone="success">{t("Imported categories · {{v0}}", { v0: importedCount })}</InlineState> : null}
 
       {error ? (
@@ -268,13 +284,12 @@ export function InventoryScreen({ initialRoom, onRoomChanged, page, navigate, on
                 variant="tertiary" size="compact" icon={Plus}
                 onPress={() => navigate("settings/rooms/new")}>{t("Add")}</Button>
               <Button href={href("settings/rooms/import")} signalAction="ui.InventoryScreen.importChart.press" signalPlacement="InventoryScreen.importChart"
-                variant="tertiary" size="compact" icon={Plus} accessibilityHint={t("Import room categories")}
+                variant="tertiary" size="compact" icon={Upload} accessibilityHint={t("Import room categories")}
                 onPress={() => navigate("settings/rooms/import")}>{t("Import")}</Button>
             </View>
           </View>
 
           <View style={styles.section}>
-            <SectionTitle>{t("Catalogue")}</SectionTitle>
             {rooms.length === 0 ? (
               <View style={styles.emptyWrap}>
                 <EmptyState title={t("Add your first room")} description={t("Set its capacity and beds, then add date-based rates.")} />
@@ -822,8 +837,8 @@ function RoomRatesView({ room, onBack, onAddRate, onEditRate, discountEditor }: 
           <Text style={styles.compactMetaText}>{t("Up to")}{" "}{room.maxGuests} {" "}{t("guests ·")}{" "}{bedSummary(room)}</Text>
         </View>
       </View>
-      <View style={styles.section}>
-        <SectionTitle>{t("Rates calendar")}</SectionTitle>
+      <View style={[styles.section, styles.pricingSectionDivider]}>
+        <SectionTitle icon={CalendarDays}>{t("Rates")}</SectionTitle>
         {error ? <InlineState tone="danger">{translateLabel(error)}</InlineState> : loading ? <LoadingState label={t("Loading rates…")} compact /> : (
           <RoomRatePeriods rates={rates} roomDiscounts={room.rateDiscounts ?? []} onEditRate={onEditRate} />
         )}
@@ -867,8 +882,8 @@ function RoomDetail({ room, onBack, onEdit, onCopy, onAddRate, onEditRate, disco
       } />
       <RoomOverview room={room} />
 
-      <View style={styles.section}>
-        <SectionTitle action={<HeaderAction icon={Plus} label={t("Add rate")} target={{ kind: "room", id: room.id, view: "rates/new" }} onPress={onAddRate} />}>{t("Rates calendar")}</SectionTitle>
+      <View style={[styles.section, styles.pricingSectionDivider]}>
+        <SectionTitle icon={CalendarDays} action={<HeaderAction icon={Plus} label={t("Add rate")} target={{ kind: "room", id: room.id, view: "rates/new" }} onPress={onAddRate} />}>{t("Rates")}</SectionTitle>
         {error ? <InlineState tone="danger">{translateLabel(error)}</InlineState> : loading ? <LoadingState label={t("Loading rates…")} compact /> : (
           <RoomRatePeriods rates={rates} roomDiscounts={room.rateDiscounts ?? []} onEditRate={onEditRate} />
         )}
@@ -907,25 +922,29 @@ function RoomOverview({ room }: { room: Room }) {
   </View>;
 }
 
-type RoomDiscountDraft = { id: number; reason: string; percent: string };
+type RoomDiscountDraft = { id: number; reason: string; percent: string; note: string };
 
 function RoomDiscountEditor({ room, onSaved }: { room: Room; onSaved: (room: Room) => void }) {
   const saved = room.rateDiscounts ?? [];
   const [rows, setRows] = useState<RoomDiscountDraft[]>(() =>
-    saved.map(({ reason, percent }, id) => ({ id, reason, percent: String(percent) })));
+    saved.map(({ reason, percent, note }, id) => ({ id, reason: reason ?? "", percent: String(percent), note: note ?? "" })));
   const nextId = useRef(saved.length);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const parsed = roomDiscountsSchema.safeParse(rows.map(({ reason, percent }) => ({
-    reason, percent: parseRatePercent(percent),
+  const parsed = roomDiscountsSchema.safeParse(rows.map(({ reason, percent, note }) => ({
+    reason: reason || undefined, percent: parseRatePercent(percent), note: note.trim() || undefined,
   })));
   const dirty = !parsed.success || parsed.data.length !== saved.length || parsed.data.some(
-    ({ reason, percent }, index) => reason !== saved[index]?.reason || percent !== saved[index]?.percent,
+    ({ reason, percent, note }, index) =>
+      reason !== saved[index]?.reason || percent !== saved[index]?.percent || (note ?? "") !== (saved[index]?.note ?? ""),
   );
-  const options = roomDiscountReasonSchema.options.map((reason) => ({
-    value: reason, label: roomDiscountReasonLabel(reason, getLanguage()),
-  }));
-  const total = rateDiscountPercent(rows.map(({ percent }) => ({ percent: parseRatePercent(percent) ?? 0 })));
+  const options = [
+    { value: "", label: t("No reason") },
+    ...roomDiscountReasonSchema.options.map((reason) => ({ value: reason, label: roomDiscountReasonLabel(reason, getLanguage()) })),
+  ];
+  const discounts = draftDiscountPercentages(rows);
+  const changeRow = (id: number, patch: Partial<Omit<RoomDiscountDraft, "id">>) =>
+    setRows((current) => current.map((row) => row.id === id ? { ...row, ...patch } : row));
 
   const save = monitoredAction("action.RoomDiscountEditor.save", "RoomDiscountEditor.save", async (scope) => {
     if (!parsed.success || saving || !dirty) return;
@@ -941,28 +960,31 @@ function RoomDiscountEditor({ room, onSaved }: { room: Room; onSaved: (room: Roo
     }
   });
 
-  return <View style={styles.section}>
-    <SectionTitle action={<HeaderAction icon={Plus} label={t("Add room discount")} disabled={saving || rows.length >= MAX_ROOM_DISCOUNTS}
+  return <View style={[styles.section, styles.pricingSectionDivider]}>
+    <SectionTitle icon={BadgePercent} action={<HeaderAction icon={Plus} label={t("Add room discount")} disabled={saving || rows.length >= MAX_ROOM_DISCOUNTS}
       onPress={() => {
         const id = nextId.current++;
-        setRows((current) => [...current, { id, reason: "", percent: "" }]);
+        setRows((current) => [...current, { id, reason: "", percent: "", note: "" }]);
       }} />}>{t("Room discounts")}</SectionTitle>
     <Text style={styles.sectionHelper}>{t("These discounts apply to every rate for this room.")}</Text>
-    {rows.map((row, index) => <View key={row.id} style={styles.supplementRow}>
-      <View style={styles.fieldHalf}>
-        <SelectField label={t("Discount reason {{v0}}", { v0: index + 1 })} value={row.reason} placeholder={t("Choose a reason")} options={options} disabled={saving}
-          onChange={(reason) => setRows((current) => current.map((item) => item.id === row.id ? { ...item, reason } : item))} />
+    {rows.map((row, index) => <View key={row.id} style={styles.supplements}>
+      <View style={styles.supplementRow}>
+        <View style={styles.fieldHalf}>
+          <SelectField label={t("Discount reason {{v0}} (optional)", { v0: index + 1 })} value={row.reason} options={options} disabled={saving}
+            onChange={(reason) => changeRow(row.id, { reason })} />
+        </View>
+        <View style={styles.fieldHalf}>
+          <Field label={t("Discount {{v0}} (%)", { v0: index + 1 })} value={row.percent} keyboardType="decimal-pad" editable={!saving}
+            error={(row.percent || row.reason || row.note) && parseRatePercent(row.percent) === null ? t("Enter a percentage from 0.01 to 100.") : undefined}
+            onChangeText={(percent) => changeRow(row.id, { percent })} />
+        </View>
+        <HeaderAction icon={Minus} label={t("Remove discount {{v0}}", { v0: index + 1 })} disabled={saving}
+          onPress={() => setRows((current) => current.filter(({ id }) => id !== row.id))} />
       </View>
-      <View style={styles.fieldHalf}>
-        <Field label={t("Discount {{v0}} (%)", { v0: index + 1 })} value={row.percent} keyboardType="decimal-pad" editable={!saving}
-          error={row.percent && parseRatePercent(row.percent) === null ? t("Enter a percentage from 0.01 to 100.") : undefined}
-          onChangeText={(percent) => setRows((current) => current.map((item) => item.id === row.id ? { ...item, percent } : item))} />
-      </View>
-      <HeaderAction icon={Minus} label={t("Remove discount {{v0}}", { v0: index + 1 })} disabled={saving}
-        onPress={() => setRows((current) => current.filter(({ id }) => id !== row.id))} />
+      <Field label={t("Discount note {{v0}} (optional)", { v0: index + 1 })} value={row.note}
+        editable={!saving} maxLength={MAX_ROOM_DISCOUNT_NOTE_LENGTH} onChangeText={(note) => changeRow(row.id, { note })} />
     </View>)}
-    {total > 100 ? <InlineState tone="danger">{t("Discounts cannot add up to more than 100%.")}</InlineState>
-      : rows.length > 0 ? <Text style={styles.rateConditions}>{t("Total discount · {{v0}}%", { v0: total })}</Text> : null}
+    {discounts.length > 0 ? <Text style={styles.rateConditions}>{formatDiscountStack(discounts)}</Text> : null}
     {error ? <InlineState tone="danger">{translateLabel(error)}</InlineState> : null}
     {dirty ? <Button signalAction="ui.RoomDiscountEditor.save.press" signalPlacement="RoomDiscountEditor.save" variant="secondary"
       disabled={!parsed.success} loading={saving} onPress={() => void save()}>{t("Save room discounts")}</Button> : null}
@@ -970,7 +992,6 @@ function RoomDiscountEditor({ room, onSaved }: { room: Room; onSaved: (room: Roo
 }
 
 function RoomRatePeriods({ rates, roomDiscounts, onEditRate }: { rates: RatePeriod[]; roomDiscounts: RoomDiscount[]; onEditRate: (rate: RatePeriod) => void }) {
-  const roomDiscountPercent = rateDiscountPercent(roomDiscounts);
   const [selected, setSelected] = useState<MealPlan[]>([]);
   const shownPlans = mealPlanSchema.options.filter((board) => selected.length === 0 || selected.includes(board));
   const shownRates = rates.filter((rate) => shownPlans.includes(rate.mealPlan));
@@ -984,10 +1005,10 @@ function RoomRatePeriods({ rates, roomDiscounts, onEditRate }: { rates: RatePeri
       <Text style={styles.sectionHelper}>{t("Nightly prices in EUR. Highlighted dates or meal plans have no rate.")}</Text>
       <BoardFilter selected={selected} onToggle={toggleBoard} />
       <RateCalendar rates={shownRates.map((rate) => ({
-        ...rate, nightlyBaseCents: discountedRateAmount(rate.nightlyBaseCents, roomDiscountPercent),
+        ...rate, nightlyBaseCents: applyRateDiscounts(rate.nightlyBaseCents, roomDiscounts),
       }))} mealPlans={shownPlans} />
       {shownRates.length > 0 ? (
-        <RatePeriodsList rates={shownRates} roomDiscountPercent={roomDiscountPercent} onEditRate={onEditRate} />
+        <RatePeriodsList rates={shownRates} roomDiscounts={roomDiscounts} onEditRate={onEditRate} />
       ) : rates.length > 0 ? (
         <Text style={styles.ratesEmpty} accessibilityLiveRegion="polite">{t("No rates for the selected meal plans.")}</Text>
       ) : null}
@@ -1153,7 +1174,7 @@ function WeeklyChartFields({ prices, maxChildAge }: { prices: NonNullable<RatePe
     {prices.map(({ listCents: priceCents, saleCents }, index) => (
       <View key={index} style={styles.rateTier}>
         <Text style={styles.rateName}>{t("{{count}} guest", { count: index + 1 })}</Text>
-        <RateAmounts priceCents={priceCents} totalCents={saleCents} />
+        <RateAmounts priceCents={priceCents} totalCents={saleCents} discounts={weeklyTierDiscounts(priceCents, saleCents)} />
       </View>
     ))}
   </>;
@@ -1243,18 +1264,14 @@ function RatePricingFields({ value, onChange, maxGuests, saving, minimumStayFiel
     change({ children: value.children.map((row, position) => position === index ? { ...row, ...patch } : row) });
   const changeDiscount = (index: number, patch: Partial<RatePricingDraft["discounts"][number]>) =>
     change({ discounts: value.discounts.map((row, position) => position === index ? { ...row, ...patch } : row) });
-  const percentages = value.discounts.flatMap(({ percent }) => {
-    const parsed = parseRatePercent(percent);
-    return parsed === null ? [] : [{ percent: parsed }];
-  });
-  const totalDiscount = rateDiscountPercent(percentages);
+  const discounts = draftDiscountPercentages(value.discounts);
   const afterDiscount = (amount: string) => {
     const cents = rateMoneyCents(amount);
-    if (cents === null || totalDiscount > 100) return undefined;
-    const discounted = discountedRateAmount(cents, totalDiscount);
-    return t("{{v0}} after {{v1}}% discount ({{v2}})", {
+    if (cents === null || discounts.length === 0) return undefined;
+    const discounted = applyRateDiscounts(cents, discounts);
+    return t("{{v0}} after discounts {{v1}} ({{v2}})", {
       v0: formatCents(discounted),
-      v1: totalDiscount,
+      v1: formatDiscountStack(discounts),
       v2: formatCents(discounted - cents),
     });
   };
@@ -1281,8 +1298,7 @@ function RatePricingFields({ value, onChange, maxGuests, saving, minimumStayFiel
         {onChange && <HeaderAction icon={Minus} label={t("Remove discount {{v0}}", { v0: index + 1 })} disabled={disabled}
           onPress={() => change({ discounts: value.discounts.filter((_, position) => position !== index) })} />}
       </View>)}
-      {totalDiscount > 100 ? <InlineState tone="danger">{t("Discounts cannot add up to more than 100%.")}</InlineState> :
-        value.discounts.length ? <Text style={styles.rateConditions}>{t("Total discount · {{v0}}%", { v0: totalDiscount })}</Text> : null}
+      {discounts.length > 0 ? <Text style={styles.rateConditions}>{formatDiscountStack(discounts)}</Text> : null}
     </View>
     <View style={styles.supplementRow}>
       <View style={styles.fieldHalf}><NumberSelectField label={t("Guests included")} max={maxGuests}
@@ -1362,9 +1378,11 @@ function PreviewCalculator({ room, rates, selectedRate }: { room: Room; rates: R
   ) : null;
 
   const roomDiscounts = preview?.ok ? preview.price.roomDiscountLines ?? [] : [];
+  const rateDiscounts = preview?.ok ? preview.price.rateDiscountLines ?? [] : [];
   const tariffDiscountCents = preview?.ok
     ? (preview.price.rateDiscountCents ?? 0) - roomDiscounts.reduce((sum, { amountCents }) => sum + amountCents, 0)
     : 0;
+  const legacyRateDiscountCents = tariffDiscountCents - rateDiscounts.reduce((sum, { amountCents }) => sum + amountCents, 0);
 
   const loadPrice = useCallback(monitoredAction("action.PreviewCalculator.calculate", "PreviewCalculator.calculate", async (
     signalScope, input: Parameters<typeof apiClient.previewRate>[1],
@@ -1394,14 +1412,17 @@ function PreviewCalculator({ room, rates, selectedRate }: { room: Room; rates: R
     void loadPrice({ planCode, mealPlan, checkIn, checkOut, adults: adultCount, childAges: ages });
   };
 
+  const Chevron = expanded ? ChevronUp : ChevronDown;
+
   return (
-    <View style={styles.section}>
+    <View style={[styles.section, styles.pricingSectionDivider]}>
       <Pressable signalAction="ui.PreviewCalculator.toggle.press" signalPlacement="PreviewCalculator.toggle"
         accessibilityRole="button" accessibilityState={{ expanded }} aria-expanded={expanded}
         onPress={() => setExpanded((current) => !current)}
-        style={({ pressed }) => [styles.previewToggle, pressed && styles.pressed]}>
-        <Text style={styles.previewTitle}>{t("Test a stay price")}</Text>
-        {expanded ? <ChevronUp size={20} color={theme.colors.action} /> : <ChevronDown size={20} color={theme.colors.action} />}
+        style={({ pressed }) => pressed && styles.pressed}>
+        <SectionTitle icon={Calculator} action={<Chevron size={20} color={theme.colors.action} aria-hidden />}>
+          {t("Test a stay price")}
+        </SectionTitle>
       </Pressable>
       {expanded ? <View style={styles.list}>
         {selectedRate ? null :
@@ -1433,11 +1454,18 @@ function PreviewCalculator({ room, rates, selectedRate }: { room: Room; rates: R
                 <Text style={styles.previewTotal}>{formatCents(preview.price.totalCents)}</Text>
               </View>
               <View style={styles.previewLine}><Text style={styles.previewLineLabel}>{t("Room")}</Text><Text style={styles.previewLineValue}>{formatCents(breakdown.room + tariffDiscountCents)}</Text></View>
-              {tariffDiscountCents > 0 ? <View style={styles.previewLine}><Text style={styles.previewLineLabel}>{t("Discount")}</Text><Text style={styles.previewLineValue}>{formatCents(-tariffDiscountCents)}</Text></View> : null}
-              {roomDiscounts.map(({ reason, amountCents }, index) => amountCents > 0 ? <View key={index} style={styles.previewLine}>
-                <Text style={styles.previewLineLabel}>{roomDiscountReasonLabel(reason, getLanguage())}</Text>
+              {legacyRateDiscountCents > 0 ? <View style={styles.previewLine}><Text style={styles.previewLineLabel}>{t("Discount")}</Text><Text style={styles.previewLineValue}>{formatCents(-legacyRateDiscountCents)}</Text></View> : null}
+              {rateDiscounts.map(({ percent, amountCents }, index) => <View key={index} style={styles.previewLine}>
+                <Text style={styles.previewLineLabel}>{t("Discount")} ({formatDiscountStack([{ percent }])})</Text>
                 <Text style={styles.previewLineValue}>{formatCents(-amountCents)}</Text>
-              </View> : null)}
+              </View>)}
+              {roomDiscounts.map(({ reason, note, percent, amountCents }, index) => <View key={index} style={styles.previewLine}>
+                <View style={styles.fieldHalf}>
+                  <Text style={styles.previewLineLabel}>{reason ? roomDiscountReasonLabel(reason, getLanguage()) : t("Discount")} ({formatDiscountStack([{ percent }])})</Text>
+                  {note ? <Text style={styles.previewLineLabel}>{note}</Text> : null}
+                </View>
+                <Text style={styles.previewLineValue}>{formatCents(-amountCents)}</Text>
+              </View>)}
               {breakdown.guests > 0 ? <View style={styles.previewLine}><Text style={styles.previewLineLabel}>{t("Extra guests")}</Text><Text style={styles.previewLineValue}>{formatCents(breakdown.guests)}</Text></View> : null}
               {breakdown.board > 0 ? <View style={styles.previewLine}><Text style={styles.previewLineLabel}>{mealPlan} {" "}{t("board")}</Text><Text style={styles.previewLineValue}>{formatCents(breakdown.board)}</Text></View> : null}
             </View>
@@ -1455,7 +1483,7 @@ function PreviewCalculator({ room, rates, selectedRate }: { room: Room; rates: R
 
 const RATE_PREVIEW_LIMIT = 3;
 
-function RatePeriodsList({ rates, roomDiscountPercent, onEditRate }: { rates: RatePeriod[]; roomDiscountPercent: number; onEditRate: (rate: RatePeriod) => void }) {
+function RatePeriodsList({ rates, roomDiscounts, onEditRate }: { rates: RatePeriod[]; roomDiscounts: RoomDiscount[]; onEditRate: (rate: RatePeriod) => void }) {
   const [showAll, setShowAll] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
   const { width } = useWindowDimensions();
@@ -1468,7 +1496,7 @@ function RatePeriodsList({ rates, roomDiscountPercent, onEditRate }: { rates: Ra
   const grid = (items: RatePeriod[]) => <View style={styles.rateGrid}>
     {items.map((rate) => (
       <View key={rate.id} style={styles.rateCell}>
-        <RateCard rate={rate} roomDiscountPercent={roomDiscountPercent} compact={width < 600} onPress={() => onEditRate(rate)} />
+        <RateCard rate={rate} roomDiscounts={roomDiscounts} compact={width < 600} onPress={() => onEditRate(rate)} />
       </View>
     ))}
   </View>;
@@ -1509,8 +1537,8 @@ function ratePage(rate: RatePeriod): RoomPage {
   return { kind: "room", id: rate.roomId, rateId: rate.id, view: canPreviewImportedRate(rate) ? "preview" : "rate-edit" };
 }
 
-function RateCard({ rate, roomDiscountPercent, compact, onPress }: { rate: RatePeriod; roomDiscountPercent: number; compact: boolean; onPress: () => void }) {
-  const afterRoomDiscount = (cents: number) => discountedRateAmount(cents, roomDiscountPercent);
+function RateCard({ rate, roomDiscounts, compact, onPress }: { rate: RatePeriod; roomDiscounts: RoomDiscount[]; compact: boolean; onPress: () => void }) {
+  const afterRoomDiscount = (cents: number) => applyRateDiscounts(cents, roomDiscounts);
   const pricing = rate.packagePricing;
   const price = pricing ? ratePackagePrice(pricing) : null;
   const opensPreview = canPreviewImportedRate(rate);
@@ -1537,13 +1565,15 @@ function RateCard({ rate, roomDiscountPercent, compact, onPress }: { rate: RateP
       </View>
       {price ? <View style={styles.rateTier}>
         <RateAmounts priceCents={price.roomCents} totalCents={afterRoomDiscount(price.finalCents)}
-          {...(!roomDiscountPercent ? { discountPercent: price.discountPercent } : {})} compact={compact} />
+          discounts={[...price.discountLines, ...roomDiscounts]} compact={compact} />
       </View> : rate.weeklyPrices ? rate.weeklyPrices.map(({ listCents: priceCents, saleCents }, index) =>
         <View key={index} style={styles.rateTier}>
           <Text style={compact ? styles.rateConditions : styles.rateName}>{t("{{count}} guest", { count: index + 1 })}</Text>
-          <RateAmounts priceCents={priceCents} totalCents={afterRoomDiscount(saleCents)} compact={compact} />
+          <RateAmounts priceCents={priceCents} totalCents={afterRoomDiscount(saleCents)}
+            discounts={[...weeklyTierDiscounts(priceCents, saleCents), ...roomDiscounts]} compact={compact} />
         </View>
       ) : <View style={styles.rateTier}>
+        {roomDiscounts.length > 0 ? <Text style={styles.rateConditions}>{formatDiscountStack(roomDiscounts)}</Text> : null}
         <Text style={styles.rateConditions}>{t("{{count}} adult", { count: rate.includedAdults })} {t("included · min.")} {t("{{count}} night", { count: rate.minNights })}</Text>
         {compact ? (rate.boardAdultCents > 0 || rate.boardChildCents > 0) && <>
           <Text style={styles.rateConditions}>{t("Board")}</Text>
@@ -1557,21 +1587,36 @@ function RateCard({ rate, roomDiscountPercent, compact, onPress }: { rate: RateP
   );
 }
 
-function RateAmounts({ priceCents, totalCents, discountPercent, compact = false }: {
+function weeklyTierDiscounts(listCents: number, saleCents: number) {
+  return listCents > saleCents ? [{ percent: (listCents - saleCents) / listCents * 100 }] : [];
+}
+
+function formatDiscountStack(discounts: readonly { percent: number }[]): string {
+  const format = new Intl.NumberFormat(uiLocale(), { style: "percent", maximumFractionDigits: 2 });
+  return discounts.map(({ percent }) => `−${format.format(percent / 100)}`).join(" ");
+}
+
+function draftDiscountPercentages(rows: readonly { percent: string }[]) {
+  return rows.flatMap(({ percent }) => {
+    const parsed = parseRatePercent(percent);
+    return parsed === null ? [] : [{ percent: parsed }];
+  });
+}
+
+function RateAmounts({ priceCents, totalCents, discounts, compact = false }: {
   priceCents: number;
   totalCents: number;
-  discountPercent?: number;
+  discounts: readonly { percent: number }[];
   compact?: boolean;
 }) {
   const total = <Text style={styles.rateName}>{formatCents(totalCents, compact)}</Text>;
-  if (priceCents === totalCents && !discountPercent) return total;
-  const fraction = discountPercent === undefined ? (priceCents - totalCents) / priceCents : discountPercent / 100;
-  const percent = new Intl.NumberFormat(uiLocale(), { style: "percent", maximumFractionDigits: 2 }).format(fraction);
+  if (discounts.length === 0) return total;
+  const percent = formatDiscountStack(discounts);
   const discount = formatCents(totalCents - priceCents, compact);
   return compact ? <>
     {total}
     <Text style={[styles.rateConditions, styles.previousRatePrice]}>{formatCents(priceCents, true)}</Text>
-    <Text style={styles.rateConditions}>{`−${percent}\n${discount}`}</Text>
+    <Text style={styles.rateConditions}>{`${percent}\n${discount}`}</Text>
   </> : <>
     <View style={styles.rateAmounts}>
       <Text style={styles.rateConditions}>{t("Price")} · {formatCents(priceCents)}</Text>
@@ -1664,6 +1709,8 @@ const styles = StyleSheet.create({
   headerActionButton: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: theme.spacing[1], paddingHorizontal: theme.spacing[2] },
   headerActionLabel: { ...theme.typography.captionMedium, color: theme.colors.action },
   lead: { ...theme.typography.bodySmall, color: theme.colors.textSecondary, marginBottom: theme.spacing[2] },
+  offerSettingsLink: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: theme.spacing[2], minHeight: theme.controls.minTarget },
+  roomsHeading: { borderTopWidth: 1, borderTopColor: theme.colors.border, paddingTop: theme.spacing[3] },
   pressed: { opacity: 0.65 },
   stateGap: { gap: theme.spacing[3] },
   loading: { minHeight: 320, alignItems: "center", justifyContent: "center", gap: theme.spacing[3] },
@@ -1680,6 +1727,7 @@ const styles = StyleSheet.create({
   jsonText: { ...theme.typography.caption, fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace", color: theme.colors.text },
   exampleCode: { padding: theme.spacing[3], borderRadius: theme.radii.md, backgroundColor: theme.colors.surfaceMuted },
   section: { gap: theme.spacing[3], marginTop: theme.spacing[3] },
+  pricingSectionDivider: { borderTopWidth: 1, borderTopColor: theme.colors.border, marginTop: 0, paddingTop: theme.spacing[3] },
   list: { gap: theme.spacing[3] },
   ratesEmpty: { ...theme.typography.bodySmall, color: theme.colors.textSecondary },
   emptyWrap: { gap: theme.spacing[3] },
@@ -1773,8 +1821,6 @@ const styles = StyleSheet.create({
   rateSummaryPeriod: { ...theme.typography.captionMedium, color: theme.colors.success },
   rateSummaryPrice: { ...theme.typography.bodySmallMedium, color: theme.colors.success },
   previewCard: { gap: theme.spacing[4] },
-  previewToggle: { minHeight: theme.controls.minTarget, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  previewTitle: { ...theme.typography.h4, color: theme.colors.text },
   previewIntro: { ...theme.typography.bodySmall, color: theme.colors.textSecondary },
   previewBreakdown: { gap: theme.spacing[2], backgroundColor: theme.colors.successTint, borderRadius: theme.radii.md, padding: theme.spacing[3] },
   previewBreakdownHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: theme.spacing[3] },

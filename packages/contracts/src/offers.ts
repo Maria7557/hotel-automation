@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { RoomDiscountLine } from "./room-discounts.js";
 import { isoDateSchema } from "./common.js";
-import { mealPlanSchema, occupancySchema, type OfferNight, type Room, type RoomNameTranslations } from "./entities.js";
+import { mealPlanSchema, occupancySchema, type OfferNight, type RateDiscountLine, type Room, type RoomNameTranslations } from "./entities.js";
 
 export const MAX_RESERVATION_OFFERS = 10;
 const HOUR_MS = 60 * 60 * 1_000;
@@ -105,6 +105,7 @@ export type OfferQuote = {
   discountCents: number; totalCents: number; depositPercent: number; depositCents: number;
   rateDiscountCents?: number;
   roomDiscountLines?: readonly RoomDiscountLine[];
+  rateDiscountLines?: readonly RateDiscountLine[];
   cancellationPolicy: string;
   attachPayment?: boolean;
 };

@@ -8,6 +8,17 @@ import { enquiryDetailsSchema } from "./enquiry-details.js";
 export const manualRequestSourceSchema = z.enum(["phone", "walk_in", "website", "email", "whatsapp", "other"]);
 export type ManualRequestSource = z.infer<typeof manualRequestSourceSchema>;
 
+export const automaticOfferIssueSchema = z.union([
+  z.object({ type: z.enum([
+    "guest_note", "alternative_dates", "additional_rooms", "missing_phone_country_code",
+    "meal_plan_needed", "staff_review_selected", "no_active_rooms", "room_capacity", "rooms_unavailable",
+    "weekly_stay_required", "stay_too_long", "rate_plan_conflict",
+  ]) }),
+  z.object({ type: z.enum(["gap", "overlap", "calendar_blocked", "calendar_reserved"]), date: isoDateSchema }),
+  z.object({ type: z.literal("min_stay"), requiredNights: z.number().int().positive() }),
+]);
+export type AutomaticOfferIssue = z.infer<typeof automaticOfferIssueSchema>;
+
 export const manualInquiryInputSchema = z.object({
   guest: z.object({
     name: z.string().trim().min(1, "Enter the guest’s name.").max(160),

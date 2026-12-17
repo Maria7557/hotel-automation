@@ -33,7 +33,7 @@ describe("staff and guest offer price breakdown", () => {
       { label: "Extras · Parking", amount: "€42.00", calculation: "3 × €14.00 · per night", description: "Covered space" },
       { label: "Subtotal", amount: "€642.00" },
       { label: "Discount", amount: "−€30.00" },
-      { label: "Discount (12.5%)", amount: "−€76.50" },
+      { label: "Discount (−12.5%)", amount: "−€76.50" },
     ]);
     expect(breakdown.total).toEqual({ label: "Total stay", amount: "€535.50" });
     expect(breakdown.payments).toEqual([

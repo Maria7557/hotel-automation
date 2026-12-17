@@ -5,9 +5,10 @@ import { z } from "zod";
 import { AppError } from "../../lib/errors.js";
 import type { PaymentMethodSettingsService } from "../../services/payment-method-settings.js";
 import type { AuthService } from "../../services/auth.js";
+import type { AutomationService } from "../../services/automation.js";
 import { legacyPaymentPath, offerPagePath, type DepositPaymentsService, type PaymentLinkOrigin, type PayPalOutcome } from "../../services/deposit-payments.js";
 import { requireAuthentication } from "../authenticate.js";
-import { publicOfferParamsSchema } from "../public-schemas.js";
+import { acceptOfferSchema, publicOfferParamsSchema } from "../public-schemas.js";
 
 const tokenParams = z.object({ token: z.string().regex(/^[A-Za-z0-9_-]{43}$/) });
 const offerMethodParams = publicOfferParamsSchema.extend({ method: z.enum(["bank", "nexi", "paypal"]) });
@@ -15,9 +16,9 @@ const legacyMethodParams = tokenParams.extend(offerMethodParams.pick({ method: t
 const webhookHeaderNames = ["auth-algo", "cert-url", "transmission-id", "transmission-sig", "transmission-time"] as const;
 
 const guestPaymentScript = `
-const consent = document.getElementById("payment-policy-accepted");
-const consentError = document.getElementById("payment-policy-required");
-if (consent && consentError) {
+for (const consent of document.querySelectorAll('input[name="cancellationPolicyAccepted"]')) {
+  const consentError = consent.closest(".payment-policy")?.querySelector(".payment-policy-error");
+  if (!consentError) continue;
   consent.addEventListener("invalid", (event) => {
     event.preventDefault();
     consentError.hidden = false;
@@ -48,7 +49,7 @@ for (const link of document.querySelectorAll(".guest-page-language a")) {
 }
 `;
 
-export async function registerPaymentRoutes(app: FastifyInstance, auth: AuthService, payments: DepositPaymentsService, mediaBaseUrl: string, methods: PaymentMethodSettingsService) {
+export async function registerPaymentRoutes(app: FastifyInstance, auth: AuthService, payments: DepositPaymentsService, mediaBaseUrl: string, methods: PaymentMethodSettingsService, automation: AutomationService) {
   const authenticate = requireAuthentication(auth);
   app.get("/v1/hotel/payment-methods", { preHandler: authenticate }, async (request, reply) => {
     return reply.header("Cache-Control", "private, no-store").send({ data: await methods.get(request.currentUser!.id) });
@@ -99,8 +100,16 @@ export async function registerPaymentRoutes(app: FastifyInstance, auth: AuthServ
   const selectMethod = (origin: PaymentLinkOrigin) => async (request: FastifyRequest, reply: FastifyReply) => {
     const { token, method } = (origin === "offer" ? offerMethodParams : legacyMethodParams).parse(request.params);
     const language = paymentLanguage(request);
-    const cancellationPolicyAccepted = (request.body as { cancellationPolicyAccepted?: unknown } | undefined)?.cancellationPolicyAccepted === "1";
+    const body = request.body as { cancellationPolicyAccepted?: unknown; offerId?: unknown } | undefined;
+    const cancellationPolicyAccepted = body?.cancellationPolicyAccepted === "1";
     try {
+      if (origin === "offer" && body?.offerId !== undefined) {
+        const { option, offerId } = acceptOfferSchema.required({ offerId: true }).parse(body);
+        await automation.startAttachedPayment(token, option, offerId, {
+          cancellationPolicyAccepted,
+          ...(method === "paypal" ? { checkAvailability: (hotelId, deposit) => payments.paypalAvailable(hotelId, deposit) } : {}),
+        });
+      }
       if (method !== "paypal") {
         const showBankDetails = await payments.requestMethod(token, method, origin, cancellationPolicyAccepted);
         return privatePage(reply).redirect(await returnLocation(token, origin, language, undefined, showBankDetails), 303);
@@ -109,8 +118,15 @@ export async function registerPaymentRoutes(app: FastifyInstance, auth: AuthServ
       const location = "approvalUrl" in result ? result.approvalUrl : await returnLocation(token, origin, language, result.outcome);
       return privatePage(reply).redirect(location, 303);
     } catch (error) {
-      if (!(error instanceof AppError) || error.code !== "PAYMENT_LINK_EXPIRED") throw error;
-      return privatePage(reply).redirect(await returnLocation(token, origin, language), 303);
+      if (!(error instanceof AppError)) throw error;
+      if (error.code === "PAYMENT_LINK_EXPIRED") return privatePage(reply).redirect(await returnLocation(token, origin, language), 303);
+      if (origin === "offer" && ["OFFER_UPDATED", "OFFER_EXPIRED", "OFFER_REVOKED", "PAYMENT_ALREADY_STARTED"].includes(error.code)) {
+        return privatePage(reply).redirect(paymentLocation(offerPagePath(token), language), 303);
+      }
+      if (error.code === "PAYPAL_NOT_CONFIGURED") {
+        return privatePage(reply).redirect(await returnLocation(token, origin, language, "unavailable"), 303);
+      }
+      throw error;
     }
   };
 

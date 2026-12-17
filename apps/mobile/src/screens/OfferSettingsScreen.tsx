@@ -58,7 +58,7 @@ export function OfferSettingsScreen({ demo, currency, onBack }: { demo: boolean;
     finally { setSaving(false); }
   });
   return <ScrollView style={uiStyles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-    <View style={styles.heading}><Pressable signalAction="ui.OfferSettingsScreen.onBack.press" signalPlacement="OfferSettingsScreen.onBack" accessibilityRole="button" accessibilityLabel={t("Back to Settings")} onPress={onBack} style={actionStyles.iconButton}><ArrowLeft size={20} color={theme.colors.text} /></Pressable><Text accessibilityRole="header" style={styles.title}>{t("Extras & offer defaults")}</Text></View>
+    <View style={styles.heading}><Pressable signalAction="ui.OfferSettingsScreen.onBack.press" signalPlacement="OfferSettingsScreen.onBack" accessibilityRole="button" accessibilityLabel={t("Back")} onPress={onBack} style={actionStyles.iconButton}><ArrowLeft size={20} color={theme.colors.text} /></Pressable><Text accessibilityRole="header" style={styles.title}>{t("Extras & defaults")}</Text></View>
     <Text style={styles.hint}>{t("Create services once and select them in any offer. Their charges are added automatically; sent offers keep their original prices and terms.")}</Text>
     {loading ? <ActivityIndicator color={theme.colors.action} /> : <View pointerEvents={saving ? "none" : "auto"} style={styles.section}>
       <View style={styles.card}>

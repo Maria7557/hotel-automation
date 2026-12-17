@@ -38,6 +38,7 @@ describe("Ospio web navigation", () => {
 
   it("returns pasted links to their hotel section", () => {
     expect(parentPage("settings/profile")).toBe("settings");
+    expect(parentPage("settings/offers")).toBe("settings/rooms");
     expect(parentPage("settings/rooms/new")).toBe("settings/rooms");
     expect(parentPage({ kind: "room", id: "r", view: "rate-edit", rateId: "p" })).toEqual({ kind: "room", id: "r", view: "rates" });
     expect(basePage({ kind: "reservation", id: "r" })).toBe("requests");

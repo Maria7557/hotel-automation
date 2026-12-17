@@ -59,6 +59,7 @@ export const errors = {
   offerReactivationDeadlineChanged: () => new AppError(409, "OFFER_DEADLINE_CHANGED", "The offer deadline changed. Reopen this dialog to review the new deadline."),
   publicOfferChanged: () => new AppError(409, "OFFER_UPDATED", "This offer has changed. Reopen the link to review the latest offer."),
   reservationAccepted: () => new AppError(409, "RESERVATION_ACCEPTED", "An offer has already been accepted for this reservation."),
+  paymentStarted: () => new AppError(409, "PAYMENT_ALREADY_STARTED", "Payment has already started for this reservation."),
   offerContactRequired: () => new AppError(422, "OFFER_CONTACT_REQUIRED", "Add an email or WhatsApp number to the request before sending offers."),
   offerBoardRequired: () => new AppError(422, "OFFER_BOARD_REQUIRED", "The request needs a board basis before offers can be sent."),
   weeklyStayRequired: () => new AppError(422, "WEEKLY_STAY_REQUIRED", "Choose a stay of 7, 14, 21 nights or another multiple of 7."),

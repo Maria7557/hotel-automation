@@ -390,6 +390,7 @@ export interface AutomationRepository extends PaymentRepository {
   findOfferByTokenHash(tokenHash: string): Promise<OfferRecord | null>;
   findOfferPageByTokenHash(tokenHash: string): Promise<OfferPageRecord | null>;
   acceptOfferByTokenHash(tokenHash: string, now: Date, selectedOptionIndex: number, expectedOfferId: string): Promise<OfferRecord | null>;
+  startAttachedPaymentByTokenHash(tokenHash: string, now: Date, selectedOptionIndex: number, expectedOfferId: string): Promise<OfferRecord | null>;
   recordManualOfferSentForUser(input: ManualOfferSentCreate): Promise<DeliveryRecord | null>;
   markPaymentLinkSentForUser(userId: string, inquiryId: string, now: Date): Promise<InquiryRecord | null>;
   finaliseBookingForUser(userId: string, inquiryId: string, now: Date): Promise<InquiryRecord | null>;

@@ -58,7 +58,7 @@ it("converts weekly chart prices into editable guest supplements without changin
       { adults: 1, childAges: [2, ...Array<number>(index).fill(3)] },
     ]) {
       expect(ratePackagePrice(pricing!, occupancy)).toMatchObject({
-        roomCents: amounts.listCents, finalCents: amounts.saleCents, discountPercent: 30,
+        roomCents: amounts.listCents, finalCents: amounts.saleCents, discountLines: [{ reason: "BB", percent: 30, amountCents: amounts.listCents - amounts.saleCents }],
       });
     }
   }

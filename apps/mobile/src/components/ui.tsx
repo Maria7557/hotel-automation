@@ -129,10 +129,16 @@ export function Field({ label, error, helper, tooltip, toolbar, style, ...inputP
   );
 }
 
-export function SectionTitle({ children, action }: { children: ReactNode; action?: ReactNode }) {
+export function SectionTitle({ children, action, icon: Icon }: { children: ReactNode; action?: ReactNode; icon?: LucideIcon }) {
+  const title = <Text style={[styles.sectionTitle, Icon && styles.sectionTitleWithIcon]}>{translateLabel(children)}</Text>;
   return (
     <View style={styles.sectionTitleRow}>
-      <Text style={styles.sectionTitle}>{translateLabel(children)}</Text>
+      {Icon ? (
+        <View style={styles.sectionTitleLeading}>
+          <Icon size={20} color={theme.colors.action} aria-hidden />
+          {title}
+        </View>
+      ) : title}
       {action}
     </View>
   );
@@ -249,6 +255,8 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
   },
   sectionTitle: { ...theme.typography.h4, color: theme.colors.text },
+  sectionTitleLeading: { flexDirection: "row", alignItems: "center", flex: 1, gap: theme.spacing[2] },
+  sectionTitleWithIcon: { flexShrink: 1 },
   emptyState: {
     alignItems: "center",
     backgroundColor: theme.colors.surface,

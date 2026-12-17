@@ -5,6 +5,8 @@ import { toDomainHotel, toDomainInquiry, toDomainRatePeriod, toDomainRoom } from
 import { AppError, errors } from "../lib/errors.js";
 import type { AutomationRepository, HotelProfile, InquiryRecord } from "../repositories/types.js";
 
+export const MAX_OFFER_STAY_NIGHTS = 730;
+
 export function quoteReservationOffer(
   hotel: HotelProfile,
   inquiry: Omit<InquiryRecord, "reservationNumber">,
@@ -18,7 +20,7 @@ export function quoteReservationOffer(
     occupancy: choice.occupancy ?? inquiry.occupancy, mealPlan: choice.mealPlan ?? inquiry.mealPlan };
   if (!stay.mealPlan) throw errors.offerBoardRequired();
   const nightsCount = (Date.parse(stay.checkOut) - Date.parse(stay.checkIn)) / 86_400_000;
-  if (!(nightsCount > 0 && nightsCount <= 730)) throw errors.offerRateUnavailable();
+  if (!(nightsCount > 0 && nightsCount <= MAX_OFFER_STAY_NIGHTS)) throw errors.offerRateUnavailable();
   if (settings.weeklyStaysOnly && !isWholeWeekStay(stay.checkIn, stay.checkOut)) throw errors.weeklyStayRequired();
   const domainRoom = toDomainRoom(room);
   if (!roomFitsOccupancy(domainRoom, stay.occupancy)) throw errors.roomCapacityExceeded();
@@ -54,6 +56,7 @@ export function quoteReservationOffer(
     currency: hotel.currency, description: choice.description ?? "", note: choice.note,
     pricingSource: calculated ? "rates" as const : "staff" as const, nights: calculated?.nights ?? [],
     cancellationPolicy: settings.cancellationPolicy,
+    ...(calculated?.rateDiscountLines ? { rateDiscountLines: calculated.rateDiscountLines } : {}),
     ...(calculated?.roomDiscountLines ? { roomDiscountLines: calculated.roomDiscountLines } : {}),
     ...(choice.attachPayment ? { attachPayment: true } : {}),
     ...pricing,

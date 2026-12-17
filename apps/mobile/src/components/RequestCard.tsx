@@ -20,6 +20,7 @@ import { Tooltip } from "./Tooltip";
 import { actionStyles } from "./actionStyles";
 import { RequestClientStatus, useRequestClient } from "./RequestClientStatus";
 import { requestAppearance, requestSendingDetails, requestStatusHelp } from "../requests/status";
+import { automaticOfferReviewReasons } from "../requests/automatic-offer-review";
 import { contactUrl, formatOccupancyParts, formatPaymentLinkWait, formatStay, formatStaySummary, formatTimestamp, requestWait, roomsForRequest } from "../requests/presentation";
 import { demoRoomReference } from "../api/demo-offers";
 import { requestSourceLabels } from "../requests/sources";
@@ -44,6 +45,7 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
   const { status, clientId } = useRequestClient(request.id);
   const appearance: StatusColors = requestAppearance(request);
   const sendingDetails = isStay ? [] : requestSendingDetails(request);
+  const reviewReasons = isStay ? [] : automaticOfferReviewReasons(request);
   const occupancy = formatOccupancyParts(request);
   const linkedRooms = roomsForRequest(request);
   const demoRoom = demo && linkedRooms.length === 0 ? demoRoomReference(request.roomLabel) : undefined;
@@ -86,9 +88,9 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
           {request.bookingCancellationNote ? `\n${t("Cancellation note")} · ${request.bookingCancellationNote}` : null}
         </Text>
       </AdditionalDetail> : null}
-      {request.attentionReason ? <AdditionalDetail icon={CircleAlert}><Text selectable={selectable} style={styles.error}>{t("Issue:")}{" "}{request.attentionReason.replace(/_/g, " ").toLowerCase()}</Text></AdditionalDetail> : null}
+      {request.attentionReason && !reviewReasons.length ? <AdditionalDetail icon={CircleAlert}><Text selectable={selectable} style={styles.error}>{t("Issue:")}{" "}{request.attentionReason.replace(/_/g, " ").toLowerCase()}</Text></AdditionalDetail> : null}
       {([request.email, request.whatsapp]).map((delivery, index) => delivery.lastErrorCode ? <AdditionalDetail key={index} icon={CircleAlert}><Text selectable={selectable} style={styles.error}>{index ? "WhatsApp" : t("Email")}: {delivery.lastErrorCode.replace(/_/g, " ").toLowerCase()}</Text></AdditionalDetail> : null)}
-      {request.nextAction ? <AdditionalDetail icon={ArrowRight}><Text selectable={selectable} style={styles.nextAction}>{t("Next:")}{" "}{translateLabel(request.nextAction)}</Text></AdditionalDetail> : null}
+      {request.nextAction && !reviewReasons.length ? <AdditionalDetail icon={ArrowRight}><Text selectable={selectable} style={styles.nextAction}>{t("Next:")}{" "}{translateLabel(request.nextAction)}</Text></AdditionalDetail> : null}
     </View>
   </View> : null;
   return <View style={isPage ? styles.page : [styles.card, { borderLeftColor: appearance.color }]}>
@@ -123,6 +125,13 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
             name={request.roomLabel === "No offer created" ? t("No offer created") : request.roomLabel} />}
         </View>
       </View>
+      {reviewReasons.length ? <View pointerEvents={textPointerEvents} style={[styles.reviewReasons, styles.detailsInset]}>
+        <View style={styles.row}>
+          <CircleAlert size={theme.controls.helperIconSize} style={actionStyles.helperIcon} color={theme.colors.warning} />
+          <Text selectable={selectable} style={styles.reviewHeading}>{t("Automatic offer needs review")}</Text>
+        </View>
+        {(isPage ? reviewReasons : reviewReasons.slice(0, 1)).map((reason) => <Text key={reason} selectable={selectable} style={styles.sendingLabel}>{reason}</Text>)}
+      </View> : null}
       {isStay ? <View style={[styles.additionalDetails, styles.detailsInset]}>
         <GuestDetails request={request} selectable={selectable} />
       </View> : null}
@@ -270,6 +279,7 @@ export function ContactDetail({ channel, hotel, guestLanguage, paymentStay, deta
   const draft = channel === "email" && !offerContext
     ? paymentStay ? renderPaymentLinkEmailDraft(hotel, guestLanguage, {
       guestName: paymentStay.guestName, checkIn: paymentStay.checkIn, checkOut: paymentStay.checkOut,
+      proposalAccepted: Boolean(accepted),
       ...(accepted?.depositCents ? { amountCents: accepted.depositCents, currency: accepted.currency } : {}),
       ...(paymentUrl ? { url: paymentUrl } : {}),
     })
@@ -412,6 +422,7 @@ const styles = StyleSheet.create({
   cardLink: { borderRadius: theme.radii.lg }, cardLinkActive: { backgroundColor: theme.colors.surfaceMuted },
   content: { padding: theme.spacing[4], gap: theme.spacing[1] },
   sendingDetails: { gap: theme.spacing[1] }, sendingLabel: { ...theme.typography.captionMedium, color: theme.colors.textSecondary, flexShrink: 1 },
+  reviewReasons: { gap: theme.spacing[1] }, reviewHeading: { ...theme.typography.bodySmallMedium, color: theme.colors.text, flexShrink: 1 },
   page: { flex: 1 }, pageContent: { gap: theme.spacing[1] },
   sectionHeading: { ...actionStyles.row, marginBottom: theme.spacing[2] }, sectionTitle: { ...theme.typography.h4, color: theme.colors.text },
   clientHeading: { marginTop: theme.spacing[4] },

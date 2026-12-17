@@ -45,8 +45,7 @@ export class PostgresReservationScheduleRepository implements ReservationSchedul
       .leftJoin(depositPayments, and(eq(depositPayments.inquiryId, inquiries.id), eq(depositPayments.offerVersionId, offerVersions.id)))
       .leftJoin(rooms, and(eq(rooms.hotelId, hotelId), isNull(rooms.deletedAt),
         sql`${rooms.id}::text = ${option}->>'roomId'`))
-      .where(and(eq(inquiries.hotelId, hotelId), isNotNull(offerVersions.acceptedAt),
-        isNotNull(inquiries.bookingFinalisedAt), isNull(inquiries.bookingCancelledAt),
+      .where(and(eq(inquiries.hotelId, hotelId), isNotNull(inquiries.bookingFinalisedAt), isNull(inquiries.bookingCancelledAt),
         lt(inquiries.checkIn, endExclusive), gte(inquiries.checkOut, start)))
       .orderBy(asc(inquiries.checkIn), asc(inquiries.reservationNumber));
     return rows.map(({ selected, payment, categoryRoomNumbers, currentTranslations, roomSnapshot, occupancies, ...stay }) => {

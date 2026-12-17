@@ -31,6 +31,7 @@ export type OfferPaymentControls = {
   expiresAt?: Date | null;
   timeZone?: string;
   readOnly?: boolean;
+  proposal?: { id: string; option: number };
 };
 
 export const offerPaymentStyles = `
@@ -85,10 +86,11 @@ function renderPaymentMethods(input: OfferPaymentControls, language: TemplateLan
   const details = guestPaymentMessageCopy(language);
   const { deadline } = guestPaymentDetails({ expiresAt: input.expiresAt ?? null, ...(input.timeZone ? { timeZone: input.timeZone } : {}) }, language);
   const languageQuery = requestedLanguage ? `?${new URLSearchParams({ lang: requestedLanguage })}` : "";
+  const suffix = input.proposal ? `-${input.proposal.option}` : "";
   const paypalLabel = !paypalAvailable ? "PayPal" : bankRequested || nexiRequested ? copy.switchToPayPal : copy.payWithPayPal;
   const method = (key: keyof typeof paymentMethodLogos, label: string, disabled: boolean) => {
     const action = input.readOnly ? 'type="button"' : `type="submit" formaction="${escapeHtml(`${path}/${key}${languageQuery}`)}"`;
-    const description = key === "paypal" && paypalAvailable ? ' aria-describedby="paypal-instructions"' : "";
+    const description = key === "paypal" && paypalAvailable ? ` aria-describedby="paypal-instructions${suffix}"` : "";
     return `<button${key === "bank" ? ' class="payment-method-primary"' : ""}${description} ${action}${input.readOnly || disabled ? " disabled" : ""}><span class="payment-method-icon">${paymentMethodLogos[key]}</span><span>${escapeHtml(label)}</span></button>`;
   };
   if (paid) return `<p class="payment-notice paid" role="status">${escapeHtml(copy.paid)}</p>`;
@@ -104,11 +106,12 @@ function renderPaymentMethods(input: OfferPaymentControls, language: TemplateLan
   ${bankDetails || (bankRequested ? notice(`${copy.bank} · ${copy.requested} ${copy.followUp}`) : "")}
   ${nexiRequested ? notice(`Nexi · ${copy.requested} ${copy.followUp}`) : ""}
   ${openControls}
-    ${paypalAvailable ? `<p class="payment-instructions" id="paypal-instructions">${escapeHtml(copy.paypalInstructions)}</p>` : ""}
+    ${input.proposal && !input.readOnly ? `<input type="hidden" name="offerId" value="${escapeHtml(input.proposal.id)}"><input type="hidden" name="option" value="${input.proposal.option}">` : ""}
+    ${paypalAvailable ? `<p class="payment-instructions" id="paypal-instructions${suffix}">${escapeHtml(copy.paypalInstructions)}</p>` : ""}
     ${cancellationPolicy ? `<div class="payment-policy">
       <details><summary>${escapeHtml(copy.readPolicies)}</summary><div class="payment-policy-content">${renderGuestTermsContent(cancellationPolicy)}</div></details>
-      <label><input id="payment-policy-accepted" type="checkbox" role="switch" name="cancellationPolicyAccepted" value="1" autocomplete="off"${input.readOnly ? " disabled" : " required"}> ${escapeHtml(copy.acceptCancellation)}</label>
-      <p class="payment-policy-error" id="payment-policy-required" role="alert" hidden>${escapeHtml(copy.cancellationRequired)}</p>
+      <label><input id="payment-policy-accepted${suffix}" type="checkbox" role="switch" name="cancellationPolicyAccepted" value="1" autocomplete="off"${input.readOnly ? " disabled" : " required"}> ${escapeHtml(copy.acceptCancellation)}</label>
+      <p class="payment-policy-error" id="payment-policy-required${suffix}" role="alert" hidden>${escapeHtml(copy.cancellationRequired)}</p>
     </div>` : ""}
     <fieldset class="payment-methods" aria-label="${escapeHtml(details.action)}">
       ${method("bank", copy.bank, bankRequested)}
@@ -126,7 +129,8 @@ export function renderOfferPayment(input: OfferPaymentControls, locale?: string,
   const { title } = guestPaymentMessageCopy(copy.language);
   const percent = !input.paid && !input.expired && input.depositPercent !== undefined
     ? ` <span class="payment-percent">(${escapeHtml(formatDepositPercent(input.depositPercent, copy.language))})</span>` : "";
-  const heading = `<div class="payment-heading${input.paid || input.expired ? "" : " awaiting-payment"}"><h2 id="payment-title">${escapeHtml(input.paid ? copy.paid : title)}</h2><strong class="payment-amount">${escapeHtml(amount)}${percent}</strong></div>`;
+  const suffix = input.proposal ? `-${input.proposal.option}` : "";
+  const heading = `<div class="payment-heading${input.paid || input.expired ? "" : " awaiting-payment"}"><h2 id="payment-title${suffix}">${escapeHtml(input.paid ? copy.paid : title)}</h2><strong class="payment-amount">${escapeHtml(amount)}${percent}</strong></div>`;
   let content: string;
   if (input.paid) {
     const balance = stayTotalCents === undefined ? "" : formatMoney(Math.max(0, stayTotalCents - input.amountCents), copy.language, input.currency);
@@ -135,9 +139,9 @@ export function renderOfferPayment(input: OfferPaymentControls, locale?: string,
   } else {
     const methods = renderPaymentMethods(input, copy.language, copy.language);
     content = `${heading}
-    ${input.expired ? methods : `<div class="payment-options" id="payment-options">${methods}</div>`}`;
+    ${input.expired ? methods : `<div class="payment-options" id="payment-options${suffix}">${methods}</div>`}`;
   }
-  return `<section class="payment-controls" id="payment-methods" aria-labelledby="payment-title" tabindex="-1"${input.focus ? " data-focus-payment" : ""}>
+  return `<section class="payment-controls" id="payment-methods${suffix}" aria-labelledby="payment-title${suffix}" tabindex="-1"${input.focus ? " data-focus-payment" : ""}>
     ${content}
   </section>`;
 }

@@ -1,6 +1,7 @@
 import type {
   Hotel,
   Inquiry,
+  RateDiscountLine,
   RatePeriod,
   Room,
   RoomDiscountLine,
@@ -26,6 +27,8 @@ export type OfferDraftAttentionReason =
   | "ambiguous_rate"
   | "manual_review";
 
+type OfferDraftIssue = RateIssue | { type: "rate_plan_conflict" };
+
 export type OfferDraftOption = {
   roomId: string;
   roomName: string;
@@ -47,6 +50,7 @@ export type OfferDraftOption = {
   totalCents: number;
   rateDiscountCents?: number;
   roomDiscountLines?: RoomDiscountLine[];
+  rateDiscountLines?: RateDiscountLine[];
 };
 
 export type OfferDraft = DeepReadonly<{
@@ -78,7 +82,7 @@ export type BuildOfferDraftResult =
   | {
       readonly ok: false;
       readonly attentionReason: OfferDraftAttentionReason;
-      readonly issues: readonly DeepReadonly<RateIssue>[];
+      readonly issues: readonly DeepReadonly<OfferDraftIssue>[];
     };
 
 export type BuildOfferDraftInput = {
@@ -158,8 +162,7 @@ export function buildOfferDraft(input: BuildOfferDraftInput): BuildOfferDraftRes
   }
 
   const candidates: Candidate[] = [];
-  const failedIssues: RateIssue[] = [];
-  let foundUnstablePlan = false;
+  const failedIssues: OfferDraftIssue[] = [];
 
   for (const room of suitableRooms) {
     const roomRates = input.ratePeriods.filter(
@@ -189,7 +192,7 @@ export function buildOfferDraft(input: BuildOfferDraftInput): BuildOfferDraftRes
       const currencyMismatch =
         stayRates[0] !== undefined && stayRates[0].currency !== input.hotel.currency;
       if (!metadataStable || currencyMismatch) {
-        if (stayRates.length > 1 || currencyMismatch) foundUnstablePlan = true;
+        if (stayRates.length > 1 || currencyMismatch) failedIssues.push({ type: "rate_plan_conflict" });
         if (stayRates.length === 0) {
           failedIssues.push({ type: "gap", date: input.inquiry.checkIn });
         }
@@ -234,6 +237,7 @@ export function buildOfferDraft(input: BuildOfferDraftInput): BuildOfferDraftRes
           currency: calculation.price.currency,
           nights: calculation.price.nights.map((night) => ({ ...night })),
           totalCents: calculation.price.totalCents,
+          ...(calculation.price.rateDiscountLines ? { rateDiscountLines: calculation.price.rateDiscountLines } : {}),
           ...(calculation.price.roomDiscountLines ? { roomDiscountLines: calculation.price.roomDiscountLines } : {}),
           ...(calculation.price.rateDiscountCents === undefined ? {} : { rateDiscountCents: calculation.price.rateDiscountCents }),
         },
@@ -242,11 +246,11 @@ export function buildOfferDraft(input: BuildOfferDraftInput): BuildOfferDraftRes
   }
 
   if (candidates.length === 0) {
-    const hasOverlap = failedIssues.some(({ type }) => type === "overlap");
+    const hasRateConflict = failedIssues.some(({ type }) => type === "overlap" || type === "rate_plan_conflict");
     return deepFreeze({
       ok: false as const,
       attentionReason:
-        hasOverlap || foundUnstablePlan
+        hasRateConflict
           ? ("ambiguous_rate" as const)
           : ("missing_rate" as const),
       issues: failedIssues,

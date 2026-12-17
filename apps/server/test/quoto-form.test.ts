@@ -132,14 +132,18 @@ describe("website multipart enquiries", () => {
     expect([...repositories.automation.deliveries.values()]).toEqual([
       expect.objectContaining({ kind: "inquiry_confirmation", inquiryId, recipient: capturedFields.email }),
     ]);
+    const automaticOfferIssues = [
+      { type: "guest_note" }, { type: "additional_rooms" }, { type: "missing_phone_country_code" }, { type: "meal_plan_needed" },
+    ];
     expect(repositories.automation.inquiries.get(inquiryId)?.source).toEqual({
       adapter: "quoto", type: "existing_form", origin, heldForGuestNote: true,
-      automationIssues: [], consentRecordedAt: expect.any(String), enquiryDetails: expect.any(Object),
+      automationIssues: automaticOfferIssues, consentRecordedAt: expect.any(String), enquiryDetails: expect.any(Object),
     });
 
     const staff = await app.inject({ method: "GET", url: `/v1/inquiries/${inquiryId}`, headers: { authorization } });
     expect(staff.statusCode, staff.body).toBe(200);
     expect(staff.json().data.inquiry).toMatchObject({
+      automaticOfferIssues,
       receivedVia: "website", guestName: "Sample Guest", guestEmail: "guest@example.test", guestPhone: null, locale: "en",
       checkIn: "2027-06-13", checkOut: "2027-06-20", occupancy: { adults: 2, childAges: [0] }, note: capturedFields.messaggio,
       mealPlan: null, details: {

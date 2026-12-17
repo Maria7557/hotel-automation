@@ -7,6 +7,7 @@ import { SmtpProvider } from "../providers/smtp.js";
 import { ProviderError } from "../providers/http.js";
 import { WahaProvider, type WahaConfig } from "../providers/waha.js";
 import { BANK_TRANSFER_CONFIRMATION_KIND, HOTEL_PAYMENT_NOTICE_KIND, INQUIRY_CONFIRMATION_KIND, OFFER_REMINDER_KIND, PAYMENT_LINK_KIND, PAYMENT_REMINDER_KIND } from "../repositories/types.js";
+import { offerIsActive } from "../lib/reservation-proposals.js";
 import type {
   ChannelRepository,
   ClaimedDelivery,
@@ -109,7 +110,7 @@ export class DeliveryWorker {
         await this.fail(delivery, nextAttempt, now, "DELIVERY_CONTEXT_MISSING");
         return;
       }
-      if (delivery.kind === "offer" && offer && (offer.state !== "active" || offer.expiresAt <= now)) {
+      if (delivery.kind === "offer" && offer && !offerIsActive(offer, now)) {
         await this.fail(delivery, nextAttempt, now, "OFFER_NOT_ACTIVE");
         return;
       }
@@ -150,7 +151,7 @@ export class DeliveryWorker {
         });
         rendered = delivery.channel === "email" ? { channel: "email", ...message } : { channel: "whatsapp", text: message.whatsapp };
       } else if (delivery.kind === PAYMENT_LINK_KIND && inquiry) {
-        rendered = renderPaymentLinkDelivery(hotel, inquiry, delivery, job.settings, this.authSecret, job.payment);
+        rendered = renderPaymentLinkDelivery(hotel, inquiry, delivery, job.settings, this.authSecret, job.payment, Boolean(offer?.acceptedAt));
       } else if (delivery.kind === HOTEL_PAYMENT_NOTICE_KIND && inquiry) {
         rendered = renderHotelPaymentNotice(hotel, inquiry, delivery);
       } else if (delivery.kind === BANK_TRANSFER_CONFIRMATION_KIND && inquiry) {

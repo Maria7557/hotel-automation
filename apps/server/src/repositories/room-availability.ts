@@ -2,11 +2,11 @@ import { and, asc, eq, gt, gte, inArray, isNotNull, isNull, lt, or, sql } from "
 import type { AvailabilityRoom, AvailabilityUpdate, CalendarRange } from "@hotel/contracts";
 import { enumerateNights, roomAvailabilityForRange, type AvailabilityInventory } from "@hotel/domain";
 import type { Database } from "../db/client.js";
-import { inquiries, offerVersions, roomAvailability, rooms, roomUnits } from "../db/schema.js";
+import { depositPayments, inquiries, offerVersions, ratePeriods, roomAvailability, rooms, roomUnits } from "../db/schema.js";
 import { AppError, errors } from "../lib/errors.js";
 
 export interface RoomAvailabilityRepository {
-  list(hotelId: string, range: CalendarRange): Promise<AvailabilityRoom[]>;
+  list(hotelId: string, range: CalendarRange, purpose?: "calendar" | "automatic-offer"): Promise<AvailabilityRoom[]>;
   update(hotelId: string, input: AvailabilityUpdate): Promise<void>;
 }
 
@@ -17,7 +17,7 @@ export function activeRooms(hotelId: string) {
 export class PostgresRoomAvailabilityRepository implements RoomAvailabilityRepository {
   constructor(private readonly db: Database) {}
 
-  async list(hotelId: string, range: CalendarRange) {
+  async list(hotelId: string, range: CalendarRange, purpose: "calendar" | "automatic-offer" = "calendar") {
     return this.db.transaction(async (tx) => {
       const inventory = new Map<string, AvailabilityInventory>();
       const rows = await tx.select({
@@ -44,15 +44,28 @@ export class PostgresRoomAvailabilityRepository implements RoomAvailabilityRepos
             .innerJoin(rooms, eq(rooms.id, roomUnits.roomId)).where(and(eq(roomUnits.hotelId, hotelId), activeRooms(hotelId)))),
         ),
       ));
-      const stays = await tx.select({
+      const confirmed = isNotNull(inquiries.bookingFinalisedAt);
+      // Automatic quoting also honors provisional holds and checks applicable
+      // rates during pricing. The staff calendar follows the confirmed schedule.
+      const stayStatus = purpose === "calendar" ? confirmed : or(confirmed, isNotNull(offerVersions.acceptedAt),
+        isNotNull(depositPayments.paidAt), gt(depositPayments.expiresAt, new Date()));
+      const stayQuery = tx.select({
         roomId: sql<string | null>`${offerVersions.snapshot}->'options'->coalesce(${offerVersions.selectedOptionIndex}, 0)->>'roomId'`,
         checkIn: inquiries.checkIn, checkOut: inquiries.checkOut,
       }).from(inquiries)
         .innerJoin(offerVersions, and(eq(offerVersions.id, inquiries.currentOfferId),
-          eq(offerVersions.inquiryId, inquiries.id), eq(offerVersions.hotelId, hotelId)))
-        .where(and(eq(inquiries.hotelId, hotelId), isNotNull(offerVersions.acceptedAt), isNull(inquiries.bookingCancelledAt),
-          lt(inquiries.checkIn, range.endExclusive), gt(inquiries.checkOut, range.start)));
-      return roomAvailabilityForRange([...inventory.values()], entries, range, stays);
+          eq(offerVersions.inquiryId, inquiries.id), eq(offerVersions.hotelId, hotelId)));
+      const stays = await (purpose === "calendar" ? stayQuery : stayQuery.leftJoin(depositPayments,
+        and(eq(depositPayments.offerVersionId, offerVersions.id), eq(depositPayments.inquiryId, inquiries.id))))
+        .where(and(eq(inquiries.hotelId, hotelId), isNull(inquiries.bookingCancelledAt),
+          stayStatus, lt(inquiries.checkIn, range.endExclusive), gt(inquiries.checkOut, range.start)));
+      const activeRates = purpose === "calendar" ? await tx.select({
+        roomId: ratePeriods.roomId, start: ratePeriods.startDate, endExclusive: ratePeriods.endDateExclusive,
+      }).from(ratePeriods).innerJoin(rooms, eq(rooms.id, ratePeriods.roomId)).where(and(
+        activeRooms(hotelId), eq(ratePeriods.active, true), isNull(ratePeriods.deletedAt),
+        lt(ratePeriods.startDate, range.endExclusive), gt(ratePeriods.endDateExclusive, range.start),
+      )) : undefined;
+      return roomAvailabilityForRange([...inventory.values()], entries, range, stays, activeRates);
     }, { isolationLevel: "repeatable read", accessMode: "read only" });
   }
 

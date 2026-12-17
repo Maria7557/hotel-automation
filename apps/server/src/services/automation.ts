@@ -1,20 +1,20 @@
 import { withRoomTitleFeatures } from "../lib/room-title-snapshot.js";
 import { roomTitleFeaturesByRoom } from "@hotel/templates";
 import { createHash, randomUUID } from "node:crypto";
-import { AUTOMATIC_SENDING_TIMEOUT_MS, AUTOMATIC_SENDING_TIMEOUT_REASON, receivedEnquiryDetailsSchema, enquiryNeedsReview, guestEmailLanguageFor, type ReceivedEnquiryDetails, type TemplateLanguage } from "@hotel/contracts";
+import { AUTOMATIC_SENDING_TIMEOUT_MS, AUTOMATIC_SENDING_TIMEOUT_REASON, automaticOfferIssueSchema, receivedEnquiryDetailsSchema, enquiryNeedsReview, guestEmailLanguageFor, type AutomaticOfferIssue, type AvailabilityRoom, type ReceivedEnquiryDetails, type TemplateLanguage } from "@hotel/contracts";
 import { DEFAULT_GUEST_LANGUAGE, DEFAULT_PROPOSAL_DEADLINE_HOURS, isoDateSchema, manualRequestSourceSchema, mealPlanSchema, occupancySchema, offerSettingsSchema, proposalExpiresAt, type DashboardQuery, type ExpirationSettings, type InquiryFormInput, type ManualInquiryInput, type MealPlan, type OfferEditorData, type OfferSettings, type OfferSettingsUpdate, type ReactivateReservationOfferInput, type ReservationOffer, type SendReservationOffersInput } from "@hotel/contracts";
 
-import { buildOfferDraft, isWholeWeekStay } from "@hotel/domain";
+import { buildOfferDraft, isWholeWeekStay, roomFitsGuestCounts } from "@hotel/domain";
 import { observe } from "@hotel/monitoring";
 import { monitoringCarrier, monitoringScope } from "../monitoring/scope.js";
 import type { Monitor } from "../monitoring/workflows.js";
 import { escapeHtml, requirePublicOfferUrl } from "@hotel/templates";
-import { quoteReservationOffer } from "./reservation-offer-pricing.js";
+import { MAX_OFFER_STAY_NIGHTS, quoteReservationOffer } from "./reservation-offer-pricing.js";
 
 import { toDomainHotel, toDomainInquiry, toDomainRatePeriod, toDomainRoom } from "../adapters/domain.js";
 import { AppError, errors } from "../lib/errors.js";
 import { snapshotRoomNameTranslations } from "../lib/room-name-translations.js";
-import { depositSummary, offerPriceFields } from "../lib/accepted-stay.js";
+import { acceptedCancellationPolicy, acceptedDeposit, depositSummary, offerPriceFields } from "../lib/accepted-stay.js";
 import { createPublicToken, hashPublicToken, sealPrivateValue, unsealPrivateValue } from "../lib/public-token.js";
 import { hotelDate } from "../lib/payment-availability.js";
 import type { PaymentAvailabilitySettings } from "@hotel/contracts";
@@ -51,6 +51,43 @@ export type PublicInquiryInput = {
   details?: ReceivedEnquiryDetails | undefined;
 };
 
+function intakeReviewIssues(inquiry: Pick<InquiryRecord, "source" | "mealPlan">, details?: ReceivedEnquiryDetails | null) {
+  const issues: AutomaticOfferIssue[] = [];
+  if (inquiry.source.heldForGuestNote === true) issues.push({ type: "guest_note" });
+  if (details?.alternativeDates?.length) issues.push({ type: "alternative_dates" });
+  if (details?.additionalRooms?.length) issues.push({ type: "additional_rooms" });
+  if (details?.phoneWithoutCountryCode) issues.push({ type: "missing_phone_country_code" });
+  if (!inquiry.mealPlan) issues.push({ type: "meal_plan_needed" });
+  if (inquiry.source.staffReviewSelected === true) issues.push({ type: "staff_review_selected" });
+  return issues;
+}
+
+function storedOfferIssues(inquiry: InquiryRecord, details: ReceivedEnquiryDetails | null): AutomaticOfferIssue[] {
+  const stored = inquiry.source.automationIssues;
+  const issues = Array.isArray(stored) ? stored.flatMap((issue) => {
+    const parsed = automaticOfferIssueSchema.safeParse(issue);
+    return parsed.success ? [parsed.data] : [];
+  }) : [];
+  if (issues.length || inquiry.attentionReason !== "manual_review") return issues;
+  return intakeReviewIssues(inquiry, details);
+}
+
+function unavailableRoomIssues(availability: AvailabilityRoom[], suitableRoomIds: Set<string>): AutomaticOfferIssue[] {
+  const issues: AutomaticOfferIssue[] = [{ type: "rooms_unavailable" }];
+  for (const room of availability) {
+    if (!suitableRoomIds.has(room.roomId)) continue;
+    for (const night of room.nights) {
+      if (night.available > 0) continue;
+      if (night.limit === 0 || night.blockedUnitIds.length >= room.roomCount) {
+        issues.push({ type: "calendar_blocked", date: night.date });
+      } else if (night.reserved > 0) {
+        issues.push({ type: "calendar_reserved", date: night.date });
+      }
+    }
+  }
+  return issues;
+}
+
 type TestOfferSample = {
   guestName?: string;
   checkIn?: string;
@@ -76,7 +113,8 @@ export class AutomationService {
     if (idempotencyKey.length < 1 || idempotencyKey.length > 160) throw errors.idempotencyKeyRequired();
 
     const heldForGuestNote = !!input.note.trim();
-    return this.createInquiry(hotel, idempotencyKey, { ...input, source: { ...input.source, origin, heldForGuestNote } }, !heldForGuestNote && !!input.mealPlan && !enquiryNeedsReview(input.details));
+    const { staffReviewSelected: _untrustedSelection, ...source } = input.source;
+    return this.createInquiry(hotel, idempotencyKey, { ...input, source: { ...source, origin, heldForGuestNote } }, !heldForGuestNote && !!input.mealPlan && !enquiryNeedsReview(input.details));
   }
 
   async createFormInquiry(userId: string, idempotencyKey: string, input: InquiryFormInput) {
@@ -93,7 +131,8 @@ export class AutomationService {
     if (!facts) throw errors.hotelNotFound();
     return this.createInquiry(facts.hotel, `manual:${idempotencyKey}`, {
       ...input,
-      source: { type: "manual", receivedVia: input.receivedVia, createdByUserId: userId },
+      source: { type: "manual", receivedVia: input.receivedVia, createdByUserId: userId,
+        staffReviewSelected: !input.sendOffer && !input.offers?.length },
     }, input.sendOffer && !enquiryNeedsReview(input.details), enquiryNeedsReview(input.details) ? undefined : input.offers);
   }
 
@@ -102,7 +141,7 @@ export class AutomationService {
     if (current) Object.assign(current, { companyId: hotel.id, companyName: hotel.name });
     const now = new Date();
     const inquiryId = randomUUID();
-    const { enquiryDetails: _untrustedDetails, consentRecordedAt: _untrustedTime, ...source } = input.source;
+    const { enquiryDetails: _untrustedDetails, consentRecordedAt: _untrustedTime, automationIssues: _untrustedIssues, ...source } = input.source;
     const inquiry: Omit<InquiryRecord, "reservationNumber"> = {
       id: inquiryId,
       hotelId: hotel.id,
@@ -147,7 +186,7 @@ export class AutomationService {
       ? { ok: true as const, ...await this.buildStaffInquiryOffer(hotel, inquiry, choices) }
       : sendOffer
         ? await this.buildInquiryOffer(hotel, inquiry)
-        : { ok: false as const, attentionReason: "manual_review" as const, issues: [] };
+        : { ok: false as const, attentionReason: "manual_review" as const, issues: intakeReviewIssues(inquiry, input.details) };
 
     if (!result.ok) {
       const bundle = await this.repository.createInquiryBundle({
@@ -312,12 +351,15 @@ export class AutomationService {
       this.repository.findPaymentAvailabilityForHotel(hotel.id),
     ]);
     const { checkIn, checkOut } = inquiry;
+    const nights = (Date.parse(checkOut) - Date.parse(checkIn)) / 86_400_000;
+    if (nights > MAX_OFFER_STAY_NIGHTS) {
+      return { ok: false as const, attentionReason: "manual_review" as const, issues: [{ type: "stay_too_long" as const }] };
+    }
     const automaticPayment = paymentRule.enabled && checkIn >= hotelDate(inquiry.createdAt, hotel.timezone);
     let rooms = catalog.rooms;
+    let availability: AvailabilityRoom[] | undefined;
     if (automaticPayment) {
-      const nights = (Date.parse(checkOut) - Date.parse(checkIn)) / 86_400_000;
-      if (!(nights > 0 && nights <= 730)) return { ok: false as const, attentionReason: "manual_review" as const, issues: [] };
-      const availability = await this.roomAvailability.list(hotel.id, { start: checkIn, endExclusive: checkOut });
+      availability = await this.roomAvailability.list(hotel.id, { start: checkIn, endExclusive: checkOut }, "automatic-offer");
       const availableIds = new Set(availability.filter((room) => room.nights.length === nights &&
         room.nights.every((night) => night.available > 0)).map((room) => room.roomId));
       rooms = rooms.filter((room) => availableIds.has(room.id));
@@ -325,7 +367,14 @@ export class AutomationService {
     const result = buildOfferDraft({ hotel: toDomainHotel(hotel), rooms: rooms.map(toDomainRoom),
       ratePeriods: catalog.ratePeriods.map(toDomainRatePeriod), inquiry: toDomainInquiry(inquiry),
       weeklyStaysOnly: settings.weeklyStaysOnly });
-    if (!result.ok) return result;
+    if (!result.ok) {
+      if (result.attentionReason !== "no_matching_room") return result;
+      if (!catalog.rooms.length) return { ...result, issues: [{ type: "no_active_rooms" as const }] };
+      const { adults, childAges } = inquiry.occupancy;
+      const suitableRoomIds = new Set(catalog.rooms.filter((room) => roomFitsGuestCounts(room, adults, childAges.length)).map(({ id }) => id));
+      if (!suitableRoomIds.size) return { ...result, issues: [{ type: "room_capacity" as const }] };
+      return availability ? { ...result, issues: unavailableRoomIssues(availability, suitableRoomIds) } : result;
+    }
     return { ...result, proposalDeadlineHours: settings.proposalDeadlineHours, draft: {
       ...result.draft,
       hotelSnapshot: { ...result.draft.hotelSnapshot, ...hotelOfferTerms(hotel) },
@@ -463,13 +512,27 @@ export class AutomationService {
     const { offer, hotel } = page;
     const state = page.bookingCancelled ? "cancelled" : offer.acceptedAt ? "accepted"
       : offer.revokedAt ? "revoked"
-      : offer.state === "active" && offer.expiresAt <= new Date() ? "expired" : offer.state;
+      : offer.state === "active" && !page.payment && offer.expiresAt <= new Date() ? "expired" : offer.state;
     const websiteUrl = hotel?.website || hotel?.allowedOrigins[0] || null;
     const snapshot = await this.currentRoomTitleSnapshot(offer);
     return { ...page, offer: { ...offer, snapshot }, state, websiteUrl } as const;
   }
 
   async acceptProposal(rawToken: string, selectedOptionIndex = 0, expectedOfferId?: string | null) {
+    return this.selectProposal(rawToken, selectedOptionIndex, expectedOfferId);
+  }
+
+  async startAttachedPayment(rawToken: string, selectedOptionIndex: number, expectedOfferId: string, payment: {
+    cancellationPolicyAccepted: boolean;
+    checkAvailability?: (hotelId: string, deposit: { amountCents: number; currency: string }) => Promise<boolean>;
+  }) {
+    await this.selectProposal(rawToken, selectedOptionIndex, expectedOfferId, payment);
+  }
+
+  private async selectProposal(rawToken: string, selectedOptionIndex: number, expectedOfferId?: string | null, payment?: {
+    cancellationPolicyAccepted: boolean;
+    checkAvailability?: (hotelId: string, deposit: { amountCents: number; currency: string }) => Promise<boolean>;
+  }) {
     const hash = hashPublicToken(rawToken);
     const now = new Date();
     const current = await this.repository.findOfferByTokenHash(hash);
@@ -485,6 +548,16 @@ export class AutomationService {
     }
     const selected = options[selectedOptionIndex];
     if (!isRecord(selected)) throw errors.invalidOfferOption();
+    if (payment) {
+      const deposit = acceptedDeposit(current.snapshot, selectedOptionIndex, true);
+      if (!deposit) throw new AppError(404, "PAYMENT_LINK_NOT_FOUND", "This payment link is unavailable.");
+      if (acceptedCancellationPolicy(current.snapshot, selectedOptionIndex) && !payment.cancellationPolicyAccepted) {
+        throw new AppError(400, "CANCELLATION_POLICY_NOT_ACCEPTED", "Accept the cancellation policy before choosing a payment method.");
+      }
+      if (payment.checkAvailability && !await payment.checkAvailability(current.hotelId, deposit)) {
+        throw new AppError(409, "PAYPAL_NOT_CONFIGURED", "PayPal is unavailable.");
+      }
+    }
     const selectedPlan = snapshotMealPlan(selected.mealPlan);
     if (!selectedPlan) throw errors.invalidOfferOption();
     if (current.state !== "accepted" && (await this.repository.findOfferSettingsForHotel(current.hotelId))?.weeklyStaysOnly) {
@@ -495,11 +568,13 @@ export class AutomationService {
         throw errors.weeklyStayRequired();
       }
     }
-    const offer = await this.repository.acceptOfferByTokenHash(hash, now, selectedOptionIndex, current.id);
+    const offer = payment
+      ? await this.repository.startAttachedPaymentByTokenHash(hash, new Date(), selectedOptionIndex, current.id)
+      : await this.repository.acceptOfferByTokenHash(hash, new Date(), selectedOptionIndex, current.id);
     if (!offer) throw errors.offerNotFound();
     this.ensurePublicOfferAvailable(offer, now);
     if (offer.selectedOptionIndex !== selectedOptionIndex) throw errors.offerExpired();
-    if (current.state !== "accepted" && offer.state === "accepted") {
+    if (!payment && current.state !== "accepted" && offer.state === "accepted") {
       const guestSnapshot = offer.snapshot.guestSnapshot;
       const guestName = typeof guestSnapshot === "object" && guestSnapshot && "name" in guestSnapshot
         ? String(guestSnapshot.name)
@@ -686,6 +761,7 @@ export class AutomationService {
         : latest?.acceptedAt ? "requires_confirmation"
         : inquiry.attentionReason || offerUnavailable || sendingTimedOut ? "needs_attention"
         : offerWasSent ? "offer_sent" : "new";
+      const details = receivedEnquiryDetailsSchema.safeParse(inquiry.source.enquiryDetails).data ?? null;
       return {
         id: inquiry.id,
         reservationNumber: inquiry.reservationNumber,
@@ -699,7 +775,7 @@ export class AutomationService {
         checkOut: inquiry.checkOut,
         occupancy: inquiry.occupancy,
         mealPlan: inquiry.mealPlan,
-        details: receivedEnquiryDetailsSchema.safeParse(inquiry.source.enquiryDetails).data ?? null,
+        details,
         offerSummary: summary,
         currentOfferId: latest?.id ?? null,
         offers: heads.sort((a, b) => firstVersion(a) - firstVersion(b)).flatMap((offer) => reservationOffers(offer, now, roomTranslations)),
@@ -713,6 +789,7 @@ export class AutomationService {
         },
         workflowState,
         attentionReason: inquiry.attentionReason ?? (sendingTimedOut ? AUTOMATIC_SENDING_TIMEOUT_REASON : null),
+        ...(workflowState === "needs_attention" && inquiry.attentionReason ? { automaticOfferIssues: storedOfferIssues(inquiry, details) } : {}),
         processingDeadlineAt: waitingForSending ? processingDeadlineAt.toISOString() : null,
         offerExpiresAt: latest?.expiresAt.toISOString() ?? null,
         offerSentAt: sentAt?.toISOString() ?? null,
