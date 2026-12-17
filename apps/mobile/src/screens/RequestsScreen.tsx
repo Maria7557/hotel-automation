@@ -330,6 +330,7 @@ function DashboardHeader(props: {
   onCreateRequest: () => void;
 }) {
   const { hotelName, dashboard, connectionIssues, viewMode, setViewMode, actionFilter, setActionFilter, allFilter, setAllFilter, searchQuery, setSearchQuery, sort, setSort, onCreateRequest } = props;
+  const [searchFocused, setSearchFocused] = useState(false);
   const { width } = useWindowDimensions();
   const inlineSearch = width >= 768;
   const { statusCounts } = dashboard;
@@ -358,9 +359,9 @@ function DashboardHeader(props: {
       </View> : null}
       {connectionNames.length > 0 && actionFilter !== "payment" && statusCounts.attention > 0 ? <View style={styles.requestAlert}><InlineState tone="danger">{t("Check sending channels:")}{" "}{connectionNames.join(" and ")}.</InlineState></View> : null}
     </> : <View style={[styles.searchFilters, inlineSearch && styles.searchFiltersInline]}>
-      <View style={[styles.searchField, inlineSearch && styles.searchFieldInline, inlineSearch && allCount > 0 && styles.searchFieldBelowTitles]}>
+      <View style={[styles.searchField, inlineSearch && styles.searchFieldInline, inlineSearch && allCount > 0 && styles.searchFieldBelowTitles, searchFocused && styles.searchFieldFocused]}>
         <Search size={20} color={theme.colors.textMuted} />
-        <TextInput signalPlacement="RequestsScreen" accessibilityLabel={t("Search requests by request number, guest, room or board")} value={searchQuery} onChangeText={setSearchQuery} maxLength={160} placeholder={inlineSearch ? t("Search") : t("Search #number, guest, room or board")} placeholderTextColor={theme.colors.textMuted} style={styles.searchInput} returnKeyType="search" />
+        <TextInput signalPlacement="RequestsScreen" accessibilityLabel={t("Search requests by request number, guest, room or board")} value={searchQuery} onChangeText={setSearchQuery} onFocus={() => setSearchFocused(true)} onBlur={() => setSearchFocused(false)} maxLength={160} placeholder={inlineSearch ? t("Search") : t("Search #number, guest, room or board")} placeholderTextColor={theme.colors.textMuted} style={styles.searchInput} returnKeyType="search" />
         {searchQuery ? <Pressable signalAction="ui.DashboardHeader.setSearchQuery.press" signalPlacement="DashboardHeader.setSearchQuery" accessibilityRole="button" accessibilityLabel={t("Clear search")} onPress={() => setSearchQuery("")} style={styles.clearSearch}><X size={theme.controls.actionIconSize} color={theme.colors.textMuted} /></Pressable> : null}
       </View>
       <View style={[styles.filters, inlineSearch && styles.filtersInline]}>
@@ -517,7 +518,8 @@ const styles = StyleSheet.create({
   searchField: { minHeight: searchHeight, flexDirection: "row", alignItems: "center", gap: theme.spacing[2], paddingHorizontal: theme.spacing[3], borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.radii.md, backgroundColor: theme.colors.surface },
   searchFieldInline: { width: "20%" },
   searchFieldBelowTitles: { marginTop: filterTitleSpace },
-  searchInput: { flex: 1, minWidth: 0, ...theme.typography.bodySmall, color: theme.colors.text, paddingVertical: theme.spacing[2] },
+  searchFieldFocused: { borderColor: theme.colors.textMuted },
+  searchInput: { flex: 1, minWidth: 0, ...theme.typography.bodySmall, color: theme.colors.text, paddingVertical: theme.spacing[2], outlineWidth: 0 },
   clearSearch: { ...actionStyles.iconButton, borderRadius: theme.radii.pill, backgroundColor: theme.colors.surfaceMuted },
   filters: { flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start", columnGap: theme.spacing[3], rowGap: theme.spacing[2] },
   filtersInline: { flex: 1, minWidth: 0, paddingTop: (searchHeight - theme.controls.actionSize) / 2 },

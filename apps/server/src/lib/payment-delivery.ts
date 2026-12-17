@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { sentMessagesForDelivery } from "./offer-message-history.js";
-import { BANK_TRANSFER_CONFIRMATION_KIND, HOTEL_PAYMENT_NOTICE_KIND, PAYMENT_LINK_KIND } from "../repositories/types.js";
-import type { DeliveryRecord, DepositPayment, DepositPaymentContext, InquiryRecord, ManualPaymentRequest } from "../repositories/types.js";
+import { HOTEL_PAYMENT_NOTICE_KIND, PAYMENT_LINK_KIND } from "../repositories/types.js";
+import type { DeliveryRecord, DepositPayment, DepositPaymentContext, InquiryRecord } from "../repositories/types.js";
 
 export function paymentLinkExpired(payment: Pick<DepositPayment, "expiresAt">, now: Date) {
   return payment.expiresAt !== null && payment.expiresAt <= now;
@@ -49,22 +49,15 @@ export function paymentLinkDeliveries(
   }, now));
 }
 
-export function manualPaymentDeliveries(
+export function nexiPaymentNotice(
   { hotel, inquiry, payment }: Pick<DepositPaymentContext, "hotel" | "inquiry" | "payment">,
-  { method, paymentUrlCiphertext, now }: ManualPaymentRequest,
-  offerUrlCiphertext?: string,
+  now: Date,
 ) {
   const deposit = { amountCents: payment.amountCents, currency: payment.currency };
   const shared = { hotelId: hotel.id, inquiryId: inquiry.id, offerVersionId: payment.offerVersionId, channel: "email" as const };
-  const notice = paymentDelivery({
+  return paymentDelivery({
     ...shared, kind: HOTEL_PAYMENT_NOTICE_KIND, recipient: hotel.email || payment.staffEmail,
-    idempotencyKey: `payment-request:${payment.id}:${method}`,
-    payload: { method, ...deposit },
+    idempotencyKey: `payment-request:${payment.id}:nexi`,
+    payload: { method: "nexi", ...deposit },
   }, now);
-  if (method !== "bank" || !inquiry.guestEmail) return [notice];
-  return [notice, paymentDelivery({
-    ...shared, kind: BANK_TRANSFER_CONFIRMATION_KIND, recipient: inquiry.guestEmail,
-    idempotencyKey: `bank-transfer-confirmation:${payment.id}`,
-    payload: { ...deposit, paymentUrlCiphertext: offerUrlCiphertext ?? paymentUrlCiphertext, ...(offerUrlCiphertext ? { offerUrlCiphertext } : {}) },
-  }, now)];
 }

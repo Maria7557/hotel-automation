@@ -7,6 +7,7 @@ import { z } from "zod";
 import { errors } from "../../lib/errors.js";
 import { sealPrivateValue, unsealPrivateValue } from "../../lib/public-token.js";
 import type { AuthService } from "../../services/auth.js";
+import type { PaymentMethodSettingsService } from "../../services/payment-method-settings.js";
 import type { HotelService } from "../../services/hotels.js";
 import { requireAuthentication } from "../authenticate.js";
 
@@ -15,7 +16,9 @@ const ticketSchema = z.object({ userId: z.uuid(), hotelId: z.uuid(), expiresAt: 
 const previewParams = z.object({
   ticket: z.string().max(256),
   page: z.enum(publicOfferPreviewPages),
-  paymentState: z.enum(publicOfferPreviewPaymentStates),
+  paymentState: z.union([z.enum(publicOfferPreviewPaymentStates), z.enum([
+    "paypal-disabled", "bank-requested", "nexi-requested", "bank-and-nexi-requested", "paypal-pending", "paypal-unavailable",
+  ]).transform(() => "awaiting-payment" as const)]),
   bookingStatus: z.enum(["pending", "confirmed"]),
 });
 
@@ -37,6 +40,7 @@ export async function registerPublicOfferPreviewRoutes(
   authSecret: string,
   publicBaseUrl: string,
   channels: ChannelRepository,
+  methods: PaymentMethodSettingsService,
 ) {
   const secret = `public-offer-preview:${authSecret}`;
   app.get("/v1/hotel/public-offer-preview-link", { preHandler: requireAuthentication(auth) }, async (request, reply) => {
@@ -55,7 +59,9 @@ export async function registerPublicOfferPreviewRoutes(
       const claims = readPreviewTicket(ticket, secret, now);
       const current = await hotels.get(claims.userId);
       if (current.id !== claims.hotelId) throw errors.offerNotFound();
-      hotel = await hotelGuestContact(current, channels);
+      const contact = await hotelGuestContact(current, channels);
+      const { provider, paymentEmail } = await methods.paypalCheckout(current.id);
+      hotel = { ...contact, paypalAvailable: Boolean(provider || paymentEmail) };
     }
     const { lang } = request.query as { lang?: unknown };
     const language = (typeof lang === "string" ? templateLanguageFor(lang) : undefined) ?? DEFAULT_GUEST_LANGUAGE;

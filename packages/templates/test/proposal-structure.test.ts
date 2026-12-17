@@ -178,7 +178,7 @@ describe("proposal structure and shared hotel footer", () => {
     });
     const payment = { hotel, locale, checkIn, checkOut, amountCents: 4_400, currency: "EUR" };
     const message = renderPaymentLinkMessage({ ...payment, guestName: "Anna", url: "https://offers.example/proposal/payment/token" });
-    const page = renderPaymentPage({ ...payment, stay: offerSnapshot().guestSnapshot, actionPath: "/proposal/payment/token", paypalAvailable: false, paid: false, bankRequested: false, nexiRequested: false, outcome: null });
+    const page = renderPaymentPage({ ...payment, stay: offerSnapshot().guestSnapshot, actionPath: "/proposal/payment/token", paypalAvailable: false, paid: false, nexiRequested: false, outcome: null });
     const proposal = renderPublicOfferPage(offerSnapshot(), { ...context, state: "active", acceptActionPath: "/proposal/token/accept" });
     expect(page).toContain(proposal.match(/<header class="guest-page-header">[\s\S]*?<\/header>/)![0]);
     for (const html of [inquiry.html, message.html]) expect(html).toContain(footer.html);

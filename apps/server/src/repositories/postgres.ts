@@ -39,7 +39,6 @@ import type {
   DashboardFacts,
   DashboardPageFacts,
   DeliveryRecord,
-  ManualPaymentRequest,
   QueuePaymentLink,
   HotelCreate,
   HotelIntakeUpdate,
@@ -79,7 +78,7 @@ import type {
 } from "./types.js";
 import { AppError, errors } from "../lib/errors.js";
 import { proposalUrlCiphertext } from "../lib/offer-proposal-url.js";
-import { manualPaymentDeliveries, paymentDelivery, paymentLinkDeliveries, paymentLinkExpired, paymentLinkRecipients } from "../lib/payment-delivery.js";
+import { nexiPaymentNotice, paymentDelivery, paymentLinkDeliveries, paymentLinkExpired, paymentLinkRecipients } from "../lib/payment-delivery.js";
 import { acceptedCancellationPolicy, acceptedDeposit, acceptedStay } from "../lib/accepted-stay.js";
 import { offerIsActive, primaryProposal, proposalHeads, validateOfferWrite } from "../lib/reservation-proposals.js";
 import { expirationSettingsFromStorage, offerSettingsFromStorage } from "../lib/expiration-settings.js";
@@ -1085,11 +1084,11 @@ class PostgresAutomationRepository implements AutomationRepository {
     return row ? mapDepositPaymentContext(row) : null;
   }
 
-  async findPaymentOfferUrl(offerVersionId: string, db: Pick<Database, "select"> = this.db) {
-    const [offer] = await db.select({
+  async findPaymentOfferUrl(offerVersionId: string) {
+    const [offer] = await this.db.select({
       id: offerVersions.id, proposalUrlCiphertext: offerVersions.proposalUrlCiphertext, deliveryVersionId: offerVersions.deliveryVersionId,
     }).from(offerVersions).where(eq(offerVersions.id, offerVersionId));
-    return offer ? storedOfferUrl(db, offer) : undefined;
+    return offer ? storedOfferUrl(this.db, offer) : undefined;
   }
 
   async findDepositPaymentByOrder(hotelId: string, orderId: string) {
@@ -1130,22 +1129,19 @@ class PostgresAutomationRepository implements AutomationRepository {
     });
   }
 
-  async requestManualPaymentMethod(input: ManualPaymentRequest) {
-    const { paymentId, method, now } = input;
-    const field = method === "bank" ? "bankRequestedAt" : "nexiRequestedAt";
+  async requestNexiPayment(paymentId: string, now: Date) {
     return this.db.transaction(async (transaction) => {
-      const [payment] = await transaction.update(depositPayments).set({ [field]: now, updatedAt: now })
-        .where(and(eq(depositPayments.id, paymentId), isNull(depositPayments[field]), isNull(depositPayments.paidAt), paymentLinkOpenAt(now)))
+      const [payment] = await transaction.update(depositPayments).set({ nexiRequestedAt: now, updatedAt: now })
+        .where(and(eq(depositPayments.id, paymentId), isNull(depositPayments.nexiRequestedAt), isNull(depositPayments.paidAt), paymentLinkOpenAt(now)))
         .returning();
       if (!payment) return false;
       const [row] = await transaction.select({ inquiry: inquiries, hotel: hotels }).from(inquiries)
         .innerJoin(hotels, and(eq(hotels.id, inquiries.hotelId), isNull(hotels.deletedAt)))
         .where(eq(inquiries.id, payment.inquiryId));
       if (!row) throw errors.inquiryNotFound();
-      const offerUrl = method === "bank" && row.inquiry.guestEmail ? await this.findPaymentOfferUrl(payment.offerVersionId, transaction) : undefined;
-      await transaction.insert(deliveries).values(manualPaymentDeliveries({
+      await transaction.insert(deliveries).values(nexiPaymentNotice({
         payment, inquiry: mapInquiry(row.inquiry), hotel: mapHotel(row.hotel),
-      }, input, offerUrl));
+      }, now));
       return true;
     });
   }

@@ -63,17 +63,20 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
   it("starts one attached payment without accepting the proposal on concurrent submissions", async () => {
     const { inquiryId, headers, roomId, tokenFor } = await setup();
     const reservation = `/v1/inquiries/${inquiryId}`;
+    const bank = await app.inject({ method: "PUT", url: "/v1/hotel/payment-methods/bank-transfer", headers,
+      payload: { bankTransfer: { beneficiary: "Offers test hotel", iban: "IT18E030697856112570224406", businessDays: 3 } } });
+    expect(bank.statusCode, bank.body).toBe(200);
     const sent = await app.inject({ method: "POST", url: `${reservation}/offers`, headers: { ...headers, "idempotency-key": randomUUID() },
       payload: { baseOfferId: null, offers: [{ roomId, planName: "Flexible rate", totalCents: 20_000, depositPercent: 20, attachPayment: true }] } });
     expect(sent.statusCode, sent.body).toBe(201);
     const { currentOfferId: offerId } = sent.json().data.inquiry;
     const path = `/proposal/${await tokenFor(offerId)}`;
-    const requestBank = () => app.inject({ method: "POST", url: `${path}/payment/bank`, payload: { offerId, option: 0 } });
-    const attempts = await Promise.all([requestBank(), requestBank()]);
+    const chooseBank = () => app.inject({ method: "POST", url: `${path}/payment/bank`, payload: { offerId, option: 0 } });
+    const attempts = await Promise.all([chooseBank(), chooseBank()]);
     for (const result of attempts) expect(result.statusCode, result.body).toBe(303);
     const rows = await core.client`select offer.state, offer.accepted_at, payment.amount_cents, payment.bank_requested_at is not null as bank_requested
       from offer_versions offer join deposit_payments payment on payment.offer_version_id = offer.id where offer.id = ${offerId}`;
-    expect(rows).toEqual([{ state: "active", accepted_at: null, amount_cents: 4_000, bank_requested: true }]);
+    expect(rows).toEqual([{ state: "active", accepted_at: null, amount_cents: 4_000, bank_requested: false }]);
     const confirmation = await app.inject({ method: "POST", url: `${reservation}/finalise-booking`, headers });
     expect(confirmation.statusCode, confirmation.body).toBe(200);
     expect(confirmation.json().data.inquiry).toMatchObject({ workflowState: "booking_finalised", acceptedAt: null });
@@ -688,21 +691,19 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
     expect(closed?.sent).toBe(true);
     const [guestLink] = await core.client`select payload from deliveries where inquiry_id = ${context.inquiryId} and kind = 'payment_link' limit 1`;
     const paymentUrl = unsealPrivateValue(guestLink!.payload.urlCiphertext, env.AUTH_SECRET);
-    const bankPath = new URL(paymentUrl).pathname + "/payment/bank";
+    const nexiPath = new URL(paymentUrl).pathname + "/payment/nexi";
     // A legacy offer stores its guest URL only in the original proposal delivery.
     await core.client`update offer_versions set proposal_url_ciphertext = null where id = ${offerId}`;
-    const unaccepted = await app.inject({ method: "POST", url: bankPath });
+    const unaccepted = await app.inject({ method: "POST", url: nexiPath });
     expect(unaccepted.statusCode, unaccepted.body).toBe(400);
     expect(unaccepted.json().error.code).toBe("CANCELLATION_POLICY_NOT_ACCEPTED");
-    const choices = await Promise.all([bankPath, bankPath].map((url) => app.inject({
+    const choices = await Promise.all([nexiPath, nexiPath].map((url) => app.inject({
       method: "POST", url, headers: { "content-type": "application/x-www-form-urlencoded" }, payload: "cancellationPolicyAccepted=1",
     })));
     expect(choices.map(({ statusCode }) => statusCode)).toEqual([303, 303]);
-    const confirmations = await core.client`select recipient, payload from deliveries
-      where inquiry_id = ${context.inquiryId} and kind = 'bank_transfer_confirmation'`;
-    expect(confirmations).toHaveLength(1);
-    expect(confirmations[0]?.recipient).toBe("guest@example.com");
-    expect(unsealPrivateValue(confirmations[0]!.payload.offerUrlCiphertext, env.AUTH_SECRET)).toBe(`${env.PUBLIC_BASE_URL}/proposal/${token}`);
+    const notices = await core.client`select payload from deliveries
+      where inquiry_id = ${context.inquiryId} and kind = 'hotel_payment_notice'`;
+    expect(notices).toEqual([{ payload: { amountCents: 6001, currency: "EUR", method: "nexi" } }]);
     const due = new Date(now.getTime() + 4 * 3_600_000);
     const claimable = [];
     for (let job; (job = await repository.claimNextDelivery(due));) claimable.push(job);

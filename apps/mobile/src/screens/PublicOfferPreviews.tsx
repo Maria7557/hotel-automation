@@ -21,12 +21,6 @@ const pageLabels: Record<PublicOfferPreviewPage, string> = {
 
 const paymentLabels: Record<PublicOfferPreviewPaymentState, string> = {
   "awaiting-payment": requestStatusLabels.completed,
-  "paypal-disabled": "Waiting for payment · PayPal disabled",
-  "bank-requested": "Bank transfer requested",
-  "nexi-requested": "Nexi payment requested",
-  "bank-and-nexi-requested": "Bank transfer and Nexi requested",
-  "paypal-pending": "PayPal payment pending",
-  "paypal-unavailable": "PayPal temporarily unavailable",
   paid: "Deposit paid",
   expired: "Payment link expired",
 };
@@ -37,10 +31,12 @@ export function PublicOfferPreviews({ hotel, demo }: { hotel: HotelProfile; demo
   const [bookingFinalised, setBookingFinalised] = useState(false);
   const [chosenLanguage, setLanguage] = useState<TemplateLanguage>(getLanguage);
   const approved = page === "approved-offer" || page === "approved-offer-with-payment";
-  const language = approved || chosenLanguage === "it" || chosenLanguage === "en" ? chosenLanguage : getLanguage();
+  const hasPayment = page === "offer-with-payment" || page === "approved-offer-with-payment";
+  const allLanguages = approved || hasPayment;
+  const language = allLanguages || chosenLanguage === "it" || chosenLanguage === "en" ? chosenLanguage : getLanguage();
   const selection = useMemo<PublicOfferPreviewSelection>(() => ({ page, paymentState, language, bookingFinalised }),
     [page, paymentState, language, bookingFinalised]);
-  const languageOptions = templateLanguageOptions().filter(({ value }) => approved || value === "en" || value === "it");
+  const languageOptions = templateLanguageOptions().filter(({ value }) => allLanguages || value === "en" || value === "it");
   const title = t(pageLabels[page]);
 
   return <View style={styles.section}>
@@ -55,7 +51,7 @@ export function PublicOfferPreviews({ hotel, demo }: { hotel: HotelProfile; demo
         <SelectField label={t("Guest page language")} value={language} options={languageOptions}
           onChange={(value) => setLanguage(value as TemplateLanguage)} />
       </View>
-      {page === "approved-offer-with-payment" ? <View style={styles.field}>
+      {hasPayment ? <View style={styles.field}>
         <SelectField label={t("Payment status")} value={paymentState}
           options={publicOfferPreviewPaymentStates.map((value) => ({ value, label: t(paymentLabels[value]) }))}
           onChange={(value) => setPaymentState(value as PublicOfferPreviewPaymentState)} />

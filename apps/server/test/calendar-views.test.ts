@@ -106,7 +106,7 @@ describe("staff calendar views", () => {
     const pending = formatStayPricing(stayPricing(option, payment)!);
     expect(pending.total.amount).toBe("€320.05");
     expect(pending.paid.amount).toBe("€0.00");
-    expect(pending.paid.description).toContain("Bank transfer requested");
+    expect(pending.paid.description).toBe("");
     expect(pending.quotedDeposit).toBe("Quoted deposit · €96.02");
     expect(pending.due.amount).toBe("€320.05");
     const captured = { ...payment, paidAt: now };

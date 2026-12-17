@@ -231,7 +231,7 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
   const paymentMethods = new PaymentMethodSettingsService(options.repositories.hotels, options.env.AUTH_SECRET, publicBaseUrl, payPalTransport, payPalConnections);
   const payments = monitoredService(signalMonitor, new DepositPaymentsService(
     options.repositories.automation, options.env.AUTH_SECRET, publicBaseUrl, paymentMethods, notificationService, payPalTransport,
-  ), { sendLink: "payment.link_queue", requestMethod: "payment.method_request", startPaypal: "payment.paypal_start",
+  ), { sendLink: "payment.link_queue", requestNexi: "payment.method_request", startPaypal: "payment.paypal_start",
     returnFromPaypal: "payment.paypal_return", handlePaypalWebhook: "payment.paypal_webhook", handlePaypalIpn: "payment.paypal_ipn" }, "payment");
   await registerPaymentRoutes(app, authService, payments, publicBaseUrl, paymentMethods, automationService, options.repositories.channels);
   await registerChannelRoutes(app, authService, channelService);
@@ -240,7 +240,7 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
   await registerNotificationRoutes(app, authService, notificationService);
   await registerUiDiagnostics(app, authService, options.env);
   await registerHotelRoutes(app, authService, hotelService, options.repositories.channels);
-  await registerPublicOfferPreviewRoutes(app, authService, hotelService, options.env.AUTH_SECRET, publicBaseUrl, options.repositories.channels);
+  await registerPublicOfferPreviewRoutes(app, authService, hotelService, options.env.AUTH_SECRET, publicBaseUrl, options.repositories.channels, paymentMethods);
   await registerInventoryRoutes(app, authService, inventoryService);
   await registerRoomAvailabilityRoutes(app, authService, hotelService, monitoredService(
     signalMonitor, options.repositories.roomAvailability, { update: "room_availability.update" }, "roomAvailability",

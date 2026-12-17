@@ -19,7 +19,6 @@ import type {
   DashboardPageFacts,
   DeliveryRecord,
   DepositPayment,
-  ManualPaymentRequest,
   QueuePaymentLink,
   DeliveryWorkerRepository,
   HotelCreate,
@@ -60,7 +59,7 @@ import type {
 } from "../../src/repositories/types.js";
 import { AppError, errors } from "../../src/lib/errors.js";
 import { proposalUrlCiphertext } from "../../src/lib/offer-proposal-url.js";
-import { firstPaymentLinkSentAt, manualPaymentDeliveries, paymentDelivery, paymentLinkDeliveries, paymentLinkExpired, paymentLinkRecipients } from "../../src/lib/payment-delivery.js";
+import { firstPaymentLinkSentAt, nexiPaymentNotice, paymentDelivery, paymentLinkDeliveries, paymentLinkExpired, paymentLinkRecipients } from "../../src/lib/payment-delivery.js";
 import { offerIsActive, primaryProposal, proposalHeads, validateOfferWrite } from "../../src/lib/reservation-proposals.js";
 import { acceptedCancellationPolicy, acceptedDeposit, acceptedStay } from "../../src/lib/accepted-stay.js";
 import { expirationSettingsFromStorage, offerSettingsFromStorage } from "../../src/lib/expiration-settings.js";
@@ -690,16 +689,13 @@ class MemoryAutomationRepository implements AutomationRepository {
     return true;
   }
 
-  async requestManualPaymentMethod(input: ManualPaymentRequest) {
-    const { paymentId, method, now } = input;
+  async requestNexiPayment(paymentId: string, now: Date) {
     const context = this.paymentContext(this.payments.get(paymentId));
-    const key = method === "bank" ? "bankRequestedAt" : "nexiRequestedAt";
-    if (!context || context.payment.paidAt || context.payment[key] || paymentLinkExpired(context.payment, now)) return false;
+    if (!context || context.payment.paidAt || context.payment.nexiRequestedAt || paymentLinkExpired(context.payment, now)) return false;
     const { payment } = context;
-    this.payments.set(paymentId, { ...payment, [key]: now });
-    const offer = this.offers.get(payment.offerVersionId);
-    const offerUrl = offer && proposalUrlCiphertext(offer, [...this.deliveries.values()]);
-    for (const job of manualPaymentDeliveries(context, input, offerUrl)) this.deliveries.set(job.id, job);
+    this.payments.set(paymentId, { ...payment, nexiRequestedAt: now });
+    const notice = nexiPaymentNotice(context, now);
+    this.deliveries.set(notice.id, notice);
     return true;
   }
 

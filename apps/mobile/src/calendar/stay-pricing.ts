@@ -17,11 +17,10 @@ export function stayPricingForRequest(request: HotelRequest): StayPricing | null
 }
 
 export function formatStayPricing(price: StayPricing) {
-  const { totalCents, currency, depositPaidAt, bankTransferRequestedAt, nexiRequestedAt } = price;
+  const { totalCents, currency, depositPaidAt, nexiRequestedAt } = price;
   // A quoted deposit or a request for payment doesn't confirm receipt.
   const paidCents = depositPaidAt ? price.depositPaidCents : 0;
   const details = depositPaidAt ? [`${t("PayPal deposit paid")} · ${formatTimestamp(depositPaidAt)}`] : [
-    bankTransferRequestedAt && `${t("Bank transfer requested")} · ${formatTimestamp(bankTransferRequestedAt)}`,
     nexiRequestedAt && `${t("Nexi payment requested")} · ${formatTimestamp(nexiRequestedAt)}`,
   ].filter(Boolean);
   return {

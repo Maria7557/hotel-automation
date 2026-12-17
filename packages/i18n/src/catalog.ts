@@ -755,7 +755,7 @@ export const italian = {
   "Transfer reference prefix": "Testo iniziale della causale",
   "Payment deadline in business days": "Scadenza del pagamento in giorni lavorativi",
   "Show bank transfer instructions": "Mostra le istruzioni per il bonifico",
-  "Guests see these instructions after choosing bank transfer. The app adds their reservation number to the transfer reference.": "Gli ospiti vedono queste istruzioni dopo aver scelto il bonifico. L’app aggiunge il numero di prenotazione alla causale.",
+  "Bank details appear on the guest’s payment page. The transfer reference includes the reservation number.": "Le coordinate bancarie sono visibili nella pagina di pagamento. La causale include il numero di prenotazione.",
   "Enter a valid account holder, IBAN, optional BIC and a deadline of 1–30 business days.": "Inserisci l’intestatario, un IBAN valido, il BIC facoltativo e una scadenza da 1 a 30 giorni lavorativi.",
   "Bank transfer settings saved.": "Impostazioni del bonifico salvate.",
   "Save bank transfer": "Salva bonifico",

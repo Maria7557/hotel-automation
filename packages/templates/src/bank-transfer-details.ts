@@ -75,33 +75,35 @@ const copyMessages: Record<TemplateLanguage, readonly [action: string, success: 
 const copyIcon = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>';
 
 export function renderBankTransferDetails(settings: BankTransferSettings, details: {
-  reservationNumber: string; amountCents: number; currency: string; depositPercent?: number | undefined; readOnly?: boolean;
+  reservationNumber?: string; amountCents: number; currency: string; depositPercent?: number | undefined; readOnly?: boolean;
+  proposal?: { option: number };
 }, language: TemplateLanguage) {
   const [beneficiary, bank, reference, number, prefix, deadline, confirmation] = translations[language];
   const [copyAction, copySuccess, copyFailure] = copyMessages[language];
   const { reservationNumber } = details;
+  const suffix = details.proposal ? `-${details.proposal.option}` : "";
   const amount = formatMoney(details.amountCents, language, details.currency);
   const percent = details.depositPercent === undefined ? "" : ` (${formatDepositPercent(details.depositPercent, language)})`;
   const rows = [
-    [copyFor(language).deposit, amount + percent],
+    [copyFor(language).deposit, reservationNumber && amount + percent],
     [beneficiary, settings.beneficiary],
     ["IBAN", settings.iban.replace(/.{4}(?=.)/g, "$& ")],
     ["BIC / SWIFT", settings.bic],
     [bank, settings.bank],
     [number, reservationNumber],
-    [reference, `${settings.referencePrefix || prefix} ${reservationNumber}`],
+    [reference, reservationNumber && `${settings.referencePrefix || prefix} ${reservationNumber}`],
   ] as const;
-  return `<section class="bank-transfer-details" aria-labelledby="bank-transfer-title">
-    <h3 id="bank-transfer-title">${escapeHtml(guestPaymentCopy(language).bank)}</h3>
-    <p>${escapeHtml(deadline.replace("{days}", String(settings.businessDays)))}</p>
+  return `<section class="bank-transfer-details" aria-labelledby="bank-transfer-title${suffix}">
+    <h3 id="bank-transfer-title${suffix}">${escapeHtml(guestPaymentCopy(language).bank)}</h3>
+    ${reservationNumber ? `<p>${escapeHtml(deadline.replace("{days}", String(settings.businessDays)))}</p>` : ""}
     <dl>${rows.flatMap(([label, value], index) => {
       if (!value) return [];
       const displayedValue = escapeHtml(value);
-      const valueId = `bank-transfer-value-${index}`;
+      const valueId = `bank-transfer-value-${index}${suffix}`;
       const copyButton = `<button class="bank-transfer-copy" type="button" aria-label="${escapeHtml(copyAction.replace("{field}", label))}" aria-describedby="${valueId}" data-copy-success="${escapeHtml(copySuccess.replace("{field}", label))}"><span id="${valueId}" data-bank-value>${displayedValue}</span>${copyIcon}</button>`;
       return [`<div><dt>${escapeHtml(label)}</dt><dd>${details.readOnly ? displayedValue : copyButton}</dd></div>`];
     }).join("")}</dl>
-    <p>${escapeHtml(confirmation)}</p>
+    ${reservationNumber ? `<p>${escapeHtml(confirmation)}</p>` : ""}
     ${details.readOnly ? "" : `<p class="bank-transfer-toast" role="status" aria-atomic="true" data-copy-failure="${escapeHtml(copyFailure)}"></p>`}
   </section>`;
 }

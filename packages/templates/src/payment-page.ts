@@ -19,7 +19,6 @@ export type OfferPaymentControls = {
   actionPath: string;
   paypalAvailable: boolean;
   paid: boolean;
-  bankRequested: boolean;
   bankTransfer?: BankTransferSettings | null;
   reservationNumber?: string;
   depositPercent?: number | undefined;
@@ -47,7 +46,7 @@ export const offerPaymentStyles = `
 .payment-heading:has(+.payment-options>.payment-deadline){margin-bottom:4px}
 .payment-deadline,.payment-instructions,.payment-method-note{color:#445471;font-size:13px;line-height:1.5;margin:0 0 14px}
 .payment-method-note{margin:10px 0 0}
-.payment-methods{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(6px,1.8vw,10px);min-inline-size:0;margin:0;padding:0;border:0}
+.payment-methods{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,108px),1fr));gap:clamp(6px,1.8vw,10px);min-inline-size:0;margin:0;padding:0;border:0}
 .payment-methods button{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:6px;min-width:0;min-height:76px;padding:10px 4px;border:1px solid #c8d3e2;border-radius:10px;background:#fff;color:#17233b;font:inherit;font-size:clamp(12px,3vw,14px);line-height:1.25;font-weight:650;text-align:center;overflow-wrap:anywhere;cursor:pointer}
 .payment-methods .payment-method-primary:enabled{border-color:#5b8fd1;background:#edf3fc;color:#17457d}
 .payment-methods button:hover:enabled{border-color:#1769ff;background:#f4f8ff}
@@ -90,31 +89,33 @@ export const offerPaymentStyles = `
 `;
 
 function renderPaymentMethods(input: OfferPaymentControls, language: TemplateLanguage, requestedLanguage?: TemplateLanguage) {
-  const { paid, expired, bankRequested, nexiRequested, outcome, paypalAvailable, cancellationPolicy } = input;
+  const { paid, expired, bankTransfer, nexiRequested, outcome, paypalAvailable, cancellationPolicy } = input;
   const path = requireAcceptActionPath(input.actionPath);
   const copy = guestPaymentCopy(language);
   const details = guestPaymentMessageCopy(language);
   const { deadline } = guestPaymentDetails({ expiresAt: input.expiresAt ?? null, ...(input.timeZone ? { timeZone: input.timeZone } : {}) }, language);
   const languageQuery = requestedLanguage ? `?${new URLSearchParams({ lang: requestedLanguage })}` : "";
   const suffix = input.proposal ? `-${input.proposal.option}` : "";
-  const paypalLabel = !paypalAvailable ? "PayPal" : bankRequested || nexiRequested ? copy.switchToPayPal : copy.payWithPayPal;
-  const method = (key: keyof typeof paymentMethodLogos, label: string, disabled: boolean) => {
+  const method = (key: keyof typeof paymentMethodLogos, label: string) => {
     const action = input.readOnly ? 'type="button"' : `type="submit" formaction="${escapeHtml(`${path}/${key}${languageQuery}`)}"`;
     const description = key === "paypal" && paypalAvailable ? ` aria-describedby="paypal-instructions${suffix}"` : "";
-    return `<button${key === "bank" ? ' class="payment-method-primary"' : ""}${description} ${action}${input.readOnly || disabled ? " disabled" : ""}><span class="payment-method-icon">${paymentMethodLogos[key]}</span><span>${escapeHtml(label)}</span></button>`;
+    return `<button${key === "bank" ? ' class="payment-method-primary"' : ""}${description} ${action}${input.readOnly ? " disabled" : ""}><span class="payment-method-icon">${paymentMethodLogos[key]}</span><span>${escapeHtml(label)}</span></button>`;
   };
   if (paid) return `<p class="payment-notice paid" role="status">${escapeHtml(copy.paid)}</p>`;
   if (expired) return `<p class="payment-notice" role="status">${escapeHtml(expiredPaymentNotice(language))}</p>`;
   const notice = (message: string) => `<p class="payment-notice" role="status">${escapeHtml(message)}</p>`;
-  const bankDetails = bankRequested && input.bankTransfer && input.reservationNumber
-    ? renderBankTransferDetails(input.bankTransfer, { ...input, reservationNumber: input.reservationNumber }, language) : "";
-  const followUpMethods = [!bankRequested && !input.bankTransfer && copy.bank, !nexiRequested && "Nexi"].filter(Boolean).join(" · ");
+  const bankDetails = bankTransfer ? renderBankTransferDetails(bankTransfer, input, language) : "";
+  const methods = [
+    bankTransfer && input.proposal && method("bank", copy.bank),
+    paypalAvailable && method("paypal", copy.payWithPayPal),
+    !nexiRequested && method("nexi", "Nexi"),
+  ].filter(Boolean).join("\n      ");
   const openControls = input.readOnly ? '<div class="payment-form">' : '<form class="payment-form" method="post">';
   return `${deadline ? `<p class="payment-deadline">${escapeHtml(details.linkExpiry)}: ${escapeHtml(deadline)}</p>` : ""}
   ${outcome === "pending" ? notice(copy.pending) : ""}
   ${outcome === "unavailable" ? notice(copy.paypalUnavailable) : ""}
   ${nexiRequested ? notice(`Nexi · ${copy.requested} ${copy.followUp}`) : ""}
-  ${openControls}
+  ${methods ? `${openControls}
     ${input.proposal && !input.readOnly ? `<input type="hidden" name="offerId" value="${escapeHtml(input.proposal.id)}"><input type="hidden" name="option" value="${input.proposal.option}">` : ""}
     ${paypalAvailable ? `<p class="payment-instructions" id="paypal-instructions${suffix}">${escapeHtml(copy.paypalInstructions)}</p>` : ""}
     ${cancellationPolicy ? `<div class="payment-policy">
@@ -123,14 +124,11 @@ function renderPaymentMethods(input: OfferPaymentControls, language: TemplateLan
       <p class="payment-policy-error" id="payment-policy-required${suffix}" role="alert" hidden>${escapeHtml(copy.cancellationRequired)}</p>
     </div>` : ""}
     <fieldset class="payment-methods" aria-label="${escapeHtml(details.action)}">
-      ${method("bank", copy.bank, bankRequested)}
-      ${method("paypal", paypalLabel, !paypalAvailable)}
-      ${method("nexi", "Nexi", nexiRequested)}
+      ${methods}
     </fieldset>
-  ${input.readOnly ? "</div>" : "</form>"}
-  ${bankDetails || (bankRequested ? notice(`${copy.bank} · ${copy.requested} ${copy.followUp}`) : "")}
-  ${!paypalAvailable && outcome !== "unavailable" ? `<p class="payment-method-note">${escapeHtml(copy.paypalUnavailable)}</p>` : ""}
-  ${followUpMethods ? `<p class="payment-method-note"><strong>${escapeHtml(followUpMethods)}</strong> · ${escapeHtml(copy.followUp)}</p>` : ""}`;
+  ${input.readOnly ? "</div>" : "</form>"}` : ""}
+  ${bankDetails}
+  ${!nexiRequested ? `<p class="payment-method-note"><strong>Nexi</strong> · ${escapeHtml(copy.followUp)}</p>` : ""}`;
 }
 
 export function renderOfferPayment(input: OfferPaymentControls, locale?: string, stayTotalCents?: number) {

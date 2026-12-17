@@ -255,7 +255,6 @@ export const HOTEL_PAYMENT_NOTICE_KIND = "hotel_payment_notice";
 export const BANK_TRANSFER_CONFIRMATION_KIND = "bank_transfer_confirmation";
 
 export type ManualPaymentMethod = "bank" | "nexi";
-export type ManualPaymentRequest = { paymentId: string; method: ManualPaymentMethod; paymentUrlCiphertext: string; now: Date };
 export type DepositPayment = {
   id: string;
   inquiryId: string;
@@ -370,7 +369,7 @@ export interface PaymentRepository {
   savePaypalOrder(paymentId: string, attempt: number, orderId: string, approvalUrl: string, now: Date): Promise<boolean>;
   resetPaypalOrder(paymentId: string, orderId: string, now: Date): Promise<boolean>;
   recordPaypalDeposit(paymentId: string, orderId: string, captureId: string, now: Date): Promise<boolean>;
-  requestManualPaymentMethod(input: ManualPaymentRequest): Promise<boolean>;
+  requestNexiPayment(paymentId: string, now: Date): Promise<boolean>;
 }
 
 export interface AutomationRepository extends PaymentRepository {

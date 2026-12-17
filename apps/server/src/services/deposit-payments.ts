@@ -4,13 +4,13 @@ import { copyFor, safeImageUrl } from "@hotel/templates";
 import { z } from "zod";
 import { AppError } from "../lib/errors.js";
 import { paymentLinkExpired } from "../lib/payment-delivery.js";
-import { hashPublicToken, sealPrivateValue, unsealPrivateValue } from "../lib/public-token.js";
+import { hashPublicToken, unsealPrivateValue } from "../lib/public-token.js";
 import { matchesPayPalAmount, paypalAmount, type PayPalOrder, type PayPalProvider } from "../providers/paypal.js";
 import { paypalStandardCheckoutUrl, paypalStandardPayee, paypalStandardReference, verifyPayPalIpn } from "../providers/paypal-standard.js";
 import type { ProviderFetch } from "../providers/http.js";
 import type { PaymentMethodSettingsService } from "./payment-method-settings.js";
 import type { NotificationService } from "./notifications.js";
-import type { DepositPayment, DepositPaymentContext, ManualPaymentMethod, PaymentRepository } from "../repositories/types.js";
+import type { DepositPayment, DepositPaymentContext, PaymentRepository } from "../repositories/types.js";
 
 export const offerPagePath = (token: string) => `/proposal/${token}`;
 export const legacyPaymentPath = (token: string) => `/proposal/payment/${token}`;
@@ -76,21 +76,21 @@ export class DepositPaymentsService {
     return { ...context, ...await this.offerOptions(payment, hotel.id), offerPath };
   }
 
-  async requestMethod(token: string, method: ManualPaymentMethod, origin: PaymentLinkOrigin, cancellationPolicyAccepted: boolean) {
+  async checkOpenPayment(token: string, origin: PaymentLinkOrigin, cancellationPolicyAccepted: boolean) {
+    await this.openContext(token, origin, new Date(), cancellationPolicyAccepted);
+  }
+
+  async requestNexi(token: string, origin: PaymentLinkOrigin, cancellationPolicyAccepted: boolean) {
     const now = new Date();
     const { payment, inquiry, hotel } = await this.openContext(token, origin, now, cancellationPolicyAccepted);
-    const page = origin === "offer" ? offerPagePath(token) : legacyPaymentPath(token);
-    const paymentUrlCiphertext = sealPrivateValue(new URL(page, this.publicBaseUrl).href, this.authSecret);
-    const showBankDetails = method === "bank" && Boolean(hotel.bankTransfer);
-    if (!await this.repository.requestManualPaymentMethod({ paymentId: payment.id, method, paymentUrlCiphertext, now })) return showBankDetails;
+    if (!await this.repository.requestNexiPayment(payment.id, now)) return;
     try {
       await this.notifications?.notify({
-        type: "payment_method", hotelId: hotel.id, inquiryId: inquiry.id, guestName: inquiry.guestName, mealPlan: inquiry.mealPlan, method,
+        type: "payment_method", hotelId: hotel.id, inquiryId: inquiry.id, guestName: inquiry.guestName, mealPlan: inquiry.mealPlan, method: "nexi",
       });
     } catch {
       // The persisted request and queued hotel email remain available.
     }
-    return showBankDetails;
   }
 
   async startPaypal(token: string, origin: PaymentLinkOrigin, cancellationPolicyAccepted: boolean, language?: TemplateLanguage): Promise<PayPalStart> {

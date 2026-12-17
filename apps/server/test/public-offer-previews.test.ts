@@ -109,7 +109,7 @@ describe("public offer previews", () => {
   it("renders each guest page with sample data, shared contact details and inactive actions", async () => {
     const pages = {
       offer: 'class="offer-list"',
-      "offer-with-payment": 'class="payment-rows"',
+      "offer-with-payment": '<h2 id="payment-title">Deposit for your stay</h2>',
       "approved-offer": 'id="booking-status-title"',
       "approved-offer-with-payment": '<h2 id="payment-title">Deposit for your stay</h2>',
       expired: 'class="status expired"',
@@ -133,25 +133,17 @@ describe("public offer previews", () => {
     expect(response.statusCode).toBe(400);
   });
 
-  it("shows each payment outcome on approved offers with payment", async () => {
+  it("shows the supported payment statuses on offers with payment", async () => {
     const paymentStates = {
       "awaiting-payment": "payment-deadline",
-      "paypal-disabled": "payment-method-note",
-      "bank-requested": "Bank transfer",
-      "nexi-requested": "Nexi",
-      "bank-and-nexi-requested": "Nexi",
-      "paypal-pending": "PayPal is still confirming your payment",
-      "paypal-unavailable": "PayPal is currently unavailable",
       paid: 'class="payment-notice paid"',
       expired: "This payment link has expired",
     } satisfies Record<PublicOfferPreviewPaymentState, string>;
     for (const [state, expected] of Object.entries(paymentStates)) {
-      const response = await app.inject(previewUrl("approved-offer-with-payment", state as PublicOfferPreviewPaymentState));
-      expect(response.statusCode).toBe(200);
-      const body = response.body.split("<body>")[1]!;
-      expect(body, state).toContain(expected);
-      if (state.includes("requested")) {
-        expect(body.match(/class="payment-notice"/g)).toHaveLength(state === "bank-and-nexi-requested" ? 2 : 1);
+      for (const page of ["offer-with-payment", "approved-offer-with-payment"] as const) {
+        const response = await app.inject(previewUrl(page, state as PublicOfferPreviewPaymentState));
+        expect(response.statusCode).toBe(200);
+        expect(response.body.split("<body>")[1], `${page} ${state}`).toContain(expected);
       }
     }
   });

@@ -277,7 +277,7 @@ describe("public offer page", () => {
       hotel: { name: "Current Hotel", logoUrl: "https://hotel.example/current-logo.png", website: "https://hotel.example" },
       payment: {
         amountCents: 8_400, currency: "EUR", actionPath: "/proposal/token/payment",
-        paypalAvailable: true, paid: false, bankRequested: false, nexiRequested: false, outcome: null,
+        paypalAvailable: true, paid: false, nexiRequested: false, outcome: null,
       },
     });
     const header = html.match(/<header class="guest-page-header">.*?<\/header>/s)?.[0];

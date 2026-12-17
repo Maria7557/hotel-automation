@@ -1,4 +1,4 @@
-import type { TemplateLanguage } from "@hotel/contracts";
+import type { BankTransferSettings, TemplateLanguage } from "@hotel/contracts";
 import { demoHotelContact, demoOfferSnapshot } from "./demo.js";
 import type { GuestPageHotel } from "./guest-page-header.js";
 import { renderPublicOfferPage } from "./page.js";
@@ -12,8 +12,7 @@ export const publicOfferPreviewPages = [
   "expired", "revoked", "staff-preview",
 ] as const;
 export const publicOfferPreviewPaymentStates = [
-  "awaiting-payment", "paypal-disabled", "bank-requested", "nexi-requested", "bank-and-nexi-requested",
-  "paypal-pending", "paypal-unavailable", "paid", "expired",
+  "awaiting-payment", "paid", "expired",
 ] as const;
 export type PublicOfferPreviewPage = typeof publicOfferPreviewPages[number];
 export type PublicOfferPreviewPaymentState = typeof publicOfferPreviewPaymentStates[number];
@@ -31,6 +30,8 @@ export type PublicOfferPreviewHotel = GuestPageHotel & {
   termsText?: string | null;
   bookingMethod?: string | null;
   cancellationPolicy?: string;
+  bankTransfer?: BankTransferSettings | null;
+  paypalAvailable?: boolean;
 };
 
 export const demoPublicOfferPreviewHotel: PublicOfferPreviewHotel = {
@@ -58,15 +59,16 @@ export function renderPublicOfferPreview(
     ? "Cancellazione gratuita fino a 7 giorni prima dell’arrivo."
     : "Free cancellation up to 7 days before arrival.");
   const actionPath = `${PUBLIC_OFFER_PREVIEW_PATH}/sample-action`;
-  const payment: OfferPaymentControls | undefined = page === "approved-offer-with-payment" ? {
+  const payment: OfferPaymentControls | undefined = hasDeposit ? {
     amountCents: depositAmount(demoOfferSnapshot.options[0]!.totalCents),
     currency: hotel.currency,
     actionPath,
     readOnly: true,
-    paypalAvailable: paymentState !== "paypal-disabled",
-    bankRequested: paymentState === "bank-requested" || paymentState === "bank-and-nexi-requested",
-    nexiRequested: paymentState === "nexi-requested" || paymentState === "bank-and-nexi-requested",
-    outcome: paymentState === "paypal-pending" ? "pending" : paymentState === "paypal-unavailable" ? "unavailable" : null,
+    paypalAvailable: hotel.paypalAvailable ?? false,
+    bankTransfer: hotel.bankTransfer ?? null,
+    reservationNumber: "12345",
+    nexiRequested: false,
+    outcome: null,
     paid: paymentState === "paid",
     expired: paymentState === "expired",
     expiresAt: new Date(now.getTime() + day * (paymentState === "expired" ? -1 : 3)),

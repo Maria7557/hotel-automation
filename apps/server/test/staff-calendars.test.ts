@@ -296,7 +296,7 @@ describe.each(databaseUrl ? ["memory", "postgres"] : ["memory"])("staff calendar
       totalCents: 32005, currency: "USD", depositCents: 9602, depositPaidCents: null, depositPaidAt: null,
       bankTransferRequestedAt: null, nexiRequestedAt: null };
     expect((await a.stays())[0].pricing).toEqual(pricing);
-    await repositories.automation.requestManualPaymentMethod({ paymentId: payment.id, method: "nexi", paymentUrlCiphertext: "test", now });
+    await repositories.automation.requestNexiPayment(payment.id, now);
     expect(await a.stays()).toMatchObject([{ pricing: { ...pricing, nexiRequestedAt: now.toISOString() } }]);
     await repositories.automation.savePaypalOrder(payment.id, payment.paypalAttempt, orderId, "https://example.com", now);
     await repositories.automation.recordPaypalDeposit(payment.id, orderId, randomUUID(), now);
