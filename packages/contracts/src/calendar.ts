@@ -28,7 +28,7 @@ export type AvailabilityRoom = Pick<Room, "name" | "nameTranslations" | "roomCou
 };
 
 export type StayPricing = Pick<ReservationOffer, "totalCents" | "currency" | "nights" | "accommodationCents" |
-  "extras" | "discountPercent" | "discountCents" | "rateDiscountCents" | "depositCents"> & {
+  "extras" | "discountPercent" | "discountCents" | "rateDiscountCents" | "roomDiscountLines" | "depositCents"> & {
   depositPaidCents: number | null;
   depositPaidAt: string | null;
   bankTransferRequestedAt: string | null;

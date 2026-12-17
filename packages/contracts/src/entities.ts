@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { roomDiscountLinesSchema, roomDiscountsSchema } from "./room-discounts.js";
 import { DEFAULT_GUEST_LANGUAGE, templateLanguageFor, templateLanguages, type TemplateLanguage } from "./languages.js";
 import {
   currencySchema,
@@ -70,6 +71,7 @@ export const roomSchema = z
     description: z.string().trim().max(3_000).default(""),
     roomCount: roomCountSchema.default(DEFAULT_ROOM_COUNT),
     roomNumbers: roomNumbersSchema.optional(),
+    rateDiscounts: roomDiscountsSchema.optional(),
     maxAdults: z.number().int().positive(),
     maxChildren: z.number().int().nonnegative(),
     maxGuests: z.number().int().positive(),
@@ -268,6 +270,7 @@ export const offerNightSchema = z.object({
   boardCents: nonNegativeCentsSchema.default(0),
   totalCents: nonNegativeCentsSchema,
   rateDiscountCents: nonNegativeCentsSchema.optional(),
+  roomDiscountCents: nonNegativeCentsSchema.optional(),
   guestCharges: z.object({
     extraAdult: nightlyGuestChargeSchema,
     extraChild: nightlyGuestChargeSchema,
@@ -285,6 +288,8 @@ export const offerOptionSchema = z.object({
   mealPlan: mealPlanSchema,
   currency: currencySchema,
   nights: z.array(offerNightSchema).min(1),
+  rateDiscountCents: nonNegativeCentsSchema.optional(),
+  roomDiscountLines: roomDiscountLinesSchema.optional(),
   totalCents: nonNegativeCentsSchema,
 });
 

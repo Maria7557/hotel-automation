@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { RoomDiscountLine } from "./room-discounts.js";
 import { isoDateSchema } from "./common.js";
 import { mealPlanSchema, occupancySchema, type OfferNight, type Room, type RoomNameTranslations } from "./entities.js";
 
@@ -103,6 +104,7 @@ export type OfferQuote = {
   accommodationCents: number; extras: OfferExtraLine[]; discountPercent: number;
   discountCents: number; totalCents: number; depositPercent: number; depositCents: number;
   rateDiscountCents?: number;
+  roomDiscountLines?: readonly RoomDiscountLine[];
   cancellationPolicy: string;
   attachPayment?: boolean;
 };

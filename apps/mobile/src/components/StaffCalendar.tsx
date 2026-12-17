@@ -45,7 +45,7 @@ export function StaffCalendar<T>({ timezone, demo, mode, active = true, filters,
   const availability = mode === "availability";
   const stacked = width < 640;
   const today = hotelToday(timezone);
-  const [requestedPeriod, show] = useState(() => periodFor("twoWeeks", today));
+  const [requestedPeriod, show] = useState(() => periodFor("month", today));
   const request = useMemo(() => ({ period: requestedPeriod, demo, reloadVersion }), [requestedPeriod, demo, reloadVersion]);
   const [result, setResult] = useState<{ request: typeof request; day: string; data: T }>();
   const [failure, setFailure] = useState<{ request: typeof request; message: string }>();
@@ -126,14 +126,11 @@ export function StaffCalendar<T>({ timezone, demo, mode, active = true, filters,
           disabled={!next} onPress={() => next && show(next)} style={actionStyles.iconButton}>
           <ChevronRight size={20} color={theme.colors.text} />
         </Pressable>
-        <View style={styles.loader}>
-          {loading && <ActivityIndicator size="small" color={theme.colors.action} accessibilityLabel={t("Loading calendar…")} />}
-        </View>
       </View>
       {heading.popup((dropdown, close) => <DatePicker dropdown={dropdown}
         label={t("Select date")} value={day} today={today}
         onSelect={(date) => { close(); show(periodFor(view, date)); }} onClose={close} />)}
-      <View style={[actionStyles.content, styles.actions]}>
+      <View style={[actionStyles.content, stacked && styles.stackedActions]}>
         <CalendarMenu icon={CalendarDays} placement="Calendar.view" label={t("View")} value={view} options={views}
           onChange={(choice) => show(periodFor(choice, day))} />
         {filters?.(view, loaded?.data)}
@@ -155,8 +152,11 @@ export function StaffCalendar<T>({ timezone, demo, mode, active = true, filters,
       <InlineState tone="danger">{error}</InlineState>
       <Button signalPlacement="Calendar.retry" variant="secondary" onPress={refresh}>{t("Try again")}</Button>
     </View>}
-    {loaded && <View style={[styles.body, fit && styles.tableBody]}>
-      {children(loaded.data, calendar, refresh)}
+    {(loaded || loading) && <View style={[styles.body, loaded && fit && styles.tableBody]}>
+      {loaded && children(loaded.data, calendar, refresh)}
+      {loading && <View pointerEvents="none" style={[styles.loader, loaded && styles.refreshLoader]}>
+        <ActivityIndicator size="small" color={theme.colors.action} accessibilityLabel={t("Loading calendar…")} />
+      </View>}
     </View>}
   </ScrollView>;
   if (!availability) return timeline;
@@ -171,19 +171,21 @@ const styles = StyleSheet.create({
   fit: { flexGrow: 1 },
   // Keep the room list independently scrollable, even with the filters open on short screens.
   tableBody: { flexGrow: 1, flexBasis: 180 },
-  controls: { zIndex: 2, paddingHorizontal: theme.spacing[2] },
+  controls: { zIndex: 2, paddingHorizontal: theme.spacing[2], paddingTop: theme.spacing[2] },
   fixedControls: { zIndex: 2, paddingTop: theme.spacing[1] },
-  toolbar: { flexDirection: "row", alignItems: "center", gap: theme.spacing[1], marginBottom: theme.spacing[1], zIndex: 1 },
+  toolbar: { flexDirection: "row", alignItems: "center", gap: theme.spacing[2], marginBottom: theme.spacing[1], zIndex: 1 },
   stacked: { flexDirection: "column", alignItems: "stretch", gap: theme.spacing[2] },
   pager: { flexDirection: "row", alignItems: "center", justifyContent: "center", flexShrink: 1 },
-  loader: { width: 20, alignItems: "center" },
+  loader: { alignItems: "center", padding: theme.spacing[2] },
+  refreshLoader: { position: "absolute", top: theme.spacing[1], right: theme.spacing[2], zIndex: 1,
+    backgroundColor: theme.colors.surface, borderRadius: theme.radii.pill },
   dateButton: { minHeight: theme.controls.minTarget, flexShrink: 1, justifyContent: "center",
     paddingHorizontal: theme.spacing[2], borderRadius: theme.radii.sm },
   dateActive: { backgroundColor: theme.colors.surfaceMuted },
   heading: { ...theme.typography.h3, fontFamily: theme.typography.bodyMedium.fontFamily,
     color: theme.colors.text, textAlign: "center", fontVariant: ["tabular-nums"] },
   smallHeading: { fontSize: theme.typography.bodyMedium.fontSize },
-  actions: { marginLeft: "auto" },
+  stackedActions: { alignSelf: "center" },
   settingsCard: { ...uiStyles.card, flexGrow: 0, padding: 0, marginBottom: theme.spacing[3] },
   settingsContent: { flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start",
     gap: theme.spacing[4], padding: theme.spacing[3] },

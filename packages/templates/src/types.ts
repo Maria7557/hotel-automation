@@ -1,4 +1,4 @@
-import type { OfferExtraLine, OfferNight, RoomNameTranslations } from "@hotel/contracts";
+import type { OfferExtraLine, OfferNight, RoomDiscountLine, RoomNameTranslations } from "@hotel/contracts";
 import type { HotelEmailProfile } from "./hotel-email-footer.js";
 import type { GuestPageHotel } from "./guest-page-header.js";
 export type OfferPageState = "active" | "expired" | "accepted" | "revoked" | "cancelled";
@@ -67,6 +67,7 @@ export type OfferSnapshot = Readonly<{
     discountPercent?: number;
     discountCents?: number;
     rateDiscountCents?: number;
+    roomDiscountLines?: readonly RoomDiscountLine[];
     depositPercent?: number;
     depositCents?: number;
     attachPayment?: boolean;
