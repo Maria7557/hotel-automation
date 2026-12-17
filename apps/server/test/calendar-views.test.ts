@@ -2,7 +2,7 @@ import { roomTitleFeaturesByRoom } from "@hotel/templates";
 import { describe, expect, it, vi } from "vitest";
 import { availabilityQuerySchema, calendarQuerySchema, type AvailabilityRoom } from "@hotel/contracts";
 import { enumerateNights } from "@hotel/domain";
-import { availabilityFeatures, defaultAvailabilityFilters, filterAvailability } from "../../mobile/src/calendar/availability.js";
+import { availabilityFeatures, defaultAvailabilityFilters, filterAvailability, summarizeAvailability } from "../../mobile/src/calendar/availability.js";
 import { periodLabel } from "../../mobile/src/calendar/date-label.js";
 import { adjacentPeriod, calendarMonths, firstDay, lastDay, monthRows, periodFor } from "../../mobile/src/calendar/period.js";
 import { i18n } from "../../mobile/src/i18n/index.js";
@@ -23,6 +23,16 @@ describe("availability search", () => {
   const double = { ...suite, roomId: "double", maxAdults: 2, maxChildren: 0, maxGuests: 2, amenities: ["Wi-Fi", "Balcony"] };
   const family = { ...suite, roomId: "family", maxAdults: 2, maxChildren: 3, maxGuests: 5, amenities: ["Wi-Fi", "Piano"] };
   const rooms = [suite, double, family];
+
+  it("distinguishes days with no rate from rated days with zero available rooms", () => {
+    const nights = [{ ...suite.nights[0]!, available: 0, reserved: 0, hasRate: false }];
+    const unrated = { ...suite, nights };
+    const soldOut = { ...double, nights: [{ ...double.nights[0]!, hasRate: true }] };
+    const available = { ...family, nights: [{ ...family.nights[0]!, available: 2, reserved: 0, hasRate: true }] };
+    expect(summarizeAvailability([unrated], 0)).toEqual({ count: 0, noRate: true });
+    expect(summarizeAvailability([unrated, soldOut], 0)).toEqual({ count: 0, noRate: false });
+    expect(summarizeAvailability([unrated, available], 0)).toEqual({ count: 2, noRate: false });
+  });
 
   it("requires a single category to fit the adults, children and combined party", () => {
     const search = (adults: number, children: number) => filterAvailability(rooms, { ...defaultAvailabilityFilters, adults, children });

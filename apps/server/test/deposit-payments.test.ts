@@ -85,9 +85,11 @@ describe("deposit payment links", () => {
     const alternative = new URL(alternativeUrl).pathname;
     const selectBank = (url: string, payload: object) => app.inject({ method: "POST", url: `${url}/payment/bank?lang=en`, payload });
     const initial = await app.inject(`${path}?lang=en`);
-    expect(initial.body).toContain('<a class="payment-action" href="#payment-methods-0" aria-controls="payment-options-0">Pay deposit</a>');
+    expect(initial.body).toContain('<a class="payment-action" href="#payment-methods-0" aria-controls="payment-options-0">Accept &amp; Go to Payment</a>');
     expect(initial.body).toMatch(/id="option-0"[\s\S]*class="proposal-expiry"[\s\S]*id="payment-methods-0"[\s\S]*class="hotel-contact-footer"/);
     expect(initial.body).toContain('class="payment-heading deposit-summary"');
+    expect(initial.body).toMatch(/\.payment-heading\.deposit-summary\{[^}]+\}/);
+    expect(initial.body).not.toMatch(/\.payment-heading\.deposit-summary\{[^}]*\bbackground(?:-color)?\s*:/);
     expect(initial.body).not.toContain('class="payment-heading awaiting-payment"');
     expect(initial.body).not.toContain("Accept proposal");
     const alternativePage = await app.inject(`${alternative}?lang=en`);
@@ -358,7 +360,7 @@ describe("deposit payment links", () => {
   it("opens attached payment after acceptance and renews it using the same offer URL", async () => {
     const { repositories, offerUrl, queue } = await setup(true);
     const path = new URL(offerUrl).pathname;
-    expect((await app.inject(path)).body).toContain("Payer l’acompte");
+    expect((await app.inject(path)).body).toContain("Accepter et passer au paiement");
     const previewPath = `${path}/preview?lang=en`;
     const preview = await app.inject(previewPath);
     expect(preview.body).toContain("Offer preview · Read-only");
@@ -378,7 +380,7 @@ describe("deposit payment links", () => {
     expect((await queue()).statusCode).toBe(202);
     const renewed = [...repositories.automation.deliveries.values()].filter(({ kind }) => kind === "payment_link");
     expect(renewed.map(({ payload }) => unsealPrivateValue(String(payload.urlCiphertext), env.AUTH_SECRET))).toEqual([offerUrl, offerUrl]);
-    expect((await app.inject(path)).body).toContain("Payer l’acompte");
+    expect((await app.inject(path)).body).toContain("Accepter et passer au paiement");
   });
 
   it("requires the accepted offer's cancellation policy before selecting any payment method", async () => {
@@ -533,7 +535,7 @@ describe("deposit payment links", () => {
       expect((await app.inject(path)).body).not.toContain('id="payment-methods"');
       const accepted = await app.inject({ method: "POST", url: `${path}/accept`, payload: { option: 0, offerId: versionId } });
       expect(accepted.statusCode, accepted.body).toBe(303);
-      expect((await app.inject(path)).body).toContain("Payer l’acompte");
+      expect((await app.inject(path)).body).toContain("Accepter et passer au paiement");
     }
   });
 
@@ -574,7 +576,7 @@ describe("deposit payment links", () => {
     expect(guestPage.body).toContain('<img class="guest-page-logo" src="https://hotel.example/logo.png"');
     expect(guestPage.body).toContain("img-src 'self' https:");
     expect(guestPage.body).toMatch(/<section class="option-card accepted-stay"[\s\S]*?<section class="payment-controls"[\s\S]*?class="hotel-contact-footer"/);
-    expect(guestPage.body).toContain('<a class="payment-action" href="#payment-methods" aria-controls="payment-options">Payer l’acompte</a>');
+    expect(guestPage.body).toContain('<a class="payment-action" href="#payment-methods" aria-controls="payment-options">Accepter et passer au paiement</a>');
     expect(guestPage.body).toMatch(/<fieldset class="payment-methods"[^>]*>\s*<button[^>]+\/bank[\s\S]*?\/paypal[\s\S]*?\/nexi[\s\S]*?<\/fieldset>/);
     expect(guestPage.body).toContain("Offer one");
     expect(guestPage.body).not.toContain("Offer two");
@@ -602,7 +604,7 @@ describe("deposit payment links", () => {
 
     const now = new Date();
     await repositories.channels.activateMailConnectionForHotel({
-      hotelId, kind: "google", metadata: {}, lastCheckedAt: now, lastErrorCode: null,
+      hotelId, kind: "google", metadata: { senderEmail: "bookings@hotel.example" }, lastCheckedAt: now, lastErrorCode: null,
       encryptedCredentials: sealPrivateValue(JSON.stringify({ accessToken: "access", refreshToken: "refresh", accessTokenExpiresAt: "2030-01-01T00:00:00Z" }), env.AUTH_SECRET),
     });
     repositories.channels.connections.set(`${hotelId}:waha`, {
@@ -654,7 +656,7 @@ describe("deposit payment links", () => {
       .map(([, request]) => decodeGmailMessage(JSON.parse(String(request?.body)).raw).html);
     const email = emailBodies.find((message) => message.includes("Acompte pour votre séjour") && message.includes(paymentUrl));
     const checkoutUrl = `${paymentUrl}?payment=1#payment-methods`;
-    expect(email?.replaceAll("\u200B", "")).toContain("team@hotel.example");
+    expect(email?.replaceAll("\u200B", "")).toContain("bookings@hotel.example");
     expect(email).toContain("10 janvier 2027 – 12 janvier 2027");
     expect(email).toContain("Lien de paiement valable jusqu’au");
     expect(email).toContain("72,00");
@@ -665,13 +667,17 @@ describe("deposit payment links", () => {
     expect(confirmation).toContain("Nous vous enverrons les coordonnées bancaires.");
     expect(confirmation?.match(/href="[^"]*"/g)).toEqual([`href="${checkoutUrl}"`]);
     expect(confirmation?.replace(/<[^>]*>/g, "")).not.toContain(`#${delivered.reservationNumber}`);
-    expect(confirmation?.replaceAll("\u200B", "")).toContain("team@hotel.example");
+    expect(confirmation?.replaceAll("\u200B", "")).toContain("bookings@hotel.example");
     const whatsapp = transport.mock.calls.find(([url]) => String(url).endsWith("/api/sendText"));
     expect(JSON.parse(String(whatsapp?.[1]?.body)).text).toContain(checkoutUrl);
   });
 
   it("expires payment links, renders their contact details and renews them with the current hotel duration", async () => {
-    const { repositories, inquiryId, headers, queue } = await setup();
+    const { repositories, hotelId, inquiryId, headers, queue } = await setup();
+    await repositories.channels.activateMailConnectionForHotel({
+      hotelId, kind: "smtp", encryptedCredentials: "stored-credentials",
+      metadata: { senderEmail: "bookings@hotel.example" }, lastCheckedAt: new Date(), lastErrorCode: null,
+    });
     const save = (paymentLinkHours: number) => app.inject({
       method: "PUT", url: "/v1/expiration-settings", headers, payload: { paymentLinkHours },
     });
@@ -690,7 +696,8 @@ describe("deposit payment links", () => {
       expect(expired.statusCode).toBe(200);
       expect(expired.body).toContain("This payment link has expired.");
       expect(expired.body).toContain('<strong class="payment-amount">€72.00</strong>');
-      expect(expired.body).toContain("team@hotel.example");
+      expect(expired.body).toContain('href="mailto:bookings@hotel.example"');
+      expect(expired.body).not.toContain("team@hotel.example");
       expect(expired.body).not.toContain('method="post"');
       expect((await app.inject({ method: "POST", url: `${path}/payment/nexi` })).headers.location).toBe(`${path}?payment=1#payment-methods`);
       expect(repositories.automation.payments.get(payment.id)?.nexiRequestedAt).toBeNull();
@@ -724,7 +731,7 @@ describe("deposit payment links", () => {
     expect(oldLink.headers.location).toBe(`${offerPath}?lang=it&payment=1#payment-methods`);
     const cancel = await app.inject(`${oldPath}/paypal/cancel?lang=fr`);
     expect(cancel.headers.location).toBe(`${offerPath}?lang=fr&payment=1#payment-methods`);
-    expect((await app.inject(offerPath)).body).toContain("Payer l’acompte");
+    expect((await app.inject(offerPath)).body).toContain("Accepter et passer au paiement");
 
     const accepted = repositories.automation.offers.get(payment.offerVersionId)!;
     repositories.automation.offers.set(accepted.id, { ...accepted, proposalUrlCiphertext: null });

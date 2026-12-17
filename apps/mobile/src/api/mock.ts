@@ -10,6 +10,7 @@ export const mockProfile: HotelProfile = {
   ...demoHotelContact,
   address: "",
   locationDescription: "",
+  locationLink: null,
   currency: "EUR",
   locale: "en-GB",
   timezone: "Europe/Rome",

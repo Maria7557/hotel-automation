@@ -185,9 +185,11 @@ describe("DeliveryWorker", () => {
     expect(html).toContain(`<html lang="${language}">`);
     expect(html).toContain(greeting);
     expect(html).toContain(action);
-    expect(html).toContain('class="price-breakdown"');
+    expect(html).not.toContain('class="price-breakdown"');
     expect(html.indexOf(greeting)).toBeLessThan(html.indexOf(action));
-    expect(html.indexOf(action)).toBeLessThan(html.indexOf('class="price-breakdown"'));
+    expect(text.replaceAll("\u200B", "")).toContain("sender@example.com");
+    expect(html.replaceAll("\u200B", "")).toContain("sender@example.com");
+    expect(text.replaceAll("\u200B", "")).not.toContain("hotel@example.com");
     expect(html).toContain("Hotel Sole");
   });
 
@@ -366,6 +368,7 @@ function hotelRecord(): HotelProfile {
     city: "Roma",
     address: null,
     locationDescription: null,
+    locationLink: null,
     countryCode: "IT",
     locale: "it-IT",
     description: "Hotel in centro",
@@ -467,7 +470,7 @@ function connectGoogle(repositories: MemoryRepositories, hotelId: string) {
       }),
       secret,
     ),
-    metadata: {},
+    metadata: { senderEmail: "sender@example.com" },
   });
 }
 

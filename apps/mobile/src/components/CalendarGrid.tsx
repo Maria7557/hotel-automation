@@ -7,7 +7,7 @@ import { displayDate } from "../calendar/date-label";
 import type { CalendarDaysProps } from "./StaffCalendar";
 import { uiStyles } from "./ui";
 
-type Summary = { count: number; label: string; backgroundColor?: string; textColor?: string; showZero?: boolean };
+type Summary = { count: number; label: string; backgroundColor?: string; textColor?: string; showZero?: boolean; countText?: string };
 type SummarizeDay = (date: string, index: number) => Summary;
 type CalendarRow = Pick<CalendarDaysProps, "view" | "dates">;
 
@@ -109,7 +109,8 @@ export function CalendarGrid({ calendar, summary, readOnly = false, compactColum
         if (!date) return <View key={index} style={square ?? styles.space} />;
         const selected = date === day;
         const isToday = date === today;
-        const { count, label, backgroundColor, textColor, showZero } = summary(date, monthGrid ? Number(date.slice(-2)) - 1 : index);
+        const { count, label, backgroundColor, textColor, showZero, countText } =
+          summary(date, monthGrid ? Number(date.slice(-2)) - 1 : index);
         const cell = [styles.day, square, shortSquare && styles.shortDay, selected && styles.selected,
           backgroundColor ? { backgroundColor } : count === 0 && styles.empty];
         const content = <>
@@ -120,7 +121,7 @@ export function CalendarGrid({ calendar, summary, readOnly = false, compactColum
             </Text>
           </View>
           <Text style={[styles.count, compactText && styles.compactCount, shortSquare && styles.shortCount, textColor && { color: textColor }]}
-            numberOfLines={1}>{count || showZero ? count : ""}</Text>
+            numberOfLines={1}>{countText ?? (count || showZero ? count : "")}</Text>
         </>;
         if (readOnly) return <View key={date} accessible accessibilityLabel={label} style={cell}>{content}</View>;
         return <Pressable key={date} signalPlacement="CalendarGrid.day" accessibilityRole="button"

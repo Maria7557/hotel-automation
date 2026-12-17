@@ -35,14 +35,35 @@ const copy: Record<TemplateLanguage, Copy> = {
   tr: ["Banka havalesi", "Otel ödeme talimatları için sizinle iletişime geçecek.", "Talep otele gönderildi.", "Depozito ödendi", "PayPal ödemenizi onaylıyor. Biraz sonra tekrar kontrol edin.", "PayPal kullanılamıyor. Tekrar deneyin veya başka bir yöntem seçin."],
 };
 
-const payDeposit: Record<TemplateLanguage, string> = {
-  en: "Pay deposit", it: "Versa la caparra", fr: "Payer l’acompte", de: "Anzahlung leisten",
-  es: "Pagar el depósito", pt: "Pagar o depósito", nl: "Aanbetaling betalen", pl: "Opłać zaliczkę",
-  uk: "Сплатити завдаток", ru: "Внести предоплату", ro: "Plătește avansul", cs: "Zaplatit zálohu",
-  el: "Πληρώστε την προκαταβολή", hu: "Előleg befizetése", sv: "Betala handpenningen", da: "Betal depositum",
-  no: "Betal depositum", fi: "Maksa ennakkomaksu", bg: "Платете депозита", hr: "Plati predujam",
-  sr: "Uplati avans", sk: "Zaplatiť zálohu", sl: "Plačaj polog", et: "Tasu ettemaks",
-  lv: "Samaksāt depozītu", lt: "Sumokėti avansą", be: "Унесці перадаплату", tr: "Depozitoyu öde",
+const acceptAndGoToPayment: Record<TemplateLanguage, string> = {
+  en: "Accept & Go to Payment",
+  it: "Accetta e vai al pagamento",
+  fr: "Accepter et passer au paiement",
+  de: "Annehmen und zur Zahlung",
+  es: "Aceptar e ir al pago",
+  pt: "Aceitar e avançar para o pagamento",
+  nl: "Accepteren en doorgaan naar betaling",
+  pl: "Zaakceptuj i przejdź do płatności",
+  uk: "Прийняти та перейти до оплати",
+  ru: "Принять и перейти к оплате",
+  ro: "Acceptă și mergi la plată",
+  cs: "Přijmout a přejít k platbě",
+  el: "Αποδοχή και μετάβαση στην πληρωμή",
+  hu: "Elfogadás és továbblépés a fizetéshez",
+  sv: "Acceptera och gå till betalning",
+  da: "Acceptér og gå til betaling",
+  no: "Godta og gå til betaling",
+  fi: "Hyväksy ja siirry maksamaan",
+  bg: "Приемете и преминете към плащане",
+  hr: "Prihvati i prijeđi na plaćanje",
+  sr: "Prihvati i pređi na plaćanje",
+  sk: "Prijať a prejsť na platbu",
+  sl: "Sprejmi in nadaljuj na plačilo",
+  et: "Nõustu ja jätka maksmisega",
+  lv: "Pieņemt un pāriet uz apmaksu",
+  lt: "Priimti ir pereiti prie mokėjimo",
+  be: "Прыняць і перайсці да аплаты",
+  tr: "Kabul et ve ödemeye geç",
 };
 
 const cancellation: Record<TemplateLanguage, readonly [acceptCancellation: string, readPolicies: string]> = {
@@ -175,5 +196,5 @@ export function guestPaymentCopy(locale?: string) {
   const [acceptCancellation, readPolicies] = cancellation[language];
   const [otherOptions, requestProcessing] = processing[language];
   const [payWithPayPal, switchToPayPal, paypalInstructions] = paypalCheckout[language];
-  return { language, bank, followUp, requested, paid, pending, paypalUnavailable, payDeposit: payDeposit[language], acceptCancellation, readPolicies, cancellationRequired: cancellationRequired[language], otherOptions, requestProcessing, payWithPayPal, switchToPayPal, paypalInstructions };
+  return { language, bank, followUp, requested, paid, pending, paypalUnavailable, acceptAndGoToPayment: acceptAndGoToPayment[language], acceptCancellation, readPolicies, cancellationRequired: cancellationRequired[language], otherOptions, requestProcessing, payWithPayPal, switchToPayPal, paypalInstructions };
 }

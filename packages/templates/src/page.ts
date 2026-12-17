@@ -211,7 +211,7 @@ export function renderPublicOfferPage(snapshot: OfferSnapshot, context: PageRend
   const paymentPending = showPaymentAction && ((payment.bankRequested && !payment.bankTransfer) || payment.nexiRequested || payment.outcome === "pending");
   const paymentCopy = guestPaymentCopy(lang);
   const paymentAction = showPaymentAction ? `<div class="offer-actions${paymentPending ? " payment-actions-pending" : ""}">
-    <a class="payment-action" href="#payment-methods${paymentSuffix}" aria-controls="payment-options${paymentSuffix}"${paymentPending ? ' aria-describedby="payment-action-status"' : ""}>${escapeHtml(paymentPending ? paymentCopy.otherOptions : paymentCopy.payDeposit)}</a>
+    <a class="payment-action" href="#payment-methods${paymentSuffix}" aria-controls="payment-options${paymentSuffix}"${paymentPending ? ' aria-describedby="payment-action-status"' : ""}>${escapeHtml(paymentPending ? paymentCopy.otherOptions : paymentCopy.acceptAndGoToPayment)}</a>
     ${paymentPending ? `<p id="payment-action-status" role="status">${escapeHtml(paymentCopy.requestProcessing)}</p>` : ""}
   </div>` : "";
   const showTerms = context.state === "active" || context.state === "accepted";

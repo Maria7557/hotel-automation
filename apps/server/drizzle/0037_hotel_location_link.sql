@@ -1,0 +1,1 @@
+ALTER TABLE "hotels" ADD COLUMN "location_link" jsonb;

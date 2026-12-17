@@ -13,68 +13,7 @@ exports[`message renderers > renders stable Italian email and WhatsApp output 1`
         <h1 style="margin:0 0 16px;font-size:24px;line-height:32px">Proposta di soggiorno</h1>
         <p style="margin:0 0 24px;font-size:16px;line-height:24px"><strong>Gentile Anna,</strong><br>abbiamo preparato la sua proposta di soggiorno personalizzata.</p>
         <p style="margin:0 0 24px"><a href="https://offers.example.com/o/opaque-token" style="display:inline-block;padding:12px 18px;border-radius:8px;background:#183c73;color:#ffffff;text-decoration:none;font-size:14px;line-height:20px;font-weight:600">Vedi la proposta</a></p>
-        <div style="padding:20px;background:#edf3fc;border-radius:16px">
-          <table width="100%" style="width:100%;border-collapse:collapse;font-size:14px;line-height:20px"><tr><th scope="row" style="padding:4px 12px 4px 0;text-align:left;vertical-align:middle;font-weight:400;color:#4a4a4a">Soggiorno</th><td style="padding:4px 0;vertical-align:middle;font-weight:600">10 gennaio 2027 – 12 gennaio 2027</td></tr><tr><th scope="row" style="padding:4px 12px 4px 0;text-align:left;vertical-align:middle;font-weight:400;color:#4a4a4a">Ospiti</th><td style="padding:4px 0;vertical-align:middle;font-weight:600">2 adulti, 1 bambino (età 8)</td></tr><tr><th scope="row" style="padding:4px 12px 4px 0;text-align:left;vertical-align:middle;font-weight:400;color:#4a4a4a">Durata del soggiorno</th><td style="padding:4px 0;vertical-align:middle;font-weight:600">2 notti</td></tr><tr><th scope="row" style="padding:4px 12px 4px 0;text-align:left;vertical-align:middle;font-weight:400;color:#4a4a4a">Trattamento</th><td style="padding:4px 0;vertical-align:middle;font-weight:600"><span class="board-badge" data-board="BB" style="display:inline-block;vertical-align:middle;background:#F0F1F2;color:#343A37"><strong style="display:block;padding:0 8px;font-size:14px;line-height:23px">Camera e colazione</strong><span aria-hidden="true" data-coverage="1/3" style="display:block;height:3px;line-height:0;font-size:0;background:#96989A"><span style="display:block;width:33.33333333333333%;height:3px;background:#BDD2C3"></span></span></span></td></tr></table>
-        </div>
-        <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
-          <tr><td style="padding-top:20px">
-    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:separate">
-      <tr><td style="padding:20px;border:1px solid #dfe5ec;border-radius:16px;overflow-wrap:anywhere">
-        <h2 style="margin:0;font-size:20px;line-height:26px">Camera Doppia</h2>
-        <p style="margin:4px 0 0;color:#4a4a4a;font-size:14px;line-height:20px">Tariffa flessibile</p>
-        <div style="margin-top:12px"><span class="board-badge" data-board="BB" style="display:inline-block;vertical-align:middle;background:#F0F1F2;color:#343A37"><strong style="display:block;padding:0 8px;font-size:14px;line-height:23px">Camera e colazione</strong><span aria-hidden="true" data-coverage="1/3" style="display:block;height:3px;line-height:0;font-size:0;background:#96989A"><span style="display:block;width:33.33333333333333%;height:3px;background:#BDD2C3"></span></span></span></div>
-
-        <div class="offer-sections">
-
-    <section class="offer-section room-details" style="margin-top:20px;padding-top:20px;border-top:1px solid #dfe5ec;overflow-wrap:anywhere">
-      <h3 class="detail-heading" style="margin:0 0 10px;color:#202020;font-size:16px;line-height:24px"><span class="detail-icon" aria-hidden="true" style="display:inline-block;margin-right:8px;width:26px;border-radius:6px;background:#edf3fc;color:#24518b;text-align:center">🛏︎</span>Dettagli della camera</h3>
-      <p class="detail-copy" style="margin:0 0 8px;color:#4a4a4a;font-size:14px;line-height:21px">Camera luminosa con vista sul cortile.</p>
-      <div class="room-facts"><span style="display:inline-block;margin:4px 6px 0 0;padding:4px 8px;border-radius:999px;background:#edf3fc;color:#24518b;font-size:12px">Fino a 3 ospiti</span><span style="display:inline-block;margin:4px 6px 0 0;padding:4px 8px;border-radius:999px;background:#edf3fc;color:#24518b;font-size:12px">Letto queen size × 1</span></div><div class="amenities"><span style="display:inline-block;margin:4px 6px 0 0;padding:4px 8px;border-radius:999px;background:#edf3fc;color:#24518b;font-size:12px"><span aria-hidden="true" style="display:inline-block;vertical-align:middle;margin-right:4px;height:16px"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 5.5a9.8 9.8 0 0 1 13 0M4 8a6 6 0 0 1 8 0m-5.8 2.4a2.8 2.8 0 0 1 3.6 0"/><circle cx="8" cy="13" r="1" fill="currentColor" stroke="none"/></g></svg></span><span>Wi-Fi</span></span><span style="display:inline-block;margin:4px 6px 0 0;padding:4px 8px;border-radius:999px;background:#edf3fc;color:#24518b;font-size:12px"><span aria-hidden="true" style="display:inline-block;vertical-align:middle;margin-right:4px;height:16px"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 1.5v13m-5.6-9.75 11.2 6.5m0-6.5-11.2 6.5M6 2.5l2 2 2-2m-4 11 2-2 2 2M2.5 7l2.7-.7-.7-2.8m9 5.5-2.7.7.7 2.8m-9-3.5 2.7.7-.7 2.8m9-5.5-2.7-.7.7-2.8"/></g></svg></span><span>Aria condizionata</span></span></div>
-    </section>
-    <section class="offer-section pricing-section" style="margin-top:20px;padding-top:20px;border-top:1px solid #dfe5ec;overflow-wrap:anywhere">
-      <h3 class="detail-heading" style="margin:0 0 10px;color:#202020;font-size:16px;line-height:24px"><span class="detail-icon" aria-hidden="true" style="display:inline-block;margin-right:8px;width:26px;border-radius:6px;background:#edf3fc;color:#24518b;text-align:center">▤</span>Dettaglio del prezzo</h3>
-      <table class="price-breakdown" width="100%" cellspacing="0" cellpadding="0" style="width:100%;border-collapse:separate;border-spacing:0;font-size:14px;line-height:20px">
-        <tbody><tr><th scope="row" style="border-bottom:1px solid #edf0f4;padding:10px 8px 10px 0px;text-align:left;vertical-align:top;font-weight:600">Camera<small style="display:block;color:#4a4a4a;font-size:13px;font-weight:400">100,00 € a notte × 2 notti</small></th><td style="border-bottom:1px solid #edf0f4;padding:10px 0px;text-align:right;vertical-align:top;white-space:nowrap;font-weight:700">200,00 €</td></tr><tr><th scope="row" style="border-bottom:1px solid #edf0f4;padding:10px 8px 10px 0px;text-align:left;vertical-align:top;font-weight:600">Bambini aggiuntivi<small style="display:block;color:#4a4a4a;font-size:13px;font-weight:400">10,00 € a notte × 2 notti</small></th><td style="border-bottom:1px solid #edf0f4;padding:10px 0px;text-align:right;vertical-align:top;white-space:nowrap;font-weight:700">20,00 €</td></tr></tbody>
-        <tbody class="price-total"><tr><th scope="row" style="padding:12px 8px 12px 14px;background:#edf3fc;border-radius:12px 0 0 12px;color:#17233b;text-align:left;vertical-align:middle;font-weight:700">Totale soggiorno</th><td style="padding:12px 14px 12px 0;background:#edf3fc;border-radius:0 12px 12px 0;color:#17233b;text-align:right;vertical-align:middle;white-space:nowrap;font-weight:700;font-size:20px;line-height:26px">220,00 €</td></tr></tbody>
-
-      </table>
-    </section>
-
-
-  </div>
-      </td></tr>
-    </table>
-  </td></tr>
-<tr><td style="padding-top:20px">
-    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:separate">
-      <tr><td style="padding:20px;border:1px solid #dfe5ec;border-radius:16px;overflow-wrap:anywhere">
-        <h2 style="margin:0;font-size:20px;line-height:26px">Junior Suite</h2>
-        <p style="margin:4px 0 0;color:#4a4a4a;font-size:14px;line-height:20px">Camera e colazione</p>
-        <div style="margin-top:12px"><span class="board-badge" data-board="BB" style="display:inline-block;vertical-align:middle;background:#F0F1F2;color:#343A37"><strong style="display:block;padding:0 8px;font-size:14px;line-height:23px">Camera e colazione</strong><span aria-hidden="true" data-coverage="1/3" style="display:block;height:3px;line-height:0;font-size:0;background:#96989A"><span style="display:block;width:33.33333333333333%;height:3px;background:#BDD2C3"></span></span></span></div>
-
-        <div class="offer-sections">
-
-    <section class="offer-section room-details" style="margin-top:20px;padding-top:20px;border-top:1px solid #dfe5ec;overflow-wrap:anywhere">
-      <h3 class="detail-heading" style="margin:0 0 10px;color:#202020;font-size:16px;line-height:24px"><span class="detail-icon" aria-hidden="true" style="display:inline-block;margin-right:8px;width:26px;border-radius:6px;background:#edf3fc;color:#24518b;text-align:center">🛏︎</span>Dettagli della camera</h3>
-      <p class="detail-copy" style="margin:0 0 8px;color:#4a4a4a;font-size:14px;line-height:21px">Più spazio per il soggiorno.</p>
-      <div class="room-facts"><span style="display:inline-block;margin:4px 6px 0 0;padding:4px 8px;border-radius:999px;background:#edf3fc;color:#24518b;font-size:12px">Fino a 4 ospiti</span><span style="display:inline-block;margin:4px 6px 0 0;padding:4px 8px;border-radius:999px;background:#edf3fc;color:#24518b;font-size:12px">Letto king size × 1</span><span style="display:inline-block;margin:4px 6px 0 0;padding:4px 8px;border-radius:999px;background:#edf3fc;color:#24518b;font-size:12px">Divano letto × 1</span></div><div class="amenities"><span style="display:inline-block;margin:4px 6px 0 0;padding:4px 8px;border-radius:999px;background:#edf3fc;color:#24518b;font-size:12px"><span aria-hidden="true" style="display:inline-block;vertical-align:middle;margin-right:4px;height:16px"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 5.5a9.8 9.8 0 0 1 13 0M4 8a6 6 0 0 1 8 0m-5.8 2.4a2.8 2.8 0 0 1 3.6 0"/><circle cx="8" cy="13" r="1" fill="currentColor" stroke="none"/></g></svg></span><span>Wi-Fi</span></span><span style="display:inline-block;margin:4px 6px 0 0;padding:4px 8px;border-radius:999px;background:#edf3fc;color:#24518b;font-size:12px"><span aria-hidden="true" style="display:inline-block;vertical-align:middle;margin-right:4px;height:16px"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 2h2v3l1.5 2v6.5H2V7l1.5-2V2ZM2 9h5m2-5h5v3a2.5 2.5 0 0 1-5 0V4Zm2.5 5.5v4m-2 0h4"/></g></svg></span><span>Minibar</span></span><span style="display:inline-block;margin:4px 6px 0 0;padding:4px 8px;border-radius:999px;background:#edf3fc;color:#24518b;font-size:12px"><span aria-hidden="true" style="display:inline-block;vertical-align:middle;margin-right:4px;height:16px"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8V2h10v6M1.5 8h13m-12 0v5h11V8M6 8v5m4-5v5"/></g></svg></span><span>Balcone</span></span></div>
-    </section>
-    <section class="offer-section pricing-section" style="margin-top:20px;padding-top:20px;border-top:1px solid #dfe5ec;overflow-wrap:anywhere">
-      <h3 class="detail-heading" style="margin:0 0 10px;color:#202020;font-size:16px;line-height:24px"><span class="detail-icon" aria-hidden="true" style="display:inline-block;margin-right:8px;width:26px;border-radius:6px;background:#edf3fc;color:#24518b;text-align:center">▤</span>Dettaglio del prezzo</h3>
-      <table class="price-breakdown" width="100%" cellspacing="0" cellpadding="0" style="width:100%;border-collapse:separate;border-spacing:0;font-size:14px;line-height:20px">
-        <tbody><tr><th scope="row" style="border-bottom:1px solid #edf0f4;padding:10px 8px 10px 0px;text-align:left;vertical-align:top;font-weight:600">Camera<small style="display:block;color:#4a4a4a;font-size:13px;font-weight:400">140,00 € a notte × 2 notti</small></th><td style="border-bottom:1px solid #edf0f4;padding:10px 0px;text-align:right;vertical-align:top;white-space:nowrap;font-weight:700">280,00 €</td></tr></tbody>
-        <tbody class="price-total"><tr><th scope="row" style="padding:12px 8px 12px 14px;background:#edf3fc;border-radius:12px 0 0 12px;color:#17233b;text-align:left;vertical-align:middle;font-weight:700">Totale soggiorno</th><td style="padding:12px 14px 12px 0;background:#edf3fc;border-radius:0 12px 12px 0;color:#17233b;text-align:right;vertical-align:middle;white-space:nowrap;font-weight:700;font-size:20px;line-height:26px">280,00 €</td></tr></tbody>
-
-      </table>
-    </section>
-
-
-  </div>
-      </td></tr>
-    </table>
-  </td></tr>
-          <tr><td style="padding-top:24px"><p style="margin:0;color:#4a4a4a;font-size:14px;line-height:22px">Saremo lieti di accoglierla.</p></td></tr>
-        </table>
+<p style="margin:0 0 24px;font-size:16px;line-height:24px">Saremo lieti di accoglierla.</p>
         <footer class="hotel-contact-footer" style="margin:24px 0 0;padding-top:16px;border-top:1px solid #e3e9f1;color:#536176;font-size:13px;line-height:1.6;overflow-wrap:anywhere"><div style="margin:0 0 8px;color:#17233b;font-size:15px"><strong>Hotel Sole</strong></div></footer>
       </td></tr>
     </table>
@@ -85,32 +24,6 @@ exports[`message renderers > renders stable Italian email and WhatsApp output 1`
 abbiamo preparato la sua proposta di soggiorno personalizzata.
 
 Vedi la proposta: https://offers.example.com/o/opaque-token
-
-Soggiorno: 10 gennaio 2027 – 12 gennaio 2027
-Ospiti: 2 adulti, 1 bambino
-Durata del soggiorno: 2 notti
-Trattamento: Camera e colazione
-
-1. Camera Doppia · Tariffa flessibile
-Camera e colazione
-
-Dettagli della camera
-Camera luminosa con vista sul cortile.
-
-Dettaglio del prezzo
-Camera: 200,00 € (100,00 € a notte × 2 notti)
-Bambini aggiuntivi: 20,00 € (10,00 € a notte × 2 notti)
-Totale soggiorno: 220,00 €
-
-2. Junior Suite · Camera e colazione
-Camera e colazione
-
-Dettagli della camera
-Più spazio per il soggiorno.
-
-Dettaglio del prezzo
-Camera: 280,00 € (140,00 € a notte × 2 notti)
-Totale soggiorno: 280,00 €
 
 Saremo lieti di accoglierla.
 
@@ -161,9 +74,12 @@ exports[`public offer page > renders a stable mobile-first active page 1`] = `
 .guest-page-identity{min-width:0}
 .guest-page-brand{display:flex;align-items:center;gap:10px;min-width:0;min-height:44px;color:inherit;text-decoration:none;font-size:17px;font-weight:650;line-height:1.25;overflow-wrap:anywhere}
 a.guest-page-brand:hover .guest-page-name{text-decoration:underline;text-underline-offset:3px}
-.guest-page-logo{display:block;flex:none;width:auto;height:56px;max-width:min(112px,30vw);object-fit:contain;object-position:left center}
-.guest-page-monogram{display:grid;place-items:center;flex:none;width:56px;height:56px;border-radius:12px;background:#edf3fc;color:#24518b;font-size:20px}
+.guest-page-logo{display:block;flex:none;width:auto;height:72px;max-width:min(144px,38vw);object-fit:contain;object-position:left center}
+.guest-page-monogram{display:grid;place-items:center;flex:none;width:72px;height:72px;border-radius:15px;background:#edf3fc;color:#24518b;font-size:26px}
 .guest-page-address,.guest-page-location{margin:4px 0 0;color:var(--muted,#445471);font-size:13px;line-height:1.45;overflow-wrap:anywhere;white-space:pre-line}
+.guest-page-location-row{display:flex;align-items:flex-start;gap:6px;color:inherit}
+.guest-page-location-pin{flex:none;margin-top:1px;color:#006ce4}
+.guest-page-location-link{color:#006ce4;font-weight:700;text-decoration:underline;text-underline-offset:2px}
 .guest-page-language{position:relative;flex:none;color:#4a4a4a}
 .guest-page-language summary{display:grid;place-items:center;width:44px;height:44px;border:0;background:transparent;list-style:none;cursor:pointer}
 .guest-page-language summary::-webkit-details-marker{display:none}
@@ -176,7 +92,7 @@ a.guest-page-brand:hover .guest-page-name{text-decoration:underline;text-underli
 .guest-page-language a{display:block;padding:9px 12px;border-radius:6px;color:#334155;text-decoration:none;font-size:14px;line-height:20px;white-space:nowrap}
 .guest-page-language a:hover,.guest-page-language a[aria-current]{background:#edf3fc;color:#1758ad}
 .guest-page-language a[aria-current]{font-weight:700}
-.guest-page-brand:focus-visible,.guest-page-language :is(summary,a):focus-visible{outline:2px solid #1758ad;outline-offset:2px}
+.guest-page-brand:focus-visible,.guest-page-location-link:focus-visible,.guest-page-language :is(summary,a):focus-visible{outline:2px solid #1758ad;outline-offset:2px}
 
 
 .hotel-contact-footer{
@@ -262,8 +178,7 @@ a.guest-page-brand:hover .guest-page-name{text-decoration:underline;text-underli
 <body><main>
   <header class="guest-page-header">
   <div class="guest-page-identity">
-    <span class="guest-page-brand"><img class="guest-page-logo" src="https://cdn.example.com/logo.png" alt="" width="56" height="56"><span class="guest-page-name">Hotel Sole</span></span>
-
+    <span class="guest-page-brand"><img class="guest-page-logo" src="https://cdn.example.com/logo.png" alt="" width="72" height="72"><span class="guest-page-name">Hotel Sole</span></span>
 
   </div>
   <details class="guest-page-language">

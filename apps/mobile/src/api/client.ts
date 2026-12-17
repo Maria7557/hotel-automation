@@ -63,9 +63,11 @@ type ApiHotel = {
   city?: string;
   address?: string | null;
   locationDescription?: string | null;
+  locationLink?: HotelProfile["locationLink"];
   countryCode?: string;
   locale?: string;
   email?: string | null;
+  senderEmail?: string | null;
   currency?: string;
   timezone?: string;
   description?: string | null;
@@ -246,8 +248,10 @@ function mapHotel(hotel: ApiHotel): HotelProfile {
     city: hotel.city?.trim() ?? "",
     address: hotel.address ?? "",
     locationDescription: hotel.locationDescription ?? "",
+    locationLink: hotel.locationLink ?? null,
     countryCode: hotel.countryCode?.trim().toUpperCase() ?? "IT",
     email: hotel.email ?? "",
+    senderEmail: hotel.senderEmail ?? null,
     currency: hotel.currency ?? "EUR",
     locale: hotel.locale ?? "en-GB",
     timezone: hotel.timezone ?? "Europe/Rome",

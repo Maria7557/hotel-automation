@@ -166,10 +166,12 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
     new ExpoPushProvider(monitoredProviderFetch(signalMonitor, options.providerFetch ?? fetch, "expo"), options.env.EXPO_ACCESS_TOKEN),
     platformMailer,
     options.repositories.hotels,
+    options.repositories.channels,
   );
   const automationService = monitoredService(signalMonitor, new AutomationService(
     options.repositories.automation,
     options.repositories.roomAvailability,
+    options.repositories.channels,
     options.env.AUTH_SECRET,
     publicBaseUrl,
     notificationService,
@@ -231,14 +233,14 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
     options.repositories.automation, options.env.AUTH_SECRET, publicBaseUrl, paymentMethods, notificationService, payPalTransport,
   ), { sendLink: "payment.link_queue", requestMethod: "payment.method_request", startPaypal: "payment.paypal_start",
     returnFromPaypal: "payment.paypal_return", handlePaypalWebhook: "payment.paypal_webhook", handlePaypalIpn: "payment.paypal_ipn" }, "payment");
-  await registerPaymentRoutes(app, authService, payments, publicBaseUrl, paymentMethods, automationService);
+  await registerPaymentRoutes(app, authService, payments, publicBaseUrl, paymentMethods, automationService, options.repositories.channels);
   await registerChannelRoutes(app, authService, channelService);
   await registerMailConnectionRoutes(app, authService, mailService);
   await registerPlatformWhatsAppAdminRoutes(app, authService, platformWhatsAppAdminService);
   await registerNotificationRoutes(app, authService, notificationService);
   await registerUiDiagnostics(app, authService, options.env);
-  await registerHotelRoutes(app, authService, hotelService);
-  await registerPublicOfferPreviewRoutes(app, authService, hotelService, options.env.AUTH_SECRET, publicBaseUrl);
+  await registerHotelRoutes(app, authService, hotelService, options.repositories.channels);
+  await registerPublicOfferPreviewRoutes(app, authService, hotelService, options.env.AUTH_SECRET, publicBaseUrl, options.repositories.channels);
   await registerInventoryRoutes(app, authService, inventoryService);
   await registerRoomAvailabilityRoutes(app, authService, hotelService, monitoredService(
     signalMonitor, options.repositories.roomAvailability, { update: "room_availability.update" }, "roomAvailability",

@@ -174,7 +174,7 @@ export function ClientScreen({ id, hotel, demo, onBack, onOpenRequest, onOpenCli
     {client ? <View style={{ gap: 16 }}>
       <View style={styles.card}>
         <CopyValue value={client.name} label={t("client name")} />
-        {client.email ? <ContactDetail channel="email" hotel={hotel} guestLanguage={client.locale} detail={{ status: "unused", recipient: client.email }} showDeliveryStatus={false} /> : null}
+        {client.email ? <ContactDetail channel="email" hotel={hotel} demo={demo} guestLanguage={client.locale} detail={{ status: "unused", recipient: client.email }} showDeliveryStatus={false} /> : null}
         {client.phone ? <ContactDetail channel="whatsapp" detail={{ status: "unused", recipient: client.phone }} showDeliveryStatus={false} /> : null}
         <Text style={styles.meta}>{t("Language:")}{" "}{client.locale}</Text>
         <Text style={styles.meta}>{client.requestCount} {client.requestCount === 1 ? t("request") : t("requests")}</Text>

@@ -42,7 +42,7 @@ export const offerPaymentStyles = `
 .payment-heading h2{margin:0;font-size:18px;line-height:1.35}
 .payment-amount{color:#17233b;font-size:clamp(18px,4vw,24px);font-weight:700;font-variant-numeric:tabular-nums}
 .payment-percent{font-size:14px;font-weight:600}
-.payment-heading.deposit-summary{padding:12px 14px;border-radius:10px;background:#f2f5f8;color:#17233b}
+.payment-heading.deposit-summary{padding:12px 14px;color:#17233b}
 .payment-option-label{margin:0 0 10px;color:#445471;font-size:14px}
 .payment-heading:has(+.payment-options>.payment-deadline){margin-bottom:4px}
 .payment-deadline,.payment-instructions,.payment-method-note{color:#445471;font-size:13px;line-height:1.5;margin:0 0 14px}

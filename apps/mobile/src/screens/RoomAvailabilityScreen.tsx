@@ -2,7 +2,7 @@ import { roomTitleFeaturesByRoom } from "@hotel/templates";
 import { RoomTitle } from "../components/RoomTitle";
 import { staffRoomName } from "../i18n/room-name";
 import { useState, type ReactNode } from "react";
-import { KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View, type ViewStyle } from "react-native";
+import { Animated, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View, type ViewStyle } from "react-native";
 import { Ban, Minus, PanelLeftClose, PanelLeftOpen, Pen, Settings, X } from "lucide-react-native";
 import { availabilityUpdateSchema, isoDateSchema, type AvailabilityRoom } from "@hotel/contracts";
 import { theme } from "@hotel/design";
@@ -11,7 +11,7 @@ import { apiClient, scopedApiClient } from "../api/client";
 import { FilterDateField } from "../clients/FilterDateField";
 import { actionStyles } from "../components/actionStyles";
 import { AvailabilitySettings } from "../calendar/AvailabilitySettings";
-import { availabilityFeatures, defaultAvailabilityFilters, filterAvailability } from "../calendar/availability";
+import { availabilityFeatures, defaultAvailabilityFilters, filterAvailability, summarizeAvailability } from "../calendar/availability";
 import { CalendarIconButton } from "../calendar/CalendarMenu";
 import { isWeeklyView, shiftDate } from "../calendar/period";
 import { calendarCellSquare, calendarRowGaps, calendarTable, CalendarGrid, CalendarMonthGrids, CalendarWeekCells, desktopCalendarCellSize, useDesktopCalendar } from "../components/CalendarGrid";
@@ -23,6 +23,7 @@ import { Button, EmptyState, Field, InlineState, uiStyles } from "../components/
 import { getLanguage, t } from "../i18n";
 import { Pressable } from "../monitoring/Pressable";
 import { monitoredAction } from "../monitoring/actions";
+import { href } from "../navigation/routes";
 
 type Night = AvailabilityRoom["nights"][number];
 type Edit = { room: AvailabilityRoom; night: Night; unit?: AvailabilityRoom["units"][number] };
@@ -42,22 +43,22 @@ function availabilityAppearance(available: number, total: number) {
   return available < total ? availabilityColors.limited : availabilityColors.open;
 }
 
-function dayAvailability(rooms: AvailabilityRoom[], date: string, index: number) {
-  const count = rooms.reduce((sum, room) => sum + room.nights[index]!.available, 0);
+function dayAvailability(rooms: AvailabilityRoom[], date: string, index: number, capacity?: number) {
+  const { count, noRate } = summarizeAvailability(rooms, index);
+  if (noRate) {
+    return { count, countText: "-", label: [displayDate(date), t("No rate")].join(" · "), ...availabilityColors.noRate };
+  }
   return {
     count,
     label: t("{{v0}} · Available: {{v1}}", { v0: displayDate(date), v1: count }),
     showZero: true,
-    ...(count === 0 && availabilityColors.booked),
+    ...(count === 0 || capacity !== undefined ? availabilityAppearance(count, capacity ?? 0) : {}),
   };
 }
 
 function AvailabilityMonths({ calendar, rooms }: { calendar: CalendarDaysProps; rooms: AvailabilityRoom[] }) {
   const capacity = rooms.reduce((sum, room) => sum + room.roomCount, 0);
-  return <CalendarMonthGrids calendar={calendar} summary={(date, index) => {
-    const summary = dayAvailability(rooms, date, index);
-    return { ...summary, ...availabilityAppearance(summary.count, capacity) };
-  }} />;
+  return <CalendarMonthGrids calendar={calendar} summary={(date, index) => dayAvailability(rooms, date, index, capacity)} />;
 }
 
 function EditAvailabilityButton({ edit, onEdit }: { edit: Edit; onEdit: (edit: Edit) => void }) {
@@ -98,16 +99,14 @@ function monthRoomLabel(pinned: boolean, label: ReactNode) {
   return pinned ? <View style={styles.pinnedRoomLabel}>{label}</View> : label;
 }
 
-function monthEditControl(pinned: boolean, control: ReactNode) {
-  return pinned ? <View style={styles.pinnedEdit}>{control}</View> : control;
-}
-
 export function RoomAvailabilityScreen(props: CalendarProps) {
   const { width, height } = useWindowDimensions();
   const desktop = useDesktopCalendar();
   const compact = width < 700;
   const shortDesktop = Platform.OS === "web" && width >= 1024 && height < 720;
   const [collapsed, setCollapsed] = useState(false);
+  const [monthWidth, setMonthWidth] = useState(width);
+  const [monthScrollX] = useState(() => new Animated.Value(0));
   const CollapseIcon = collapsed ? PanelLeftOpen : PanelLeftClose;
   const tableLayout = ({ dates, view }: CalendarDaysProps) => {
     const scrollable = view === "month";
@@ -128,12 +127,12 @@ export function RoomAvailabilityScreen(props: CalendarProps) {
     const nameColumn = fixedWidth ? { width: nameWidth, flexShrink: 0 }
       : collapsed ? { width: Math.max(48, (width - days * gap) / (days + 1)) } : styles.expandedColumn;
     return {
-      cellSize: fixedWidth ? cellSize : undefined, sideBySide, nameColumn, pinnedColumns,
+      cellSize: fixedWidth ? cellSize : undefined, sideBySide, nameColumn, scrollable, pinnedColumns,
       row: sideBySide ? [styles.weekRow, fixedWidth && styles.desktopWeekRow, pinnedColumns && styles.pinnedColumnRow] : styles.stackedRow,
       datesStyle: fixedWidth ? [styles.desktopWeekDates, pinnedColumns && styles.pinnedDates] : styles.weekDates,
       columns: fixedWidth ? styles.desktopDateColumns : styles.cells,
       compactColumns: compact && view === "twoWeeks",
-      tableWidth: (pinnedColumns ? rowControls : controls) + nameWidth + gaps + days * cellSize,
+      tableWidth: rowControls + nameWidth + gaps + days * cellSize,
     };
   };
   const { roomOpen } = useRoomNavigation();
@@ -143,6 +142,18 @@ export function RoomAvailabilityScreen(props: CalendarProps) {
   const guestCountsChanged = filters.adults > 1 || filters.children > 0;
   const [expanded, setExpanded] = useState<string | null>(null);
   const [edit, setEdit] = useState<Edit | null>(null);
+  const monthEditControl = (layout: ReturnType<typeof tableLayout>, control: ReactNode) => {
+    if (layout.pinnedColumns) return <View style={styles.pinnedEdit}>{control}</View>;
+    if (layout.scrollable) {
+      // Counter the native horizontal scroll so each row keeps its own control visible.
+      const scrollRange = Math.max(0, layout.tableWidth - monthWidth);
+      const translateX = monthScrollX.interpolate({
+        inputRange: [0, Math.max(1, scrollRange)], outputRange: [-scrollRange, 0], extrapolate: "clamp",
+      });
+      return <Animated.View style={[styles.nativePinnedEdit, { transform: [{ translateX }] }]}>{control}</Animated.View>;
+    }
+    return control;
+  };
   const tableHeader = (rooms: AvailabilityRoom[], calendar: CalendarDaysProps, layout: ReturnType<typeof tableLayout>) => {
     const { sideBySide, nameColumn, cellSize, datesStyle, compactColumns, pinnedColumns } = layout;
     return <View style={[styles.tableHeader, styles.weekRow, cellSize !== undefined && styles.desktopWeekRow,
@@ -160,7 +171,7 @@ export function RoomAvailabilityScreen(props: CalendarProps) {
             compactColumns={compactColumns} cellSize={cellSize} divideWeeks={calendar.view === "month"}
             summary={(date, index) => dayAvailability(rooms, date, index)} />
         </View>
-        {monthEditControl(pinnedColumns, <View style={styles.editSpacer} />)}
+        {monthEditControl(layout, <View style={styles.editSpacer} />)}
       </View>
     </View>;
   };
@@ -215,15 +226,14 @@ export function RoomAvailabilityScreen(props: CalendarProps) {
           <CalendarWeekCells calendar={calendar} divideWeeks={divideWeeks}>{nights.map((night) => {
             const noRate = night.hasRate === false;
             const appearance = noRate ? availabilityColors.noRate : availabilityAppearance(night.available, room.roomCount);
-            const value = noRate ? t("No rate") : night.available;
+            const value = noRate ? "-" : night.available;
             return <View key={night.date} accessible
-              accessibilityLabel={noRate ? [roomLabel, displayDate(night.date), value].join(" · ")
+              accessibilityLabel={noRate ? [roomLabel, displayDate(night.date), t("No rate")].join(" · ")
                 : t("{{v0}} · {{v1}} · Available: {{v2}}", { v0: roomLabel, v1: displayDate(night.date), v2: night.available })}
               style={[styles.cell, monthly ? styles.grow : styles.weekCell,
                 shortDesktop && !monthly && styles.shortControl, square, { backgroundColor: appearance.backgroundColor }]}>
-              <Text numberOfLines={noRate ? undefined : 1}
-                style={[styles.value, (noRate || compactColumns) && styles.compactValue,
-                  noRate && styles.noRateValue, { color: appearance.textColor }]}>{value}</Text>
+              <Text numberOfLines={1}
+                style={[styles.value, compactColumns && styles.compactValue, { color: appearance.textColor }]}>{value}</Text>
               {night.limit !== null ? <View style={[styles.marker, { backgroundColor: appearance.textColor }]} /> : null}
             </View>;
           })}</CalendarWeekCells>
@@ -250,7 +260,7 @@ export function RoomAvailabilityScreen(props: CalendarProps) {
             </View>)}
             {!desktop && !compact && numbers}
             {monthly && desktop ? <View style={styles.desktopMonthValues}>{numbers}{counts}{editButton}</View>
-              : monthly ? <>{counts}{editButton}</> : <View style={datesStyle}>{counts}{monthEditControl(pinnedColumns, editButton)}</View>}
+              : monthly ? <>{counts}{editButton}</> : <View style={datesStyle}>{counts}{monthEditControl(layout, editButton)}</View>}
           </View>
           {compact && numbers}
           {!monthly && open && <>
@@ -263,7 +273,7 @@ export function RoomAvailabilityScreen(props: CalendarProps) {
                     {nights.map((night) => <RoomNumber key={night.date} unit={unit} night={night} cellSize={cellSize} />)}
                   </CalendarWeekCells>
                 </View>
-                {monthEditControl(pinnedColumns, <EditAvailabilityButton edit={{ room, night: selectedNight, unit }} onEdit={setEdit} />)}
+                {monthEditControl(layout, <EditAvailabilityButton edit={{ room, night: selectedNight, unit }} onEdit={setEdit} />)}
               </View>
             </View>)}
           </>}
@@ -285,12 +295,15 @@ export function RoomAvailabilityScreen(props: CalendarProps) {
             <View style={[styles.roomList, shortDesktop && styles.shortList]}>{rows}</View>
           </ScrollView>
           : calendar.view === "month"
-          ? <ScrollView horizontal nestedScrollEnabled keyboardShouldPersistTaps="handled" style={styles.table}>
+          ? <Animated.ScrollView horizontal nestedScrollEnabled keyboardShouldPersistTaps="handled" style={styles.table}
+            bounces={false} overScrollMode="never" scrollEventThrottle={16}
+            onLayout={({ nativeEvent }) => setMonthWidth(nativeEvent.layout.width)}
+            onScroll={Animated.event([{ nativeEvent: { contentOffset: { x: monthScrollX } } }], { useNativeDriver: true })}>
             <View style={{ width: layout.tableWidth }}>
               {tableHeader(rooms, calendar, layout)}
               {roomList}
             </View>
-          </ScrollView>
+          </Animated.ScrollView>
           : roomList}
         {edit ? <AvailabilityEditor {...edit} today={calendar.today} demo={props.demo} onClose={() => setEdit(null)}
           onSaved={() => { setEdit(null); refresh(); }} /> : null}
@@ -302,12 +315,14 @@ export function RoomAvailabilityScreen(props: CalendarProps) {
 function AvailabilityEditor({ room, night, unit, demo, today, onClose, onSaved }: Edit & {
   demo: boolean; today: string; onClose: () => void; onSaved: () => void;
 }) {
+  const { openRoom } = useRoomNavigation();
   const [start, setStart] = useState(night.date);
   const [last, setLast] = useState(night.date);
   const [count, setCount] = useState(String(Math.min(night.limit ?? room.roomCount, room.roomCount)));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const blocked = !!unit && night.blockedUnitIds.includes(unit.id);
+  const needsRates = room.nights.some(({ date, hasRate }) => start <= date && date <= last && hasRate === false);
   const setLabel = unit ? t("Block room") : t("Save limit");
   const clearLabel = unit ? t("Remove block") : t("Remove limit");
   const save = monitoredAction("action.RoomAvailability.save", "RoomAvailability.save", async (scope, reset: boolean) => {
@@ -346,7 +361,7 @@ function AvailabilityEditor({ room, night, unit, demo, today, onClose, onSaved }
         </View>
         <RoomTitle roomId={room.roomId} name={`${staffRoomName(room)} · ${t("Total rooms · {{v0}}", { v0: room.roomCount })}`} style={styles.title} />
         <Text style={styles.hint}>{t("{{v0}} · Reserved: {{v1}} · Available: {{v2}}", {
-          v0: displayDate(night.date), v1: night.reserved, v2: night.hasRate === false ? t("No rate") : night.available,
+          v0: displayDate(night.date), v1: night.reserved, v2: night.hasRate === false ? "-" : night.available,
         })}</Text>
         <View style={styles.dates}>
           <View style={styles.date}><FilterDateField label={t("First night")} value={start} today={today} disabled={saving}
@@ -354,6 +369,13 @@ function AvailabilityEditor({ room, night, unit, demo, today, onClose, onSaved }
           <View style={styles.date}><FilterDateField label={t("Last night")} value={last} today={today} initialDate={start} disabled={saving}
             onChange={(value) => { setLast(value); setError(null); }} /></View>
         </View>
+        {needsRates && <>
+          <InlineState tone="warning">{t("Set rates for this room to offer it on these dates.")}</InlineState>
+          <Button signalPlacement="RoomAvailability.setRates" variant="secondary" disabled={saving}
+            href={href({ kind: "room", id: room.roomId })} onPress={() => { onClose(); openRoom(room.roomId); }}>
+            {t("Set rates")}
+          </Button>
+        </>}
         {unit ? <Text style={styles.hint}>{t("The block applies only to this room number. The last night is included.")}</Text> : <>
           <Field label={t("Nightly room limit")} keyboardType="number-pad" value={count} editable={!saving}
             onChangeText={(text) => { setCount(text); setError(null); }}
@@ -395,6 +417,7 @@ const styles = StyleSheet.create({
   pinnedEdit: { position: "sticky" as ViewStyle["position"], right: 0, zIndex: 1, flexShrink: 0,
     justifyContent: "center", paddingLeft: calendarTable.columns.gap, paddingRight: theme.spacing[2],
     backgroundColor: theme.colors.background },
+  nativePinnedEdit: { zIndex: 1, flexShrink: 0, justifyContent: "center", backgroundColor: theme.colors.background },
   stackedRow: { gap: theme.spacing[1] },
   weekLabel: { paddingHorizontal: theme.spacing[2] },
   weekDivider: { marginTop: theme.spacing[1] },
@@ -435,7 +458,7 @@ const styles = StyleSheet.create({
   monthTable: { ...uiStyles.card, paddingVertical: 0, paddingHorizontal: 10, marginHorizontal: theme.spacing[2] },
   numbers: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   desktopNumbers: { flexShrink: 1, minWidth: 0 },
-  desktopMonthValues: { flex: 1, flexDirection: "row", alignItems: "center", gap: 10 },
+  desktopMonthValues: { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 10 },
   numberWithEdit: { flexDirection: "row", alignItems: "center" },
   numberSquare: { paddingHorizontal: 2 },
   numberBadge: { maxWidth: "100%", flexDirection: "row", paddingLeft: 10, gap: 4, borderWidth: 1, borderColor: theme.colors.border },
@@ -449,7 +472,6 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.65 },
   value: { ...theme.typography.bodySmallMedium, fontVariant: ["tabular-nums"] },
   compactValue: { fontSize: 11 },
-  noRateValue: { textAlign: "center" },
   unit: { ...theme.typography.bodySmallMedium, color: theme.colors.textSecondary },
   grow: { flex: 1 },
   backdrop: { flex: 1, backgroundColor: "rgba(20,30,50,.35)", padding: 16, alignItems: "center", justifyContent: "center" },

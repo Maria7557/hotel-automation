@@ -67,7 +67,7 @@ describe("full app language behavior", () => {
     await repositories.auth.updateUserLanguage(user.id, "it");
     await repositories.notifications.registerPushDeviceForUser(user.id, { expoPushToken: "ExponentPushToken[test]", platform: "ios", deviceName: "Phone" });
     const messages: Array<{ title: string; body: string }> = [];
-    const notifications = new NotificationService(repositories.notifications, { send: async (batch) => { messages.push(...batch); return []; } }, { configured: false, send: async () => {} }, repositories.hotels);
+    const notifications = new NotificationService(repositories.notifications, { send: async (batch) => { messages.push(...batch); return []; } }, { configured: false, send: async () => {} }, repositories.hotels, repositories.channels);
     await notifications.notify({ type: "payment", hotelId: hotel.id, inquiryId: "inquiry", mealPlan: "BB", guestName: "Anna" });
     expect(messages[0]?.title).toBe("BB · L’ospite ha accettato");
     expect(messages[0]?.body).toContain("Anna è in attesa");

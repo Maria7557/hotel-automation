@@ -63,13 +63,14 @@ describe("website multipart enquiries", () => {
       state: "scheduled", lastErrorCode: "EMAIL_CONNECTION_NOT_READY", attemptCount: 0,
     });
 
+    const senderEmail = "sender@hotel.example";
     await repositories.channels.activateMailConnectionForHotel({
       hotelId: saved.json().data.hotel.id,
       kind: "google",
       encryptedCredentials: sealPrivateValue(JSON.stringify({
         accessToken: "test-access", refreshToken: "test-refresh", accessTokenExpiresAt: new Date(Date.now() + 3_600_000).toISOString(),
       }), secret),
-      metadata: { senderEmail: "sender@hotel.example" },
+      metadata: { senderEmail },
       lastCheckedAt: now,
       lastErrorCode: null,
     });
@@ -80,13 +81,13 @@ describe("website multipart enquiries", () => {
     const raw = JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body)).raw;
     const { headers, html, text } = decodeGmailMessage(raw);
     expect(headers).toContain(`To: ${fields.email}`);
-    expect(headers).toContain(`Reply-To: ${profile.email}`);
+    expect(headers).toContain(`Reply-To: ${senderEmail}`);
     expect(headers).toContain("Content-Type: multipart/alternative");
-    expect(text).toContain(`Click here to answer: ${profile.email}`);
+    expect(text).toContain(`Click here to answer: ${senderEmail}`);
     expect(text).toContain("é".repeat(900));
     const display = html.replaceAll("\u200B", "");
     for (const fragment of [
-      "Thank you for your request!", `href="mailto:${profile.email}" style="display:inline-block`, ">Click here to answer</a>",
+      "Thank you for your request!", `href="mailto:${senderEmail}" style="display:inline-block`, ">Click here to answer</a>",
       profile.logoUrl, "Hotel &amp; Spa", profile.address, profile.phone, profile.website,
       'scope="row" width="38%"', ">Sample</td>", ">Guest</td>", `>${fields.email}</td>`, fields.telefono,
       "13 June 2027", "20 June 2027", "Total Adults</th><td", ">5</td>", "Total Children</th><td", ">1</td>",
@@ -95,8 +96,9 @@ describe("website multipart enquiries", () => {
     ]) expect(display).toContain(fragment);
     expect(html).not.toContain(fields.email);
     expect(html).not.toContain(fields.telefono);
-    expect(html.match(/href="[^"]*"/g)).toEqual([`href="mailto:${profile.email}"`]);
+    expect(html.match(/href="[^"]*"/g)).toEqual([`href="mailto:${senderEmail}"`]);
     expect(html).not.toContain("<script>");
+    expect(display).not.toContain(profile.email);
 
     expect((await submit(fields)).json().data).toMatchObject({ replayed: true, inquiryId });
     expect(await worker.processNext(due)).toBe(false);

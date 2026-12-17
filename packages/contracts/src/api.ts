@@ -42,11 +42,26 @@ export const authResultSchema = z.object({
 const nullableUrl = z.url().max(2_048).nullable();
 const nullableEmail = z.email().max(320).nullable();
 
+export const hotelLocationLabels = ["Excellent location", "Good location"] as const;
+export const hotelLocationLinkUrlSchema = z.string().trim().max(2_048)
+  .pipe(z.url({ protocol: /^https?$/ }))
+  .refine((value) => {
+    const url = new URL(value);
+    return !url.username && !url.password;
+  });
+export const hotelLocationLinkSchema = z.object({
+  label: z.enum(hotelLocationLabels),
+  url: hotelLocationLinkUrlSchema,
+  title: z.string().trim().min(1).max(200).optional(),
+});
+export type HotelLocationLink = z.infer<typeof hotelLocationLinkSchema>;
+
 export const hotelProfileFields = {
   name: z.string().trim().min(2).max(120),
   city: z.string().trim().min(2).max(120),
   address: z.string().trim().min(1).max(300).nullable(),
   locationDescription: z.string().trim().min(1).max(200).nullable(),
+  locationLink: hotelLocationLinkSchema.nullable(),
   countryCode: z.string().trim().length(2).transform((value) => value.toUpperCase()),
   locale: z.string().trim().min(2).max(16),
   description: z.string().trim().max(3_000).nullable(),
@@ -67,6 +82,7 @@ export const createHotelInputSchema = z.object({
   city: hotelProfileFields.city,
   address: hotelProfileFields.address.default(null),
   locationDescription: hotelProfileFields.locationDescription.default(null),
+  locationLink: hotelProfileFields.locationLink.default(null),
   countryCode: hotelProfileFields.countryCode.default("IT"),
   locale: hotelProfileFields.locale.default("en-GB"),
   description: hotelProfileFields.description.default(null),
@@ -94,8 +110,10 @@ export const deleteHotelInputSchema = z.object({
 export const hotelProfileApiSchema = z.object({
   id: z.uuid(),
   ...hotelProfileFields,
+  senderEmail: hotelProfileFields.email.optional(),
   address: hotelProfileFields.address.default(null),
   locationDescription: hotelProfileFields.locationDescription.default(null),
+  locationLink: hotelProfileFields.locationLink.default(null),
   bookingMethod: hotelProfileFields.bookingMethod.default(null),
   cancellationPolicy: hotelProfileFields.cancellationPolicy.default(""),
   createdAt: z.iso.datetime({ offset: true }),

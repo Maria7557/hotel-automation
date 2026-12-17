@@ -50,6 +50,19 @@ describe("public offer previews", () => {
       payload: { name: "Updated Hotel", logoUrl: "https://hotel.example/logo.png", website: "https://hotel.example", phone: "+39 055 1234567", email: "stay@hotel.example", address: "Via Roma 1", locationDescription: " 30 meters from the sea " },
     })).statusCode).toBe(200);
     const path = `${previewPath}/approved-offer-with-payment/paid/confirmed`;
+    const disconnected = await app.inject(path);
+    expect(disconnected.body).not.toContain("stay@hotel.example");
+    expect(disconnected.body).not.toContain("owner@example.com");
+    const userId = registered.json().data.user.id;
+    await repositories.channels.configureMailForUser({
+      userId, kind: "smtp", encryptedCredentials: "stored-credentials", metadata: { senderEmail: "bookings@hotel.example" },
+    });
+    const profile = await app.inject({ url: "/v1/hotel", headers });
+    expect(profile.json().data.hotel).toMatchObject({ email: "stay@hotel.example", senderEmail: "bookings@hotel.example" });
+    const templates = await app.inject({ url: "/v1/hotel/email-templates?language=en", headers });
+    expect(templates.statusCode).toBe(200);
+    expect(templates.body.replaceAll("\u200B", "")).toContain("bookings@hotel.example");
+    expect(templates.body.replaceAll("\u200B", "")).not.toContain("stay@hotel.example");
     const page = await app.inject(`${path}?lang=fr`);
     expect(page.statusCode).toBe(200);
     expect(page.headers["content-security-policy"]).toContain("form-action 'none'");
@@ -57,7 +70,7 @@ describe("public offer previews", () => {
     expect(page.body).toContain('<html lang="fr">');
     expect(page.body).toContain('class="guest-page-logo" src="https://hotel.example/logo.png"');
     expect(page.body).toMatch(/<p class="guest-page-address">Via Roma 1<\/p>\s*<p class="guest-page-location">30 meters from the sea<\/p>/);
-    for (const value of ["Updated Hotel", "https://hotel.example/", "Via Roma 1", "stay@hotel.example", "https://wa.me/390551234567", "booking-confirmed", "payment-notice paid"]) {
+    for (const value of ["Updated Hotel", "https://hotel.example/", "Via Roma 1", "mailto:bookings@hotel.example", "https://wa.me/390551234567", "booking-confirmed", "payment-notice paid"]) {
       expect(page.body).toContain(value);
     }
     const italianHref = page.body.match(/href="([^"]+)" lang="it"/)?.[1]?.replaceAll("&amp;", "&");
@@ -67,6 +80,26 @@ describe("public offer previews", () => {
     expect(italian.body).toContain('<html lang="it">');
     expect(italian.body).toContain('class="payment-notice paid"');
     expect(italian.body).toContain('<p class="guest-page-location">30 meters from the sea</p>');
+    const locationLink = {
+      label: "Excellent location",
+      url: "https://maps.example/hotel?place=1&zoom=16#map",
+      title: 'Check the "hotel" location',
+    };
+    const updated = await app.inject({ method: "PATCH", url: "/v1/hotel", headers, payload: { locationLink } });
+    expect(updated.statusCode).toBe(200);
+    expect(updated.json().data.hotel.locationLink).toEqual(locationLink);
+    const linkedPage = await app.inject(`${path}?lang=en`);
+    expect(linkedPage.body).toContain('<svg class="guest-page-location-pin"');
+    expect(linkedPage.body).toContain('<span>Via Roma 1 – <a class="guest-page-location-link" href="https://maps.example/hotel?place=1&amp;zoom=16#map" target="_blank" rel="noreferrer" title="Check the &quot;hotel&quot; location">Excellent location</a> – 30 meters from the sea</span>');
+    expect((await app.inject({
+      method: "PATCH", url: "/v1/hotel", headers, payload: { locationLink: { ...locationLink, url: "javascript:alert(1)" } },
+    })).statusCode).toBe(400);
+    expect((await app.inject({
+      method: "PATCH", url: "/v1/hotel", headers, payload: { locationLink: { ...locationLink, label: "Good location" } },
+    })).statusCode).toBe(200);
+    expect((await app.inject(`${path}?lang=it`)).body).toContain(">Buona posizione</a> – 30 meters from the sea");
+    expect((await app.inject({ method: "PATCH", url: "/v1/hotel", headers, payload: { locationLink: null } })).statusCode).toBe(200);
+    expect((await app.inject(path)).body).toContain('<p class="guest-page-location">30 meters from the sea</p>');
     expect((await app.inject({ method: "PATCH", url: "/v1/hotel", headers, payload: { locationDescription: null } })).statusCode).toBe(200);
     expect((await app.inject(path)).body).not.toContain('class="guest-page-location"');
     expect((await app.inject(path.replace(previewPath, `${previewPath}invalid`))).statusCode).toBe(404);

@@ -242,6 +242,7 @@ class MemoryHotelRepository implements HotelRepository {
       ...profile,
       address: input.address ?? null,
       locationDescription: input.locationDescription ?? null,
+      locationLink: input.locationLink ?? null,
       bookingMethod: input.bookingMethod ?? null,
       createdAt: now,
       updatedAt: now,

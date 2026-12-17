@@ -29,9 +29,12 @@ describe("notification service", () => {
     await repositories.notifications.registerPushDeviceForUser(user.id, {
       expoPushToken: "ExponentPushToken[owner-phone]", platform: "ios", deviceName: "iPhone",
     });
+    await repositories.channels.configureMailForUser({
+      userId: user.id, kind: "smtp", encryptedCredentials: "stored-credentials", metadata: { senderEmail: "booking@hotel.example" },
+    });
     const push = new PushSpy();
     const mail = new MailSpy();
-    const service = new NotificationService(repositories.notifications, push, mail, repositories.hotels);
+    const service = new NotificationService(repositories.notifications, push, mail, repositories.hotels, repositories.channels);
 
     await service.notify({ type: "inquiry", mealPlan: "BB", hotelId: hotel.id, inquiryId: "inquiry-1", guestName: "Anna", checkIn: "2027-01-01", checkOut: "2027-01-02", attentionReason: null });
     expect(push.messages).toHaveLength(0);
@@ -46,7 +49,8 @@ describe("notification service", () => {
     await service.notify({ type: "inquiry", mealPlan: "BB", hotelId: hotel.id, inquiryId: "inquiry-2", guestName: "Marco", checkIn: "2027-02-01", checkOut: "2027-02-03", attentionReason: null });
     expect(push.messages.at(-1)?.title).toBe("BB · New request");
     expect(mail.messages).toMatchObject([{ to: "desk@example.com", subject: "BB · New request: Marco" }]);
-    expect(mail.messages[0]?.html?.replaceAll("\u200B", "")).toContain('hello@hotel.example');
+    expect(mail.messages[0]?.html?.replaceAll("\u200B", "")).toContain("booking@hotel.example");
+    expect(mail.messages[0]?.html?.replaceAll("\u200B", "")).not.toContain("hello@hotel.example");
     expect(mail.messages[0]?.html).not.toContain('href=');
     expect(mail.messages[0]?.text?.replaceAll("\u200B", "")).toContain("Phone / WhatsApp: +39 055 1234567");
   });

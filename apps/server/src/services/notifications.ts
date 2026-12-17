@@ -1,6 +1,7 @@
+import { hotelGuestContact } from "../lib/hotel-guest-contact.js";
 import { resolveLanguage, translate, type Language } from "@hotel/i18n";
 import { renderNewRequestNotification } from "@hotel/templates";
-import type { HotelRepository, ManualPaymentMethod, NotificationRepository } from "../repositories/types.js";
+import type { ChannelRepository, HotelRepository, ManualPaymentMethod, NotificationRepository } from "../repositories/types.js";
 import type { MealPlan } from "@hotel/contracts";
 
 export type NotificationEvent =
@@ -31,6 +32,7 @@ export class NotificationService {
     private readonly pushProvider: PushNotificationProvider,
     private readonly mailer: PlatformNotificationMailer,
     private readonly hotels: Pick<HotelRepository, "findById">,
+    private readonly channels: ChannelRepository,
   ) {}
 
   async settings(userId: string) {
@@ -92,7 +94,7 @@ export class NotificationService {
         && this.mailer.configured
       ) {
         const to = target.preferences.emailAddress;
-        hotelForEmail ??= this.hotels.findById(event.hotelId);
+        hotelForEmail ??= this.hotels.findById(event.hotelId).then((hotel) => hotel && hotelGuestContact(hotel, this.channels));
         emailTasks.push(hotelForEmail.then(async (hotel) => {
           if (!hotel) return;
           await this.mailer.send({ to, ...renderNewRequestNotification(hotel, language, event) });

@@ -81,8 +81,10 @@ export type HotelProfile = {
   city: string;
   address: string;
   locationDescription: string;
+  locationLink: import("@hotel/contracts").HotelLocationLink | null;
   countryCode: string;
   email: string;
+  senderEmail?: string | null;
   currency: string;
   locale: string;
   timezone: string;
@@ -101,8 +103,8 @@ export type HotelProfile = {
 
 export type HotelProfileInput = Omit<
   HotelProfile,
-  "id" | "currency" | "timezone" | "publicKey" | "allowedOrigins" | "widgetCss" | "locationDescription" | "bookingMethod" | "cancellationPolicy"
-> & Partial<Pick<HotelProfile, "locationDescription" | "bookingMethod" | "cancellationPolicy">>;
+  "id" | "senderEmail" | "currency" | "timezone" | "publicKey" | "allowedOrigins" | "widgetCss" | "locationDescription" | "locationLink" | "bookingMethod" | "cancellationPolicy"
+> & Partial<Pick<HotelProfile, "locationDescription" | "locationLink" | "bookingMethod" | "cancellationPolicy">>;
 
 export type HotelIntakeSettings = Pick<HotelProfile, "publicKey" | "allowedOrigins" | "widgetCss">;
 

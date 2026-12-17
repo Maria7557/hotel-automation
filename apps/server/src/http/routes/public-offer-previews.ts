@@ -1,3 +1,5 @@
+import { hotelGuestContact } from "../../lib/hotel-guest-contact.js";
+import type { ChannelRepository } from "../../repositories/types.js";
 import { DEFAULT_GUEST_LANGUAGE, templateLanguageFor } from "@hotel/contracts";
 import { PUBLIC_OFFER_PREVIEW_PATH, demoPublicOfferPreviewHotel, publicOfferPreviewPages, publicOfferPreviewPaymentStates, renderPublicOfferPreview } from "@hotel/templates";
 import type { FastifyInstance } from "fastify";
@@ -34,6 +36,7 @@ export async function registerPublicOfferPreviewRoutes(
   hotels: HotelService,
   authSecret: string,
   publicBaseUrl: string,
+  channels: ChannelRepository,
 ) {
   const secret = `public-offer-preview:${authSecret}`;
   app.get("/v1/hotel/public-offer-preview-link", { preHandler: requireAuthentication(auth) }, async (request, reply) => {
@@ -52,7 +55,7 @@ export async function registerPublicOfferPreviewRoutes(
       const claims = readPreviewTicket(ticket, secret, now);
       const current = await hotels.get(claims.userId);
       if (current.id !== claims.hotelId) throw errors.offerNotFound();
-      hotel = current;
+      hotel = await hotelGuestContact(current, channels);
     }
     const { lang } = request.query as { lang?: unknown };
     const language = (typeof lang === "string" ? templateLanguageFor(lang) : undefined) ?? DEFAULT_GUEST_LANGUAGE;

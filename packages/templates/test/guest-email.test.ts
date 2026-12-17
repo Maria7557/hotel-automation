@@ -9,7 +9,7 @@ const { checkIn, checkOut, occupancy: snapshotOccupancy } = snapshot.guestSnapsh
 const occupancy = { ...snapshotOccupancy, childAges: [...snapshotOccupancy.childAges] };
 
 describe("guest email language", () => {
-  it("gives the Italian acknowledgment and half-board proposal the same email layout", () => {
+  it("gives the Italian acknowledgment and proposal the same email layout", () => {
     const brandedHotel = { ...hotel, logoUrl: "https://hotel.example/logo.png" };
     const confirmation = renderInquiryConfirmation(brandedHotel, {
       guest: { name: "Anna", email: "anna@example.com", phone: null, language: "it-IT" },
@@ -19,10 +19,8 @@ describe("guest email language", () => {
       ...snapshot, hotelSnapshot: brandedHotel, guestSnapshot: { ...snapshot.guestSnapshot, mealPlan: "HB" },
     }, { publicOfferUrl: "https://offers.example/proposal/token", locale: "it-IT", hotel: brandedHotel });
     expect(confirmation.subject).toBe("Grazie per la tua richiesta! — Hotel Sole");
-    expect(proposal).toContain('data-board="HB"');
-    expect(proposal).toContain(">Mezza pensione</strong>");
     expect(confirmation.html).toMatch(/>Trattamento<\/th><td[^>]*>Mezza pensione<\/td>/);
-    expect(proposal).not.toContain("HB · Mezza pensione");
+    expect(proposal).not.toContain("Mezza pensione");
     for (const fragment of [
       "font-family:Poppins,Inter,Arial,sans-serif", "max-width:600px;background:#ffffff;border-radius:20px",
       'width="64" style="display:block;max-width:64px', "font-size:24px;line-height:32px",
@@ -32,7 +30,7 @@ describe("guest email language", () => {
       expect(proposal).toContain(fragment);
     }
     expect(confirmation.html).toMatch(/<\/h1>\s*<p[^>]*>[^]*?<\/p>\s*<p[^>]*><a href="mailto:hotel@example\.com"[^]*?<\/p>\s*<div style="padding:16px/);
-    expect(proposal).toMatch(/<\/h1>\s*<p[^>]*>[^]*?<\/p>\s*<p[^>]*><a [^>]*>Vedi la proposta<\/a><\/p>[^]*?Camera Doppia/);
+    expect(proposal).toMatch(/<\/h1>\s*<p[^>]*>[^]*?<\/p>\s*<p[^>]*><a [^>]*>Vedi la proposta<\/a><\/p>/);
   });
 
   it("shows only supplied inquiry details and keeps reply as the only link", () => {
@@ -76,11 +74,12 @@ describe("guest email language", () => {
     expect(confirmation.text.replaceAll("\u200B", "")).toContain(hotel.email);
   });
 
-  it("places the built-in proposal link before the stay details in the plain-text draft", () => {
+  it("links to the proposal from the plain-text draft", () => {
     const url = "https://offers.example/proposal/token";
     const text = renderEmailText(snapshot, { publicOfferUrl: url, hotel });
     expect(text).toContain(`personalizzata.\n\nVedi la proposta: ${url}\n\n`);
-    expect(text.indexOf(url)).toBeLessThan(text.indexOf("Camera Doppia"));
+    expect(text.split(url)).toHaveLength(2);
+    expect(text).not.toContain("Camera Doppia");
   });
 
   it.each([
@@ -157,7 +156,8 @@ describe("guest email language", () => {
     const dateLocale = language === "en" ? "en-GB" : language === "it" ? "it-IT" : language;
     const arrival = new Intl.DateTimeFormat(dateLocale, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })
       .format(new Date(checkIn));
-    expect(renderEmailText(snapshot, context)).toContain(arrival);
+    expect(confirmation.text).toContain(arrival);
+    expect(renderEmailText(snapshot, context)).not.toContain(arrival);
   });
 
   it.each([

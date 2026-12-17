@@ -13,6 +13,18 @@ export const defaultAvailabilityFilters: AvailabilityFilters = { category: "", a
 
 export const availabilityFeatures = rankRoomFeatures;
 
+export function summarizeAvailability(rooms: AvailabilityRoom[], nightIndex: number) {
+  let count = 0;
+  let noRate = rooms.length > 0;
+  for (const { nights } of rooms) {
+    const night = nights[nightIndex]!;
+    if (night.hasRate === false) continue;
+    noRate = false;
+    count += night.available;
+  }
+  return { count, noRate };
+}
+
 export function filterAvailability(rooms: AvailabilityRoom[], { category, adults, children, features }: AvailabilityFilters) {
   const selected = rooms.find((room) => room.roomId === category);
   const options = features.length ? availabilityFeatures(rooms) : [];
