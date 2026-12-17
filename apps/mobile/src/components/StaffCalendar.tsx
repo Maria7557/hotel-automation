@@ -45,7 +45,7 @@ export function StaffCalendar<T>({ timezone, demo, mode, active = true, filters,
   const availability = mode === "availability";
   const stacked = width < 640;
   const today = hotelToday(timezone);
-  const [requestedPeriod, show] = useState(() => periodFor("twoWeeks", today));
+  const [requestedPeriod, show] = useState(() => periodFor("month", today));
   const request = useMemo(() => ({ period: requestedPeriod, demo, reloadVersion }), [requestedPeriod, demo, reloadVersion]);
   const [result, setResult] = useState<{ request: typeof request; day: string; data: T }>();
   const [failure, setFailure] = useState<{ request: typeof request; message: string }>();
