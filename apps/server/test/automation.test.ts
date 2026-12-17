@@ -605,7 +605,9 @@ describe("public intake and proposal automation", () => {
       expect.objectContaining({ kind: "inquiry_confirmation", recipient: stored.guestEmail }),
     ]);
     const dashboard = await app.inject({ method: "GET", url: "/v1/dashboard", headers: auth(owner.token) });
-    expect(dashboard.json().data.inquiries).toEqual([expect.objectContaining({ id: result.inquiryId, receivedVia: "phone", workflowState: "needs_attention" })]);
+    expect(dashboard.json().data.inquiries).toEqual([expect.objectContaining({
+      id: result.inquiryId, receivedVia: "phone", workflowState: "needs_attention", automaticOfferIssues: [{ type: "staff_review_selected" }],
+    })]);
   });
 
   it("saves a walk-in without rooms or rates", async () => {

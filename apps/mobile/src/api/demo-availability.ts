@@ -1,8 +1,7 @@
 import type { AvailabilityUpdate, CalendarRange } from "@hotel/contracts";
 import { enumerateNights, roomAvailabilityForRange, type AvailabilityEntry } from "@hotel/domain";
-import { demoRoomReference, demoRooms } from "./demo-offers";
+import { demoRates, demoRoomReference, demoRooms } from "./demo-offers";
 import { mockDashboard } from "./mock";
-import { hasAcceptedOffer } from "../requests/status";
 import type { HotelRequest } from "./types";
 
 const entries = new Map<string, AvailabilityEntry>();
@@ -16,7 +15,7 @@ const inventory = demoRooms.map(({ id, name, roomCount, maxAdults, maxChildren, 
   };
 });
 
-function demoStayRoomId({ offers, roomLabel }: Pick<HotelRequest, "offers" | "roomLabel">) {
+export function demoStayRoomId({ offers, roomLabel }: Pick<HotelRequest, "offers" | "roomLabel">) {
   return offers?.find((offer) => offer.status === "accepted")?.roomId ?? demoRoomReference(roomLabel)?.roomId ?? null;
 }
 
@@ -26,10 +25,10 @@ export function demoCategoryRoomNumbers(request: HotelRequest) {
 }
 
 export function demoRoomAvailability(range: CalendarRange) {
-  const stays = mockDashboard.requests.filter((item) => item.status !== "cancelled" && hasAcceptedOffer(item)).map((request) => ({
+  const stays = mockDashboard.requests.filter((item) => item.status === "booked").map((request) => ({
     checkIn: request.checkIn, checkOut: request.checkOut, roomId: demoStayRoomId(request),
   }));
-  return roomAvailabilityForRange(inventory, [...entries.values()], range, stays);
+  return roomAvailabilityForRange(inventory, [...entries.values()], range, stays, demoRates.filter(({ active }) => active));
 }
 
 export function updateDemoRoomAvailability({ roomId, roomUnitId, start, endExclusive, availableCount }: AvailabilityUpdate) {

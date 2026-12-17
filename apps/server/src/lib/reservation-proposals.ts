@@ -12,11 +12,12 @@ export function proposalHeads(offers: OfferRecord[]) {
 }
 
 export function offerIsActive(offer: OfferRecord, now: Date) {
-  return offer.state === "active" && !offer.revokedAt && offer.expiresAt > now;
+  return offer.state === "active" && offer.selectedOptionIndex === null && !offer.revokedAt && offer.expiresAt > now;
 }
 
 export function primaryProposal(heads: OfferRecord[], now: Date) {
-  return heads.find((offer) => offer.acceptedAt) ?? heads.find((offer) => offerIsActive(offer, now)) ?? heads[0];
+  return heads.find((offer) => offer.acceptedAt || (offer.state === "active" && offer.selectedOptionIndex !== null))
+    ?? heads.find((offer) => offerIsActive(offer, now)) ?? heads[0];
 }
 
 function optionCount({ snapshot }: Pick<OfferRecord, "snapshot">) {

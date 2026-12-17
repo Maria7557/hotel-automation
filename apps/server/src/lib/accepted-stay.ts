@@ -1,4 +1,4 @@
-import { currencySchema, isoDateSchema, mealPlanSchema, nonNegativeCentsSchema, occupancySchema, offerExtraLineSchema, offerNightSchema, roomDiscountLinesSchema, type StayPricing } from "@hotel/contracts";
+import { currencySchema, isoDateSchema, mealPlanSchema, nonNegativeCentsSchema, occupancySchema, offerExtraLineSchema, offerNightSchema, rateDiscountLinesSchema, roomDiscountLinesSchema, type StayPricing } from "@hotel/contracts";
 import { z } from "zod";
 import type { DepositPayment } from "../repositories/types.js";
 
@@ -28,6 +28,7 @@ const offerNightsSchema = z.array(offerNightSchema);
 // project pricing fields from the accepted option, never the whole snapshot.
 export function offerPriceFields(option: Record<string, unknown>, totalCents: number) {
   const nights = offerNightsSchema.safeParse(option.nights);
+  const rateDiscountLines = rateDiscountLinesSchema.safeParse(option.rateDiscountLines);
   const roomDiscountLines = roomDiscountLinesSchema.safeParse(option.roomDiscountLines);
   const extras = Array.isArray(option.extras) ? option.extras.flatMap((extra) => {
     const parsed = offerExtraLineSchema.safeParse(extra);
@@ -35,6 +36,7 @@ export function offerPriceFields(option: Record<string, unknown>, totalCents: nu
   }) : [];
   return {
     ...(nights.success ? { nights: nights.data } : {}),
+    ...(rateDiscountLines.success ? { rateDiscountLines: rateDiscountLines.data } : {}),
     ...(roomDiscountLines.success ? { roomDiscountLines: roomDiscountLines.data } : {}),
     accommodationCents: typeof option.accommodationCents === "number" ? option.accommodationCents : totalCents,
     extras, discountPercent: typeof option.discountPercent === "number" ? option.discountPercent : 0,

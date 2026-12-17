@@ -408,7 +408,7 @@ class MemoryAutomationRepository implements AutomationRepository {
       hotel: await this.hotels.findById(offer.hotelId),
       guestLanguage: inquiry.locale,
       reservationNumber: inquiry.reservationNumber,
-      payment: !inquiry.bookingCancelledAt && inquiry.currentOfferId === offer.id && offer.state === "accepted"
+      payment: !inquiry.bookingCancelledAt && inquiry.currentOfferId === offer.id
         ? [...this.payments.values()].find((payment) => payment.offerVersionId === offer.id) ?? null : null,
       bookingFinalised: inquiry.currentOfferId === offer.id && inquiry.bookingFinalisedAt !== null && !inquiry.bookingCancelledAt,
       bookingCancelled: inquiry.currentOfferId === offer.id && !!inquiry.bookingCancelledAt,
@@ -421,6 +421,7 @@ class MemoryAutomationRepository implements AutomationRepository {
     if (!hotel || !inquiry || hotel.id !== inquiry.hotelId || input.offers[0]!.hotelId !== hotel.id) return null;
     const existing = [...this.offers.values()].filter(({ inquiryId }) => inquiryId === inquiry.id);
     if (existing.some(({ id }) => id === input.offers[0]!.id)) return { replayed: true };
+    if (existing.some(({ state, selectedOptionIndex }) => state === "active" && selectedOptionIndex !== null)) throw errors.paymentStarted();
     if (inquiry.closedAt || existing.some(({ state }) => state === "accepted")) throw errors.reservationAccepted();
     const base = validateOfferWrite(existing, input);
     if (base) {
@@ -459,6 +460,7 @@ class MemoryAutomationRepository implements AutomationRepository {
     const heads = proposalHeads(existing);
     const offer = heads.find(({ id }) => id === offerId);
     if (!offer) throw errors.offersChanged();
+    if (existing.some(({ state, selectedOptionIndex }) => state === "active" && selectedOptionIndex !== null)) throw errors.paymentStarted();
     if (inquiry.closedAt || inquiry.bookingFinalisedAt || existing.some(({ state, acceptedAt }) => state === "accepted" || acceptedAt)) throw errors.reservationAccepted();
     const revisions = existing.filter((revision) => (revision.proposalId ?? revision.id) === (offer.proposalId ?? offer.id));
     const isRevoked = offer.state === "revoked" || offer.revokedAt !== null;
@@ -510,21 +512,40 @@ class MemoryAutomationRepository implements AutomationRepository {
     return true;
   }
 
-  async acceptOfferByTokenHash(tokenHash: string, now: Date, selectedOptionIndex: number, expectedOfferId: string): Promise<OfferRecord | null> {
+  acceptOfferByTokenHash(tokenHash: string, now: Date, selectedOptionIndex: number, expectedOfferId: string) {
+    return this.selectOfferByTokenHash(tokenHash, now, selectedOptionIndex, expectedOfferId, false);
+  }
+
+  startAttachedPaymentByTokenHash(tokenHash: string, now: Date, selectedOptionIndex: number, expectedOfferId: string) {
+    return this.selectOfferByTokenHash(tokenHash, now, selectedOptionIndex, expectedOfferId, true);
+  }
+
+  private async selectOfferByTokenHash(tokenHash: string, now: Date, selectedOptionIndex: number, expectedOfferId: string, startPayment: boolean): Promise<OfferRecord | null> {
     const found = await this.findOfferByTokenHash(tokenHash);
     const offer = found && proposalHeads([...this.offers.values()].filter(({ inquiryId }) => inquiryId === found.inquiryId))
       .find((head) => (head.proposalId ?? head.id) === (found.proposalId ?? found.id));
     if (!offer) return null;
     if (offer.id !== expectedOfferId) throw errors.publicOfferChanged();
     if (offer.state !== "active" || offer.expiresAt <= now) return offer;
-    const previous = [...this.offers.values()].find((candidate) => candidate.inquiryId === offer.inquiryId && candidate.state === "accepted");
+    if (offer.selectedOptionIndex !== null) {
+      if (startPayment && offer.selectedOptionIndex === selectedOptionIndex) return offer;
+      throw errors.paymentStarted();
+    }
+    const previous = [...this.offers.values()].find((candidate) => candidate.inquiryId === offer.inquiryId
+      && (candidate.state === "accepted" || candidate.selectedOptionIndex !== null));
     if (previous) {
       const expired = { ...offer, state: "expired" as const };
       this.offers.set(offer.id, expired);
       return expired;
     }
-    const accepted = { ...offer, state: "accepted" as const, acceptedAt: now, selectedOptionIndex };
-    this.offers.set(offer.id, accepted);
+    const deposit = acceptedDeposit(offer.snapshot, selectedOptionIndex, true);
+    const hotel = this.hotels.hotels.get(offer.hotelId);
+    const member = [...this.hotels.memberships.entries()].find(([, hotelId]) => hotelId === offer.hotelId);
+    const staffEmail = hotel?.email ?? (member ? this.auth.users.get(member[0])?.email : undefined);
+    if (startPayment && (!deposit || !staffEmail)) throw new AppError(404, "PAYMENT_LINK_NOT_FOUND", "This payment link is unavailable.");
+    const selected = startPayment ? { ...offer, selectedOptionIndex }
+      : { ...offer, state: "accepted" as const, acceptedAt: now, selectedOptionIndex };
+    this.offers.set(offer.id, selected);
     for (const sibling of this.offers.values()) {
       if (sibling.inquiryId === offer.inquiryId && sibling.id !== offer.id && (sibling.state === "active" || sibling.state === "revoked" || sibling.revokedAt)) {
         this.offers.set(sibling.id, { ...sibling, state: "expired", revokedAt: null });
@@ -537,10 +558,6 @@ class MemoryAutomationRepository implements AutomationRepository {
     }
     const inquiry = this.inquiries.get(offer.inquiryId);
     if (inquiry) {
-      const hotel = this.hotels.hotels.get(offer.hotelId);
-      const member = [...this.hotels.memberships.entries()].find(([, hotelId]) => hotelId === offer.hotelId);
-      const staffEmail = hotel?.email ?? (member ? this.auth.users.get(member[0])?.email : undefined);
-      const deposit = acceptedDeposit(offer.snapshot, selectedOptionIndex, true);
       let paymentEnabled = false;
       if (deposit && staffEmail) {
         const { paymentLinkHours } = expirationSettingsFromStorage(this.hotels.offerSettings.get(offer.hotelId));
@@ -555,7 +572,7 @@ class MemoryAutomationRepository implements AutomationRepository {
       this.inquiries.set(inquiry.id, { ...inquiry, ...acceptedStay(offer.snapshot, selectedOptionIndex),
         currentOfferId: offer.id, updatedAt: now, ...(paymentEnabled ? { closedAt: now } : {}) });
     }
-    return accepted;
+    return selected;
   }
 
   async queuePaymentLink(input: QueuePaymentLink) {
@@ -563,7 +580,8 @@ class MemoryAutomationRepository implements AutomationRepository {
     const inquiry = this.inquiries.get(input.inquiryId);
     const offer = inquiry?.currentOfferId ? this.offers.get(inquiry.currentOfferId) : null;
     const user = this.auth.users.get(input.userId);
-    if (!hotel || !inquiry || inquiry.bookingCancelledAt || inquiry.hotelId !== hotel.id || offer?.state !== "accepted" || !user) throw errors.inquiryNotFound();
+    if (!hotel || !inquiry || inquiry.bookingCancelledAt || inquiry.hotelId !== hotel.id || !offer ||
+      (offer.state !== "accepted" && offer.selectedOptionIndex === null) || !user) throw errors.inquiryNotFound();
     const requireUrl = () => {
       const url = this.storedOfferUrl(offer);
       if (!url) throw new AppError(409, "PAYMENT_OFFER_LINK_UNAVAILABLE", "The accepted offer link is unavailable.");
@@ -620,7 +638,7 @@ class MemoryAutomationRepository implements AutomationRepository {
     const inquiry = payment ? this.inquiries.get(payment.inquiryId) : null;
     const hotel = inquiry ? this.hotels.hotels.get(inquiry.hotelId) : null;
     const offer = payment ? this.offers.get(payment.offerVersionId) : null;
-    return payment && inquiry?.currentOfferId === payment.offerVersionId && hotel && offer?.state === "accepted"
+    return payment && inquiry?.currentOfferId === payment.offerVersionId && hotel && offer
       ? { payment, inquiry, hotel, cancellationPolicy: acceptedCancellationPolicy(offer.snapshot, offer.selectedOptionIndex) }
       : null;
   }
@@ -705,7 +723,8 @@ class MemoryAutomationRepository implements AutomationRepository {
     const hotel = await this.hotels.findForUser(userId);
     const inquiry = this.inquiries.get(inquiryId);
     if (!hotel || !inquiry || inquiry.hotelId !== hotel.id || !inquiry.currentOfferId) return null;
-    if (!this.offers.get(inquiry.currentOfferId)?.acceptedAt || inquiry.bookingCancelledAt) return null;
+    const offer = this.offers.get(inquiry.currentOfferId);
+    if (!offer || (!offer.acceptedAt && offer.selectedOptionIndex === null) || inquiry.bookingCancelledAt) return null;
     if (inquiry.bookingFinalisedAt) return inquiry;
     const updated = { ...inquiry, bookingFinalisedAt: now, updatedAt: now };
     this.inquiries.set(inquiryId, updated);
@@ -1564,7 +1583,7 @@ export function createMemoryRepositories(): MemoryRepositories {
     auth,
     hotels,
     inventory,
-    roomAvailability: memoryRoomAvailability(inventory.rooms, automation),
+    roomAvailability: memoryRoomAvailability(inventory.rooms, automation, inventory.rates),
     reservationSchedule: memoryReservationSchedule(inventory.rooms, automation),
     automation,
     channels,

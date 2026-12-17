@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { roomDiscountLinesSchema, roomDiscountsSchema } from "./room-discounts.js";
+import { discountPercentSchema, roomDiscountLinesSchema, roomDiscountsSchema } from "./room-discounts.js";
 import { DEFAULT_GUEST_LANGUAGE, templateLanguageFor, templateLanguages, type TemplateLanguage } from "./languages.js";
 import {
   currencySchema,
@@ -150,6 +150,14 @@ const childSupplementSchema = z.object({
   priceCents: nonNegativeCentsSchema.max(100_000_000),
 }).strict();
 
+const rateDiscountSchema = z.object({
+  reason: z.string().trim().min(1).max(120),
+  percent: discountPercentSchema,
+}).strict();
+
+export const rateDiscountLinesSchema = z.array(rateDiscountSchema.extend({ amountCents: nonNegativeCentsSchema }));
+export type RateDiscountLine = z.infer<typeof rateDiscountLinesSchema>[number];
+
 export const packagePricingSchema = z.object({
   period: z.discriminatedUnion("type", [
     z.object({ type: z.literal("daily") }).strict(),
@@ -162,14 +170,8 @@ export const packagePricingSchema = z.object({
   extraChildren: z.array(childSupplementSchema).max(40),
   guestsIncluded: z.number().int().min(1).max(40),
   freeChildrenUnder: z.number().int().min(0).max(18),
-  discounts: z.array(z.object({
-    reason: z.string().trim().min(1).max(120),
-    percent: z.number().positive().max(100).multipleOf(0.01),
-  }).strict()).max(20),
-}).strict().superRefine(({ extraChildren, discounts }, context) => {
-  if (discounts.reduce((sum, { percent }) => sum + Math.round(percent * 100), 0) > 10_000) {
-    context.addIssue({ code: "custom", path: ["discounts"], message: "Discounts cannot add up to more than 100%." });
-  }
+  discounts: z.array(rateDiscountSchema).max(20),
+}).strict().superRefine(({ extraChildren }, context) => {
   for (const [index, row] of extraChildren.entries()) {
     if (row.fromAge > row.toAge || extraChildren.slice(0, index).some((other) =>
       row.fromAge <= other.toAge && other.fromAge <= row.toAge &&
@@ -290,6 +292,7 @@ export const offerOptionSchema = z.object({
   nights: z.array(offerNightSchema).min(1),
   rateDiscountCents: nonNegativeCentsSchema.optional(),
   roomDiscountLines: roomDiscountLinesSchema.optional(),
+  rateDiscountLines: rateDiscountLinesSchema.optional(),
   totalCents: nonNegativeCentsSchema,
 });
 

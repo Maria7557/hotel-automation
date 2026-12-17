@@ -1,7 +1,7 @@
 export type { DashboardQuery, DashboardPagination, RequestStatus } from "@hotel/contracts";
 export type { ClientFilters, ClientFilterOptions } from "@hotel/contracts";
 export type { ManualInquiryInput, ManualInquiryResult, ManualRequestSource } from "@hotel/contracts";
-import type { ReceivedEnquiryDetails, ManualRequestSource, MessageTemplateSettings, OfferReactivationDetails, ProposalLinks, RequestStatus, ReservationOffer, ReservationProposal, RoomNameTranslations, TemplateLanguage } from "@hotel/contracts";
+import type { AutomaticOfferIssue, ReceivedEnquiryDetails, ManualRequestSource, MessageTemplateSettings, OfferReactivationDetails, ProposalLinks, RequestStatus, ReservationOffer, ReservationProposal, RoomNameTranslations, TemplateLanguage } from "@hotel/contracts";
 export type { MessageTemplates } from "@hotel/contracts";
 
 export type DeliverySummary = {
@@ -40,6 +40,7 @@ export type HotelRequest = {
   statusLabel: string;
   nextAction?: string;
   attentionReason?: string | null;
+  automaticOfferIssues?: AutomaticOfferIssue[];
   processingDeadlineAt?: string | null;
   note?: string;
   locale?: string;
@@ -179,6 +180,7 @@ export type RatePreview =
         currency: "EUR";
         totalCents: number;
         rateDiscountCents?: number;
+        rateDiscountLines?: import("@hotel/contracts").RateDiscountLine[];
         roomDiscountLines?: import("@hotel/contracts").RoomDiscountLine[];
         nights: Array<{ date: string; totalCents: number; baseCents: number; extraAdultCents: number; extraChildCents: number; boardCents: number }>;
       };

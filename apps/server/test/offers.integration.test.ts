@@ -60,6 +60,25 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
       headers: { ...context.headers, "idempotency-key": key }, payload: { offerId, channel: "email", language: "en", ...overrides } });
   }
 
+  it("starts one attached payment without accepting the proposal on concurrent submissions", async () => {
+    const { inquiryId, headers, roomId, tokenFor } = await setup();
+    const reservation = `/v1/inquiries/${inquiryId}`;
+    const sent = await app.inject({ method: "POST", url: `${reservation}/offers`, headers: { ...headers, "idempotency-key": randomUUID() },
+      payload: { baseOfferId: null, offers: [{ roomId, planName: "Flexible rate", totalCents: 20_000, depositPercent: 20, attachPayment: true }] } });
+    expect(sent.statusCode, sent.body).toBe(201);
+    const { currentOfferId: offerId } = sent.json().data.inquiry;
+    const path = `/proposal/${await tokenFor(offerId)}`;
+    const requestBank = () => app.inject({ method: "POST", url: `${path}/payment/bank`, payload: { offerId, option: 0 } });
+    const attempts = await Promise.all([requestBank(), requestBank()]);
+    for (const result of attempts) expect(result.statusCode, result.body).toBe(303);
+    const rows = await core.client`select offer.state, offer.accepted_at, payment.amount_cents, payment.bank_requested_at is not null as bank_requested
+      from offer_versions offer join deposit_payments payment on payment.offer_version_id = offer.id where offer.id = ${offerId}`;
+    expect(rows).toEqual([{ state: "active", accepted_at: null, amount_cents: 4_000, bank_requested: true }]);
+    const confirmation = await app.inject({ method: "POST", url: `${reservation}/finalise-booking`, headers });
+    expect(confirmation.statusCode, confirmation.body).toBe(200);
+    expect(confirmation.json().data.inquiry).toMatchObject({ workflowState: "booking_finalised", acceptedAt: null });
+  });
+
   it("can re-activate without sending or queue one fresh delivery per guest channel", async () => {
     const context = await setup();
     const path = `/v1/inquiries/${context.inquiryId}/offers`;

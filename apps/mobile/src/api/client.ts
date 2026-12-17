@@ -1,7 +1,7 @@
 import type { BankTransferSettings, PayPalConnectionInput, PaymentMethodsSettings } from "@hotel/contracts";
 import type { ActionScope } from "@hotel/monitoring/actions";
 import { cancelBookingSchema, type AvailabilityRoom, type AvailabilityUpdate, type CalendarRange, type ReservationSchedule } from "@hotel/contracts";
-import { demoCategoryRoomNumbers, demoRoomAvailability, updateDemoRoomAvailability } from "./demo-availability";
+import { demoCategoryRoomNumbers, demoRoomAvailability, demoStayRoomId, updateDemoRoomAvailability } from "./demo-availability";
 import { refreshActionContext } from "@hotel/monitoring/actions";
 import { actions } from "../monitoring/actions";
 import { observe } from "@hotel/monitoring";
@@ -13,7 +13,7 @@ import { hasAcceptedOffer, requestLabel } from "../requests/status";
 import { stayPricingForRequest } from "../calendar/stay-pricing";
 import { AUTOMATIC_SENDING_TIMEOUT_MS, AUTOMATIC_SENDING_TIMEOUT_REASON, DEFAULT_PROPOSAL_DEADLINE_HOURS, guestEmailLanguageFor, proposalExpiresAt, type HotelEmailTemplate, type HotelWhatsAppTemplate, type ReactivateReservationOfferInput, type TemplateLanguage } from "@hotel/contracts";
 import { DASHBOARD_PAGE_SIZE, MAX_RESERVATION_OFFERS, dashboardQuerySchema, dashboardIncludesRequest, type DashboardCounts, type DashboardQuery, type ExpirationSettings, type OfferEditorData, type OfferQuote, type OfferSettings, type OfferSettingsUpdate, type PaymentAvailabilityData, type PaymentAvailabilitySettings, type ReservationOffer, type ReservationProposal, type SendReservationOffersInput } from "@hotel/contracts";
-import { demoRoomReference, demoOfferEditor, demoRooms, findDemoRoom, getDemoExpirationSettings, getDemoOfferSettings, getDemoPaymentAvailability, newDemoProposalExpiry, prefillDemoOffers, quoteDemoOffer, saveDemoExpirationSettings, saveDemoOfferSettings, saveDemoPaymentAvailability } from "./demo-offers";
+import { demoOfferEditor, demoRooms, findDemoRoom, getDemoExpirationSettings, getDemoOfferSettings, getDemoPaymentAvailability, newDemoProposalExpiry, prefillDemoOffers, quoteDemoOffer, saveDemoExpirationSettings, saveDemoOfferSettings, saveDemoPaymentAvailability } from "./demo-offers";
 import { PUBLIC_OFFER_PREVIEW_PATH, demoOfferSnapshot, type PublicOfferPreviewSelection } from "@hotel/templates";
 import { demoMessageSettings, renderDemoMessagePreview } from "./demo-message-preview";
 import type { ClientFilters, ClientFilterOptions, ClientPage, ClientHistory, ClientInput, ClientProfile, OfferShareMessage, RequestClientStatus } from "./types";
@@ -128,6 +128,7 @@ type ApiDashboard = {
     };
     workflowState: "new" | "offer_sent" | "requires_confirmation" | "payment_link_sent" | "booking_finalised" | "booking_cancelled" | "needs_attention";
     attentionReason: string | null;
+    automaticOfferIssues?: HotelRequest["automaticOfferIssues"];
     processingDeadlineAt?: string | null;
     createdAt: string;
   }>;
@@ -488,7 +489,7 @@ return {
         .map((request) => {
           const { id, reservationNumber, guestName, checkIn, checkOut, roomLabel, occupancy } = request;
           return { id, reservationNumber, guestName, checkIn, checkOut, roomName: roomLabel,
-            roomId: demoRoomReference(roomLabel)?.roomId ?? null,
+            roomId: demoStayRoomId(request),
             guestCounts: { adults: occupancy.adults, children: occupancy.childAges.length },
             categoryRoomNumbers: demoCategoryRoomNumbers(request), pricing: stayPricingForRequest(request) };
         });
@@ -1329,6 +1330,7 @@ function mapRequest(inquiry: ApiDashboard["inquiries"][number]): HotelRequest {
     statusLabel,
     ...(nextAction ? { nextAction } : {}),
     attentionReason: inquiry.attentionReason,
+    ...(inquiry.automaticOfferIssues ? { automaticOfferIssues: inquiry.automaticOfferIssues } : {}),
     processingDeadlineAt: inquiry.processingDeadlineAt ?? null,
     email: mapDeliveryDetail(inquiry.channelStates.email, inquiry.channelDetails.email, inquiry.guestEmail),
     whatsapp: mapDeliveryDetail(inquiry.channelStates.whatsapp, inquiry.channelDetails.whatsapp, inquiry.guestPhone),

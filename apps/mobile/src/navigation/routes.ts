@@ -63,7 +63,7 @@ export function parentPage(page: Page): Page {
   if (page === "forgot-password" || page === "setup") return "login";
   if (isAuthPage(page)) return "welcome";
   if (page === "clients/new") return "clients";
-  if (page.startsWith("settings/rooms/")) return "settings/rooms";
+  if (page === "settings/offers" || page.startsWith("settings/rooms/")) return "settings/rooms";
   if (page.startsWith("settings/")) return "settings";
   return "requests";
 }

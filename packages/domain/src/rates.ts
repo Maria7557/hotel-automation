@@ -1,4 +1,4 @@
-import type { MealPlan, Occupancy, OfferNight, PackagePricing, RatePeriod, Room, RoomDiscount, RoomDiscountLine } from "@hotel/contracts";
+import type { MealPlan, Occupancy, OfferNight, PackagePricing, RateDiscountLine, RatePeriod, Room, RoomDiscount, RoomDiscountLine } from "@hotel/contracts";
 import { dateToEpochDay, enumerateNights, isWholeWeekStay } from "./dates.js";
 
 export type RateIssue =
@@ -18,6 +18,7 @@ export type StayPrice = {
   totalCents: number;
   rateDiscountCents?: number;
   roomDiscountLines?: RoomDiscountLine[];
+  rateDiscountLines?: RateDiscountLine[];
 };
 
 export type PriceFailure = {
@@ -72,12 +73,19 @@ export function ratePackagePrice(pricing: PackagePricing, occupancy?: Occupancy)
       childCounts.set(range.fromAge, index + 1);
     }
   }
-  const discountPercent = rateDiscountPercent(pricing.discounts);
   const roomCents = amounts.reduce((sum, cents) => sum + cents, 0);
-  const finalCents = pricing.roundDiscountOnTotal
-    ? discountedRateAmount(roomCents, discountPercent)
-    : amounts.reduce((sum, cents) => sum + discountedRateAmount(cents, discountPercent), 0);
-  return { roomCents, discountPercent, discountCents: roomCents - finalCents, finalCents };
+  const balances = pricing.roundDiscountOnTotal ? [roomCents] : amounts;
+  const discountLines = pricing.discounts.map((discount): RateDiscountLine => {
+    let amountCents = 0;
+    for (const [index, balance] of balances.entries()) {
+      const remaining = discountedRateAmount(balance, discount.percent);
+      balances[index] = remaining;
+      amountCents += balance - remaining;
+    }
+    return { ...discount, amountCents };
+  });
+  const finalCents = balances.reduce((sum, cents) => sum + cents, 0);
+  return { roomCents, discountLines, discountCents: roomCents - finalCents, finalCents };
 }
 
 const weeklyChartDiscounts: Record<MealPlan, number> = { BB: 30, HB: 25, FB: 20 };
@@ -102,8 +110,8 @@ export function weeklyChartPricing(rate: Pick<RatePeriod, "mealPlan" | "weeklyPr
   };
 }
 
-export function rateDiscountPercent(discounts: readonly { percent: number }[]): number {
-  return discounts.reduce((sum, { percent }) => sum + Math.round(percent * 100), 0) / 100;
+export function applyRateDiscounts(cents: number, discounts: readonly { percent: number }[]): number {
+  return discounts.reduce((balance, { percent }) => discountedRateAmount(balance, percent), cents);
 }
 
 export function discountedRateAmount(cents: number, percent: number): number {
@@ -189,6 +197,7 @@ export function calculateStayPrice(input: {
   }
 
   const nights: CalculatedNight[] = [];
+  const rateDiscountGroups = new Map<string, RateDiscountLine[]>();
   for (const date of enumerateNights(input.checkIn, input.checkOut)) {
     const rate = relevant.find((period) => period.start <= date && date < period.endExclusive);
     if (!rate) throw new Error(`Invariant failed: no rate for ${date}`);
@@ -197,15 +206,33 @@ export function calculateStayPrice(input: {
       const pricing = rate.packagePricing;
       const guests = input.occupancy.adults + input.occupancy.childAges.filter((age) => age > rate.maxChildAge).length;
       const tier = rate.weeklyPrices?.[guests - 1];
-      const amounts = pricing
-        ? ratePackagePrice(pricing, input.occupancy)
-        : tier && { finalCents: tier.saleCents, discountCents: tier.listCents - tier.saleCents };
+      const chartPercent = weeklyChartDiscounts[rate.mealPlan];
+      const amounts = pricing ? ratePackagePrice(pricing, input.occupancy) : tier && {
+        finalCents: tier.saleCents,
+        discountCents: tier.listCents - tier.saleCents,
+        discountLines: discountedRateAmount(tier.listCents, chartPercent) === tier.saleCents
+          ? [{ reason: rate.mealPlan, percent: chartPercent, amountCents: tier.listCents - tier.saleCents }] : [],
+      };
       if (!amounts) return { ok: false, issues: [{ type: "gap", date }] };
       const unitNights = pricing ? ratePackageNights(pricing.period) : 7;
       const segmentStart = rate.start > input.checkIn ? rate.start : input.checkIn;
       const offset = dateToEpochDay(date) - dateToEpochDay(segmentStart);
       const baseCents = proratedNight(amounts.finalCents, unitNights, offset);
-      const rateDiscountCents = proratedNight(amounts.discountCents, unitNights, offset);
+      const { discountLines } = amounts;
+      let rateDiscountCents = 0;
+      if (discountLines.length > 0) {
+        const definitions = discountLines.map(({ reason, percent }) => ({ reason, percent }));
+        const key = JSON.stringify(definitions);
+        const lines = rateDiscountGroups.get(key) ?? definitions.map((discount) => ({ ...discount, amountCents: 0 }));
+        for (const [index, { amountCents }] of discountLines.entries()) {
+          const prorated = proratedNight(amountCents, unitNights, offset);
+          lines[index]!.amountCents += prorated;
+          rateDiscountCents += prorated;
+        }
+        rateDiscountGroups.set(key, lines);
+      } else {
+        rateDiscountCents = proratedNight(amounts.discountCents, unitNights, offset);
+      }
       nights.push({ date, ratePeriodId: rate.id, baseCents, extraAdultCents: 0, extraChildCents: 0,
         boardCents: 0, totalCents: baseCents, rateDiscountCents });
       continue;
@@ -242,16 +269,15 @@ export function calculateStayPrice(input: {
   }
 
   const subtotalCents = nights.reduce((sum, night) => sum + night.totalCents, 0);
-  // Sum room discounts on the stay price after any tariff-specific discounts.
-  let basisPoints = 0;
-  let roomDiscountCents = 0;
+  let remainingCents = subtotalCents;
   const roomDiscountLines = (input.roomDiscounts ?? []).map((discount) => {
-    basisPoints += Math.round(discount.percent * 100);
-    const cumulativeDiscount = Math.round(subtotalCents * basisPoints / 10_000);
-    const amountCents = cumulativeDiscount - roomDiscountCents;
-    roomDiscountCents = cumulativeDiscount;
+    const nextCents = discountedRateAmount(remainingCents, discount.percent);
+    const amountCents = remainingCents - nextCents;
+    remainingCents = nextCents;
     return { ...discount, amountCents };
   });
+  const roomDiscountCents = subtotalCents - remainingCents;
+  const rateDiscountLines = [...rateDiscountGroups.values()].flat();
   const rateDiscountCents = nights.reduce((sum, night) => sum + (night.rateDiscountCents ?? 0), roomDiscountCents);
   if (roomDiscountCents > 0) {
     // Apportion the stay discount so nightly totals reconcile with the quoted total.
@@ -259,7 +285,7 @@ export function calculateStayPrice(input: {
     let allocatedCents = 0;
     for (const night of nights) {
       cumulativeCents += night.totalCents;
-      const cumulativeDiscount = Math.round(cumulativeCents * basisPoints / 10_000);
+      const cumulativeDiscount = Math.round(cumulativeCents / subtotalCents * roomDiscountCents);
       const amountCents = cumulativeDiscount - allocatedCents;
       if (amountCents > 0) {
         night.roomDiscountCents = amountCents;
@@ -276,7 +302,8 @@ export function calculateStayPrice(input: {
       mealPlan: input.mealPlan,
       currency: relevant[0]?.currency ?? "EUR",
       nights,
-      totalCents: subtotalCents - roomDiscountCents,
+      totalCents: remainingCents,
+      ...(rateDiscountLines.length ? { rateDiscountLines } : {}),
       ...(roomDiscountLines.length ? { roomDiscountLines } : {}),
       ...(rateDiscountCents > 0 ? { rateDiscountCents } : {}),
     },

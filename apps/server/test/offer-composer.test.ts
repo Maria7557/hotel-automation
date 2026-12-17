@@ -262,39 +262,47 @@ describe("automatic offer composer and extras", () => {
     expect(repositories.automation.inquiries.size).toBe(1);
   });
 
-  it("applies saved room discounts across meal plans and translates them on the frozen proposal", async () => {
+  it("applies room discounts across meal plans and preserves their notes on the frozen proposal", async () => {
     const owner = await setup();
     const roomUrl = `/v1/rooms/${owner.roomId}`;
-    const update = (rateDiscounts: Array<{ reason: string; percent: number }>) =>
+    const update = (rateDiscounts: Array<{ reason?: string; percent: number; note?: string }>) =>
       app.inject({ method: "PATCH", url: roomUrl, headers: owner.headers, payload: { rateDiscounts } });
     const reason = "no_sea_view";
-    const discounts = [{ reason, percent: 10 }, { reason, percent: 5 }];
-    expect((await update(discounts)).json().data.room.rateDiscounts).toEqual(discounts);
+    const note = "For children ages 6 & up";
+    expect((await update([{ percent: 5 }])).json().data.room.rateDiscounts).toEqual([{ percent: 5 }]);
     expect((await update([{ reason: "custom", percent: 10 }])).statusCode).toBe(400);
-    expect((await update([{ reason, percent: 95 }, { reason, percent: 10 }])).statusCode).toBe(400);
+    expect((await update([{ reason, percent: 105 }])).statusCode).toBe(400);
+    const discounts = [{ reason, percent: 20 }, { reason: "bunk_bed", percent: 5, note }];
+    expect((await update(discounts)).json().data.room.rateDiscounts).toEqual(discounts);
 
     const preview = await app.inject({ method: "POST", url: `${roomUrl}/rates/preview`, headers: owner.headers,
       payload: { planCode: "flexible", mealPlan: "HB", checkIn: "2027-01-10", checkOut: "2027-01-12", occupancy: { adults: 2, childAges: [] } },
     });
     expect(preview.statusCode, preview.body).toBe(200);
     const previewPrice = preview.json().data.preview.price;
-    expect(previewPrice).toMatchObject({ totalCents: 25500, roomDiscountLines: [
-      { reason, percent: 10, amountCents: 3000 }, { reason, percent: 5, amountCents: 1500 },
-    ], nights: [{ totalCents: 12750, roomDiscountCents: 2250 }, { totalCents: 12750, roomDiscountCents: 2250 }] });
+    expect(previewPrice).toMatchObject({ totalCents: 22800, roomDiscountLines: [
+      { ...discounts[0], amountCents: 6000 }, { ...discounts[1], amountCents: 1200 },
+    ], nights: [{ totalCents: 11400, roomDiscountCents: 3600 }, { totalCents: 11400, roomDiscountCents: 3600 }] });
 
     const created = (await owner.intake()).json().data;
     const offer = [...repositories.automation.offers.values()][0]!;
-    expect(offer.snapshot.options).toMatchObject([{ accommodationCents: 20000, discountCents: 3000, totalCents: 19800 }]);
+    expect(offer.snapshot.options).toMatchObject([{ accommodationCents: 20000, discountCents: 4800, totalCents: 18000 }]);
     expect((await update([])).json().data.room.rateDiscounts).toEqual([]);
     const path = new URL(created.proposalUrl).pathname;
-    expect((await app.inject(`${path}?lang=en`)).body).toContain("No sea view special price");
-    expect((await app.inject(`${path}?lang=it`)).body).toContain("Prezzo speciale senza vista mare");
+    const english = await app.inject(`${path}?lang=en`);
+    expect(english.body).toContain("No sea view special price (−20%)");
+    expect(english.body).toContain("Special price for bunk bed (−5%)");
+    const italian = await app.inject(`${path}?lang=it`);
+    expect(italian.body).toContain("Prezzo speciale senza vista mare");
+    expect(italian.body).toContain("Prezzo speciale per il letto a castello");
+    expect(italian.body).toContain("For children ages 6 &amp; up");
     const mail = renderOfferDelivery({
       snapshot: offer.snapshot, hotel: repositories.hotels.hotels.get(owner.hotelId)!,
       proposalUrl: created.proposalUrl, channel: "email", settings: null,
     });
-    expect(mail.text).toContain("No sea view special price: −€20.00");
-    expect(mail.text).toContain("No sea view special price: −€10.00");
+    expect(mail.text).toContain("No sea view special price (−20%): −€40.00");
+    expect(mail.text).toContain(`Special price for bunk bed (−5%): −€8.00 · ${note}`);
+    expect(mail).toMatchObject({ channel: "email", html: expect.stringContaining("For children ages 6 &amp; up") });
   });
 
   it("shows the complete calculation for each sent choice in guest messages and on the proposal", async () => {
@@ -335,7 +343,7 @@ describe("automatic offer composer and extras", () => {
       "Adult board supplement: €48.00 (€8.00 × 3 adults × 2 nights)", "Child board supplement: €4.00 (€4.00 × 1 child × 1 night)",
       "Child board supplement: €6.00 (€6.00 × 1 child × 1 night)", "Covered parking: 2 × €14.00 = €28.00 (per night)",
       "Station transfer: 1 × €25.00 = €25.00 (once per stay)", "Welcome pack: 4 × €3.00 = €12.00 (per guest)",
-      "Spa access: 8 × €2.00 = €16.00 (per guest, per night)", "Subtotal: €509.00", "Discount (10%): −€50.90", "€458.10", "Deposit (25%): €114.53",
+      "Spa access: 8 × €2.00 = €16.00 (per guest, per night)", "Subtotal: €509.00", "Discount (−10%): −€50.90", "€458.10", "Deposit (25%): €114.53",
       "Pay at check in day: €343.57", settings.cancellationPolicy, "Dinner included.", "Late arrival arranged.",
     ];
     const customSettings = { templateLanguage: "en" as const, emailSubjectTemplate: "Your offer", emailBodyTemplate: "Hello {{guest_name}}",
@@ -345,7 +353,7 @@ describe("automatic offer composer and extras", () => {
       "Deposit (0%)", "€0.00", "Pay at check in day", "Half Board", "ages 8, 14", "€150.00 per night × 1 night", "€180.00 per night × 1 night",
       "€30.00 × 1 adult × 1 night", "€10.00 × 1 child × 1 night", "€8.00 × 3 adults × 2 nights", "€4.00 × 1 child × 1 night", "€6.00 × 1 child × 1 night",
       "Covered parking", "2 × €14.00 · per night", "€28.00", "Station transfer", "1 × €25.00 · once per stay", "Welcome pack", "4 × €3.00 · per guest",
-      "Spa access", "8 × €2.00 · per guest, per night", "Subtotal", "€509.00", "Discount (10%)", "−€50.90", "€458.10", "Deposit (25%)", "€114.53",
+      "Spa access", "8 × €2.00 · per guest, per night", "Subtotal", "€509.00", "Discount (−10%)", "−€50.90", "€458.10", "Deposit (25%)", "€114.53",
       "€343.57", settings.cancellationPolicy, "Dinner included.", "Late arrival arranged.",
     ];
     for (const [index, choice] of detail.offers.entries()) {

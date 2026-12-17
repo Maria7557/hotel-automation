@@ -231,7 +231,7 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
     options.repositories.automation, options.env.AUTH_SECRET, publicBaseUrl, paymentMethods, notificationService,
   ), { sendLink: "payment.link_queue", requestMethod: "payment.method_request", startPaypal: "payment.paypal_start",
     returnFromPaypal: "payment.paypal_return", handlePaypalWebhook: "payment.paypal_webhook" }, "payment");
-  await registerPaymentRoutes(app, authService, payments, publicBaseUrl, paymentMethods);
+  await registerPaymentRoutes(app, authService, payments, publicBaseUrl, paymentMethods, automationService);
   await registerChannelRoutes(app, authService, channelService);
   await registerMailConnectionRoutes(app, authService, mailService);
   await registerPlatformWhatsAppAdminRoutes(app, authService, platformWhatsAppAdminService);

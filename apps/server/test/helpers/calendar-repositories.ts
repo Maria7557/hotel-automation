@@ -3,22 +3,27 @@ import { enumerateNights, roomAvailabilityForRange, type AvailabilityEntry } fro
 import { snapshotRoomNameTranslations } from "../../src/lib/room-name-translations.js";
 import { stayPricing } from "../../src/lib/accepted-stay.js";
 import { AppError, errors } from "../../src/lib/errors.js";
-import type { DepositPayment, InquiryRecord, OfferRecord, Repositories, RoomProfile } from "../../src/repositories/types.js";
+import { paymentLinkExpired } from "../../src/lib/payment-delivery.js";
+import type { DepositPayment, InquiryRecord, OfferRecord, RatePeriodProfile, Repositories, RoomProfile } from "../../src/repositories/types.js";
 
-type Reservations = { inquiries: Map<string, InquiryRecord>; offers: Map<string, OfferRecord> };
+type Reservations = { inquiries: Map<string, InquiryRecord>; offers: Map<string, OfferRecord>; payments: Map<string, DepositPayment> };
 
-function acceptedStays({ inquiries, offers }: Reservations, hotelId: string) {
+function heldStays({ inquiries, offers, payments }: Reservations, hotelId: string) {
   return [...inquiries.values()].flatMap((inquiry) => {
     if (inquiry.hotelId !== hotelId || !inquiry.currentOfferId || inquiry.bookingCancelledAt) return [];
     const offer = offers.get(inquiry.currentOfferId);
-    if (!offer?.acceptedAt || offer.hotelId !== hotelId || offer.inquiryId !== inquiry.id) return [];
+    if (!offer || offer.hotelId !== hotelId || offer.inquiryId !== inquiry.id) return [];
+    const payment = [...payments.values()].find((row) => row.offerVersionId === offer.id);
+    if (!offer.acceptedAt && !inquiry.bookingFinalisedAt && (!payment || (!payment.paidAt && paymentLinkExpired(payment, new Date())))) return [];
     const options = offer.snapshot.options;
     const selected = Array.isArray(options) ? options[offer.selectedOptionIndex ?? 0] : null;
     return [{ inquiry, selected, roomId: selected?.roomId ?? null, roomName: selected?.roomName ?? null }];
   });
 }
 
-export function memoryRoomAvailability(rooms: Map<string, RoomProfile>, reservations: Reservations): Repositories["roomAvailability"] {
+export function memoryRoomAvailability(rooms: Map<string, RoomProfile>, reservations: Reservations,
+  ratePeriods: Map<string, RatePeriodProfile>,
+): Repositories["roomAvailability"] {
   const entries = new Map<string, AvailabilityEntry>();
   const units = new Map<string, string>();
   function inventory(hotelId: string) {
@@ -33,9 +38,13 @@ export function memoryRoomAvailability(rooms: Map<string, RoomProfile>, reservat
       }));
   }
   return {
-    async list(hotelId, range) {
-      const stays = acceptedStays(reservations, hotelId).map(({ inquiry: { checkIn, checkOut }, roomId }) => ({ checkIn, checkOut, roomId }));
-      return roomAvailabilityForRange(inventory(hotelId), [...entries.values()], range, stays);
+    async list(hotelId, range, purpose = "calendar") {
+      const stays = heldStays(reservations, hotelId)
+        .filter(({ inquiry }) => purpose === "automatic-offer" || inquiry.bookingFinalisedAt)
+        .map(({ inquiry: { checkIn, checkOut }, roomId }) => ({ checkIn, checkOut, roomId }));
+      const rates = purpose === "calendar"
+        ? [...ratePeriods.values()].filter((rate) => rate.hotelId === hotelId && rate.active) : undefined;
+      return roomAvailabilityForRange(inventory(hotelId), [...entries.values()], range, stays, rates);
     },
     async update(hotelId, { roomId, roomUnitId, start, endExclusive, availableCount }) {
       const room = inventory(hotelId).find((row) => row.roomId === roomId);
@@ -52,14 +61,14 @@ export function memoryRoomAvailability(rooms: Map<string, RoomProfile>, reservat
   };
 }
 
-export function memoryReservationSchedule(rooms: Map<string, RoomProfile>, reservations: Reservations & { payments: Map<string, DepositPayment> }): Repositories["reservationSchedule"] {
+export function memoryReservationSchedule(rooms: Map<string, RoomProfile>, reservations: Reservations): Repositories["reservationSchedule"] {
   return {
     async roomCapacity(hotelId) {
       return [...rooms.values()].filter((room) => room.active && room.hotelId === hotelId)
         .reduce((total, room) => total + room.roomCount, 0);
     },
     async list(hotelId, { start, endExclusive }) {
-      return acceptedStays(reservations, hotelId)
+      return heldStays(reservations, hotelId)
         .filter(({ inquiry }) => inquiry.bookingFinalisedAt && inquiry.checkIn < endExclusive && inquiry.checkOut >= start)
         .map(({ inquiry: { id, checkIn, checkOut, guestName, reservationNumber, currentOfferId, occupancy }, roomId, roomName, selected }) => {
           const payment = [...reservations.payments.values()].find((row) => row.inquiryId === id && row.offerVersionId === currentOfferId);
@@ -68,7 +77,7 @@ export function memoryReservationSchedule(rooms: Map<string, RoomProfile>, reser
           const translations = room?.hotelId === hotelId && !room.archived
             ? room.nameTranslations ?? {}
             : snapshotRoomNameTranslations(selected?.roomSnapshot);
-          return { id, reservationNumber, guestName, checkIn, checkOut, roomName,
+          return { id, reservationNumber, guestName, checkIn, checkOut, roomId, roomName,
             guestCounts: { adults: occupancy.adults, children: occupancy.childAges.length },
             ...(translations && Object.keys(translations).length ? { roomNameTranslations: translations } : {}),
             categoryRoomNumbers, pricing: stayPricing(selected, payment) };

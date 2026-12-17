@@ -50,13 +50,21 @@ describe.each(databaseUrl ? ["memory", "postgres"] : ["memory"])("staff calendar
       expect(result.headers["cache-control"]).toBe("private, no-store");
       return result.json().data;
     }
+    async function addRate(roomId: string, start: string, endInclusive: string, active = true) {
+      const response = await app.inject({ method: "POST", url: `/v1/rooms/${roomId}/rates`, headers,
+        payload: { planCode: "standard", planName: "Standard", mealPlan: "BB", start, endInclusive, nightlyBaseCents: 10_000, active } });
+      expect(response.statusCode, response.body).toBe(201);
+      return response.json().data.ratePeriod.id as string;
+    }
     return {
-      headers, hotelId, userId,
-      async create(name: string, roomNumbers: string[] = []) {
+      headers, hotelId, userId, addRate,
+      async create(name: string, roomNumbers: string[] = [], withRate = true) {
         const response = await app.inject({ method: "POST", url: "/v1/rooms", headers,
           payload: { name, roomCount: 4, roomNumbers, maxGuests: 2, maxAdults: 2 } });
         expect(response.statusCode).toBe(201);
-        return response.json().data.room.id as string;
+        const roomId = response.json().data.room.id as string;
+        if (withRate) await addRate(roomId, "2026-12-01", "2027-10-31");
+        return roomId;
       },
       async rooms(dates = range): Promise<AvailabilityRoom[]> { return (await get(availability, dates)).rooms; },
       async stays(dates = range) { return (await get(schedule, dates)).stays; },
@@ -159,6 +167,22 @@ describe.each(databaseUrl ? ["memory", "postgres"] : ["memory"])("staff calendar
     expect(await a.change(roomId, null)).toBe(404);
   });
 
+  it("counts a room only on nights covered by an active rate for that category", async () => {
+    const a = await owner();
+    const roomId = await a.create("Double", [], false);
+    await a.create("Suite");
+    const active = await a.addRate(roomId, "2027-03-28", "2027-03-28");
+    await a.addRate(roomId, "2027-03-29", "2027-03-29", false);
+    const nights = async () => (await a.rooms()).find((room) => room.roomId === roomId)!.nights;
+    expect(await nights()).toMatchObject([
+      { available: 0, hasRate: false }, { available: 4, hasRate: true }, { available: 0, hasRate: false },
+    ]);
+    expect(await a.change(roomId, 0)).toBe(204);
+    expect((await nights())[1]).toMatchObject({ available: 0, hasRate: true });
+    expect((await app.inject({ method: "DELETE", url: `/v1/rooms/${roomId}/rates/${active}`, headers: a.headers })).statusCode).toBe(204);
+    expect((await nights())[1]).toMatchObject({ available: 0, hasRate: false });
+  });
+
   it("keeps a physical block when limits reset and the number changes category", async () => {
     const a = await owner();
     const first = await a.create("Double", ["01", "02", "03"]);
@@ -198,25 +222,41 @@ describe.each(databaseUrl ? ["memory", "postgres"] : ["memory"])("staff calendar
         offer: { id: offerId, inquiryId: id, hotelId: a.hotelId, publicTokenHash, version: 1, state: "active",
           expiresAt: new Date(Date.now() + 60_000), acceptedAt: null, revokedAt: null, selectedOptionIndex: null,
           snapshot: { options: [{ roomId: other, roomName: "Twin" }, { roomId, roomName: "Quadruple room", checkIn,
-            checkOut, mealPlan: "BB", occupancy, totalCents: 32000, currency: "EUR" }] } },
+            checkOut, mealPlan: "BB", occupancy, totalCents: 32000, currency: "EUR", depositCents: 9600, attachPayment: true }] } },
       });
-      return () => repositories.automation.acceptOfferByTokenHash(publicTokenHash, new Date(), 1, offerId);
+      return {
+        accept: () => repositories.automation.acceptOfferByTokenHash(publicTokenHash, new Date(), 1, offerId),
+        startPayment: () => repositories.automation.startAttachedPaymentByTokenHash(publicTokenHash, new Date(), 1, offerId),
+        finalise: () => repositories.automation.finaliseBookingForUser(a.userId, id, new Date()),
+      };
     };
-    const first = await reserve("2026-12-07", "2026-12-14");
+    const first = await reserve("2026-12-08", "2026-12-14");
     const second = await reserve("2026-12-14", "2026-12-24");
+    const pending = await reserve("2026-12-28", "2026-12-31");
     expect((await nights()).every((night) => night.available === 1)).toBe(true);
-    await first();
-    expect((await nights())[13]).toMatchObject({ available: 1, reserved: 0 });
-    await second();
+    await first.accept();
+    expect(await pending.startPayment()).toMatchObject({ acceptedAt: null, selectedOptionIndex: 1 });
+    expect((await nights()).every((night) => night.available === 1 && night.reserved === 0)).toBe(true);
+    expect(await a.stays(december)).toEqual([]);
+    const offerInventory = await repositories.roomAvailability.list(a.hotelId, december, "automatic-offer");
+    const offerNights = offerInventory.find((room) => room.roomId === roomId)!.nights;
+    for (const index of [7, 27, 28, 29]) {
+      expect(offerNights[index]).toMatchObject({ available: 0, reserved: 1 });
+    }
+    await first.finalise();
+    await second.accept();
+    await second.finalise();
     await a.edit(roomId, { name: "Quadruple room with balcony" });
     const month = await nights();
     expect(month).toHaveLength(31);
-    expect(month.slice(6, 23).every((night) => night.available === 0 && night.reserved === 1 && night.limit === null)).toBe(true);
+    expect(month.slice(7, 23).every((night) => night.available === 0 && night.reserved === 1 && night.limit === null)).toBe(true);
     expect(month[23]).toMatchObject({ date: "2026-12-24", available: 1, reserved: 0 });
+    expect(month.slice(27, 30).every((night) => night.available === 1 && night.reserved === 0)).toBe(true);
     expect((await a.rooms(december)).find((room) => room.roomId === other)!.nights[13]!.available).toBe(4);
     expect((await b.rooms(december))[0]!.nights[13]!.reserved).toBe(0);
     const overlap = await reserve("2026-12-13", "2026-12-15");
-    await overlap();
+    await overlap.accept();
+    await overlap.finalise();
     expect((await nights())[13]).toMatchObject({ available: 0, reserved: 2 });
     await a.edit(roomId, { roomCount: 4, roomNumbers: ["101", "102", "103", "104"] });
     const roomUnitId = (await a.rooms(december)).find((room) => room.roomId === roomId)!.units[0]!.id;
@@ -297,7 +337,7 @@ describe.each(databaseUrl ? ["memory", "postgres"] : ["memory"])("staff calendar
     expect(confirmed.json().data.inquiry.workflowState).toBe("booking_finalised");
     await a.edit(roomId, { nameTranslations: { en: "Double Room", it: "Camera matrimoniale" } });
     const stays = await a.stays();
-    expect(stays).toEqual([{ id, reservationNumber: inquiry.reservationNumber, guestName: "Ada", roomName: "Double", categoryRoomNumbers: roomNumbers,
+    expect(stays).toEqual([{ id, reservationNumber: inquiry.reservationNumber, guestName: "Ada", roomId, roomName: "Double", categoryRoomNumbers: roomNumbers,
       roomNameTranslations: { en: "Double Room", it: "Camera matrimoniale" },
       guestCounts: { adults: 2, children: 1 },
       checkIn: "2027-03-26", checkOut: "2027-03-28", pricing: { totalCents: 32000, currency: "EUR",

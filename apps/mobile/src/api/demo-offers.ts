@@ -22,7 +22,7 @@ const rooms = [
   beds: [{ type: "double", count: 1 }], createdAt: timestamp, updatedAt: timestamp,
 }));
 export { rooms as demoRooms };
-const rates = rooms.flatMap((room, index) => (["BB", "HB", "FB"] as const).map((mealPlan, boardIndex) => ratePeriodSchema.parse({
+export const demoRates = rooms.flatMap((room, index) => (["BB", "HB", "FB"] as const).map((mealPlan, boardIndex) => ratePeriodSchema.parse({
   id: `${room.id}:${mealPlan}`, hotelId: hotel.id, roomId: room.id, planCode: "standard", planName: "Flexible rate",
   mealPlan, start: "2026-01-01", endExclusive: "2032-01-01", nightlyBaseCents: [14000, 19000, 18000, 21000][index]! + boardIndex * 2000,
   includedAdults: 2, includedChildren: 0, extraAdultCents: 4000, extraChildCents: 1500,
@@ -69,7 +69,7 @@ export function newDemoProposalExpiry(): string {
 
 type RequestStay = Pick<HotelRequest, "id" | "guestName" | "checkIn" | "checkOut" | "occupancy" | "mealPlan">;
 function draftFor(request: RequestStay, choice?: SendReservationOffersInput["offers"][number]) {
-  return buildOfferDraft({ hotel, rooms: choice ? rooms.filter(({ id }) => id === choice.roomId) : rooms, ratePeriods: rates, weeklyStaysOnly: settings.weeklyStaysOnly,
+  return buildOfferDraft({ hotel, rooms: choice ? rooms.filter(({ id }) => id === choice.roomId) : rooms, ratePeriods: demoRates, weeklyStaysOnly: settings.weeklyStaysOnly,
     inquiry: inquirySchema.parse({ id: request.id, hotelId: hotel.id, guest: { name: request.guestName, email: "guest@example.com" },
       checkIn: choice?.checkIn ?? request.checkIn, checkOut: choice?.checkOut ?? request.checkOut,
       occupancy: choice?.occupancy ?? request.occupancy, mealPlan: choice?.mealPlan ?? request.mealPlan, createdAt: timestamp }) });
@@ -90,17 +90,20 @@ export function quoteDemoOffer(request: RequestStay, choice: SendReservationOffe
     if (!extra) throw new Error("A selected extra is no longer available.");
     return extra;
   });
-  const pricing = calculateOfferTotal({ accommodationCents: option.totalCents, nights: (Date.parse(checkOut) - Date.parse(checkIn)) / 86400000,
+  const rateDiscountCents = option.rateDiscountCents ?? 0;
+  const pricing = calculateOfferTotal({ accommodationCents: option.totalCents + rateDiscountCents, rateDiscountCents, nights: (Date.parse(checkOut) - Date.parse(checkIn)) / 86400000,
     guests: occupancy.adults + occupancy.childAges.length, extras, discountPercent: choice.discountPercent ?? 0, depositPercent: choice.depositPercent ?? settings.defaultDepositPercent });
   if (choice.attachPayment && pricing.depositCents <= 0) throw new Error("Set a positive deposit before attaching payment.");
   return { roomId: option.roomId, roomName: option.roomName, planCode: option.planCode, planName: choice.planName ?? option.planName,
     checkIn, checkOut, occupancy, mealPlan: option.mealPlan, currency: "EUR", description: choice.description ?? "", note: choice.note,
     pricingSource: "rates", nights: option.nights, cancellationPolicy: settings.cancellationPolicy,
+    ...(option.rateDiscountLines ? { rateDiscountLines: option.rateDiscountLines } : {}),
+    ...(option.roomDiscountLines ? { roomDiscountLines: option.roomDiscountLines } : {}),
     ...(choice.attachPayment ? { attachPayment: true } : {}), ...pricing };
 }
 export function demoOfferEditor(request: RequestStay): OfferEditorData {
   const result = draftFor(request);
-  return { settings: getDemoOfferSettings(), rooms, plans: rates.map(({ roomId, planCode, planName, mealPlan }) => ({ roomId, planCode, planName, mealPlan })),
+  return { settings: getDemoOfferSettings(), rooms, plans: demoRates.map(({ roomId, planCode, planName, mealPlan }) => ({ roomId, planCode, planName, mealPlan })),
     suggestions: result.ok ? result.draft.options.map(({ roomId, planCode }) => quoteDemoOffer(request, { roomId, planCode, note: "" })) : [] };
 }
 export function prefillDemoOffers(request: HotelRequest): HotelRequest {

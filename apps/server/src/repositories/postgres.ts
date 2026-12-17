@@ -784,7 +784,7 @@ class PostgresAutomationRepository implements AutomationRepository {
       .innerJoin(inquiries, and(eq(inquiries.id, offerVersions.inquiryId), eq(inquiries.hotelId, offerVersions.hotelId)))
       .innerJoin(currentProposalOffer, sameProposal)
       .leftJoin(depositPayments, and(eq(depositPayments.offerVersionId, currentProposalOffer.id),
-        eq(depositPayments.inquiryId, inquiries.id), eq(currentProposalOffer.id, inquiries.currentOfferId), eq(currentProposalOffer.state, "accepted")))
+        eq(depositPayments.inquiryId, inquiries.id), eq(currentProposalOffer.id, inquiries.currentOfferId)))
       .leftJoin(hotels, and(eq(hotels.id, offerVersions.hotelId), isNull(hotels.deletedAt)))
       .where(eq(offerVersions.publicTokenHash, tokenHash))
       .orderBy(desc(currentProposalOffer.version))
@@ -812,6 +812,7 @@ class PostgresAutomationRepository implements AutomationRepository {
       if (!row) return null;
       const existing = await transaction.select().from(offerVersions).where(eq(offerVersions.inquiryId, input.inquiryId));
       if (existing.some(({ id }) => id === input.offers[0]!.id)) return { replayed: true };
+      if (existing.some(({ state, selectedOptionIndex }) => state === "active" && selectedOptionIndex !== null)) throw errors.paymentStarted();
       if (row.inquiry.closedAt || existing.some(({ state }) => state === "accepted")) throw errors.reservationAccepted();
       const base = validateOfferWrite(existing, input);
       if (base) {
@@ -858,6 +859,7 @@ class PostgresAutomationRepository implements AutomationRepository {
       const heads = proposalHeads(existing);
       const offer = heads.find(({ id }) => id === offerId);
       if (!offer) throw errors.offersChanged();
+      if (existing.some(({ state, selectedOptionIndex }) => state === "active" && selectedOptionIndex !== null)) throw errors.paymentStarted();
       if (inquiry.closedAt || inquiry.bookingFinalisedAt || existing.some(({ acceptedAt, state }) => acceptedAt || state === "accepted")) throw errors.reservationAccepted();
       const isRevoked = offer.state === "revoked" || offer.revokedAt !== null;
       const proposal = and(eq(offerVersions.inquiryId, inquiryId),
@@ -911,7 +913,15 @@ class PostgresAutomationRepository implements AutomationRepository {
     });
   }
 
-  async acceptOfferByTokenHash(tokenHash: string, now: Date, selectedOptionIndex: number, expectedOfferId: string): Promise<OfferRecord | null> {
+  acceptOfferByTokenHash(tokenHash: string, now: Date, selectedOptionIndex: number, expectedOfferId: string) {
+    return this.selectOfferByTokenHash(tokenHash, now, selectedOptionIndex, expectedOfferId, false);
+  }
+
+  startAttachedPaymentByTokenHash(tokenHash: string, now: Date, selectedOptionIndex: number, expectedOfferId: string) {
+    return this.selectOfferByTokenHash(tokenHash, now, selectedOptionIndex, expectedOfferId, true);
+  }
+
+  private async selectOfferByTokenHash(tokenHash: string, now: Date, selectedOptionIndex: number, expectedOfferId: string, startPayment: boolean): Promise<OfferRecord | null> {
     return this.db.transaction(async (transaction) => {
       const [found] = await transaction.select({ inquiryId: offerVersions.inquiryId }).from(offerVersions)
         .where(eq(offerVersions.publicTokenHash, tokenHash)).limit(1);
@@ -922,13 +932,20 @@ class PostgresAutomationRepository implements AutomationRepository {
       if (!current) return null;
       if (current.id !== expectedOfferId) throw errors.publicOfferChanged();
       if (current.state !== "active" || current.expiresAt <= now) return current;
-      const [accepted] = await transaction.select({ id: offerVersions.id }).from(offerVersions)
-        .where(and(eq(offerVersions.inquiryId, current.inquiryId), eq(offerVersions.state, "accepted"))).limit(1);
-      if (accepted) {
+      if (current.selectedOptionIndex !== null) {
+        if (startPayment && current.selectedOptionIndex === selectedOptionIndex) return current;
+        throw errors.paymentStarted();
+      }
+      const [chosen] = await transaction.select({ id: offerVersions.id }).from(offerVersions)
+        .where(and(eq(offerVersions.inquiryId, current.inquiryId),
+          or(eq(offerVersions.state, "accepted"), isNotNull(offerVersions.selectedOptionIndex)))).limit(1);
+      if (chosen) {
         const [expired] = await transaction.update(offerVersions).set({ state: "expired" }).where(eq(offerVersions.id, current.id)).returning();
         return expired ? mapOffer(expired) : null;
       }
-      const [result] = await transaction.update(offerVersions).set({ state: "accepted", acceptedAt: now, selectedOptionIndex })
+      // Payment fixes the quoted option for checkout. Only explicit acceptance records acceptedAt.
+      const [result] = await transaction.update(offerVersions).set(startPayment
+        ? { selectedOptionIndex } : { state: "accepted", acceptedAt: now, selectedOptionIndex })
         .where(and(eq(offerVersions.id, current.id), eq(offerVersions.state, "active"), gt(offerVersions.expiresAt, now))).returning();
       if (!result) return current;
       await transaction.update(offerVersions).set({ state: "expired", revokedAt: null }).where(and(eq(offerVersions.inquiryId, current.inquiryId),
@@ -959,6 +976,7 @@ class PostgresAutomationRepository implements AutomationRepository {
           }
         }
       }
+      if (startPayment && !paymentEnabled) throw new AppError(404, "PAYMENT_LINK_NOT_FOUND", "This payment link is unavailable.");
       const stay = acceptedStay(current.snapshot, selectedOptionIndex);
       await transaction.update(inquiries).set({ currentOfferId: current.id, updatedAt: now, ...(paymentEnabled ? { closedAt: now } : {}),
         ...(stay ? { checkIn: stay.checkIn, checkOut: stay.checkOut, mealPlan: stay.mealPlan,
@@ -976,7 +994,8 @@ class PostgresAutomationRepository implements AutomationRepository {
         .innerJoin(users, eq(users.id, hotelMembers.userId))
         .innerJoin(hotels, and(eq(hotels.id, inquiries.hotelId), isNull(hotels.deletedAt)))
         .innerJoin(offerVersions, eq(offerVersions.id, inquiries.currentOfferId))
-        .where(and(eq(inquiries.id, input.inquiryId), eq(offerVersions.state, "accepted")))
+        .where(and(eq(inquiries.id, input.inquiryId),
+          or(eq(offerVersions.state, "accepted"), isNotNull(offerVersions.selectedOptionIndex))))
         .for("update", { of: inquiries });
       if (!row || row.inquiry.bookingCancelledAt) throw errors.inquiryNotFound();
       const { inquiry, offer } = row;
@@ -1048,7 +1067,7 @@ class PostgresAutomationRepository implements AutomationRepository {
     })
       .from(depositPayments)
       .innerJoin(inquiries, and(eq(inquiries.id, depositPayments.inquiryId), eq(inquiries.currentOfferId, depositPayments.offerVersionId)))
-      .innerJoin(offerVersions, and(eq(offerVersions.id, depositPayments.offerVersionId), eq(offerVersions.state, "accepted")))
+      .innerJoin(offerVersions, eq(offerVersions.id, depositPayments.offerVersionId))
       .innerJoin(hotels, and(eq(hotels.id, inquiries.hotelId), isNull(hotels.deletedAt)));
   }
 
@@ -1059,7 +1078,7 @@ class PostgresAutomationRepository implements AutomationRepository {
 
   async findDepositPaymentByOfferToken(tokenHash: string) {
     const offer = await this.findOfferByTokenHash(tokenHash);
-    if (!offer || offer.state !== "accepted") return null;
+    if (!offer) return null;
     const [row] = await this.depositQuery().where(eq(depositPayments.offerVersionId, offer.id)).limit(1);
     return row ? mapDepositPaymentContext(row) : null;
   }
@@ -1154,7 +1173,8 @@ class PostgresAutomationRepository implements AutomationRepository {
         .innerJoin(hotelMembers, and(eq(hotelMembers.hotelId, inquiries.hotelId), eq(hotelMembers.userId, userId)))
         .innerJoin(hotels, and(eq(hotels.id, inquiries.hotelId), isNull(hotels.deletedAt)))
         .innerJoin(offerVersions, eq(offerVersions.id, inquiries.currentOfferId))
-        .where(and(eq(inquiries.id, inquiryId), isNotNull(offerVersions.acceptedAt)))
+        .where(and(eq(inquiries.id, inquiryId),
+          or(isNotNull(offerVersions.acceptedAt), isNotNull(offerVersions.selectedOptionIndex))))
         .for("update", { of: inquiries });
       if (!row || row.inquiry.bookingCancelledAt) return null;
       if (row.inquiry.bookingFinalisedAt) return mapInquiry(row.inquiry);
@@ -1267,7 +1287,7 @@ class PostgresAutomationRepository implements AutomationRepository {
       const hotel = membership.hotel;
       const latest = db.selectDistinctOn([offerVersions.inquiryId]).from(offerVersions)
         .where(eq(offerVersions.hotelId, hotel.id))
-        .orderBy(asc(offerVersions.inquiryId), desc(isNotNull(offerVersions.acceptedAt)),
+        .orderBy(asc(offerVersions.inquiryId), desc(or(isNotNull(offerVersions.acceptedAt), isNotNull(offerVersions.selectedOptionIndex))!),
           desc(and(eq(offerVersions.state, "active"), isNull(offerVersions.revokedAt), sql`${offerVersions.expiresAt} > now()`)!), desc(offerVersions.version))
         .as("latest_offer");
       const option = sql`${latest.snapshot}->'options'->coalesce(${latest.selectedOptionIndex}, 0)`;

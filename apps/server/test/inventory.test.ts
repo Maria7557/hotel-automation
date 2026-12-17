@@ -590,30 +590,37 @@ describe("inventory API", () => {
       expect(saved.json().data.ratePeriod).toMatchObject({ packagePricing: { ...packagePricing, period } });
     }
 
-    for (const [checkIn, checkOut, adults, childAges, totalCents, rateDiscountCents] of [
-      ["2027-01-01", "2027-01-02", 2, [2], 10_800, 1_200],
-      ["2027-01-01", "2027-01-02", 2, [3], 11_700, 1_300],
-      ["2027-02-01", "2027-02-08", 3, [7, 3], 16_200, 1_800],
-      ["2027-03-01", "2027-03-07", 2, [8, 2], 27_900, 3_100],
+    for (const [checkIn, checkOut, adults, childAges, totalCents, firstDiscount, secondDiscount] of [
+      ["2027-01-01", "2027-01-02", 2, [2], 10_823, 900, 277],
+      ["2027-01-01", "2027-01-02", 2, [3], 11_725, 975, 300],
+      ["2027-02-01", "2027-02-08", 3, [7, 3], 16_233, 1_351, 416],
+      ["2027-03-01", "2027-03-07", 2, [8, 2], 27_958, 2_326, 716],
     ] as const) {
       const preview = await app.inject({
         method: "POST", url: `${url}/rates/preview`, headers,
         payload: { planCode: "BB", mealPlan: "BB", checkIn, checkOut, occupancy: { adults, childAges } },
       });
-      expect(preview.json().data.preview).toMatchObject({ ok: true, price: { totalCents, rateDiscountCents } });
+      expect(preview.json().data.preview).toMatchObject({ ok: true, price: {
+        totalCents,
+        rateDiscountCents: firstDiscount + secondDiscount,
+        rateDiscountLines: [
+          { ...packagePricing.discounts[0], amountCents: firstDiscount },
+          { ...packagePricing.discounts[1], amountCents: secondDiscount },
+        ],
+      } });
     }
     const overlap = await createRate(app, token, roomId, {
       ...ratePayload("2027-04-01", "2027-04-30", 10_000),
       packagePricing: { ...packagePricing, period: daily, extraChildren: [...packagePricing.extraChildren, { fromAge: 6, toAge: 12, priceCents: 500 }] },
     });
     expect(overlap.statusCode).toBe(400);
-    const invalidDiscounts = await createRate(app, token, roomId, {
+    const largeDiscounts = await createRate(app, token, roomId, {
       ...ratePayload("2027-04-01", "2027-04-30", 10_000),
       packagePricing: { ...packagePricing, period: daily, discounts: [
         { reason: "First discount", percent: 60 }, { reason: "Second discount", percent: 45 },
       ] },
     });
-    expect(invalidDiscounts.statusCode).toBe(400);
+    expect(largeDiscounts.statusCode, largeDiscounts.body).toBe(201);
   });
 
   it("reads, updates and deletes a rate period", async () => {

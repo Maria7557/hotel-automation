@@ -24,11 +24,11 @@ export type AvailabilityUpdate = z.infer<typeof availabilityUpdateSchema>;
 export type AvailabilityRoom = Pick<Room, "name" | "nameTranslations" | "roomCount" | "maxAdults" | "maxChildren" | "maxGuests" | "beds" | "amenities"> & {
   roomId: string;
   units: Array<{ id: string; number: string }>;
-  nights: Array<{ date: string; available: number; reserved: number; limit: number | null; blockedUnitIds: string[] }>;
+  nights: Array<{ date: string; available: number; reserved: number; limit: number | null; blockedUnitIds: string[]; hasRate?: boolean }>;
 };
 
 export type StayPricing = Pick<ReservationOffer, "totalCents" | "currency" | "nights" | "accommodationCents" |
-  "extras" | "discountPercent" | "discountCents" | "rateDiscountCents" | "roomDiscountLines" | "depositCents"> & {
+  "extras" | "discountPercent" | "discountCents" | "rateDiscountCents" | "rateDiscountLines" | "roomDiscountLines" | "depositCents"> & {
   depositPaidCents: number | null;
   depositPaidAt: string | null;
   bankTransferRequestedAt: string | null;

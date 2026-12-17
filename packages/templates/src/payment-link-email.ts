@@ -13,14 +13,14 @@ type PaymentMessage = GuestPaymentDetails & {
   locale?: string;
 };
 
-export function renderPaymentLinkEmailDraft(hotel: HotelEmailProfile, locale?: string, details?: GuestPaymentDetails & { guestName: string; url?: string }) {
+export function renderPaymentLinkEmailDraft(hotel: HotelEmailProfile, locale?: string, details?: GuestPaymentDetails & { guestName: string; url?: string; proposalAccepted?: boolean }) {
   const language = guestEmailLanguageFor(locale);
   const copy = guestPaymentMessageCopy(language);
   const { rows } = guestPaymentDetails(details ?? {}, language);
   return {
     subject: guestMessageSubject(copy.title, hotel.name),
     text: renderGuestEmailText({
-      language, hotel, introduction: guestIntroduction(language, details?.guestName ?? "", copy.introduction),
+      language, hotel, introduction: guestIntroduction(language, details?.guestName ?? "", details?.proposalAccepted === false ? copy.reminderIntroduction : copy.introduction),
       actions: details?.url ? [{ label: copy.action, url: paymentOptionsUrl(details.url) }] : [],
       details: [paymentDetailsText(rows), copy.help].filter(Boolean).join("\n\n"),
     }),
@@ -31,13 +31,14 @@ export function renderPaymentLinkMessage(input: PaymentMessage & {
   url?: string;
   templates?: PaymentLinkTemplates | undefined;
   reminder?: boolean;
+  proposalAccepted?: boolean;
 }) {
   const { hotel, guestName = "", templates, reminder } = input;
   const language = guestEmailLanguageFor(input.locale);
   const copy = guestPaymentMessageCopy(language);
   const url = input.url === undefined ? undefined : paymentOptionsUrl(input.url);
   const title = reminder ? copy.reminderTitle : copy.title;
-  const defaultIntroduction = guestIntroduction(language, guestName, reminder ? copy.reminderIntroduction : copy.introduction);
+  const defaultIntroduction = guestIntroduction(language, guestName, reminder || input.proposalAccepted === false ? copy.reminderIntroduction : copy.introduction);
   const { deposit, stay, deadline, rows } = guestPaymentDetails(input, language);
   const values = {
     hotel_name: hotel.name, guest_name: guestName, deposit, stay, payment_url: url ?? "", payment_link_expires_at: deadline,

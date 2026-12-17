@@ -6,7 +6,7 @@ import { cancelBookingSchema, paymentAvailabilitySettingsSchema } from "@hotel/c
 import { z } from "zod";
 import { dashboardQuerySchema, expirationSettingsSchema, inquiryFormInputSchema, manualInquiryInputSchema, offerSettingsUpdateSchema, reactivateReservationOfferSchema, reservationOfferInputSchema, sendReservationOffersSchema, templateLanguageFor, templateLanguages } from "@hotel/contracts";
 
-import { acceptedCancellationPolicy } from "../../lib/accepted-stay.js";
+import { acceptedCancellationPolicy, acceptedDeposit } from "../../lib/accepted-stay.js";
 import { AppError, errors } from "../../lib/errors.js";
 import type { AuthService } from "../../services/auth.js";
 import { offerPaymentPath, type DepositPaymentsService } from "../../services/deposit-payments.js";
@@ -151,7 +151,18 @@ export async function registerAutomationRoutes(
     const snapshot = offer.snapshot as unknown as OfferSnapshot;
     const { lang, paypal, payment: focusPayment } = request.query as { lang?: unknown; paypal?: unknown; payment?: unknown };
     const requestedLanguage = typeof lang === "string" ? templateLanguageFor(lang) : undefined;
-    const outcome = paypal === "pending" || paypal === "unavailable" ? paypal : null;
+    const outcome: "pending" | "unavailable" | null = paypal === "pending" || paypal === "unavailable" ? paypal : null;
+    const actionPath = offerPaymentPath(token);
+    const directPayments = state === "active" && !payment && hotel
+      ? await Promise.all(snapshot.options.map(async (option, index) => {
+        const deposit = acceptedDeposit(offer.snapshot, index, true);
+        return deposit ? {
+          ...deposit, actionPath, paypalAvailable: await payments.paypalAvailable(offer.hotelId, deposit),
+          readOnly: previewMode, bankTransfer: hotel.bankTransfer ?? null, paid: false, bankRequested: false, nexiRequested: false, outcome,
+          depositPercent: option.depositPercent, cancellationPolicy: acceptedCancellationPolicy(offer.snapshot, index),
+          proposal: { id: offer.id, option: index },
+        } : null;
+      })) : [];
     const html = renderPublicOfferPage(snapshot, {
       ...(app.signalPageContext ? { monitoring: app.signalPageContext } : {}),
       state,
@@ -162,11 +173,12 @@ export async function registerAutomationRoutes(
       bookingFinalised,
       previewMode,
       locale: requestedLanguage ?? snapshot.guestSnapshot.language ?? guestLanguage,
-      ...(state === "accepted" && payment ? { payment: {
+      ...(directPayments.some(Boolean) ? { directPayments } : {}),
+      ...((state === "accepted" || state === "active") && payment ? { payment: {
         ...await payments.offerOptions(payment, offer.hotelId),
         reservationNumber, bankTransfer: hotel?.bankTransfer ?? null,
         readOnly: previewMode,
-        actionPath: offerPaymentPath(token), amountCents: payment.amountCents, currency: payment.currency,
+        actionPath, amountCents: payment.amountCents, currency: payment.currency,
         cancellationPolicy: acceptedCancellationPolicy(offer.snapshot, offer.selectedOptionIndex),
         expiresAt: payment.expiresAt, ...(hotel?.timezone ? { timeZone: hotel.timezone } : {}),
         paid: Boolean(payment.paidAt), bankRequested: Boolean(payment.bankRequestedAt), nexiRequested: Boolean(payment.nexiRequestedAt),
@@ -196,7 +208,7 @@ export async function registerAutomationRoutes(
       await automationService.acceptProposal(token, option, offerId ?? null);
     } catch (error) {
       // Reopen the link so the guest sees the latest terms or the expired offer.
-      if (!(error instanceof AppError) || (error.statusCode !== 410 && error.code !== "OFFER_UPDATED")) throw error;
+      if (!(error instanceof AppError) || (error.statusCode !== 410 && error.code !== "OFFER_UPDATED" && error.code !== "PAYMENT_ALREADY_STARTED")) throw error;
     }
     return reply.redirect(`/proposal/${token}${language ? `?lang=${language}` : ""}`, 303);
   });

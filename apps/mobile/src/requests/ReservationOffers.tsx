@@ -416,7 +416,7 @@ function DraftOffer({ draft, index, request, demo, data, expanded, busy, preview
       <Field label={t("Description")} value={draft.description} onChangeText={(description) => onChange({ description })} multiline maxLength={2000} />
       <View style={styles.row}><View style={styles.grow}><Field label={t("Discount (%)")} value={draft.discount} keyboardType="decimal-pad" onChangeText={(discount) => onChange({ discount })} /></View><View style={styles.grow}><Field label={t("Deposit (%)")} value={draft.deposit} keyboardType="decimal-pad" onChangeText={(deposit) => onChange({ deposit })} /></View></View>
       <View style={styles.heading}>
-        <View style={styles.grow}><Text style={styles.body}>{t("Attach payment")}</Text><Text style={styles.hint}>{t("Let the guest pay on this offer after accepting it.")}</Text></View>
+        <View style={styles.grow}><Text style={styles.body}>{t("Attach payment")}</Text><Text style={styles.hint}>{t("Show payment options as soon as the guest opens this offer.")}</Text></View>
         <Switch signalPlacement="ReservationOffers" accessibilityLabel={t("Attach payment")} value={draft.attachPayment}
           disabled={busy} onValueChange={(attachPayment) => onChange({ attachPayment })} />
       </View>

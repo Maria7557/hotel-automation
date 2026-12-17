@@ -42,8 +42,12 @@ export class DepositPaymentsService {
   async offerOptions(payment: DepositPayment, hotelId: string) {
     return {
       expired: !payment.paidAt && paymentLinkExpired(payment, new Date()),
-      paypalAvailable: Boolean(await this.methods.paypalForHotel(hotelId)) && paypalAmount(payment.amountCents, payment.currency) !== null,
+      paypalAvailable: await this.paypalAvailable(hotelId, payment),
     };
+  }
+
+  async paypalAvailable(hotelId: string, { amountCents, currency }: Pick<DepositPayment, "amountCents" | "currency">) {
+    return paypalAmount(amountCents, currency) !== null && Boolean(await this.methods.paypalForHotel(hotelId));
   }
 
   async legacyPage(token: string) {

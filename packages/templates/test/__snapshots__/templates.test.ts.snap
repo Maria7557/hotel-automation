@@ -5,8 +5,8 @@ exports[`message renderers > renders stable Italian email and WhatsApp output 1`
   "html": "<!doctype html>
 <html lang="it">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="format-detection" content="telephone=no,address=no,email=no,date=no,url=no"><title>Proposta di soggiorno — Hotel Sole</title></head>
-<body style="margin:0;background:#f1f1f1;color:#202020;font-family:Poppins,Inter,Arial,sans-serif">
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f1f1f1"><tr><td align="center" style="padding:24px 12px">
+<body style="margin:0;background:#ffffff;color:#202020;font-family:Poppins,Inter,Arial,sans-serif">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#ffffff"><tr><td align="center" style="padding:24px 12px">
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background:#ffffff;border-radius:20px;overflow:hidden">
       <tr><td style="padding:32px 24px">
         <img src="https://cdn.example.com/logo.png" alt="Hotel Sole" width="64" style="display:block;max-width:64px;height:auto;margin-bottom:24px">

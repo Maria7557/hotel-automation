@@ -128,7 +128,7 @@ describe("staff calendar views", () => {
         { label: "Room", calculation: "€120.00 per night × 10 nights", amount: "€1,200.00" },
         { label: "Extras · Parking", amount: "€50.00", description: "Garage" },
         { label: "Subtotal", amount: "€1,250.00" },
-        { label: "Discount (4%)", amount: "−€50.00" },
+        { label: "Discount (−4%)", amount: "−€50.00" },
       ]);
       expect(price.quotedDeposit).toBe("Quoted deposit · €240.00");
       expect([price.total.amount, price.paid.amount, price.due.amount]).toEqual(["€1,200.00", "€0.00", "€1,200.00"]);
