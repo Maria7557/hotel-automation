@@ -123,6 +123,7 @@ export type BedType = "single" | "double" | "queen" | "king" | "sofa_bed" | "bun
 export type RoomBed = { type: BedType; count: number };
 
 export type Room = {
+  rateDiscounts?: import("@hotel/contracts").RoomDiscount[] | undefined;
   id: string;
   name: string;
   description: string | null;
@@ -178,6 +179,7 @@ export type RatePreview =
         currency: "EUR";
         totalCents: number;
         rateDiscountCents?: number;
+        roomDiscountLines?: import("@hotel/contracts").RoomDiscountLine[];
         nights: Array<{ date: string; totalCents: number; baseCents: number; extraAdultCents: number; extraChildCents: number; boardCents: number }>;
       };
     }

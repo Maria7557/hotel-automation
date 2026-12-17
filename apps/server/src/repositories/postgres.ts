@@ -219,6 +219,7 @@ function mapRoom(row: typeof rooms.$inferSelect): RoomProfile {
     roomCount: row.roomCount,
     roomNumbers: row.roomNumbers,
     nameTranslations: row.nameTranslations,
+    rateDiscounts: row.rateDiscounts,
     maxAdults: row.maxAdults,
     maxChildren: row.maxChildren,
     maxGuests: row.maxGuests,

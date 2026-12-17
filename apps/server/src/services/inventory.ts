@@ -189,6 +189,7 @@ export class InventoryService {
     ]);
     return calculateStayPrice({
       roomId: room.id,
+      roomDiscounts: room.rateDiscounts ?? [],
       planCode: input.planCode,
       mealPlan: input.mealPlan,
       checkIn: input.checkIn,

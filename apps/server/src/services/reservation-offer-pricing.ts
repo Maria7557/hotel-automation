@@ -52,6 +52,7 @@ export function quoteReservationOffer(
     currency: hotel.currency, description: choice.description ?? "", note: choice.note,
     pricingSource: calculated ? "rates" as const : "staff" as const, nights: calculated?.nights ?? [],
     cancellationPolicy: settings.cancellationPolicy,
+    ...(calculated?.roomDiscountLines ? { roomDiscountLines: calculated.roomDiscountLines } : {}),
     ...(choice.attachPayment ? { attachPayment: true } : {}),
     ...pricing,
   };

@@ -15,7 +15,7 @@ import {
   varchar,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import type { MessageTemplates, RoomNameTranslations, TemplateLanguage } from "@hotel/contracts";
+import type { MessageTemplates, RoomDiscount, RoomNameTranslations, TemplateLanguage } from "@hotel/contracts";
 import type { StoredOfferSettings } from "../repositories/types.js";
 
 const timestamps = {
@@ -193,6 +193,7 @@ export const rooms = pgTable(
     roomCount: integer("room_count").notNull().default(1),
     nameTranslations: jsonb("name_translations").$type<RoomNameTranslations>().notNull().default({}),
     roomNumbers: jsonb("room_numbers").$type<string[]>().notNull().default([]),
+    rateDiscounts: jsonb("rate_discounts").$type<RoomDiscount[]>().notNull().default([]),
     maxAdults: integer("max_adults").notNull(),
     maxChildren: integer("max_children").notNull().default(0),
     maxGuests: integer("max_guests").notNull(),
