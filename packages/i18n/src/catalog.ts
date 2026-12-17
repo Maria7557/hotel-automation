@@ -707,6 +707,7 @@ export const italian = {
   "Attach payment": "Allega il pagamento",
   "Let the guest pay on this offer after accepting it.": "Consenti all’ospite di pagare da questa offerta dopo averla accettata.",
   "Payment & availability": "Pagamento e disponibilità",
+  "Payment methods and automatic payment rules": "Metodi di pagamento e regole automatiche",
   "Bank transfer": "Bonifico bancario",
   "Account holder": "Intestatario",
   "Bank and branch": "Banca e filiale",

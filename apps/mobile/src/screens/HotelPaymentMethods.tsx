@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import { bankTransferSettingsSchema, paypalConnectionInputSchema, type BankTransferSettings, type PayPalConnectionInput, type PaymentMethodsSettings } from "@hotel/contracts";
 import { theme } from "@hotel/design";
-import { apiClient } from "../api/client";
+import { apiClient, scopedApiClient } from "../api/client";
+import { monitoredAction } from "../monitoring/actions";
 import { Button, Field, InlineState, uiStyles } from "../components/ui";
 import { t, translateLabel } from "../i18n";
 import { Switch } from "../monitoring/controls";
@@ -36,7 +37,7 @@ function BankTransferCard({ initial, demo }: { initial: BankTransferSettings | n
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState<{ error: boolean; message: string } | null>(null);
 
-  async function save() {
+  const save = monitoredAction("action.HotelPaymentMethods.bank.save", "HotelPaymentMethods.bankTransfer", async (scope) => {
     const parsed = bankTransferSettingsSchema.safeParse({ ...draft, businessDays: Number(draft.businessDays) });
     if (enabled && !parsed.success) {
       setStatus({ error: true, message: t("Enter a valid account holder, IBAN, optional BIC and a deadline of 1–30 business days.") });
@@ -46,14 +47,15 @@ function BankTransferCard({ initial, demo }: { initial: BankTransferSettings | n
     setSaving(true);
     setStatus(null);
     try {
-      const result = demo ? (demoBankTransfer = value) : await apiClient.saveBankTransfer(value);
+      const result = demo ? (demoBankTransfer = value) : await scopedApiClient(scope).saveBankTransfer(value);
       setSettings(result);
       setDraft(bankDraft(result));
       setStatus({ error: false, message: t("Bank transfer settings saved.") });
     } catch (error) {
+      scope.fail(error);
       setStatus({ error: true, message: error instanceof Error ? translateLabel(error.message) : t("Could not save payment settings.") });
     } finally { setSaving(false); }
-  }
+  });
 
   return <View style={styles.card}>
     <Text accessibilityRole="header" style={uiStyles.h2}>{t("Bank transfer")}</Text>
@@ -83,7 +85,7 @@ function PayPalCard({ initial, demo }: { initial: PaymentMethodsSettings; demo: 
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState<{ error: boolean; message: string } | null>(null);
 
-  async function save() {
+  const save = monitoredAction("action.HotelPaymentMethods.paypal.save", "HotelPaymentMethods.paypal", async (scope) => {
     const parsed = paypalConnectionInputSchema.safeParse(draft);
     if (!parsed.success) {
       setStatus({ error: true, message: t("Enter valid PayPal credentials and webhook details.") });
@@ -92,15 +94,16 @@ function PayPalCard({ initial, demo }: { initial: PaymentMethodsSettings; demo: 
     setSaving(true);
     setStatus(null);
     try {
-      const result = await apiClient.connectPayPal(parsed.data);
+      const result = await scopedApiClient(scope).connectPayPal(parsed.data);
       setSettings(result);
       setDraft({ ...emptyPayPalDraft, ...result.paypal });
       setEditing(false);
       setStatus({ error: false, message: t("PayPal connection saved.") });
     } catch (error) {
+      scope.fail(error);
       setStatus({ error: true, message: error instanceof Error ? translateLabel(error.message) : t("Could not save payment settings.") });
     } finally { setSaving(false); }
-  }
+  });
 
   return <View style={styles.card}>
     <Text accessibilityRole="header" style={uiStyles.h2}>PayPal</Text>
