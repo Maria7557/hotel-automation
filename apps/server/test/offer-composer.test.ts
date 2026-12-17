@@ -262,6 +262,41 @@ describe("automatic offer composer and extras", () => {
     expect(repositories.automation.inquiries.size).toBe(1);
   });
 
+  it("applies saved room discounts across meal plans and translates them on the frozen proposal", async () => {
+    const owner = await setup();
+    const roomUrl = `/v1/rooms/${owner.roomId}`;
+    const update = (rateDiscounts: Array<{ reason: string; percent: number }>) =>
+      app.inject({ method: "PATCH", url: roomUrl, headers: owner.headers, payload: { rateDiscounts } });
+    const reason = "no_sea_view";
+    const discounts = [{ reason, percent: 10 }, { reason, percent: 5 }];
+    expect((await update(discounts)).json().data.room.rateDiscounts).toEqual(discounts);
+    expect((await update([{ reason: "custom", percent: 10 }])).statusCode).toBe(400);
+    expect((await update([{ reason, percent: 95 }, { reason, percent: 10 }])).statusCode).toBe(400);
+
+    const preview = await app.inject({ method: "POST", url: `${roomUrl}/rates/preview`, headers: owner.headers,
+      payload: { planCode: "flexible", mealPlan: "HB", checkIn: "2027-01-10", checkOut: "2027-01-12", occupancy: { adults: 2, childAges: [] } },
+    });
+    expect(preview.statusCode, preview.body).toBe(200);
+    const previewPrice = preview.json().data.preview.price;
+    expect(previewPrice).toMatchObject({ totalCents: 25500, roomDiscountLines: [
+      { reason, percent: 10, amountCents: 3000 }, { reason, percent: 5, amountCents: 1500 },
+    ], nights: [{ totalCents: 12750, roomDiscountCents: 2250 }, { totalCents: 12750, roomDiscountCents: 2250 }] });
+
+    const created = (await owner.intake()).json().data;
+    const offer = [...repositories.automation.offers.values()][0]!;
+    expect(offer.snapshot.options).toMatchObject([{ accommodationCents: 20000, discountCents: 3000, totalCents: 19800 }]);
+    expect((await update([])).json().data.room.rateDiscounts).toEqual([]);
+    const path = new URL(created.proposalUrl).pathname;
+    expect((await app.inject(`${path}?lang=en`)).body).toContain("No sea view special price");
+    expect((await app.inject(`${path}?lang=it`)).body).toContain("Prezzo speciale senza vista mare");
+    const mail = renderOfferDelivery({
+      snapshot: offer.snapshot, hotel: repositories.hotels.hotels.get(owner.hotelId)!,
+      proposalUrl: created.proposalUrl, channel: "email", settings: null,
+    });
+    expect(mail.text).toContain("No sea view special price: −€20.00");
+    expect(mail.text).toContain("No sea view special price: −€10.00");
+  });
+
   it("shows the complete calculation for each sent choice in guest messages and on the proposal", async () => {
     const owner = await setup();
     const welcome = { ...shuttle, id: randomUUID(), name: "Welcome pack", unitPriceCents: 300, chargeMode: "per_guest" };

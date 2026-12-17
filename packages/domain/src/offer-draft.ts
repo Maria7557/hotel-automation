@@ -3,6 +3,7 @@ import type {
   Inquiry,
   RatePeriod,
   Room,
+  RoomDiscountLine,
 } from "@hotel/contracts";
 import { calculateStayPrice, roomFitsOccupancy, type CalculatedNight, type RateIssue } from "./rates.js";
 import { MAX_RESERVATION_OFFERS } from "@hotel/contracts";
@@ -45,6 +46,7 @@ export type OfferDraftOption = {
   nights: CalculatedNight[];
   totalCents: number;
   rateDiscountCents?: number;
+  roomDiscountLines?: RoomDiscountLine[];
 };
 
 export type OfferDraft = DeepReadonly<{
@@ -202,6 +204,7 @@ export function buildOfferDraft(input: BuildOfferDraftInput): BuildOfferDraftRes
         checkOut: input.inquiry.checkOut,
         occupancy: input.inquiry.occupancy,
         periods: planRates,
+        roomDiscounts: room.rateDiscounts ?? [],
       });
       if (!calculation.ok) {
         failedIssues.push(...calculation.issues);
@@ -231,6 +234,7 @@ export function buildOfferDraft(input: BuildOfferDraftInput): BuildOfferDraftRes
           currency: calculation.price.currency,
           nights: calculation.price.nights.map((night) => ({ ...night })),
           totalCents: calculation.price.totalCents,
+          ...(calculation.price.roomDiscountLines ? { roomDiscountLines: calculation.price.roomDiscountLines } : {}),
           ...(calculation.price.rateDiscountCents === undefined ? {} : { rateDiscountCents: calculation.price.rateDiscountCents }),
         },
       });

@@ -32,7 +32,7 @@ import {
 } from "lucide-react-native";
 import * as Clipboard from "expo-clipboard";
 import * as ImagePicker from "expo-image-picker";
-import { DEFAULT_ROOM_COUNT, mealPlanSchema, packagePricingSchema, roomChartImportSchema, roomCountSchema, type PackagePricing, type RoomNameTranslations } from "@hotel/contracts";
+import { DEFAULT_ROOM_COUNT, MAX_ROOM_DISCOUNTS, mealPlanSchema, packagePricingSchema, roomChartImportSchema, roomCountSchema, roomDiscountReasonLabel, roomDiscountReasonSchema, roomDiscountsSchema, type PackagePricing, type RoomDiscount, type RoomNameTranslations } from "@hotel/contracts";
 import { RoomNameTranslationFields } from "@/components/RoomNameTranslationFields";
 import { RoomSummary, bedOptions, bedSummary } from "@/components/RoomSummary";
 import { RoomNumberFields, RoomNumberList, useRoomNumbers } from "@/components/RoomNumbers";
@@ -111,6 +111,7 @@ export function InventoryScreen({ initialRoom, onRoomChanged, page, navigate, on
   const [rooms, setRooms] = useState<Room[]>([]);
   const rankedFeatures = useMemo(() => rankRoomFeatures(rooms.filter((room) => room.active)), [rooms]);
   const selectedRoom = initialRoom ?? null;
+  const selectedRoomId = selectedRoom?.id;
   const rateId = typeof page === "object" && "rateId" in page ? page.rateId : null;
   const [selectedRate, setSelectedRate] = useState<RatePeriod | null>(null);
   const [rateError, setRateError] = useState<string | null>(null);
@@ -118,12 +119,12 @@ export function InventoryScreen({ initialRoom, onRoomChanged, page, navigate, on
     let current = true;
     setRateError(null);
     setSelectedRate(null);
-    if (!selectedRoom || !rateId) return;
+    if (!selectedRoomId || !rateId) return;
     const loadRate = monitoredAction("action.InventoryScreen.loadRate", "InventoryScreen.loadRate", async (scope) => {
       try {
-        const rates = await scopedApiClient(scope).listRates(selectedRoom.id);
+        const rates = await scopedApiClient(scope).listRates(selectedRoomId);
         if (!current) return;
-        const rate = rates.find(item => item.id === rateId && item.roomId === selectedRoom.id);
+        const rate = rates.find(item => item.id === rateId && item.roomId === selectedRoomId);
         if (rate) setSelectedRate(rate);
         else setRateError(t("Rate unavailable"));
       } catch (error) {
@@ -133,7 +134,7 @@ export function InventoryScreen({ initialRoom, onRoomChanged, page, navigate, on
     });
     void loadRate();
     return () => { current = false; };
-  }, [selectedRoom, rateId, view]);
+  }, [selectedRoomId, rateId, view]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -164,6 +165,9 @@ export function InventoryScreen({ initialRoom, onRoomChanged, page, navigate, on
     }
   };
 
+  const discountEditor = selectedRoom && onRoomChanged
+    ? <RoomDiscountEditor key={selectedRoom.id} room={selectedRoom} onSaved={onRoomChanged} /> : null;
+
   const openRate = (rate: RatePeriod) => {
     navigate(ratePage(rate));
   };
@@ -189,7 +193,7 @@ export function InventoryScreen({ initialRoom, onRoomChanged, page, navigate, on
 
   if ((view === "rate-edit" || view === "rates/new") && selectedRoom) {
     return <RateForm key={rateId ?? "new"} room={selectedRoom} rate={rateId ? selectedRate : null}
-      onBack={onBack} onSaved={onBack} />;
+      onBack={onBack} onSaved={onBack} discountEditor={discountEditor} />;
   }
 
   if (view === "preview" && selectedRoom && selectedRate) {
@@ -209,6 +213,7 @@ export function InventoryScreen({ initialRoom, onRoomChanged, page, navigate, on
         onBack={onBack}
         onAddRate={() => navigate({ kind: "room", id: selectedRoom.id, view: "rates/new" })}
         onEditRate={openRate}
+        discountEditor={discountEditor}
       />
     );
   }
@@ -222,6 +227,7 @@ export function InventoryScreen({ initialRoom, onRoomChanged, page, navigate, on
         onCopy={() => navigate({ kind: "room", id: selectedRoom.id, view: "copy" })}
         onAddRate={() => navigate({ kind: "room", id: selectedRoom.id, view: "rates/new" })}
         onEditRate={openRate}
+        discountEditor={discountEditor}
       />
     );
   }
@@ -791,7 +797,7 @@ function PhotoEditorCard({
   );
 }
 
-function RoomRatesView({ room, onBack, onAddRate, onEditRate }: { room: Room; onBack: () => void; onAddRate: () => void; onEditRate: (rate: RatePeriod) => void }) {
+function RoomRatesView({ room, onBack, onAddRate, onEditRate, discountEditor }: { room: Room; onBack: () => void; onAddRate: () => void; onEditRate: (rate: RatePeriod) => void; discountEditor: ReactNode }) {
   const [rates, setRates] = useState<RatePeriod[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -820,7 +826,7 @@ function RoomRatesView({ room, onBack, onAddRate, onEditRate }: { room: Room; on
       <View style={styles.section}>
         <SectionTitle>{t("Rates calendar")}</SectionTitle>
         {error ? <InlineState tone="danger">{translateLabel(error)}</InlineState> : loading ? <LoadingState label={t("Loading rates…")} compact /> : (
-          <RoomRatePeriods rates={rates} onEditRate={onEditRate} />
+          <RoomRatePeriods rates={rates} roomDiscounts={room.rateDiscounts ?? []} onEditRate={onEditRate} />
         )}
         {!loading && !error && activeRates.length === 0 ? (
           <View style={styles.emptyWrap}>
@@ -829,12 +835,13 @@ function RoomRatesView({ room, onBack, onAddRate, onEditRate }: { room: Room; on
           </View>
         ) : null}
       </View>
-      {activeRates.length > 0 ? <PreviewCalculator room={room} rates={activeRates} /> : null}
+      {discountEditor}
+      {activeRates.length > 0 ? <PreviewCalculator key={JSON.stringify(room.rateDiscounts)} room={room} rates={activeRates} /> : null}
     </ScrollView>
   );
 }
 
-function RoomDetail({ room, onBack, onEdit, onCopy, onAddRate, onEditRate }: { room: Room; onBack: () => void; onEdit: () => void; onCopy: () => void; onAddRate: () => void; onEditRate: (rate: RatePeriod) => void }) {
+function RoomDetail({ room, onBack, onEdit, onCopy, onAddRate, onEditRate, discountEditor }: { room: Room; onBack: () => void; onEdit: () => void; onCopy: () => void; onAddRate: () => void; onEditRate: (rate: RatePeriod) => void; discountEditor: ReactNode }) {
   const [rates, setRates] = useState<RatePeriod[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -864,7 +871,7 @@ function RoomDetail({ room, onBack, onEdit, onCopy, onAddRate, onEditRate }: { r
       <View style={styles.section}>
         <SectionTitle action={<HeaderAction icon={Plus} label={t("Add rate")} target={{ kind: "room", id: room.id, view: "rates/new" }} onPress={onAddRate} />}>{t("Rates calendar")}</SectionTitle>
         {error ? <InlineState tone="danger">{translateLabel(error)}</InlineState> : loading ? <LoadingState label={t("Loading rates…")} compact /> : (
-          <RoomRatePeriods rates={rates} onEditRate={onEditRate} />
+          <RoomRatePeriods rates={rates} roomDiscounts={room.rateDiscounts ?? []} onEditRate={onEditRate} />
         )}
         {!loading && !error && activeRates.length === 0 ? (
           <View style={styles.emptyWrap}>
@@ -874,7 +881,8 @@ function RoomDetail({ room, onBack, onEdit, onCopy, onAddRate, onEditRate }: { r
         ) : null}
       </View>
 
-      {activeRates.length > 0 ? <PreviewCalculator room={room} rates={activeRates} /> : null}
+      {discountEditor}
+      {activeRates.length > 0 ? <PreviewCalculator key={JSON.stringify(room.rateDiscounts)} room={room} rates={activeRates} /> : null}
     </ScrollView>
   );
 }
@@ -900,7 +908,70 @@ function RoomOverview({ room }: { room: Room }) {
   </View>;
 }
 
-function RoomRatePeriods({ rates, onEditRate }: { rates: RatePeriod[]; onEditRate: (rate: RatePeriod) => void }) {
+type RoomDiscountDraft = { id: number; reason: string; percent: string };
+
+function RoomDiscountEditor({ room, onSaved }: { room: Room; onSaved: (room: Room) => void }) {
+  const saved = room.rateDiscounts ?? [];
+  const [rows, setRows] = useState<RoomDiscountDraft[]>(() =>
+    saved.map(({ reason, percent }, id) => ({ id, reason, percent: String(percent) })));
+  const nextId = useRef(saved.length);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const parsed = roomDiscountsSchema.safeParse(rows.map(({ reason, percent }) => ({
+    reason, percent: parseRatePercent(percent),
+  })));
+  const dirty = !parsed.success || parsed.data.length !== saved.length || parsed.data.some(
+    ({ reason, percent }, index) => reason !== saved[index]?.reason || percent !== saved[index]?.percent,
+  );
+  const options = roomDiscountReasonSchema.options.map((reason) => ({
+    value: reason, label: roomDiscountReasonLabel(reason, getLanguage()),
+  }));
+  const total = rateDiscountPercent(rows.map(({ percent }) => ({ percent: parseRatePercent(percent) ?? 0 })));
+
+  const save = monitoredAction("action.RoomDiscountEditor.save", "RoomDiscountEditor.save", async (scope) => {
+    if (!parsed.success || saving || !dirty) return;
+    setSaving(true);
+    setError(null);
+    try {
+      onSaved(await scopedApiClient(scope).updateRoom(room.id, { rateDiscounts: parsed.data }));
+    } catch (nextError) {
+      scope.fail(nextError);
+      setError(authErrorMessage(nextError));
+    } finally {
+      setSaving(false);
+    }
+  });
+
+  return <View style={styles.section}>
+    <SectionTitle action={<HeaderAction icon={Plus} label={t("Add room discount")} disabled={saving || rows.length >= MAX_ROOM_DISCOUNTS}
+      onPress={() => {
+        const id = nextId.current++;
+        setRows((current) => [...current, { id, reason: "", percent: "" }]);
+      }} />}>{t("Room discounts")}</SectionTitle>
+    <Text style={styles.sectionHelper}>{t("These discounts apply to every rate for this room.")}</Text>
+    {rows.map((row, index) => <View key={row.id} style={styles.supplementRow}>
+      <View style={styles.fieldHalf}>
+        <SelectField label={t("Discount reason {{v0}}", { v0: index + 1 })} value={row.reason} placeholder={t("Choose a reason")} options={options} disabled={saving}
+          onChange={(reason) => setRows((current) => current.map((item) => item.id === row.id ? { ...item, reason } : item))} />
+      </View>
+      <View style={styles.fieldHalf}>
+        <Field label={t("Discount {{v0}} (%)", { v0: index + 1 })} value={row.percent} keyboardType="decimal-pad" editable={!saving}
+          error={row.percent && parseRatePercent(row.percent) === null ? t("Enter a percentage from 0.01 to 100.") : undefined}
+          onChangeText={(percent) => setRows((current) => current.map((item) => item.id === row.id ? { ...item, percent } : item))} />
+      </View>
+      <HeaderAction icon={Minus} label={t("Remove discount {{v0}}", { v0: index + 1 })} disabled={saving}
+        onPress={() => setRows((current) => current.filter(({ id }) => id !== row.id))} />
+    </View>)}
+    {total > 100 ? <InlineState tone="danger">{t("Discounts cannot add up to more than 100%.")}</InlineState>
+      : rows.length > 0 ? <Text style={styles.rateConditions}>{t("Total discount · {{v0}}%", { v0: total })}</Text> : null}
+    {error ? <InlineState tone="danger">{translateLabel(error)}</InlineState> : null}
+    {dirty ? <Button signalAction="ui.RoomDiscountEditor.save.press" signalPlacement="RoomDiscountEditor.save" variant="secondary"
+      disabled={!parsed.success} loading={saving} onPress={() => void save()}>{t("Save room discounts")}</Button> : null}
+  </View>;
+}
+
+function RoomRatePeriods({ rates, roomDiscounts, onEditRate }: { rates: RatePeriod[]; roomDiscounts: RoomDiscount[]; onEditRate: (rate: RatePeriod) => void }) {
+  const roomDiscountPercent = rateDiscountPercent(roomDiscounts);
   const [selected, setSelected] = useState<MealPlan[]>([]);
   const shownPlans = mealPlanSchema.options.filter((board) => selected.length === 0 || selected.includes(board));
   const shownRates = rates.filter((rate) => shownPlans.includes(rate.mealPlan));
@@ -913,9 +984,11 @@ function RoomRatePeriods({ rates, onEditRate }: { rates: RatePeriod[]; onEditRat
     <>
       <Text style={styles.sectionHelper}>{t("Nightly prices in EUR. Highlighted dates or meal plans have no rate.")}</Text>
       <BoardFilter selected={selected} onToggle={toggleBoard} />
-      <RateCalendar rates={shownRates} mealPlans={shownPlans} />
+      <RateCalendar rates={shownRates.map((rate) => ({
+        ...rate, nightlyBaseCents: discountedRateAmount(rate.nightlyBaseCents, roomDiscountPercent),
+      }))} mealPlans={shownPlans} />
       {shownRates.length > 0 ? (
-        <RatePeriodsList rates={shownRates} onEditRate={onEditRate} />
+        <RatePeriodsList rates={shownRates} roomDiscountPercent={roomDiscountPercent} onEditRate={onEditRate} />
       ) : rates.length > 0 ? (
         <Text style={styles.ratesEmpty} accessibilityLiveRegion="polite">{t("No rates for the selected meal plans.")}</Text>
       ) : null}
@@ -925,7 +998,7 @@ function RoomRatePeriods({ rates, onEditRate }: { rates: RatePeriod[]; onEditRat
 
 type RateFormProps = { room: Room; onBack: () => void } & (
   | { readOnly: true; rate: RatePeriod; editAction: ReactNode }
-  | { readOnly?: false; rate: RatePeriod | null; onSaved: () => void }
+  | { readOnly?: false; rate: RatePeriod | null; onSaved: () => void; discountEditor: ReactNode }
 );
 
 function RateForm(props: RateFormProps) {
@@ -1060,6 +1133,7 @@ function RateForm(props: RateFormProps) {
             minimumStayField={minimumStayField} />}
           {submitted && !retainedPricing && !pricingValid ? <InlineState tone="danger">{t("Check the prices, discounts and child age ranges.")}</InlineState> : null}
         </View>
+        {!props.readOnly && props.discountEditor}
         {readOnly ? <PreviewCalculator room={room} rates={[rate]} selectedRate={rate} /> : <>
           <Button signalAction="ui.RateForm.save.press" signalPlacement="RateForm.save" onPress={() => void save()} loading={saving} icon={Check}>{rate ? t("Save rate changes") : t("Add rate period")}</Button>
           {rate ? <Button signalAction="ui.RateForm.setRateAvailability.press" signalPlacement="RateForm.setRateAvailability"
@@ -1199,7 +1273,7 @@ function RatePricingFields({ value, onChange, maxGuests, saving, minimumStayFiel
       value={value.roomPrice} helper={afterDiscount(value.roomPrice)} editable={!disabled} onChangeText={(roomPrice) => change({ roomPrice })} />
     <View style={styles.supplements}>
       <SectionTitle action={onChange && <HeaderAction icon={Plus} label={t("Add discount")} disabled={disabled || value.discounts.length >= 20}
-        onPress={() => change({ discounts: [...value.discounts, { reason: "", percent: "" }] })} />}>{t("Discounts")}</SectionTitle>
+        onPress={() => change({ discounts: [...value.discounts, { reason: "", percent: "" }] })} />}>{t("Rate discounts")}</SectionTitle>
       {value.discounts.map((item, index) => <View key={index} style={styles.supplementRow}>
         <View style={styles.fieldHalf}><Field label={t("Discount reason {{v0}}", { v0: index + 1 })} value={item.reason}
           editable={!disabled} maxLength={120} onChangeText={(reason) => changeDiscount(index, { reason })} /></View>
@@ -1287,6 +1361,11 @@ function PreviewCalculator({ room, rates, selectedRate }: { room: Room; rates: R
     { room: 0, guests: 0, board: 0 },
   ) : null;
 
+  const roomDiscounts = preview?.ok ? preview.price.roomDiscountLines ?? [] : [];
+  const tariffDiscountCents = preview?.ok
+    ? (preview.price.rateDiscountCents ?? 0) - roomDiscounts.reduce((sum, { amountCents }) => sum + amountCents, 0)
+    : 0;
+
   const loadPrice = useCallback(monitoredAction("action.PreviewCalculator.calculate", "PreviewCalculator.calculate", async (
     signalScope, input: Parameters<typeof apiClient.previewRate>[1],
   ) => {
@@ -1346,8 +1425,12 @@ function PreviewCalculator({ room, rates, selectedRate }: { room: Room; rates: R
               <View><Text style={styles.previewResultLabel}>{t("{{count}} night", { count: preview.price.nights.length })}</Text><Text style={styles.previewResultHint}>{t("Server calculation")}</Text></View>
               <Text style={styles.previewTotal}>{formatCents(preview.price.totalCents)}</Text>
             </View>
-            <View style={styles.previewLine}><Text style={styles.previewLineLabel}>{t("Room")}</Text><Text style={styles.previewLineValue}>{formatCents(breakdown.room + (preview.price.rateDiscountCents ?? 0))}</Text></View>
-            {preview.price.rateDiscountCents ? <View style={styles.previewLine}><Text style={styles.previewLineLabel}>{t("Discount")}</Text><Text style={styles.previewLineValue}>{formatCents(-preview.price.rateDiscountCents)}</Text></View> : null}
+            <View style={styles.previewLine}><Text style={styles.previewLineLabel}>{t("Room")}</Text><Text style={styles.previewLineValue}>{formatCents(breakdown.room + tariffDiscountCents)}</Text></View>
+            {tariffDiscountCents > 0 ? <View style={styles.previewLine}><Text style={styles.previewLineLabel}>{t("Discount")}</Text><Text style={styles.previewLineValue}>{formatCents(-tariffDiscountCents)}</Text></View> : null}
+            {roomDiscounts.map(({ reason, amountCents }, index) => amountCents > 0 ? <View key={index} style={styles.previewLine}>
+              <Text style={styles.previewLineLabel}>{roomDiscountReasonLabel(reason, getLanguage())}</Text>
+              <Text style={styles.previewLineValue}>{formatCents(-amountCents)}</Text>
+            </View> : null)}
             {breakdown.guests > 0 ? <View style={styles.previewLine}><Text style={styles.previewLineLabel}>{t("Extra guests")}</Text><Text style={styles.previewLineValue}>{formatCents(breakdown.guests)}</Text></View> : null}
             {breakdown.board > 0 ? <View style={styles.previewLine}><Text style={styles.previewLineLabel}>{mealPlan} {" "}{t("board")}</Text><Text style={styles.previewLineValue}>{formatCents(breakdown.board)}</Text></View> : null}
           </View>
@@ -1362,7 +1445,7 @@ function PreviewCalculator({ room, rates, selectedRate }: { room: Room; rates: R
   );
 }
 
-function RatePeriodsList({ rates, onEditRate }: { rates: RatePeriod[]; onEditRate: (rate: RatePeriod) => void }) {
+function RatePeriodsList({ rates, roomDiscountPercent, onEditRate }: { rates: RatePeriod[]; roomDiscountPercent: number; onEditRate: (rate: RatePeriod) => void }) {
   const [showArchived, setShowArchived] = useState(false);
   const { width } = useWindowDimensions();
   const plans = mealPlanSchema.options;
@@ -1373,7 +1456,7 @@ function RatePeriodsList({ rates, onEditRate }: { rates: RatePeriod[]; onEditRat
   const grid = (items: RatePeriod[]) => <View style={styles.rateGrid}>
     {items.map((rate) => (
       <View key={rate.id} style={styles.rateCell}>
-        <RateCard rate={rate} compact={width < 600} onPress={() => onEditRate(rate)} />
+        <RateCard rate={rate} roomDiscountPercent={roomDiscountPercent} compact={width < 600} onPress={() => onEditRate(rate)} />
       </View>
     ))}
   </View>;
@@ -1399,7 +1482,8 @@ function ratePage(rate: RatePeriod): RoomPage {
   return { kind: "room", id: rate.roomId, rateId: rate.id, view: canPreviewImportedRate(rate) ? "preview" : "rate-edit" };
 }
 
-function RateCard({ rate, compact, onPress }: { rate: RatePeriod; compact: boolean; onPress: () => void }) {
+function RateCard({ rate, roomDiscountPercent, compact, onPress }: { rate: RatePeriod; roomDiscountPercent: number; compact: boolean; onPress: () => void }) {
+  const afterRoomDiscount = (cents: number) => discountedRateAmount(cents, roomDiscountPercent);
   const pricing = rate.packagePricing;
   const price = pricing ? ratePackagePrice(pricing) : null;
   const opensPreview = canPreviewImportedRate(rate);
@@ -1422,14 +1506,15 @@ function RateCard({ rate, compact, onPress }: { rate: RatePeriod; compact: boole
         {pricing ? <Text style={styles.rateConditions}>{pricing.period.type === "custom"
           ? t("{{count}} night", { count: pricing.period.nights }) : t(pricing.period.type === "weekly" ? "Weekly price" : "Daily")}</Text>
           : rate.weeklyPrices ? <Text style={styles.rateConditions}>{t("Weekly price")}</Text>
-          : <Text style={compact ? styles.rateName : styles.ratePrice}>{formatCents(rate.nightlyBaseCents, compact)}</Text>}
+          : <Text style={compact ? styles.rateName : styles.ratePrice}>{formatCents(afterRoomDiscount(rate.nightlyBaseCents), compact)}</Text>}
       </View>
       {price ? <View style={styles.rateTier}>
-        <RateAmounts priceCents={price.roomCents} totalCents={price.finalCents} discountPercent={price.discountPercent} compact={compact} />
+        <RateAmounts priceCents={price.roomCents} totalCents={afterRoomDiscount(price.finalCents)}
+          {...(!roomDiscountPercent ? { discountPercent: price.discountPercent } : {})} compact={compact} />
       </View> : rate.weeklyPrices ? rate.weeklyPrices.map(({ listCents: priceCents, saleCents }, index) =>
         <View key={index} style={styles.rateTier}>
           <Text style={compact ? styles.rateConditions : styles.rateName}>{t("{{count}} guest", { count: index + 1 })}</Text>
-          <RateAmounts priceCents={priceCents} totalCents={saleCents} compact={compact} />
+          <RateAmounts priceCents={priceCents} totalCents={afterRoomDiscount(saleCents)} compact={compact} />
         </View>
       ) : <View style={styles.rateTier}>
         <Text style={styles.rateConditions}>{t("{{count}} adult", { count: rate.includedAdults })} {t("included · min.")} {t("{{count}} night", { count: rate.minNights })}</Text>

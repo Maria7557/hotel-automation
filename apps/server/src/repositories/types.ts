@@ -56,6 +56,7 @@ export type Bed = {
 };
 
 export type RoomProfile = {
+  rateDiscounts?: import("@hotel/contracts").RoomDiscount[];
   id: string;
   hotelId: string;
   name: string;

@@ -1,0 +1,1 @@
+ALTER TABLE "rooms" ADD COLUMN "rate_discounts" jsonb DEFAULT '[]'::jsonb NOT NULL;

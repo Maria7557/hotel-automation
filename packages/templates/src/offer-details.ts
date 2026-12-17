@@ -1,11 +1,11 @@
-import { guestEmailLanguageFor } from "@hotel/contracts";
+import { guestEmailLanguageFor, roomDiscountReasonLabel } from "@hotel/contracts";
 import { copyFor, formatGuests, formatMoney, formatStay } from "./content.js";
 import { roomDetailsLabels } from "./guest-offer-copy.js";
 import type { OfferSnapshot } from "./types.js";
 
 type Option = OfferSnapshot["options"][number];
 type PricingOption = Pick<Option, "currency" | "totalCents" | "accommodationCents" | "extras" |
-  "discountPercent" | "discountCents" | "rateDiscountCents" | "depositPercent" | "depositCents"> & Partial<Pick<Option, "nights">>;
+  "discountPercent" | "discountCents" | "rateDiscountCents" | "roomDiscountLines" | "depositPercent" | "depositCents"> & Partial<Pick<Option, "nights">>;
 
 export type OfferPriceRow = { label: string; amount: string; calculation?: string | undefined; description?: string };
 
@@ -82,6 +82,8 @@ function offerPricing(option: PricingOption, locale?: string, stayNightsAlreadyS
   const deposit = option.depositCents ?? 0;
   const discount = option.discountCents ?? 0;
   const rateDiscount = option.rateDiscountCents ?? 0;
+  const roomDiscounts = option.roomDiscountLines?.filter(({ amountCents }) => amountCents > 0) ?? [];
+  const tariffDiscount = rateDiscount - roomDiscounts.reduce((sum, { amountCents }) => sum + amountCents, 0);
   return {
     accommodation: offerAccommodationLines(option, locale, stayNightsAlreadyShown)
       .map(({ label, cents, calculation }) => ({ label, amount: money(cents), calculation })),
@@ -95,7 +97,8 @@ function offerPricing(option: PricingOption, locale?: string, stayNightsAlreadyS
     })),
     adjustments: option.discountPercent || rateDiscount ? [
       { label: copy.subtotal, amount: money(option.totalCents + discount) },
-      ...(rateDiscount ? [{ label: copy.discount, amount: `−${money(rateDiscount)}` }] : []),
+      ...(tariffDiscount > 0 ? [{ label: copy.discount, amount: `−${money(tariffDiscount)}` }] : []),
+      ...roomDiscounts.map(({ reason, amountCents }) => ({ label: roomDiscountReasonLabel(reason, locale), amount: `−${money(amountCents)}` })),
       ...(option.discountPercent ? [{ label: `${copy.discount} (${option.discountPercent}%)`, amount: `−${money(discount - rateDiscount)}` }] : []),
     ] : [],
     total: money(option.totalCents),
