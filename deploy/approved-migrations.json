@@ -100,6 +100,11 @@
       "created_at": 1797495030734,
       "sha256": "8ed0469e271461c22b24526aee5f6a3524405114ba9e19fb8bb0b114fd8dd0d2",
       "kind": "additive"
+    },
+    "0036_password_reset_table_access": {
+      "created_at": 1797500816680,
+      "sha256": "bb10abd566221d8d5ed0bbea34ca4aef71fa731f30b2603194b7d78689a05a0a",
+      "kind": "additive"
     }
   }
 }
