@@ -2,7 +2,7 @@ import { renderRoomTitle } from "./room-title.js";
 import { localizedRoomName, templateLanguageFor, type TemplateLanguage } from "@hotel/contracts";
 import { requestStatusAppearance } from "@hotel/design";
 import { translate } from "@hotel/i18n";
-import { copyFor, languageFor, localeFor } from "./content.js";
+import { copyFor, formatDate, languageFor, localeFor } from "./content.js";
 import { additionalAcceptanceCopy, bookingCancelled } from "./guest-acceptance-copy.js";
 import { guestPageHeaderStyles, renderGuestPageHeader } from "./guest-page-header.js";
 import { guestPaymentCopy } from "./guest-payment-copy.js";
@@ -91,7 +91,7 @@ function optionCards(snapshot: OfferSnapshot, context: PageRenderContext, roomNa
             ${context.directPayments ? "" : `<label class="option-select"><input type="radio" name="option" value="${index}"${index === selectedIndex ? " checked" : ""}${context.state === "active" && !context.previewMode ? "" : " disabled"} aria-labelledby="option-select-${index} option-name-${index}${showRateName ? ` option-rate-${index}` : ""} option-board-${index}"><span id="option-select-${index}">${escapeHtml(copy.select)}</span></label>`}
           </div>
           <div class="option-board" id="option-board-${index}">${meal}</div>
-          ${snapshot.options.length > 1 && hasAlternativeStay(snapshot, option) ? renderGuestStaySummary(snapshotForOption(snapshot, option).guestSnapshot, context.locale) : ""}${payment && snapshot.options.length > 1 ? `\n          ${renderOfferPayment(payment, roomNameLanguage)}` : ""}
+          ${snapshot.options.length > 1 && hasAlternativeStay(snapshot, option) ? renderGuestStaySummary(snapshotForOption(snapshot, option).guestSnapshot, context.locale) : ""}
           ${offerSections(option, context.locale, { guestTerms: snapshot.hotelSnapshot.termsText })}${acceptOption ? `\n          ${acceptOption}` : ""}
         </div>
       </article>`;
@@ -118,7 +118,6 @@ function acceptedProposal(snapshot: OfferSnapshot, context: PageRenderContext): 
   const payment = context.payment;
   const showBookingStatus = bookingFinalised || !payment || payment.paid || payment.expired;
   const accepted = context.state === "accepted";
-  const paymentControls = payment ? renderOfferPayment({ ...payment, depositPercent: option?.depositPercent }, locale, option?.totalCents) : "";
 
   return `<section class="accepted-proposal" aria-labelledby="confirmation-title">
     <h1 id="confirmation-title">${escapeHtml(!accepted ? copy.pageEyebrow : additionalLanguage ? copy.greeting(guestName) : copy.acceptedTitle(guestName))}</h1>
@@ -130,7 +129,6 @@ function acceptedProposal(snapshot: OfferSnapshot, context: PageRenderContext): 
       ${bookingFinalised ? "" : `<p>${escapeHtml(copy.bookingPending)}</p>`}
     </section>` : ""}
 
-    ${accepted ? "" : paymentControls}
     ${option ? `
       <h2 id="selected-stay-title"><span aria-hidden="true">✓</span> ${escapeHtml(additionalLanguage ? copy.stay : copy.selectedStay)}</h2>
       <section class="option-card accepted-stay" id="option-${selectedIndex}" aria-labelledby="selected-stay-title">
@@ -140,7 +138,6 @@ function acceptedProposal(snapshot: OfferSnapshot, context: PageRenderContext): 
           ${offerSections(option, locale, { guestTerms: snapshot.hotelSnapshot.termsText, showPayments: !payment?.paid })}
         </div>
       </section>` : ""}
-    ${accepted ? paymentControls : ""}
   </section>`;
 }
 
@@ -208,17 +205,30 @@ export function renderPublicOfferPage(snapshot: OfferSnapshot, context: PageRend
   };
   const formSources = context.previewMode || context.readOnly ? "'none'" : hasPayment ? "'self' https://www.paypal.com https://www.sandbox.paypal.com" : "'self'";
   const showAcceptAction = context.state === "active" && !hasPayment && snapshot.options.length > 0;
-  const payment = context.payment;
-  const showPaymentAction = context.state === "accepted" && payment && !payment.paid && !payment.expired;
+  const payment = context.payment ?? context.directPayments?.find((option) => option && !option.paid && !option.expired);
+  const showPaymentAction = (context.state === "active" || context.state === "accepted") && payment && !payment.paid && !payment.expired;
+  const paymentSuffix = payment?.proposal ? `-${payment.proposal.option}` : "";
   const paymentPending = showPaymentAction && ((payment.bankRequested && !payment.bankTransfer) || payment.nexiRequested || payment.outcome === "pending");
   const paymentCopy = guestPaymentCopy(lang);
   const paymentAction = showPaymentAction ? `<div class="offer-actions${paymentPending ? " payment-actions-pending" : ""}">
-    <a class="payment-action" href="#payment-methods" aria-controls="payment-options"${paymentPending ? ' aria-describedby="payment-action-status"' : ""}>${escapeHtml(paymentPending ? paymentCopy.otherOptions : paymentCopy.payDeposit)}</a>
+    <a class="payment-action" href="#payment-methods${paymentSuffix}" aria-controls="payment-options${paymentSuffix}"${paymentPending ? ' aria-describedby="payment-action-status"' : ""}>${escapeHtml(paymentPending ? paymentCopy.otherOptions : paymentCopy.payDeposit)}</a>
     ${paymentPending ? `<p id="payment-action-status" role="status">${escapeHtml(paymentCopy.requestProcessing)}</p>` : ""}
   </div>` : "";
   const showTerms = context.state === "active" || context.state === "accepted";
   const terms = showTerms ? renderOfferTerms(snapshot, lang) : "";
   const expiry = renderProposalExpiry(snapshot, context);
+  const selectedOption = snapshot.options[context.selectedOptionIndex ?? 0];
+  const paymentControls = !showTerms ? "" : context.payment
+    ? renderOfferPayment({ ...context.payment, depositPercent: selectedOption?.depositPercent }, lang, selectedOption?.totalCents)
+    : (context.directPayments ?? []).flatMap((payment, index) => {
+      const option = snapshot.options[index];
+      if (!payment || !option) return [];
+      if (snapshot.options.length === 1) return [renderOfferPayment(payment, lang)];
+      const roomName = localizedRoomName(option.roomName, option.roomSnapshot?.nameTranslations, guestLanguage);
+      const stay = snapshotForOption(snapshot, option).guestSnapshot;
+      const dates = `${formatDate(stay.checkIn, lang)} – ${formatDate(stay.checkOut, lang)}`;
+      return [renderOfferPayment({ ...payment, optionLabel: [roomName, option.planName, dates].filter(Boolean).join(" · ") }, lang)];
+    }).join("\n  ");
   const staySummary = () => renderGuestStaySummary(snapshotForOption(snapshot, snapshot.options.length === 1 ? snapshot.options[0] : undefined).guestSnapshot, lang);
   const bookingAction = context.previewMode
     ? `<button class="booking-link" type="button" disabled>${escapeHtml(copy.newBooking)}</button>`
@@ -242,7 +252,7 @@ export function renderPublicOfferPage(snapshot: OfferSnapshot, context: PageRend
       : `<div class="offer-list">${cards}${showAcceptAction ? acceptAction : ""}</div>`;
     return `<h1>${escapeHtml(copy.pageEyebrow)}</h1>
   <p class="proposal-intro"><strong>${escapeHtml(copy.greeting(snapshot.guestSnapshot.name))}</strong><br>${escapeHtml(copy.emailIntro)}</p>
-  ${staySummary()}${snapshot.options.length === 1 && context.directPayments?.[0] ? `\n  ${renderOfferPayment(context.directPayments[0], acceptanceLanguage)}` : ""}
+  ${staySummary()}
   <h2>${escapeHtml(copy.stayOptions)}</h2>
   ${formOrCards}`;
   };
@@ -348,7 +358,7 @@ ${context.previewMode ? `    .preview-banner{display:flex;align-items:center;jus
   ${banner ? `${banner}\n  ` : ""}${context.state === "cancelled"
     ? `<section class="confirmation"><h1 class="status revoked">${escapeHtml(bookingCancelled[lang])}</h1></section>`
     : context.state === "accepted" || (context.state === "active" && context.payment) ? acceptedProposal(snapshot, context) : context.state === "expired" || context.state === "revoked" ? expiredContent() : standardContent()}
-  ${paymentAction ? `${paymentAction}\n  ` : ""}${terms ? `${terms}\n  ` : ""}${expiry ? `${expiry}\n  ` : ""}${renderHotelEmailFooter(hotel, lang, { guestPage: true }).html}
+  ${paymentAction ? `${paymentAction}\n  ` : ""}${terms ? `${terms}\n  ` : ""}${expiry ? `${expiry}\n  ` : ""}${paymentControls ? `${paymentControls}\n  ` : ""}${renderHotelEmailFooter(hotel, lang, { guestPage: true }).html}
 </main></body>
 </html>`;
 }

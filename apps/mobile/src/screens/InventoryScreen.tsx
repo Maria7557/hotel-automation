@@ -31,6 +31,7 @@ import {
   Info,
   Minus,
   Plus,
+  SlidersHorizontal,
   Star,
   Trash2,
   Upload,
@@ -108,6 +109,8 @@ export function InventoryScreen({ initialRoom, onRoomChanged, page, navigate, on
   initialRoom?: Room;
   onRoomChanged?: (room: Room) => void;
 }) {
+  const { width } = useWindowDimensions();
+  const compactRoomCards = width < 420;
   const view = typeof page !== "string" ? page.view ?? "detail"
     : page === "settings/rooms/new" ? "edit" : page === "settings/rooms/import" ? "import" : "list";
   useEffect(() => {
@@ -256,11 +259,27 @@ export function InventoryScreen({ initialRoom, onRoomChanged, page, navigate, on
         onPress={() => navigate("settings/offers")}
         style={({ pressed }) => [styles.offerSettingsLink, pressed && styles.pressed]}
       >
-        <Text style={uiStyles.h2}>{t("Extras & defaults")}</Text>
-        <ChevronRight size={20} color={theme.colors.textMuted} aria-hidden />
+        <SlidersHorizontal size={18} color={theme.colors.textSecondary} aria-hidden />
+        <Text style={styles.offerSettingsLabel}>{t("Extras & defaults")}</Text>
+        <ChevronRight size={16} color={theme.colors.textMuted} aria-hidden />
       </NavigationLink>
-      <View style={styles.roomsHeading}>
-        <SectionTitle>{t("Rooms")}</SectionTitle>
+      <View style={styles.roomsToolbar}>
+        <View style={styles.roomsHeading}>
+          <Text accessibilityRole="header" style={uiStyles.h3}>{t("Rooms")}</Text>
+          {!loading && !error ? (
+            <Text style={uiStyles.caption}>{rooms.length} {rooms.length === 1 ? t("room category") : t("room categories")}</Text>
+          ) : null}
+        </View>
+        {!loading && !error ? (
+          <View style={styles.roomsActions}>
+            <Button href={href("settings/rooms/import")} signalAction="ui.InventoryScreen.importChart.press" signalPlacement="InventoryScreen.importChart"
+              variant="tertiary" size="compact" icon={Upload} accessibilityHint={t("Import room categories")}
+              onPress={() => navigate("settings/rooms/import")}>{t("Import")}</Button>
+            <Button href={href("settings/rooms/new")} signalAction="ui.InventoryScreen.setSelectedRoom.press" signalPlacement="InventoryScreen.setSelectedRoom"
+              size="compact" icon={Plus}
+              onPress={() => navigate("settings/rooms/new")}>{t("Add room")}</Button>
+          </View>
+        ) : null}
       </View>
       {importedCount > 0 ? <InlineState tone="success">{t("Imported categories · {{v0}}", { v0: importedCount })}</InlineState> : null}
 
@@ -271,70 +290,45 @@ export function InventoryScreen({ initialRoom, onRoomChanged, page, navigate, on
         </View>
       ) : loading ? (
         <LoadingState label={t("Loading rooms…")} />
+      ) : rooms.length === 0 ? (
+        <EmptyState title={t("Add your first room")} description={t("Set its capacity and beds, then add date-based rates.")} />
       ) : (
-        <>
-          <View style={styles.summaryCard}>
-            <View style={styles.summaryIcon}><BedDouble size={22} color={theme.colors.action} /></View>
-            <View style={styles.summaryCount}>
-              <Text style={styles.summaryValue}>{rooms.length}</Text>
-              <Text style={styles.summaryLabel}>{rooms.length === 1 ? t("room category") : t("room categories")}</Text>
+        <View style={styles.list}>
+          {rooms.map((room) => (
+            <View key={room.id} style={[uiStyles.card, styles.roomCardShell, compactRoomCards && styles.roomCardCompact]}>
+              <NavigationLink href={href({ kind: "room", id: room.id })} signalAction="ui.InventoryScreen.setSelectedRoom.press" signalPlacement="InventoryScreen.setSelectedRoom"
+                accessibilityRole="button"
+                accessibilityLabel={t("{{v0}}, up to {{v1}} guests, {{v2}}", {
+                  v0: staffRoomName(room),
+                  v1: room.maxGuests,
+                  v2: t("{{count}} room", { count: room.roomCount }),
+                })}
+                onPress={() => navigate({ kind: "room", id: room.id })}
+                style={({ pressed }) => [styles.roomCardMain, !compactRoomCards && styles.roomCardMainWide, pressed && styles.pressed]}
+              >
+                <RoomPhoto uri={room.photoUrls[0]} variant="card" />
+                <View style={{ flex: 1 }}>
+                  <RoomTitle roomId={room.id} name={staffRoomName(room)} style={styles.roomName} />
+                  {room.description?.trim() ? (
+                    <Text numberOfLines={2} style={styles.roomDescription}>{room.description}</Text>
+                  ) : null}
+                  <RoomSummary room={room} />
+                  <RoomNumberList numbers={room.roomNumbers} />
+                </View>
+                <ChevronRight size={20} color={theme.colors.textMuted} />
+              </NavigationLink>
+              <NavigationLink href={href({ kind: "room", id: room.id, view: "rates" })} signalAction="ui.InventoryScreen.setSelectedRoom.press" signalPlacement="InventoryScreen.setSelectedRoom"
+                accessibilityRole="button"
+                accessibilityLabel={t("Open rates calendar for {{v0}}", { v0: staffRoomName(room) })}
+                onPress={() => navigate({ kind: "room", id: room.id, view: "rates" })}
+                style={({ pressed }) => [styles.roomRatesButton, compactRoomCards && styles.roomRatesButtonCompact, pressed && styles.pressed]}
+              >
+                <CalendarDays size={21} color={theme.colors.action} />
+                <Text style={styles.roomRatesButtonText}>{t("Rates")}</Text>
+              </NavigationLink>
             </View>
-            <View style={styles.summaryActions}>
-              <Button href={href("settings/rooms/new")} signalAction="ui.InventoryScreen.setSelectedRoom.press" signalPlacement="InventoryScreen.setSelectedRoom"
-                variant="tertiary" size="compact" icon={Plus}
-                onPress={() => navigate("settings/rooms/new")}>{t("Add")}</Button>
-              <Button href={href("settings/rooms/import")} signalAction="ui.InventoryScreen.importChart.press" signalPlacement="InventoryScreen.importChart"
-                variant="tertiary" size="compact" icon={Upload} accessibilityHint={t("Import room categories")}
-                onPress={() => navigate("settings/rooms/import")}>{t("Import")}</Button>
-            </View>
-          </View>
-
-          <View style={styles.section}>
-            {rooms.length === 0 ? (
-              <View style={styles.emptyWrap}>
-                <EmptyState title={t("Add your first room")} description={t("Set its capacity and beds, then add date-based rates.")} />
-                <Button href={href("settings/rooms/new")} signalAction="ui.InventoryScreen.setSelectedRoom.press" signalPlacement="InventoryScreen.setSelectedRoom" onPress={() => navigate("settings/rooms/new")} icon={Plus}>{t("Create room")}</Button>
-              </View>
-            ) : (
-              <View style={styles.list}>
-                {rooms.map((room) => (
-                    <View key={room.id} style={[uiStyles.card, styles.roomCardShell]}>
-                      <NavigationLink href={href({ kind: "room", id: room.id })} signalAction="ui.InventoryScreen.setSelectedRoom.press" signalPlacement="InventoryScreen.setSelectedRoom"
-                        accessibilityRole="button"
-                        accessibilityLabel={t("{{v0}}, up to {{v1}} guests, {{v2}}", {
-                          v0: staffRoomName(room),
-                          v1: room.maxGuests,
-                          v2: t("{{count}} room", { count: room.roomCount }),
-                        })}
-                        onPress={() => navigate({ kind: "room", id: room.id })}
-                        style={({ pressed }) => [styles.roomCardMain, pressed && styles.pressed]}
-                      >
-                        <RoomPhoto uri={room.photoUrls[0]} variant="card" />
-                        <View style={{ flex: 1 }}>
-                          <RoomTitle roomId={room.id} name={staffRoomName(room)} style={styles.roomName} />
-                          {room.description?.trim() ? (
-                            <Text numberOfLines={2} style={styles.roomDescription}>{room.description}</Text>
-                          ) : null}
-                          <RoomSummary room={room} />
-                          <RoomNumberList numbers={room.roomNumbers} />
-                        </View>
-                        <ChevronRight size={20} color={theme.colors.textMuted} />
-                      </NavigationLink>
-                      <NavigationLink href={href({ kind: "room", id: room.id, view: "rates" })} signalAction="ui.InventoryScreen.setSelectedRoom.press" signalPlacement="InventoryScreen.setSelectedRoom"
-                        accessibilityRole="button"
-                        accessibilityLabel={t("Open rates calendar for {{v0}}", { v0: staffRoomName(room) })}
-                        onPress={() => navigate({ kind: "room", id: room.id, view: "rates" })}
-                        style={({ pressed }) => [styles.roomRatesButton, pressed && styles.pressed]}
-                      >
-                        <CalendarDays size={21} color={theme.colors.action} />
-                        <Text style={styles.roomRatesButtonText}>{t("Rates")}</Text>
-                      </NavigationLink>
-                    </View>
-                ))}
-              </View>
-            )}
-          </View>
-        </>
+          ))}
+        </View>
       )}
     </ScrollView>
   );
@@ -1709,19 +1703,24 @@ const styles = StyleSheet.create({
   headerActionButton: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: theme.spacing[1], paddingHorizontal: theme.spacing[2] },
   headerActionLabel: { ...theme.typography.captionMedium, color: theme.colors.action },
   lead: { ...theme.typography.bodySmall, color: theme.colors.textSecondary, marginBottom: theme.spacing[2] },
-  offerSettingsLink: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: theme.spacing[2], minHeight: theme.controls.minTarget },
-  roomsHeading: { borderTopWidth: 1, borderTopColor: theme.colors.border, paddingTop: theme.spacing[3] },
+  offerSettingsLink: {
+    alignSelf: "flex-start", maxWidth: "100%", flexDirection: "row", alignItems: "center",
+    gap: theme.spacing[2], minHeight: theme.controls.minTarget, paddingHorizontal: theme.spacing[3],
+    backgroundColor: theme.colors.surface, borderRadius: theme.radii.md,
+    borderWidth: 1, borderColor: theme.colors.border,
+  },
+  offerSettingsLabel: { ...theme.typography.bodySmallMedium, color: theme.colors.text, flexShrink: 1 },
+  roomsToolbar: {
+    flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between",
+    gap: theme.spacing[2], paddingTop: theme.spacing[3], borderTopWidth: 1, borderTopColor: theme.colors.border,
+  },
+  roomsHeading: { gap: theme.spacing[1] },
+  roomsActions: { flexDirection: "row", flexWrap: "wrap", gap: theme.spacing[2] },
   pressed: { opacity: 0.65 },
   stateGap: { gap: theme.spacing[3] },
   loading: { minHeight: 320, alignItems: "center", justifyContent: "center", gap: theme.spacing[3] },
   loadingCompact: { minHeight: 140 },
   loadingText: { ...theme.typography.bodySmall, color: theme.colors.textSecondary },
-  summaryCard: { minHeight: 96, flexDirection: "row", flexWrap: "wrap", alignItems: "center", alignContent: "center", columnGap: theme.spacing[2], backgroundColor: theme.colors.actionTint, borderRadius: theme.radii.lg, paddingHorizontal: theme.spacing[3], paddingVertical: theme.spacing[2] },
-  summaryIcon: { width: 44, height: 44, borderRadius: theme.radii.md, backgroundColor: theme.colors.surface, alignItems: "center", justifyContent: "center" },
-  summaryCount: { flexGrow: 1, flexBasis: 68 },
-  summaryActions: { flexDirection: "row", flexWrap: "wrap", marginLeft: "auto" },
-  summaryValue: { ...theme.typography.h2, color: theme.colors.action },
-  summaryLabel: { ...theme.typography.caption, color: theme.colors.textSecondary },
   importExample: { gap: theme.spacing[2] },
   exampleHelp: { ...theme.typography.bodySmall, color: theme.colors.textSecondary },
   jsonText: { ...theme.typography.caption, fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace", color: theme.colors.text },
@@ -1732,8 +1731,14 @@ const styles = StyleSheet.create({
   ratesEmpty: { ...theme.typography.bodySmall, color: theme.colors.textSecondary },
   emptyWrap: { gap: theme.spacing[3] },
   roomCardShell: { flexDirection: "row", alignItems: "stretch", padding: 0, overflow: "hidden" },
-  roomCardMain: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: theme.spacing[3], padding: theme.spacing[4] },
+  roomCardCompact: { flexDirection: "column" },
+  roomCardMain: { minWidth: 0, flexDirection: "row", alignItems: "center", gap: theme.spacing[3], padding: theme.spacing[4] },
+  roomCardMainWide: { flex: 1 },
   roomRatesButton: { width: 88, minHeight: 96, alignItems: "center", justifyContent: "center", gap: theme.spacing[1], borderLeftWidth: 1, borderLeftColor: theme.colors.border, backgroundColor: theme.colors.actionTint },
+  roomRatesButtonCompact: {
+    width: "100%", minHeight: theme.controls.minTarget, flexDirection: "row",
+    borderLeftWidth: 0, borderTopWidth: 1, borderTopColor: theme.colors.border,
+  },
   roomRatesButtonText: { ...theme.typography.captionMedium, color: theme.colors.action },
   calendarRoomSummary: { flexDirection: "row", alignItems: "center", gap: theme.spacing[3], borderRadius: theme.radii.lg, borderWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.surface, padding: theme.spacing[3] },
   roomImage: { width: 72, height: 72, borderRadius: theme.radii.md, backgroundColor: theme.colors.actionTint },

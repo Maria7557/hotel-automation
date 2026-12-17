@@ -1,8 +1,9 @@
-import { bankTransferSettingsSchema, paypalConnectionInputSchema, templateLanguageFor, type TemplateLanguage } from "@hotel/contracts";
+import { bankTransferSettingsSchema, paypalSetupInputSchema, templateLanguageFor, type TemplateLanguage } from "@hotel/contracts";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { renderPaymentPage } from "@hotel/templates";
 import { z } from "zod";
 import { AppError } from "../../lib/errors.js";
+import { paypalStandardCheckoutUrl } from "../../providers/paypal-standard.js";
 import type { PaymentMethodSettingsService } from "../../services/payment-method-settings.js";
 import type { AuthService } from "../../services/auth.js";
 import type { AutomationService } from "../../services/automation.js";
@@ -16,6 +17,40 @@ const legacyMethodParams = tokenParams.extend(offerMethodParams.pick({ method: t
 const webhookHeaderNames = ["auth-algo", "cert-url", "transmission-id", "transmission-sig", "transmission-time"] as const;
 
 const guestPaymentScript = `
+document.querySelector("#paypal-standard-checkout")?.requestSubmit();
+for (const details of document.querySelectorAll(".bank-transfer-details")) {
+  const toast = details.querySelector(".bank-transfer-toast");
+  if (!toast) continue;
+  let dismissToast;
+  let lastCopy = 0;
+  for (const button of details.querySelectorAll(".bank-transfer-copy")) {
+    const value = button.querySelector("[data-bank-value]");
+    if (!value) continue;
+    button.addEventListener("click", async () => {
+      const copy = ++lastCopy;
+      clearTimeout(dismissToast);
+      toast.textContent = "";
+      let message;
+      try {
+        await navigator.clipboard.writeText(value.textContent);
+        message = button.dataset.copySuccess;
+      } catch {
+        if (copy !== lastCopy) return;
+        const selection = window.getSelection();
+        if (selection) {
+          const range = document.createRange();
+          range.selectNodeContents(value);
+          selection.removeAllRanges();
+          selection.addRange(range);
+        }
+        message = toast.dataset.copyFailure;
+      }
+      if (copy !== lastCopy) return;
+      toast.textContent = message;
+      dismissToast = setTimeout(() => { toast.textContent = ""; }, 3000);
+    });
+  }
+}
 for (const consent of document.querySelectorAll('input[name="cancellationPolicyAccepted"]')) {
   const consentError = consent.closest(".payment-policy")?.querySelector(".payment-policy-error");
   if (!consentError) continue;
@@ -40,10 +75,11 @@ if (payment && !window.location.hash) {
 }
 for (const link of document.querySelectorAll(".guest-page-language a")) {
   link.addEventListener("click", () => {
-    if (window.location.hash !== "#payment-methods") return;
+    const hash = window.location.hash;
+    if (!/^#payment-methods(?:-[0-9]+)?$/.test(hash)) return;
     const url = new URL(link.href);
     url.searchParams.set("payment", "1");
-    url.hash = "payment-methods";
+    url.hash = hash;
     link.href = url.href;
   });
 }
@@ -59,7 +95,7 @@ export async function registerPaymentRoutes(app: FastifyInstance, auth: AuthServ
     return { data: await methods.saveBankTransfer(request.currentUser!.id, input.bankTransfer) };
   });
   app.put("/v1/hotel/payment-methods/paypal", { preHandler: authenticate }, async (request, reply) => {
-    const input = paypalConnectionInputSchema.safeParse(request.body);
+    const input = paypalSetupInputSchema.safeParse(request.body);
     if (!input.success) throw new AppError(400, "INVALID_PAYPAL_SETTINGS", "Enter valid PayPal credentials and webhook details.");
     return reply.header("Cache-Control", "private, no-store").send({ data: await methods.connectPayPal(request.currentUser!.id, input.data) });
   });
@@ -115,6 +151,16 @@ export async function registerPaymentRoutes(app: FastifyInstance, auth: AuthServ
         return privatePage(reply).redirect(await returnLocation(token, origin, language, undefined, showBankDetails), 303);
       }
       const result = await paypalGuestAction(request, () => payments.startPaypal(token, origin, cancellationPolicyAccepted, language));
+      if ("checkout" in result) {
+        const { hotel, inquiry, payment } = result.context;
+        const proposalPath = origin === "offer" ? offerPagePath(token) : legacyPaymentPath(token);
+        return privatePage(reply).type("text/html; charset=utf-8").send(renderPaymentPage({
+          hotel, stay: inquiry, locale: inquiry.locale, requestedLanguage: result.language, mediaBaseUrl,
+          amountCents: payment.amountCents, currency: payment.currency, actionPath: proposalPath,
+          paypalAvailable: true, paid: false, bankRequested: false, nexiRequested: false, outcome: null,
+          paypalCheckout: { action: paypalStandardCheckoutUrl, fields: result.checkout, proposalPath },
+        }));
+      }
       const location = "approvalUrl" in result ? result.approvalUrl : await returnLocation(token, origin, language, result.outcome);
       return privatePage(reply).redirect(location, 303);
     } catch (error) {
@@ -158,6 +204,18 @@ export async function registerPaymentRoutes(app: FastifyInstance, auth: AuthServ
     }
     await payments.handlePaypalWebhook(hotelId, headers, request.body);
     return reply.code(204).send();
+  });
+
+  await app.register(async (ipn) => {
+    const formType = "application/x-www-form-urlencoded";
+    ipn.removeContentTypeParser(formType);
+    ipn.addContentTypeParser(formType, { parseAs: "buffer" }, (_request, body, done) => done(null, body));
+    ipn.post("/v1/public/paypal/:hotelId/ipn", { bodyLimit: 32 * 1024 }, async (request, reply) => {
+      const { hotelId } = z.object({ hotelId: z.uuid() }).parse(request.params);
+      if (!Buffer.isBuffer(request.body)) throw new AppError(415, "PAYPAL_IPN_INVALID", "Invalid PayPal notification.");
+      await payments.handlePaypalIpn(hotelId, request.body);
+      return reply.code(200).send("");
+    });
   });
 }
 

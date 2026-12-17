@@ -1,11 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { guestEmailLanguageFor, type TemplateLanguage } from "@hotel/contracts";
-import { copyFor } from "@hotel/templates";
+import { copyFor, safeImageUrl } from "@hotel/templates";
 import { z } from "zod";
 import { AppError } from "../lib/errors.js";
 import { paymentLinkExpired } from "../lib/payment-delivery.js";
 import { hashPublicToken, sealPrivateValue, unsealPrivateValue } from "../lib/public-token.js";
 import { matchesPayPalAmount, paypalAmount, type PayPalOrder, type PayPalProvider } from "../providers/paypal.js";
+import { paypalStandardCheckoutUrl, paypalStandardPayee, paypalStandardReference, verifyPayPalIpn } from "../providers/paypal-standard.js";
+import type { ProviderFetch } from "../providers/http.js";
 import type { PaymentMethodSettingsService } from "./payment-method-settings.js";
 import type { NotificationService } from "./notifications.js";
 import type { DepositPayment, DepositPaymentContext, ManualPaymentMethod, PaymentRepository } from "../repositories/types.js";
@@ -15,6 +17,11 @@ export const legacyPaymentPath = (token: string) => `/proposal/payment/${token}`
 export const offerPaymentPath = (token: string) => `${offerPagePath(token)}/payment`;
 export type PaymentLinkOrigin = "offer" | "legacy";
 export type PayPalOutcome = "paid" | "pending" | "cancelled" | "unavailable";
+type PayPalStart = { outcome: PayPalOutcome } | { approvalUrl: string } | {
+  checkout: Record<string, string>;
+  context: DepositPaymentContext;
+  language: TemplateLanguage;
+};
 
 const paypalEvent = z.object({
   event_type: z.string(),
@@ -33,6 +40,7 @@ export class DepositPaymentsService {
     private readonly publicBaseUrl: string,
     private readonly methods: PaymentMethodSettingsService,
     private readonly notifications?: NotificationService,
+    private readonly paypalTransport: ProviderFetch = fetch,
   ) {}
 
   async sendLink(userId: string, inquiryId: string) {
@@ -47,7 +55,9 @@ export class DepositPaymentsService {
   }
 
   async paypalAvailable(hotelId: string, { amountCents, currency }: Pick<DepositPayment, "amountCents" | "currency">) {
-    return paypalAmount(amountCents, currency) !== null && Boolean(await this.methods.paypalForHotel(hotelId));
+    if (paypalAmount(amountCents, currency) === null) return false;
+    const { provider, paymentEmail } = await this.methods.paypalCheckout(hotelId);
+    return Boolean(provider || paymentEmail);
   }
 
   async legacyPage(token: string) {
@@ -83,13 +93,46 @@ export class DepositPaymentsService {
     return showBankDetails;
   }
 
-  async startPaypal(token: string, origin: PaymentLinkOrigin, cancellationPolicyAccepted: boolean, language?: TemplateLanguage): Promise<{ outcome: PayPalOutcome } | { approvalUrl: string }> {
+  async startPaypal(token: string, origin: PaymentLinkOrigin, cancellationPolicyAccepted: boolean, language?: TemplateLanguage): Promise<PayPalStart> {
     const context = await this.openContext(token, origin, new Date(), cancellationPolicyAccepted);
     const { payment, hotel, inquiry } = context;
     if (payment.paidAt) return { outcome: "paid" };
-    const provider = await this.methods.paypalForHotel(hotel.id);
+    const { provider, paymentEmail } = await this.methods.paypalCheckout(hotel.id);
     const amount = paypalAmount(payment.amountCents, payment.currency);
-    if (!provider || amount === null) return { outcome: "unavailable" };
+    if (amount === null) return { outcome: "unavailable" };
+    const checkoutLanguage = language ?? guestEmailLanguageFor(inquiry.locale);
+    const languageQuery = `?${new URLSearchParams({ lang: checkoutLanguage })}`;
+    const path = origin === "offer" ? offerPaymentPath(token) : legacyPaymentPath(token);
+    const callback = new URL(path, this.publicBaseUrl).href;
+    const returnUrl = `${callback}/paypal/return${languageQuery}`;
+    const cancelUrl = `${callback}/paypal/cancel${languageQuery}`;
+    const description = `${copyFor(checkoutLanguage).deposit} #${inquiry.reservationNumber} | ${hotel.name}`;
+    if (paymentEmail) {
+      const reference = `wps-${payment.id}`;
+      const payeeUrl = `${paypalStandardCheckoutUrl}?${new URLSearchParams({ business: paymentEmail })}`;
+      const saved = !payment.paypalOrderId &&
+        await this.repository.savePaypalOrder(payment.id, payment.paypalAttempt, reference, payeeUrl, new Date());
+      const current = saved ? null : await this.openContext(token, origin, new Date(), cancellationPolicyAccepted);
+      if (current?.payment.paidAt) return { outcome: "paid" };
+      const payee = saved ? paymentEmail : current?.payment.paypalOrderId === reference
+        ? paypalStandardPayee(current.payment.paypalApprovalUrl) : null;
+      if (!payee) return { outcome: "unavailable" };
+      const logo = safeImageUrl(hotel.logoUrl, this.publicBaseUrl);
+      return {
+        context, language: checkoutLanguage,
+        checkout: {
+          cmd: "_xclick", business: payee, amount, currency_code: payment.currency,
+          item_name: Array.from(description).slice(0, 127).join(""), item_number: inquiry.reservationNumber,
+          invoice: reference, custom: reference,
+          no_shipping: "1", shipping: "0.00", tax: "0.00", charset: "utf-8", rm: "1",
+          lc: new Intl.Locale(checkoutLanguage).maximize().region ?? hotel.countryCode,
+          ...(logo?.startsWith("https:") ? { image_url: logo } : {}),
+          return: returnUrl, cancel_return: cancelUrl,
+          notify_url: new URL(`/v1/public/paypal/${hotel.id}/ipn`, this.publicBaseUrl).href,
+        },
+      };
+    }
+    if (!provider) return { outcome: "unavailable" };
     if (payment.paypalOrderId) {
       const order = await provider.order(payment.paypalOrderId);
       this.checkOrder(order, context, provider, payment.paypalOrderId);
@@ -108,15 +151,10 @@ export class DepositPaymentsService {
       return this.startPaypal(token, origin, cancellationPolicyAccepted, language);
     }
 
-    const checkoutLanguage = language ?? guestEmailLanguageFor(inquiry.locale);
-    const languageQuery = `?${new URLSearchParams({ lang: checkoutLanguage })}`;
-    const path = origin === "offer" ? offerPaymentPath(token) : legacyPaymentPath(token);
-    const callback = new URL(path, this.publicBaseUrl).href;
     const order = await provider.createOrder({
       paymentId: payment.id, attempt: payment.paypalAttempt, amount, currency: payment.currency,
       brandName: hotel.name, locale: checkoutLanguage,
-      description: `${copyFor(checkoutLanguage).deposit} #${inquiry.reservationNumber} | ${hotel.name}`,
-      returnUrl: `${callback}/paypal/return${languageQuery}`, cancelUrl: `${callback}/paypal/cancel${languageQuery}`,
+      description, returnUrl, cancelUrl,
     });
     if (await this.repository.savePaypalOrder(payment.id, payment.paypalAttempt, order.id, order.approvalUrl, new Date())) {
       return { approvalUrl: order.approvalUrl };
@@ -131,10 +169,31 @@ export class DepositPaymentsService {
     const context = await this.context(token, origin);
     const { payment, hotel } = context;
     if (payment.paidAt) return "paid";
+    if (paypalStandardReference.safeParse(payment.paypalOrderId).success) return "pending";
     const key = paypalId.safeParse(candidate);
     const provider = await this.methods.paypalForHotel(hotel.id);
     if (!provider || !key.success || key.data !== payment.paypalOrderId) return "cancelled";
     return this.confirmPayPal(context, provider, key.data);
+  }
+
+  async handlePaypalIpn(hotelId: string, raw: Buffer) {
+    const params = new URLSearchParams(raw.toString("utf8"));
+    const reference = paypalStandardReference.safeParse(params.get("custom"));
+    const transaction = paypalId.safeParse(params.get("txn_id"));
+    if (!reference.success || !transaction.success || params.get("payment_status") !== "Completed"
+      || params.get("invoice") !== reference.data || params.has("test_ipn")
+      || params.getAll("custom").length !== 1 || params.getAll("txn_id").length !== 1
+      || params.getAll("receiver_email").length !== 1 || params.getAll("payment_status").length !== 1
+      || params.getAll("invoice").length !== 1 || params.getAll("mc_currency").length !== 1
+      || params.getAll("mc_gross").length !== 1 || params.has("cmd")) return;
+    const context = await this.repository.findDepositPaymentByOrder(hotelId, reference.data);
+    if (!context || context.payment.paidAt) return;
+    const { payment } = context;
+    const payee = paypalStandardPayee(payment.paypalApprovalUrl);
+    if (!payee || payee !== params.get("receiver_email")?.trim().toLowerCase()
+      || !matchesPayPalAmount({ currency_code: params.get("mc_currency") ?? "", value: params.get("mc_gross") ?? "" }, payment.amountCents, payment.currency)) return;
+    if (!await verifyPayPalIpn(this.paypalTransport, raw)) return;
+    await this.repository.recordPaypalDeposit(payment.id, reference.data, transaction.data, new Date());
   }
 
   async handlePaypalWebhook(hotelId: string, headers: Record<string, string>, event: unknown) {

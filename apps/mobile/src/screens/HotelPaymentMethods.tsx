@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import { ChevronDown, ChevronUp } from "lucide-react-native";
-import { bankTransferSettingsSchema, paypalConnectionInputSchema, type BankTransferSettings, type PayPalConnectionInput, type PaymentMethodsSettings } from "@hotel/contracts";
+import { bankTransferSettingsSchema, paypalConnectionInputSchema, paypalEmailInputSchema, type BankTransferSettings, type PayPalConnectionInput, type PaymentMethodsSettings } from "@hotel/contracts";
 import { theme } from "@hotel/design";
 import { apiClient, scopedApiClient } from "../api/client";
 import { monitoredAction } from "../monitoring/actions";
@@ -95,14 +95,16 @@ function BankTransferCard({ initial, demo }: { initial: BankTransferSettings | n
 function PayPalCard({ initial, demo }: { initial: PaymentMethodsSettings; demo: boolean }) {
   const [settings, setSettings] = useState(initial);
   const [draft, setDraft] = useState<PayPalConnectionInput>({ ...emptyPayPalDraft, ...initial.paypal });
+  const [paymentEmail, setPaymentEmail] = useState(initial.paypalPaymentEmail ?? "");
+  const [advanced, setAdvanced] = useState(Boolean(initial.paypal));
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState<{ error: boolean; message: string } | null>(null);
 
   const save = monitoredAction("action.HotelPaymentMethods.paypal.save", "HotelPaymentMethods.paypal", async (scope) => {
-    const parsed = paypalConnectionInputSchema.safeParse(draft);
+    const parsed = advanced ? paypalConnectionInputSchema.safeParse(draft) : paypalEmailInputSchema.safeParse({ paymentEmail });
     if (!parsed.success) {
-      setStatus({ error: true, message: t("Enter valid PayPal credentials and webhook details.") });
+      setStatus({ error: true, message: t(advanced ? "Enter valid PayPal credentials and webhook details." : "Enter a valid PayPal business email.") });
       return;
     }
     setSaving(true);
@@ -111,8 +113,9 @@ function PayPalCard({ initial, demo }: { initial: PaymentMethodsSettings; demo: 
       const result = await scopedApiClient(scope).connectPayPal(parsed.data);
       setSettings(result);
       setDraft({ ...emptyPayPalDraft, ...result.paypal });
+      setPaymentEmail(result.paypalPaymentEmail ?? "");
       setEditing(false);
-      setStatus({ error: false, message: t("PayPal connection saved.") });
+      setStatus({ error: false, message: t(advanced ? "PayPal connection saved." : "PayPal email saved.") });
     } catch (error) {
       scope.fail(error);
       setStatus({ error: true, message: error instanceof Error ? translateLabel(error.message) : t("Could not save payment settings.") });
@@ -123,28 +126,42 @@ function PayPalCard({ initial, demo }: { initial: PaymentMethodsSettings; demo: 
     <Text accessibilityRole="header" style={uiStyles.h2}>PayPal</Text>
     <Text style={styles.hint}>{demo ? t("Connect PayPal from a hotel account.") : settings.paypal
       ? t(settings.paypal.environment === "live" ? "Live PayPal account connected" : "PayPal sandbox connected")
-      : t("Connect the hotel’s PayPal REST app to accept deposits.")}</Text>
+      : settings.paypalPaymentEmail || t("Use the hotel’s PayPal business email to accept deposits.")}</Text>
     {!demo && !editing ? <Button signalAction="ui.HotelPaymentMethods.paypal.edit" signalPlacement="HotelPaymentMethods.paypal"
-      variant="secondary" onPress={() => { setEditing(true); setStatus(null); }}>{t(settings.paypal ? "Update PayPal connection" : "Set up PayPal")}</Button> : null}
+      variant="secondary" onPress={() => { setEditing(true); setStatus(null); }}>{t(settings.paypal || settings.paypalPaymentEmail ? "Update PayPal connection" : "Set up PayPal")}</Button> : null}
     {editing ? <>
-      {!settings.paypal ? <View style={styles.row}>
-        <Text style={styles.label}>{t("Use PayPal sandbox")}</Text>
-        <Switch signalPlacement="HotelPaymentMethods.paypalSandbox" accessibilityLabel={t("Use PayPal sandbox")}
-          value={draft.environment === "sandbox"} disabled={saving}
-          onValueChange={(sandbox) => setDraft((current) => ({ ...current, environment: sandbox ? "sandbox" : "live" }))} />
+      {!settings.paypal && !settings.paypalPaymentEmail ? <View style={styles.row}>
+        <Text style={styles.label}>{t("Connect a PayPal REST app")}</Text>
+        <Switch signalPlacement="HotelPaymentMethods.paypalSetupType" accessibilityLabel={t("Connect a PayPal REST app")}
+          value={advanced} disabled={saving} onValueChange={(value) => { setAdvanced(value); setStatus(null); }} />
       </View> : null}
-      <Text style={styles.label}>{t("PayPal webhook URL")}</Text>
-      <Text selectable style={styles.hint}>{settings.paypalWebhookUrl}</Text>
-      <Text style={styles.hint}>{t("In the PayPal REST app, register this URL for CHECKOUT.ORDER.APPROVED and PAYMENT.CAPTURE.COMPLETED.")}</Text>
-      {paypalFields.map(([key, label, maxLength]) => <Field key={key} label={label} value={draft[key]} maxLength={maxLength}
-        autoCapitalize="none" autoCorrect={false} editable={!saving && (!settings.paypal || key === "clientSecret" || key === "webhookId")}
-        secureTextEntry={key === "clientSecret"} autoComplete="off"
-        onChangeText={(value) => { setDraft((current) => ({ ...current, [key]: value })); setStatus(null); }} />)}
+      {advanced ? <>
+        {!settings.paypal ? <View style={styles.row}>
+          <Text style={styles.label}>{t("Use PayPal sandbox")}</Text>
+          <Switch signalPlacement="HotelPaymentMethods.paypalSandbox" accessibilityLabel={t("Use PayPal sandbox")}
+            value={draft.environment === "sandbox"} disabled={saving}
+            onValueChange={(sandbox) => setDraft((current) => ({ ...current, environment: sandbox ? "sandbox" : "live" }))} />
+        </View> : null}
+        <Text style={styles.label}>{t("PayPal webhook URL")}</Text>
+        <Text selectable style={styles.hint}>{settings.paypalWebhookUrl}</Text>
+        <Text style={styles.hint}>{t("In the PayPal REST app, register this URL for CHECKOUT.ORDER.APPROVED and PAYMENT.CAPTURE.COMPLETED.")}</Text>
+        {paypalFields.map(([key, label, maxLength]) => <Field key={key} label={label} value={draft[key]} maxLength={maxLength}
+          autoCapitalize="none" autoCorrect={false} editable={!saving && (!settings.paypal || key === "clientSecret" || key === "webhookId")}
+          secureTextEntry={key === "clientSecret"} autoComplete="off"
+          onChangeText={(value) => { setDraft((current) => ({ ...current, [key]: value })); setStatus(null); }} />)}
+      </> : <>
+        <Field label="PayPal business email" value={paymentEmail} maxLength={254} keyboardType="email-address"
+          autoCapitalize="none" autoCorrect={false} autoComplete="off" editable={!saving}
+          onChangeText={(value) => { setPaymentEmail(value); setStatus(null); }} />
+        <Text style={styles.hint}>{t("Use the primary email of the PayPal account that receives the hotel’s payments.")}</Text>
+      </>}
       <Button signalAction="ui.HotelPaymentMethods.paypal.save" signalPlacement="HotelPaymentMethods.paypal"
-        loading={saving} onPress={() => void save()}>{t("Verify and save PayPal")}</Button>
+        loading={saving} onPress={() => void save()}>{t(advanced ? "Verify and save PayPal" : "Save PayPal email")}</Button>
       <Button signalAction="ui.HotelPaymentMethods.paypal.cancel" signalPlacement="HotelPaymentMethods.paypal" variant="secondary"
         disabled={saving} onPress={() => {
           setDraft({ ...emptyPayPalDraft, ...settings.paypal });
+          setPaymentEmail(settings.paypalPaymentEmail ?? "");
+          setAdvanced(Boolean(settings.paypal));
           setEditing(false);
           setStatus(null);
         }}>{t("Cancel")}</Button>

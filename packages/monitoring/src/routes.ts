@@ -61,6 +61,7 @@ const routes = [
   "/v1/inquiries/:inquiryId/payment-link",
   "/v1/payment-availability-settings",
   "/v1/public/paypal/:hotelId/webhook",
+  "/v1/public/paypal/:hotelId/ipn",
   "/proposal/:token/payment/paypal/return",
   "/proposal/examples/:ticket/:page/:paymentState/:bookingStatus",
   "/proposal/:token/payment/paypal/cancel",
