@@ -129,6 +129,9 @@ describe("public intake and proposal automation", () => {
     const profile = await app.inject({ method: "PATCH", url: "/v1/hotel", headers: auth(owner.token),
       payload: { name: "Casa Blu", address: "Via Roma 30", phone: "+39 06 1234567", website: "https://hotel.example", email: "hello@hotel.example" } });
     expect(profile.statusCode, profile.body).toBe(200);
+    await repositories.channels.configureMailForUser({
+      userId: owner.userId, kind: "smtp", encryptedCredentials: "stored-credentials", metadata: { senderEmail: "bookings@hotel.example" },
+    });
     for (const channel of ["email", "whatsapp"] as const) {
       for (const language of ["en", "it"] as const) {
         const response = await app.inject({ method: "GET", url: `/v1/inquiries/${inquiryId}/share-message?channel=${channel}&language=${language}`, headers: auth(owner.token) });
@@ -141,14 +144,16 @@ describe("public intake and proposal automation", () => {
         expect(message.text).toContain(message.proposalUrl);
         if (channel === "email") {
           expect(message.subject).toBe("Proposta di soggiorno — Hotel share-owner@example.com");
-          expect(message.text.replaceAll("\u200B", "")).toMatch(/Casa Blu\nVia Roma 30\nTelefono \/ WhatsApp: \+39 06 1234567\nSito web: https:\/\/hotel\.example\nEmail: hello@hotel\.example$/);
+          expect(message.text.replaceAll("\u200B", "")).toMatch(/Casa Blu\nVia Roma 30\nTelefono \/ WhatsApp: \+39 06 1234567\nSito web: https:\/\/hotel\.example\nEmail: bookings@hotel\.example$/);
+          expect(message.text.replaceAll("\u200B", "")).not.toContain("hello@hotel.example");
         } else {
-          expect(message.text).not.toContain("hello@hotel.example");
+          expect(message.text).not.toContain("bookings@hotel.example");
         }
         const url = new URL(message.proposalUrl);
         const page = await app.inject({ method: "GET", url: url.pathname + url.search });
         expect(page.statusCode).toBe(200);
         expect(page.body).toContain(`<html lang="${expectedLanguage}">`);
+        expect(page.body).toContain('href="mailto:bookings@hotel.example"');
       }
     }
     expect(repositories.automation.offers.get(offerId)).toEqual(beforeOffer);

@@ -80,7 +80,6 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
       {request.acceptedAt ? <AdditionalDetail icon={Check} tooltip={t("When the guest accepted the offer.")}><Text selectable={selectable} style={styles.caption}>{t("Accepted:")}{" "}{formatTimestamp(request.acceptedAt)}</Text></AdditionalDetail> : null}
       {request.paymentLinkSentAt ? <AdditionalDetail icon={CreditCard}><Text selectable={selectable} style={styles.caption}>{t(paymentLinkDelivered ? "Payment link sent" : "Payment link marked sent:")}{" "}{formatTimestamp(request.paymentLinkSentAt)}</Text></AdditionalDetail> : null}
       {request.depositPaidAt ? <AdditionalDetail icon={Check}><Text selectable={selectable} style={styles.caption}>{t("PayPal deposit paid")}{" · "}{formatTimestamp(request.depositPaidAt)}</Text></AdditionalDetail> : null}
-      {request.bankTransferRequestedAt ? <AdditionalDetail icon={CreditCard}><Text selectable={selectable} style={styles.caption}>{t("Bank transfer requested")}{" · "}{formatTimestamp(request.bankTransferRequestedAt)}</Text></AdditionalDetail> : null}
       {request.nexiRequestedAt ? <AdditionalDetail icon={CreditCard}><Text selectable={selectable} style={styles.caption}>{t("Nexi payment requested")}{" · "}{formatTimestamp(request.nexiRequestedAt)}</Text></AdditionalDetail> : null}
       {request.bookingFinalisedAt ? <AdditionalDetail icon={Check}><Text selectable={selectable} style={styles.caption}>{t(requestStatusLabels.booked)}{" · "}{formatTimestamp(request.bookingFinalisedAt)}</Text></AdditionalDetail> : null}
       {request.bookingCancelledAt ? <AdditionalDetail icon={X}>
@@ -162,7 +161,7 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
         </View>
       </View>
       {showContactDetails ? <View pointerEvents="box-none" style={[styles.contacts, isPage && styles.pageContacts, isPage && styles.detailsInset]}>
-        <ContactDetail channel="email" hotel={hotel} guestLanguage={request.locale} detail={request.email} selectable={selectable} showDeliveryStatus={!isStay}
+        <ContactDetail channel="email" hotel={hotel} demo={demo} guestLanguage={request.locale} detail={request.email} selectable={selectable} showDeliveryStatus={!isStay}
           paymentStay={paymentPending ? request : undefined} offerContext={paymentPending ? undefined : offerContext} />
         <ContactDetail channel="whatsapp" detail={request.whatsapp} selectable={selectable} showDeliveryStatus={!isStay} offerContext={offerContext} />
       </View> : null}
@@ -261,11 +260,11 @@ type OfferContext = { inquiryId: string; demo: boolean; language: "en" | "it"; o
 type PaymentStay = Pick<HotelRequest, "guestName" | "checkIn" | "checkOut" | "offers" | "paymentLinkExpiresAt" | "proposalLinks">;
 
 type ContactDetailProps = (
-  | { channel: "email"; hotel: HotelEmailProfile; guestLanguage?: string | undefined; paymentStay?: PaymentStay | undefined }
-  | { channel: "whatsapp"; hotel?: never; guestLanguage?: never; paymentStay?: never }
+  | { channel: "email"; hotel: HotelEmailProfile; demo: boolean; guestLanguage?: string | undefined; paymentStay?: PaymentStay | undefined }
+  | { channel: "whatsapp"; hotel?: never; demo?: never; guestLanguage?: never; paymentStay?: never }
 ) & { detail: DeliverySummary; showDeliveryStatus?: boolean; selectable?: boolean; offerContext?: OfferContext | undefined };
 
-export function ContactDetail({ channel, hotel, guestLanguage, paymentStay, detail, showDeliveryStatus = true, selectable = false, offerContext }: ContactDetailProps) {
+export function ContactDetail({ channel, hotel, demo, guestLanguage, paymentStay, detail, showDeliveryStatus = true, selectable = false, offerContext }: ContactDetailProps) {
   const [error, setError] = useState<string | null>(null);
   const [opening, setOpening] = useState(false);
   const [confirmation, setConfirmation] = useState<{ key: string; offerId: string; language: TemplateLanguage } | null>(null);
@@ -276,16 +275,15 @@ export function ContactDetail({ channel, hotel, guestLanguage, paymentStay, deta
   const accepted = paymentStay?.offers?.find((offer) => offer.status === "accepted");
   const paymentDeadline = paymentStay?.paymentLinkExpiresAt ? Date.parse(paymentStay.paymentLinkExpiresAt) : 0;
   const paymentUrl = paymentDeadline > Date.now() ? paymentStay?.proposalLinks?.guestUrl : undefined;
-  const draft = channel === "email" && !offerContext
-    ? paymentStay ? renderPaymentLinkEmailDraft(hotel, guestLanguage, {
+  const emailDraft = (contact: HotelEmailProfile) => paymentStay
+    ? renderPaymentLinkEmailDraft(contact, guestLanguage, {
       guestName: paymentStay.guestName, checkIn: paymentStay.checkIn, checkOut: paymentStay.checkOut,
       proposalAccepted: Boolean(accepted),
       ...(accepted?.depositCents ? { amountCents: accepted.depositCents, currency: accepted.currency } : {}),
       ...(paymentUrl ? { url: paymentUrl } : {}),
     })
-      : { text: `\n\n${renderHotelEmailFooter(hotel, guestEmailLanguageFor(guestLanguage)).text}` }
-    : undefined;
-  const url = contactUrl(channel, detail.recipient, draft);
+    : { text: `\n\n${renderHotelEmailFooter(contact, guestEmailLanguageFor(guestLanguage)).text}` };
+  const url = contactUrl(channel, detail.recipient);
   const send = monitoredAction("action.ContactDetail.send", "ContactDetail.send", async (signalScope) => {
     if (!url || opening) return;
     setError(null);
@@ -293,7 +291,16 @@ export function ContactDetail({ channel, hotel, guestLanguage, paymentStay, deta
     let whatsappTab: Window | null = null;
     try {
       if (!offerContext) {
-        await Linking.openURL(url);
+        if (channel === "email") {
+          const profile = demo ? null : await scopedApiClient(signalScope).getHotel();
+          const contact = profile ? { ...profile, email: profile.senderEmail ?? null } : hotel;
+          const destination = contactUrl("email", detail.recipient, emailDraft(contact));
+          if (!destination) throw new Error("Invalid contact");
+          if (Platform.OS === "web") window.location.assign(destination);
+          else await Linking.openURL(destination);
+        } else {
+          await Linking.openURL(url);
+        }
         return;
       }
 

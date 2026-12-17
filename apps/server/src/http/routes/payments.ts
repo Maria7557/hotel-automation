@@ -1,3 +1,5 @@
+import { hotelGuestContact } from "../../lib/hotel-guest-contact.js";
+import type { ChannelRepository } from "../../repositories/types.js";
 import { bankTransferSettingsSchema, paypalSetupInputSchema, templateLanguageFor, type TemplateLanguage } from "@hotel/contracts";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { renderPaymentPage } from "@hotel/templates";
@@ -85,7 +87,7 @@ for (const link of document.querySelectorAll(".guest-page-language a")) {
 }
 `;
 
-export async function registerPaymentRoutes(app: FastifyInstance, auth: AuthService, payments: DepositPaymentsService, mediaBaseUrl: string, methods: PaymentMethodSettingsService, automation: AutomationService) {
+export async function registerPaymentRoutes(app: FastifyInstance, auth: AuthService, payments: DepositPaymentsService, mediaBaseUrl: string, methods: PaymentMethodSettingsService, automation: AutomationService, channels: ChannelRepository) {
   const authenticate = requireAuthentication(auth);
   app.get("/v1/hotel/payment-methods", { preHandler: authenticate }, async (request, reply) => {
     return reply.header("Cache-Control", "private, no-store").send({ data: await methods.get(request.currentUser!.id) });
@@ -118,12 +120,12 @@ export async function registerPaymentRoutes(app: FastifyInstance, auth: AuthServ
     if (offerPath) return privatePage(reply).redirect(paymentLocation(offerPath, language, paymentOutcome(request), true), 303);
     const outcome = paymentOutcome(request);
     return privatePage(reply).code(expired ? 410 : 200).type("text/html; charset=utf-8").send(renderPaymentPage({
-      hotel, locale: inquiry.locale, requestedLanguage: language, mediaBaseUrl,
+      hotel: await hotelGuestContact(hotel, channels), locale: inquiry.locale, requestedLanguage: language, mediaBaseUrl,
       stay: inquiry, amountCents: payment.amountCents,
       expiresAt: payment.expiresAt, timeZone: hotel.timezone,
       currency: payment.currency, actionPath: legacyPaymentPath(token), paypalAvailable, paid: Boolean(payment.paidAt),
       cancellationPolicy, reservationNumber: inquiry.reservationNumber, bankTransfer: hotel.bankTransfer ?? null,
-      bankRequested: Boolean(payment.bankRequestedAt), nexiRequested: Boolean(payment.nexiRequestedAt), outcome, expired,
+      nexiRequested: Boolean(payment.nexiRequestedAt), outcome, expired,
     }));
   });
 
@@ -140,24 +142,31 @@ export async function registerPaymentRoutes(app: FastifyInstance, auth: AuthServ
     const cancellationPolicyAccepted = body?.cancellationPolicyAccepted === "1";
     try {
       if (origin === "offer" && body?.offerId !== undefined) {
+        if (method === "bank" && !(await automation.proposalPage(token)).hotel?.bankTransfer) {
+          return privatePage(reply).redirect(paymentLocation(offerPagePath(token), language, null, true), 303);
+        }
         const { option, offerId } = acceptOfferSchema.required({ offerId: true }).parse(body);
         await automation.startAttachedPayment(token, option, offerId, {
           cancellationPolicyAccepted,
           ...(method === "paypal" ? { checkAvailability: (hotelId, deposit) => payments.paypalAvailable(hotelId, deposit) } : {}),
         });
       }
-      if (method !== "paypal") {
-        const showBankDetails = await payments.requestMethod(token, method, origin, cancellationPolicyAccepted);
-        return privatePage(reply).redirect(await returnLocation(token, origin, language, undefined, showBankDetails), 303);
+      if (method === "bank") {
+        await payments.checkOpenPayment(token, origin, cancellationPolicyAccepted);
+        return privatePage(reply).redirect(await returnLocation(token, origin, language), 303);
+      }
+      if (method === "nexi") {
+        await payments.requestNexi(token, origin, cancellationPolicyAccepted);
+        return privatePage(reply).redirect(await returnLocation(token, origin, language, undefined, false), 303);
       }
       const result = await paypalGuestAction(request, () => payments.startPaypal(token, origin, cancellationPolicyAccepted, language));
       if ("checkout" in result) {
         const { hotel, inquiry, payment } = result.context;
         const proposalPath = origin === "offer" ? offerPagePath(token) : legacyPaymentPath(token);
         return privatePage(reply).type("text/html; charset=utf-8").send(renderPaymentPage({
-          hotel, stay: inquiry, locale: inquiry.locale, requestedLanguage: result.language, mediaBaseUrl,
+          hotel: await hotelGuestContact(hotel, channels), stay: inquiry, locale: inquiry.locale, requestedLanguage: result.language, mediaBaseUrl,
           amountCents: payment.amountCents, currency: payment.currency, actionPath: proposalPath,
-          paypalAvailable: true, paid: false, bankRequested: false, nexiRequested: false, outcome: null,
+          paypalAvailable: true, paid: false, nexiRequested: false, outcome: null,
           paypalCheckout: { action: paypalStandardCheckoutUrl, fields: result.checkout, proposalPath },
         }));
       }

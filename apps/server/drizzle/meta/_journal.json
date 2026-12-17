@@ -260,6 +260,13 @@
       "when": 1797500816680,
       "tag": "0036_password_reset_table_access",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1797532841758,
+      "tag": "0037_hotel_location_link",
+      "breakpoints": true
     }
   ]
 }

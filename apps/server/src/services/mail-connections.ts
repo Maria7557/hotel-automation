@@ -40,7 +40,7 @@ export class MailConnectionService {
       const current = (await repository.listConnectionsForHotel(connection.hotelId)).find((row) => row.kind === provider);
       if (current?.state !== "connecting" || current.metadata.oauthAttemptId !== attemptId) throw errors.oauthStateInvalid();
       const senderEmail = String(connection.metadata.senderEmail ?? "");
-      const test = { ...renderMailConnectionConfirmation(hotel), to: senderEmail };
+      const test = { ...renderMailConnectionConfirmation({ ...hotel, email: senderEmail }), to: senderEmail };
       const sent = provider === "google" ? await this.google.send(credentials as never, cfg, test, undefined, repository.mailConnectionSignal()) : await this.microsoft.send(credentials as never, cfg, test, undefined, repository.mailConnectionSignal());
       const updated = await repository.activateMailConnectionForHotel({
         hotelId: connection.hotelId, kind: provider, expectedOAuthAttemptId: attemptId,
@@ -55,7 +55,7 @@ export class MailConnectionService {
   async connectSmtp(userId: string, credentials: SmtpCredentials) {
     const hotel = await this.hotels.findForUser(userId); if (!hotel) throw errors.hotelNotFound();
     return this.repository.withMailConnectionLock(hotel.id, async (repository) => {
-      await this.smtp.send(credentials, { ...renderMailConnectionConfirmation(hotel), to: credentials.email }, repository.mailConnectionSignal());
+      await this.smtp.send(credentials, { ...renderMailConnectionConfirmation({ ...hotel, email: credentials.email }), to: credentials.email }, repository.mailConnectionSignal());
       const record = await repository.configureMailForUser({ userId, kind: "smtp", encryptedCredentials: sealPrivateValue(JSON.stringify(credentials), this.secret), metadata: { senderEmail: credentials.email.toLowerCase(), provider: "smtp", hostname: credentials.hostname, port: credentials.port, encryption: credentials.encryption } });
       if (!record) throw errors.hotelNotFound(); return publicMail(record);
     });

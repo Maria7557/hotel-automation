@@ -1,4 +1,4 @@
-import type { BankTransferSettings, DashboardCounts, DashboardPagination, DashboardQuery, ExpirationSettings, MealPlan, MessageTemplateSettings, OfferSettings, OfferSettingsUpdate, PackagePricing, PaymentAvailabilitySettings, RoomNameTranslationUpdate, RoomNameTranslations, TemplateLanguage, WeeklyPrices } from "@hotel/contracts";
+import type { BankTransferSettings, DashboardCounts, DashboardPagination, DashboardQuery, ExpirationSettings, HotelLocationLink, MealPlan, MessageTemplateSettings, OfferSettings, OfferSettingsUpdate, PackagePricing, PaymentAvailabilitySettings, RoomNameTranslationUpdate, RoomNameTranslations, TemplateLanguage, WeeklyPrices } from "@hotel/contracts";
 
 export type StoredOfferSettings = Partial<OfferSettingsUpdate> & { expirations?: ExpirationSettings; paymentAvailability?: PaymentAvailabilitySettings };
 export type { MessageTemplates } from "@hotel/contracts";
@@ -26,6 +26,7 @@ export type HotelProfile = {
   city: string;
   address: string | null;
   locationDescription: string | null;
+  locationLink: HotelLocationLink | null;
   countryCode: string;
   locale: string;
   description: string | null;
@@ -46,8 +47,8 @@ export type HotelProfile = {
 export type HotelProfileWithOfferSettings = HotelProfile & Pick<OfferSettings, "cancellationPolicy">;
 export type HotelCreate = Omit<
   HotelProfile,
-  "id" | "publicKey" | "allowedOrigins" | "widgetCss" | "createdAt" | "updatedAt" | "address" | "locationDescription" | "bookingMethod"
-> & Partial<Pick<HotelProfileWithOfferSettings, "address" | "locationDescription" | "bookingMethod" | "cancellationPolicy">>;
+  "id" | "publicKey" | "allowedOrigins" | "widgetCss" | "createdAt" | "updatedAt" | "address" | "locationDescription" | "locationLink" | "bookingMethod"
+> & Partial<Pick<HotelProfileWithOfferSettings, "address" | "locationDescription" | "locationLink" | "bookingMethod" | "cancellationPolicy">>;
 export type HotelUpdate = Partial<HotelCreate>;
 export type HotelIntakeUpdate = Partial<Pick<HotelProfile, "allowedOrigins" | "widgetCss">>;
 
@@ -226,7 +227,7 @@ export type OfferRecord = {
 
 export type OfferPageRecord = {
   offer: OfferRecord;
-  hotel: Pick<HotelProfile, "name" | "description" | "address" | "locationDescription" | "city" | "countryCode" | "phone" | "email" | "website" | "logoUrl" | "allowedOrigins" | "timezone" | "bankTransfer"> | null;
+  hotel: Pick<HotelProfile, "name" | "description" | "address" | "locationDescription" | "locationLink" | "city" | "countryCode" | "phone" | "email" | "website" | "logoUrl" | "allowedOrigins" | "timezone" | "bankTransfer"> | null;
   guestLanguage: string;
   reservationNumber: string;
   bookingFinalised: boolean;
@@ -254,7 +255,6 @@ export const HOTEL_PAYMENT_NOTICE_KIND = "hotel_payment_notice";
 export const BANK_TRANSFER_CONFIRMATION_KIND = "bank_transfer_confirmation";
 
 export type ManualPaymentMethod = "bank" | "nexi";
-export type ManualPaymentRequest = { paymentId: string; method: ManualPaymentMethod; paymentUrlCiphertext: string; now: Date };
 export type DepositPayment = {
   id: string;
   inquiryId: string;
@@ -369,7 +369,7 @@ export interface PaymentRepository {
   savePaypalOrder(paymentId: string, attempt: number, orderId: string, approvalUrl: string, now: Date): Promise<boolean>;
   resetPaypalOrder(paymentId: string, orderId: string, now: Date): Promise<boolean>;
   recordPaypalDeposit(paymentId: string, orderId: string, captureId: string, now: Date): Promise<boolean>;
-  requestManualPaymentMethod(input: ManualPaymentRequest): Promise<boolean>;
+  requestNexiPayment(paymentId: string, now: Date): Promise<boolean>;
 }
 
 export interface AutomationRepository extends PaymentRepository {

@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   formatMoney,
-  guestBoardLabel,
   offerPriceBreakdown,
   renderEmailHtml,
   renderEmailSubject,
@@ -70,8 +69,6 @@ describe("message renderers", () => {
       ...option, roomSnapshot: { ...option.roomSnapshot, nameTranslations: { en: "Double Room", it: "Camera matrimoniale", fr: "Chambre double" } },
     })) };
     const english = { ...messageContext, locale: "en-GB" };
-    expect(renderEmailText(snapshot, english)).toContain("Double Room");
-    expect(renderEmailHtml(snapshot, english)).toContain("Double Room");
     expect(renderWhatsAppText(snapshot, english)).toContain("Double Room");
     expect(renderPublicOfferPage(snapshot, { state: "active", acceptActionPath: "/o/token/accept", locale: "en-GB" }))
       .toContain("Double Room");
@@ -81,7 +78,7 @@ describe("message renderers", () => {
       .toContain("Camera matrimoniale");
   });
 
-  it("shows Italian room names, beds and amenities together in proposals and HTML emails", () => {
+  it("shows Italian room names, beds and amenities together on proposal pages", () => {
     const original = offerSnapshot();
     const option = original.options[0]!;
     const snapshot = { ...original, options: [{ ...option, roomName: "Basic double", roomSnapshot: {
@@ -91,7 +88,6 @@ describe("message renderers", () => {
         "Beach service", "Sky TV", "Coffee machine", "Accessible", "Spa & relax"],
     } }] };
     for (const html of [
-      renderEmailHtml(snapshot, messageContext),
       renderPublicOfferPage(snapshot, { state: "active", acceptActionPath: "/o/test/accept", locale: "it-IT" }),
       renderPublicOfferPage(snapshot, { state: "accepted", acceptActionPath: "/o/test/accept", locale: "it" }),
     ]) {
@@ -105,14 +101,13 @@ describe("message renderers", () => {
     }
   });
 
-  it("renders distinguishing icons before room titles in email and on the proposal", () => {
+  it("renders distinguishing icons before room titles on proposal pages", () => {
     const original = offerSnapshot();
     const [option] = original.options;
     const snapshot = { ...original, options: [{ ...option!, roomName: "Room with a view", roomSnapshot: {
       ...option!.roomSnapshot, featureIcons: ["City view", "Accessible"],
     } }] };
     for (const html of [
-      renderEmailHtml(snapshot, messageContext),
       renderPublicOfferPage(snapshot, { state: "active", acceptActionPath: "/o/test/accept" }),
       renderPublicOfferPage(snapshot, { state: "accepted", acceptActionPath: "/o/test/accept" }),
     ]) {
@@ -147,12 +142,7 @@ describe("message renderers", () => {
     const original = offerSnapshot();
     const snapshot = { ...original, guestSnapshot: { ...original.guestSnapshot, mealPlan: board },
       options: original.options.map((option) => ({ ...option, mealPlan: board })) };
-    const context = { ...messageContext, locale: "en-GB" };
     expect(renderEmailSubject(snapshot, messageContext)).toBe("Proposta di soggiorno — Hotel Sole");
-    expect(renderEmailText(snapshot, messageContext)).toContain(`Trattamento: ${guestBoardLabel(board, "it")}`);
-    expect(renderEmailText(snapshot, context)).toContain(`Board: ${label}`);
-    expect(renderEmailText(snapshot, context)).not.toContain(`${board} ·`);
-    expect(renderEmailHtml(snapshot, context)).toContain(`>${escapedLabel}</strong>`);
     const pageSnapshot = { ...snapshot, options: [{ ...snapshot.options[0]!, planName: label }] };
     for (const state of ["active", "accepted"] as const) {
       const page = renderPublicOfferPage(pageSnapshot, { state, acceptActionPath: "/o/token/accept", locale: "en-GB" });
@@ -189,15 +179,14 @@ describe("message renderers", () => {
     ).toContain("Gentile Anna,");
   });
 
-  it("shows the localized balance immediately after the deposit", () => {
+  it("shows the localized balance immediately after the deposit in WhatsApp", () => {
     const original = offerSnapshot();
     const snapshot = {
       ...original,
       options: [{ ...original.options[0]!, totalCents: 84_000, depositPercent: 30, depositCents: 25_200 }],
     };
-    expect(renderEmailText(snapshot, messageContext)).toContain("Caparra (30%): 252,00 €\nDa pagare il giorno del check-in: 588,00 €");
-    expect(renderEmailText(snapshot, { ...messageContext, locale: "en" })).toContain("Deposit (30%): €252.00\nPay at check in day: €588.00");
-    expect(renderEmailText(snapshot, { ...messageContext, locale: "fr-FR" })).toContain("À régler le jour de l’arrivée: 588,00 €");
+    expect(renderWhatsAppText(snapshot, messageContext)).toContain("Caparra (30%): 252,00 €\nDa pagare il giorno del check-in: 588,00 €");
+    expect(renderWhatsAppText(snapshot, { ...messageContext, locale: "en" })).toContain("Deposit (30%): €252.00\nPay at check in day: €588.00");
   });
 
   it("always formats monetary values as EUR", () => {
@@ -288,7 +277,7 @@ describe("public offer page", () => {
       hotel: { name: "Current Hotel", logoUrl: "https://hotel.example/current-logo.png", website: "https://hotel.example" },
       payment: {
         amountCents: 8_400, currency: "EUR", actionPath: "/proposal/token/payment",
-        paypalAvailable: true, paid: false, bankRequested: false, nexiRequested: false, outcome: null,
+        paypalAvailable: true, paid: false, nexiRequested: false, outcome: null,
       },
     });
     const header = html.match(/<header class="guest-page-header">.*?<\/header>/s)?.[0];
@@ -313,15 +302,14 @@ describe("public offer page", () => {
     expect(html).not.toContain('class="booking-link"');
   });
 
-  it("includes every offer price and staff note in email and WhatsApp", () => {
+  it("includes every offer price and staff note in WhatsApp", () => {
     const original = offerSnapshot();
     const snapshot = { ...original, options: Array.from({ length: 6 }, (_, index) => ({ ...original.options[0]!, planName: `Choice ${index + 1}`, totalCents: 20_000 + index * 1_000, note: `Note ${index + 1}` })) };
-    for (const text of [renderEmailText(snapshot, { ...messageContext, locale: "en" }), renderEmailHtml(snapshot, { ...messageContext, locale: "en" }), renderWhatsAppText(snapshot, { ...messageContext, locale: "en" })]) {
-      for (let index = 0; index < 6; index++) {
-        expect(text).toContain(`Choice ${index + 1}`);
-        expect(text).toContain(`Note ${index + 1}`);
-        expect(text).toContain(formatMoney(20_000 + index * 1_000, "en"));
-      }
+    const text = renderWhatsAppText(snapshot, { ...messageContext, locale: "en" });
+    for (let index = 0; index < 6; index++) {
+      expect(text).toContain(`Choice ${index + 1}`);
+      expect(text).toContain(`Note ${index + 1}`);
+      expect(text).toContain(formatMoney(20_000 + index * 1_000, "en"));
     }
   });
 

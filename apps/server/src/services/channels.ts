@@ -1,3 +1,4 @@
+import { hotelGuestContact } from "../lib/hotel-guest-contact.js";
 import { DEFAULT_GUEST_LANGUAGE, type TemplateLanguage } from "@hotel/contracts";
 import { resolveLanguage } from "@hotel/i18n";
 import { guestEmailTemplateDefaults, renderHotelMessageTemplates } from "@hotel/templates";
@@ -26,9 +27,7 @@ import type {
 } from "../repositories/types.js";
 
 export const defaultMessageSettings: MessageSettingsUpdate = {
-  emailSubjectTemplate: guestEmailTemplateDefaults(DEFAULT_GUEST_LANGUAGE).emailSubjectTemplate,
-  emailBodyTemplate:
-    "Gentile {{guest_name}},\n\nLa sua offerta dal {{check_in}} al {{check_out}} è pronta.\nTotale: {{total}}\n\n{{offer_url}}",
+  ...guestEmailTemplateDefaults(DEFAULT_GUEST_LANGUAGE),
   whatsappBodyTemplate:
     "Gentile {{guest_name}}, la sua offerta da {{hotel_name}} è pronta: {{offer_url}}",
 };
@@ -59,7 +58,7 @@ export class ChannelService {
   async listMessageTemplates(userId: string, language: TemplateLanguage, staffLocale?: string | null) {
     const hotel = await this.requireHotel(userId);
     const settings = await this.repository.findMessageSettingsForUser(userId);
-    return renderHotelMessageTemplates({ hotel, settings, language, staffLanguage: resolveLanguage(staffLocale) });
+    return renderHotelMessageTemplates({ hotel: await hotelGuestContact(hotel, this.repository), settings, language, staffLanguage: resolveLanguage(staffLocale) });
   }
 
   async connectionStatuses(userId: string) {

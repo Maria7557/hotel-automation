@@ -5,18 +5,15 @@ import { mockProfile } from "./mock";
 
 export const demoMessageSettings: MessageSettingsInput = {
   templateLanguage: "it",
-  emailSubjectTemplate: guestEmailTemplateDefaults("it").emailSubjectTemplate,
-  emailBodyTemplate: "Gentile {{guest_name}},\n\nLa sua offerta dal {{check_in}} al {{check_out}} è pronta.\nTotale: {{total}}\n\n{{offer_url}}",
+  ...guestEmailTemplateDefaults("it"),
   whatsappBodyTemplate: "Gentile {{guest_name}}, la sua offerta da {{hotel_name}} è pronta: {{offer_url}}",
   translations: {
     it: {
-      emailSubjectTemplate: guestEmailTemplateDefaults("it").emailSubjectTemplate,
-      emailBodyTemplate: "Gentile {{guest_name}},\n\nLa sua offerta dal {{check_in}} al {{check_out}} è pronta.\nTotale: {{total}}\n\n{{offer_url}}",
+      ...guestEmailTemplateDefaults("it"),
       whatsappBodyTemplate: "Gentile {{guest_name}}, la sua offerta da {{hotel_name}} è pronta: {{offer_url}}",
     },
     en: {
-      emailSubjectTemplate: guestEmailTemplateDefaults("en").emailSubjectTemplate,
-      emailBodyTemplate: "Dear {{guest_name}},\n\nYour offer from {{check_in}} to {{check_out}} is ready.\nTotal: {{total}}\n\n{{offer_url}}",
+      ...guestEmailTemplateDefaults("en"),
       whatsappBodyTemplate: "Dear {{guest_name}}, your offer from {{hotel_name}} is ready: {{offer_url}}",
     },
   },

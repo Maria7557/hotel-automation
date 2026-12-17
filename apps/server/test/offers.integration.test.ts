@@ -63,17 +63,21 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
   it("starts one attached payment without accepting the proposal on concurrent submissions", async () => {
     const { inquiryId, headers, roomId, tokenFor } = await setup();
     const reservation = `/v1/inquiries/${inquiryId}`;
+    const bank = await app.inject({ method: "PUT", url: "/v1/hotel/payment-methods/bank-transfer", headers,
+      payload: { bankTransfer: { beneficiary: "Offers test hotel", iban: "IT18 E030 6978 5611 1257 0224 406",
+        bic: "BCITITMM", bank: "Example branch", businessDays: 3, referencePrefix: "Deposit" } } });
+    expect(bank.statusCode, bank.body).toBe(200);
     const sent = await app.inject({ method: "POST", url: `${reservation}/offers`, headers: { ...headers, "idempotency-key": randomUUID() },
       payload: { baseOfferId: null, offers: [{ roomId, planName: "Flexible rate", totalCents: 20_000, depositPercent: 20, attachPayment: true }] } });
     expect(sent.statusCode, sent.body).toBe(201);
     const { currentOfferId: offerId } = sent.json().data.inquiry;
     const path = `/proposal/${await tokenFor(offerId)}`;
-    const requestBank = () => app.inject({ method: "POST", url: `${path}/payment/bank`, payload: { offerId, option: 0 } });
-    const attempts = await Promise.all([requestBank(), requestBank()]);
+    const chooseBank = () => app.inject({ method: "POST", url: `${path}/payment/bank`, payload: { offerId, option: 0 } });
+    const attempts = await Promise.all([chooseBank(), chooseBank()]);
     for (const result of attempts) expect(result.statusCode, result.body).toBe(303);
     const rows = await core.client`select offer.state, offer.accepted_at, payment.amount_cents, payment.bank_requested_at is not null as bank_requested
       from offer_versions offer join deposit_payments payment on payment.offer_version_id = offer.id where offer.id = ${offerId}`;
-    expect(rows).toEqual([{ state: "active", accepted_at: null, amount_cents: 4_000, bank_requested: true }]);
+    expect(rows).toEqual([{ state: "active", accepted_at: null, amount_cents: 4_000, bank_requested: false }]);
     const confirmation = await app.inject({ method: "POST", url: `${reservation}/finalise-booking`, headers });
     expect(confirmation.statusCode, confirmation.body).toBe(200);
     expect(confirmation.json().data.inquiry).toMatchObject({ workflowState: "booking_finalised", acceptedAt: null });
@@ -408,20 +412,25 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
     expect(stay).toMatchObject({ reservation_number: context.reservationNumber, locale: "en-GB", check_in: "2027-02-01", check_out: "2027-02-04", meal_plan: "HB", occupancies: [{ adults: 2, childrenAges: [] }] });
 
     const updatedHotel = await app.inject({ method: "PATCH", url: "/v1/hotel", headers: context.headers,
-      payload: { name: "Casa Blu", description: "Overlooking the harbour.", address: "Via Roma 30", locationDescription: "30 meters from the sea", phone: "+39 06 1234567", email: "hello@hotel.example", website: "https://hotel.example/contact", logoUrl: "https://hotel.example/new-logo.png" } });
+      payload: { name: "Casa Blu", description: "Overlooking the harbour.", address: "Via Roma 30", locationDescription: "30 meters from the sea", locationLink: { label: "Excellent location", url: "https://maps.example/casa-blu" }, phone: "+39 06 1234567", email: "hello@hotel.example", website: "https://hotel.example/contact", logoUrl: "https://hotel.example/new-logo.png" } });
     expect(updatedHotel.statusCode, updatedHotel.body).toBe(200);
+    await createPostgresRepositories(core.db).channels.activateMailConnectionForHotel({
+      hotelId: context.hotelId, kind: "smtp", encryptedCredentials: "stored-credentials",
+      metadata: { senderEmail: "bookings@hotel.example" }, lastCheckedAt: new Date(), lastErrorCode: null,
+    });
     const pending = await app.inject({ method: "GET", url: `/proposal/${token}` });
     expect(pending.statusCode, pending.body).toBe(200);
     expect(pending.body).toContain('<html lang="en">');
     expect(pending.body).toContain('<h1 id="confirmation-title">Dear Phone guest,</h1>');
     expect(pending.body).toContain("Thank you for accepting our stay proposal.");
-    expect(pending.body).toMatch(/<p class="guest-page-address">Via Roma 30<\/p>\s*<p class="guest-page-location">30 meters from the sea<\/p>/);
+    expect(pending.body).toContain('<span>Via Roma 30 – <a class="guest-page-location-link" href="https://maps.example/casa-blu" target="_blank" rel="noreferrer">Excellent location</a> – 30 meters from the sea</span>');
     expect(pending.body).toContain('<a class="guest-page-brand" href="https://hotel.example/contact"');
     expect(pending.body).toContain('<img class="guest-page-logo" src="https://hotel.example/new-logo.png"');
     expect(pending.body).toContain('<p class="hotel-contact-description">Overlooking the harbour.</p>');
     expect(pending.body).toMatch(/<a class="hotel-contact-action" href="tel:\+39061234567">.*?<span>Call \+39 06 1234567<\/span><\/a>/);
     expect(pending.body).toContain('href="https://wa.me/39061234567"');
-    expect(pending.body).toContain('href="mailto:hello@hotel.example"');
+    expect(pending.body).toContain('href="mailto:bookings@hotel.example"');
+    expect(pending.body).not.toContain('hello@hotel.example');
     expect(pending.body).toContain('href="https://hotel.example/contact"');
     expect(pending.body).toContain("1 February 2027");
     expect(pending.body).toContain("4 February 2027");
@@ -645,7 +654,7 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
     const winner = results.findIndex(({ statusCode }) => statusCode === 200);
     const [payment] = await core.client`select offer_version_id, amount_cents from deposit_payments where inquiry_id = ${context.inquiryId}`;
     expect(payment).toMatchObject({ offer_version_id: ids[winner], amount_cents: 6_000 });
-    expect((await app.inject(`/proposal/${tokens[winner]}?lang=en`)).body).toContain("Pay deposit");
+    expect((await app.inject(`/proposal/${tokens[winner]}?lang=en`)).body).toContain("Accept &amp; Go to Payment");
     expect((await app.inject({ method: "POST", url: `/proposal/${tokens[1 - winner]}/payment/bank` })).statusCode).toBe(404);
   });
 
@@ -683,21 +692,19 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
     expect(closed?.sent).toBe(true);
     const [guestLink] = await core.client`select payload from deliveries where inquiry_id = ${context.inquiryId} and kind = 'payment_link' limit 1`;
     const paymentUrl = unsealPrivateValue(guestLink!.payload.urlCiphertext, env.AUTH_SECRET);
-    const bankPath = new URL(paymentUrl).pathname + "/payment/bank";
+    const nexiPath = new URL(paymentUrl).pathname + "/payment/nexi";
     // A legacy offer stores its guest URL only in the original proposal delivery.
     await core.client`update offer_versions set proposal_url_ciphertext = null where id = ${offerId}`;
-    const unaccepted = await app.inject({ method: "POST", url: bankPath });
+    const unaccepted = await app.inject({ method: "POST", url: nexiPath });
     expect(unaccepted.statusCode, unaccepted.body).toBe(400);
     expect(unaccepted.json().error.code).toBe("CANCELLATION_POLICY_NOT_ACCEPTED");
-    const choices = await Promise.all([bankPath, bankPath].map((url) => app.inject({
+    const choices = await Promise.all([nexiPath, nexiPath].map((url) => app.inject({
       method: "POST", url, headers: { "content-type": "application/x-www-form-urlencoded" }, payload: "cancellationPolicyAccepted=1",
     })));
     expect(choices.map(({ statusCode }) => statusCode)).toEqual([303, 303]);
-    const confirmations = await core.client`select recipient, payload from deliveries
-      where inquiry_id = ${context.inquiryId} and kind = 'bank_transfer_confirmation'`;
-    expect(confirmations).toHaveLength(1);
-    expect(confirmations[0]?.recipient).toBe("guest@example.com");
-    expect(unsealPrivateValue(confirmations[0]!.payload.offerUrlCiphertext, env.AUTH_SECRET)).toBe(`${env.PUBLIC_BASE_URL}/proposal/${token}`);
+    const notices = await core.client`select payload from deliveries
+      where inquiry_id = ${context.inquiryId} and kind = 'hotel_payment_notice'`;
+    expect(notices).toEqual([{ payload: { amountCents: 6001, currency: "EUR", method: "nexi" } }]);
     const due = new Date(now.getTime() + 4 * 3_600_000);
     const claimable = [];
     for (let job; (job = await repository.claimNextDelivery(due));) claimable.push(job);

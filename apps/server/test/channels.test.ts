@@ -69,6 +69,11 @@ describe("message settings and channel connections", () => {
       payload: hotel,
     });
     expect(saved.statusCode, saved.body).toBe(200);
+    const senderEmail = "bookings@hotel.example";
+    await repositories.channels.activateMailConnectionForHotel({
+      hotelId: owner.hotelId, kind: "smtp", encryptedCredentials: "stored-credentials",
+      metadata: { senderEmail }, lastCheckedAt: new Date(), lastErrorCode: null,
+    });
     saveLegacySettings(repositories, owner.hotelId, {
       emailSubjectTemplate: "Offre {{hotel_name}}",
       emailBodyTemplate: "Bonjour {{guest_name}}\nMontant: {{total}}\n{{offer_url}}",
@@ -101,11 +106,12 @@ describe("message settings and channel connections", () => {
     expect(templates.find(({ kind }) => kind === "payment_reminder")?.subject).toBe(`Rappel concernant l’acompte de votre séjour — ${hotel.name}`);
     for (const { kind, html, text } of templates) {
       const footer = html.match(/<footer class="hotel-contact-footer"[^>]*>.*?<\/footer>/s)?.[0];
-      for (const value of Object.values(hotel)) {
+      for (const value of Object.values({ ...hotel, email: senderEmail })) {
         expect(footer?.replaceAll("\u200B", "")).toContain(value);
         expect(text.replaceAll("\u200B", "")).toContain(value);
       }
       expect(footer).not.toContain('href=');
+      expect(footer?.replaceAll("\u200B", "")).not.toContain(hotel.email);
       expect(text.replaceAll("\u200B", "")).toContain(`WhatsApp: ${hotel.phone}`);
       expect(text).not.toContain("https://wa.me/");
       expect(html.match(/<a\b/g) ?? []).toHaveLength(kind === "inquiry_confirmation" ? 1 : 0);

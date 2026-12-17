@@ -1,4 +1,4 @@
-import { withRoomTitleFeatures } from "../lib/room-title-snapshot.js";
+import { configuredSenderEmail } from "../lib/hotel-guest-contact.js";
 import { sealPrivateValue, unsealPrivateValue } from "../lib/public-token.js";
 import { renderGuestReminder } from "@hotel/templates";
 import { GoogleProvider } from "../providers/google.js";
@@ -82,7 +82,7 @@ export class DeliveryWorker {
   }
 
   private async processClaim(job: ClaimedDelivery, now: Date): Promise<void> {
-    const { delivery, hotel, inquiry, offer } = job;
+    const { delivery, hotel: profile, inquiry, offer } = job;
     const nextAttempt = delivery.attemptCount + 1;
     let sent: { providerMessageId: string | null; connectionUpdateFailed?: boolean };
     let sentMessage: SentMessageMetadata;
@@ -106,7 +106,7 @@ export class DeliveryWorker {
         return;
       }
       const context = delivery.kind === "offer" ? offer : inquiry;
-      if (!hotel || context?.hotelId !== delivery.hotelId) {
+      if (!profile || context?.hotelId !== delivery.hotelId) {
         await this.fail(delivery, nextAttempt, now, "DELIVERY_CONTEXT_MISSING");
         return;
       }
@@ -130,6 +130,7 @@ export class DeliveryWorker {
         }
       }
 
+      const hotel = { ...profile, email: configuredSenderEmail(job.connection) };
       let rendered: ReturnType<typeof renderOfferDelivery> | ReturnType<typeof renderInquiryConfirmationDelivery>
         | ReturnType<typeof renderPaymentLinkDelivery> | ReturnType<typeof renderHotelPaymentNotice> | ReturnType<typeof renderBankTransferDelivery>;
       if (confirmation && inquiry) {
@@ -162,11 +163,8 @@ export class DeliveryWorker {
           await this.fail(delivery, nextAttempt, now, "PROPOSAL_URL_MISSING");
           return;
         }
-        const snapshot = delivery.channel === "email"
-          ? withRoomTitleFeatures(offer.snapshot, await this.repository.listRoomTitleCatalogue(hotel.id))
-          : offer.snapshot;
         rendered = renderOfferDelivery({
-          snapshot,
+          snapshot: offer.snapshot,
           hotel,
           proposalUrl: unsealPrivateValue(sealedUrl, this.authSecret),
           channel: delivery.channel as "email" | "whatsapp",

@@ -72,7 +72,7 @@ function BankTransferCard({ initial, demo }: { initial: BankTransferSettings | n
           setStatus(null);
         }} />
     </View>
-    <Text style={styles.hint}>{t("Guests see these instructions after choosing bank transfer. The app adds their reservation number to the transfer reference.")}</Text>
+    <Text style={styles.hint}>{t("Bank details appear on the guest’s payment page. The transfer reference includes the reservation number.")}</Text>
     {enabled ? <Pressable signalAction="ui.HotelPaymentMethods.bank.details.press" signalPlacement="HotelPaymentMethods.bankTransfer"
       accessibilityRole="button" accessibilityState={{ expanded: detailsExpanded }} aria-expanded={detailsExpanded}
       style={styles.detailsToggle} onPress={() => setDetailsExpanded((expanded) => !expanded)}>

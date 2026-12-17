@@ -32,20 +32,15 @@ describe("proposal structure and shared hotel footer", () => {
     expect(page).toContain("<strong>Gentile Anna,</strong><br>abbiamo preparato la sua proposta di soggiorno personalizzata.");
     expect(page).not.toContain(">Attiva<");
     expect(custom).toContain("Grazie per averci contattato.");
-    for (const html of [page, email, custom]) {
-      const sections = [...html.matchAll(/<section class="offer-section ([^"]+)"[^>]*>([\s\S]*?)<\/section>/g)];
-      expect(sections.map((match) => match[1])).toEqual(html === page
-        ? ["room-details", "pricing-section"]
-        : ["room-details", "pricing-section", "cancellation-section"]);
-      expect(sections[0]![2]).toContain(option.roomSnapshot!.description);
-      for (const label of ["Dettaglio del prezzo", "Totale soggiorno", "Caparra (20%)", "Da pagare il giorno del check-in"]) {
-        expect(sections[1]![2]).toContain(label);
-      }
-      if (html !== page) {
-        expect(sections[2]![2]).toContain("Nessun rimborso dopo tale termine.");
-        expect(sections[2]![2]).not.toContain("<ul");
-      }
-      expect(html).toContain("Camera e colazione");
+    const sections = [...page.matchAll(/<section class="offer-section ([^"]+)"[^>]*>([\s\S]*?)<\/section>/g)];
+    expect(sections.map((match) => match[1])).toEqual(["room-details", "pricing-section"]);
+    expect(sections[0]![2]).toContain(option.roomSnapshot!.description);
+    for (const label of ["Dettaglio del prezzo", "Totale soggiorno", "Caparra (20%)", "Da pagare il giorno del check-in"]) {
+      expect(sections[1]![2]).toContain(label);
+    }
+    for (const html of [email, custom]) {
+      expect(html).not.toMatch(/offer-section|Camera Doppia|Camera e colazione|Dettaglio del prezzo|Totale soggiorno|Ospiti|Durata del soggiorno/);
+      expect(html).toContain(context.publicOfferUrl);
     }
     const terms = page.match(/<section class="offer-terms"[^>]*>(.*?)<\/section>/s)?.[1];
     expect(terms).toContain("Condizioni dell’offerta");
@@ -166,9 +161,9 @@ describe("proposal structure and shared hotel footer", () => {
     expect(html).not.toContain('href="javascript:');
   });
 
-  it("localizes the new room and price labels in a regional guest language", () => {
-    const html = renderEmailHtml(offerSnapshot(), { ...context, locale: "fr-CA" });
-    for (const label of ["Proposition de séjour", "Détails de la chambre", "Capacité maximale", "Lit queen size", "Détail du prix", 'Téléphone / WhatsApp:']) {
+  it("localizes the room and price labels on the guest page", () => {
+    const html = renderPublicOfferPage(offerSnapshot(), { ...context, locale: "fr-CA", state: "accepted", acceptActionPath: "/proposal/token/accept" });
+    for (const label of ["<html lang=\"fr\">", "Détails de la chambre", "Capacité maximale", "Lit queen size", "Détail du prix", "Appeler 0039 (06) 1234567"]) {
       expect(html).toContain(label);
     }
   });
@@ -183,7 +178,7 @@ describe("proposal structure and shared hotel footer", () => {
     });
     const payment = { hotel, locale, checkIn, checkOut, amountCents: 4_400, currency: "EUR" };
     const message = renderPaymentLinkMessage({ ...payment, guestName: "Anna", url: "https://offers.example/proposal/payment/token" });
-    const page = renderPaymentPage({ ...payment, stay: offerSnapshot().guestSnapshot, actionPath: "/proposal/payment/token", paypalAvailable: false, paid: false, bankRequested: false, nexiRequested: false, outcome: null });
+    const page = renderPaymentPage({ ...payment, stay: offerSnapshot().guestSnapshot, actionPath: "/proposal/payment/token", paypalAvailable: false, paid: false, nexiRequested: false, outcome: null });
     const proposal = renderPublicOfferPage(offerSnapshot(), { ...context, state: "active", acceptActionPath: "/proposal/token/accept" });
     expect(page).toContain(proposal.match(/<header class="guest-page-header">[\s\S]*?<\/header>/)![0]);
     for (const html of [inquiry.html, message.html]) expect(html).toContain(footer.html);

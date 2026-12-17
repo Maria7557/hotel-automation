@@ -1,7 +1,8 @@
+import { hotelSenderEmail } from "../../lib/hotel-guest-contact.js";
 import type { FastifyInstance } from "fastify";
 
 import { AppError, errors } from "../../lib/errors.js";
-import type { HotelUpdate } from "../../repositories/types.js";
+import type { ChannelRepository, HotelUpdate } from "../../repositories/types.js";
 import type { AuthService } from "../../services/auth.js";
 import type { HotelService } from "../../services/hotels.js";
 import { requireAuthentication } from "../authenticate.js";
@@ -13,6 +14,7 @@ export async function registerHotelRoutes(
   app: FastifyInstance,
   authService: AuthService,
   hotelService: HotelService,
+  channels: ChannelRepository,
 ): Promise<void> {
   const authenticate = requireAuthentication(authService);
 
@@ -29,7 +31,8 @@ export async function registerHotelRoutes(
     if (!user) throw errors.unauthorized();
     const hotel = await hotelService.get(user.id);
     authenticatedHotelContext(request, hotel);
-    return { data: { hotel } };
+    const senderEmail = await hotelSenderEmail(hotel.id, channels);
+    return { data: { hotel: { ...hotel, senderEmail } } };
   });
 
   app.patch("/v1/hotel", { preHandler: authenticate }, async (request) => {

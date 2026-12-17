@@ -1,3 +1,4 @@
+import { hotelGuestContact, hotelSenderEmail } from "../lib/hotel-guest-contact.js";
 import { withRoomTitleFeatures } from "../lib/room-title-snapshot.js";
 import { roomTitleFeaturesByRoom } from "@hotel/templates";
 import { createHash, randomUUID } from "node:crypto";
@@ -28,6 +29,7 @@ import { INQUIRY_CONFIRMATION_KIND, PAYMENT_LINK_KIND } from "../repositories/ty
 import type { RoomAvailabilityRepository } from "../repositories/room-availability.js";
 import type {
   AutomationRepository,
+  ChannelRepository,
   DashboardFacts,
   DeliveryRecord,
   HotelProfile,
@@ -100,6 +102,7 @@ export class AutomationService {
   constructor(
     private readonly repository: AutomationRepository,
     private readonly roomAvailability: RoomAvailabilityRepository,
+    private readonly channels: ChannelRepository,
     private readonly authSecret: string,
     private readonly publicBaseUrl: string,
     private readonly notifications?: NotificationService,
@@ -503,7 +506,7 @@ export class AutomationService {
       guestCount: verified.adults,
       mealPlan: verified.mealPlan,
     }, settings);
-    return { snapshot, hotel, expiresAt: new Date(verified.expiresAt) };
+    return { snapshot, hotel: await hotelGuestContact(hotel, this.channels), expiresAt: new Date(verified.expiresAt) };
   }
 
   async proposalPage(rawToken: string) {
@@ -514,8 +517,11 @@ export class AutomationService {
       : offer.revokedAt ? "revoked"
       : offer.state === "active" && !page.payment && offer.expiresAt <= new Date() ? "expired" : offer.state;
     const websiteUrl = hotel?.website || hotel?.allowedOrigins[0] || null;
-    const snapshot = await this.currentRoomTitleSnapshot(offer);
-    return { ...page, offer: { ...offer, snapshot }, state, websiteUrl } as const;
+    const [snapshot, email] = await Promise.all([
+      this.currentRoomTitleSnapshot(offer),
+      hotel ? hotelSenderEmail(offer.hotelId, this.channels) : null,
+    ]);
+    return { ...page, hotel: hotel ? { ...hotel, email } : null, offer: { ...offer, snapshot }, state, websiteUrl } as const;
   }
 
   async acceptProposal(rawToken: string, selectedOptionIndex = 0, expectedOfferId?: string | null) {
@@ -692,14 +698,13 @@ export class AutomationService {
     const url = new URL(canonicalUrl);
     if (language === "en" || language === "it") url.searchParams.set("lang", language);
     const proposalUrl = url.href;
-    const currentSnapshot = await this.currentRoomTitleSnapshot(offer);
-    const guestSnapshot = isRecord(currentSnapshot.guestSnapshot) ? currentSnapshot.guestSnapshot : null;
+    const guestSnapshot = isRecord(offer.snapshot.guestSnapshot) ? offer.snapshot.guestSnapshot : null;
     const snapshot = language && guestSnapshot
-      ? { ...currentSnapshot, guestSnapshot: { ...guestSnapshot, language } }
-      : currentSnapshot;
+      ? { ...offer.snapshot, guestSnapshot: { ...guestSnapshot, language } }
+      : offer.snapshot;
     const rendered = renderOfferDelivery({
       snapshot,
-      hotel: facts.hotel,
+      hotel: channel === "email" ? await hotelGuestContact(facts.hotel, this.channels) : facts.hotel,
       proposalUrl: canonicalUrl,
       channel,
       settings: await this.repository.findMessageSettingsForHotel(facts.hotel.id),

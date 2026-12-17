@@ -300,12 +300,12 @@ describe("automatic offer composer and extras", () => {
       snapshot: offer.snapshot, hotel: repositories.hotels.hotels.get(owner.hotelId)!,
       proposalUrl: created.proposalUrl, channel: "email", settings: null,
     });
-    expect(mail.text).toContain("No sea view special price (−20%): −€40.00");
-    expect(mail.text).toContain(`Special price for bunk bed (−5%): −€8.00 · ${note}`);
-    expect(mail).toMatchObject({ channel: "email", html: expect.stringContaining("For children ages 6 &amp; up") });
+    expect(mail.text).toContain(created.proposalUrl);
+    expect(mail.text).not.toContain("No sea view special price");
+    expect(mail).toMatchObject({ channel: "email", html: expect.not.stringContaining("For children ages 6 &amp; up") });
   });
 
-  it("shows the complete calculation for each sent choice in guest messages and on the proposal", async () => {
+  it("shows the complete calculation on the proposal and in WhatsApp", async () => {
     const owner = await setup();
     const welcome = { ...shuttle, id: randomUUID(), name: "Welcome pack", unitPriceCents: 300, chargeMode: "per_guest" };
     const spa = { ...shuttle, id: randomUUID(), name: "Spa access", unitPriceCents: 200, chargeMode: "per_guest_per_night" };
@@ -364,22 +364,24 @@ describe("automatic offer composer and extras", () => {
       for (const channel of ["email", "whatsapp"] as const) {
         for (const settings of [null, customSettings]) {
           const message = renderOfferDelivery({ snapshot: offer.snapshot, hotel: repositories.hotels.hotels.get(owner.hotelId)!, proposalUrl, channel, settings });
-          for (const line of textFragments) expect(message.text).toContain(line);
           if (message.channel === "email") {
-            for (const fragment of htmlFragments) expect(message.html).toContain(fragment);
-            expect(message.html).toContain('class="offer-section cancellation-section"');
-            expect(message.html.indexOf(`href="${proposalUrl}"`)).toBeLessThan(message.html.indexOf('class="price-breakdown"'));
-            expect(message.text.indexOf(proposalUrl)).toBeLessThan(message.text.indexOf(index === 0 ? "€840.00" : "€458.10"));
+            expect(message.html).toContain(`href="${proposalUrl}"`);
+            expect(message.html).not.toContain('class="price-breakdown"');
+            expect(message.text).toContain(proposalUrl);
+            for (const line of textFragments) expect(message.text).not.toContain(line);
+          } else {
+            for (const line of textFragments) expect(message.text).toContain(line);
           }
         }
         if (index === 1) {
           const share = await app.inject({ method: "GET", url: `/v1/inquiries/${inquiryId}/share-message?channel=${channel}`, headers: owner.headers });
           expect(share.statusCode, share.body).toBe(200);
           const { message } = share.json().data;
-          for (const line of textFragments) expect(message.text).toContain(line);
           if (message.channel === "email") {
             expect(message.text).toContain(`View your proposal: ${message.proposalUrl}`);
-            expect(message.text.indexOf(message.proposalUrl)).toBeLessThan(message.text.indexOf("€458.10"));
+            expect(message.text).not.toContain("€458.10");
+          } else {
+            for (const line of textFragments) expect(message.text).toContain(line);
           }
         }
       }
