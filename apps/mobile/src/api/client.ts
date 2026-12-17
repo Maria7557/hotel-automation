@@ -345,6 +345,20 @@ return {
     clearMonitoringUser(monitoringIdentity);
   },
 
+  async getPasswordResetAdminAccess(): Promise<boolean> {
+    try {
+      const { data } = await apiRequest<{ data: { enabled: boolean } }>("/v1/platform-admin/passwords/access");
+      return data.enabled;
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) return false;
+      throw error;
+    }
+  },
+
+  async resetPasswordAsAdmin(input: { email: string; password: string; adminPassword: string }): Promise<void> {
+    await apiRequest<void>("/v1/platform-admin/passwords/reset", { method: "POST", body: JSON.stringify(input) });
+  },
+
   socialLogin: (input: { provider: "google" | "apple"; idToken: string }) =>
     authenticate("/v1/auth/social", input),
 

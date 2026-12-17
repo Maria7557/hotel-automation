@@ -18,6 +18,9 @@ await build({
   target: "node24",
   sourcemap: true,
   packages: "external",
+  define: {
+    "process.env.OSPIO_DEPLOY_PASSWORD_RESET_ADMIN_USER_ID": JSON.stringify(process.env.OSPIO_DEPLOY_PASSWORD_RESET_ADMIN_USER_ID ?? ""),
+  },
   alias: {
     "@hotel/monitoring/adapters": resolve(serverRoot, "../../packages/monitoring/src/integrations/adapters.ts"),
     "@hotel/monitoring": resolve(serverRoot, "../../packages/monitoring/src/index.ts"),

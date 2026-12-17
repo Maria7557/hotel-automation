@@ -60,7 +60,7 @@ type AppOptions = {
         AppEnv,
         "NODE_ENV" | "SIGNAL_ENDPOINT" | "SIGNAL_WRITE_KEY_DEVELOPMENT" | "SIGNAL_WRITE_KEY_PRODUCTION" | "SIGNAL_PUBLIC_WRITE_KEY_DEVELOPMENT" | "SIGNAL_PUBLIC_WRITE_KEY_PRODUCTION" | "SIGNAL_RELEASE" | "SIGNAL_API_RELEASE" | "SIGNAL_WORKER_RELEASE" | "PUBLIC_BASE_URL" | "APP_BASE_URL" | "GOOGLE_CLIENT_ID" | "GOOGLE_CLIENT_SECRET" | "GOOGLE_REDIRECT_URI" |
         "GOOGLE_AUTH_CLIENT_IDS" | "APPLE_AUTH_CLIENT_IDS" | "WAHA_BASE_URL" | "WAHA_API_KEY" | "PAYPAL_CONNECTIONS" |
-        "MICROSOFT_CLIENT_ID" | "MICROSOFT_CLIENT_SECRET" | "MICROSOFT_REDIRECT_URI" | "platformAdminEmails" |
+        "MICROSOFT_CLIENT_ID" | "MICROSOFT_CLIENT_SECRET" | "MICROSOFT_REDIRECT_URI" | "platformAdminEmails" | "PASSWORD_RESET_ADMIN_USER_ID" |
         "EXPO_ACCESS_TOKEN" | "NOTIFICATION_SMTP_HOST" | "NOTIFICATION_SMTP_PORT" |
         "NOTIFICATION_SMTP_USERNAME" | "NOTIFICATION_SMTP_PASSWORD" | "NOTIFICATION_FROM_EMAIL" | "NOTIFICATION_FROM_NAME"
       >
@@ -219,6 +219,7 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
 
   await registerAuthRoutes(app, authService, {
     secure: options.env.NODE_ENV === "production" || options.env.PUBLIC_BASE_URL?.startsWith("https://") === true,
+    passwordResetAdminUserId: options.env.PASSWORD_RESET_ADMIN_USER_ID ?? process.env.OSPIO_DEPLOY_PASSWORD_RESET_ADMIN_USER_ID,
   });
   const payPalTransport = monitoredProviderFetch(signalMonitor, options.providerFetch ?? fetch, "paypal");
   const payPalConnections = new Map(Object.entries(options.env.PAYPAL_CONNECTIONS ?? {}).map(

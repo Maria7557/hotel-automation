@@ -48,6 +48,10 @@ const envSchema = z.object({
     try { return JSON.parse(value) as unknown; } catch { return null; }
   }, z.record(z.uuid(), paypalConnectionSchema)),
   PLATFORM_ADMIN_EMAILS: z.string().default(""),
+  PASSWORD_RESET_ADMIN_USER_ID: z.preprocess(
+    (value) => value === "" ? undefined : value,
+    z.uuid().optional(),
+  ),
   EXPO_ACCESS_TOKEN: optionalString,
   NOTIFICATION_SMTP_HOST: optionalString,
   NOTIFICATION_SMTP_PORT: z.preprocess(

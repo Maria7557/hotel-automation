@@ -51,6 +51,8 @@ jobs:
       - run: npm run check
       - run: npm exec --workspace @hotel/server -- drizzle-kit check
       - run: npm run build --workspace @hotel/server
+        env:
+          OSPIO_DEPLOY_PASSWORD_RESET_ADMIN_USER_ID: ${{ vars.OSPIO_PASSWORD_RESET_ADMIN_USER_ID }}
       - run: npm run export --workspace @hotel/mobile
         env:
           EXPO_PUBLIC_API_URL: https://ospio.online

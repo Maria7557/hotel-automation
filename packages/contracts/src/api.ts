@@ -21,6 +21,12 @@ export const resetPasswordInputSchema = z.object({
   password: registerInputSchema.shape.password,
 });
 
+export const resetPasswordAsAdminInputSchema = z.object({
+  email: forgotPasswordInputSchema.shape.email,
+  password: registerInputSchema.shape.password,
+  adminPassword: loginInputSchema.shape.password,
+});
+
 export const publicUserSchema = z.object({
   id: z.uuid(),
   email: z.email(),

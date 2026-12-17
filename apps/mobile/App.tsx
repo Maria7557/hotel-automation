@@ -47,6 +47,7 @@ import { ExpirationSettingsScreen } from "@/screens/ExpirationSettingsScreen";
 import { OfferSettingsScreen } from "@/screens/OfferSettingsScreen";
 import { DemoOfferPreviewScreen, isDemoOfferPreview } from "@/screens/DemoOfferPreviewScreen";
 import { PasswordRecoveryScreen } from "@/screens/PasswordRecoveryScreen";
+import { PasswordResetAdminScreen } from "@/screens/PasswordResetAdminScreen";
 import { passwordResetTokenFromHash } from "@/auth/password-reset-link";
 import { observe } from "@hotel/monitoring";
 import { installMonitoring, monitor, screenViewed } from "./src/monitoring";
@@ -66,15 +67,17 @@ export default function App() {
 
 function AppContent() {
   useTranslation();
-  const readResetToken = () => Platform.OS === "web" ? passwordResetTokenFromHash(window.location.hash) : null;
-  const [resetToken, setResetToken] = useState(readResetToken);
+  const [hash, setHash] = useState(() => Platform.OS === "web" ? window.location.hash : "");
+  const resetToken = passwordResetTokenFromHash(hash);
+  const passwordResetAdmin = hash === "#/admin/passwords";
   useEffect(() => {
     if (resetToken !== null) screenViewed("PasswordRecovery");
+    else if (passwordResetAdmin) screenViewed("PasswordResetAdmin");
     else if (isDemoOfferPreview()) screenViewed("DemoOfferPreview");
-  }, [resetToken]);
+  }, [resetToken, passwordResetAdmin]);
   useEffect(() => {
     if (Platform.OS !== "web") return;
-    const update = () => setResetToken(readResetToken());
+    const update = () => setHash(window.location.hash);
     window.addEventListener("hashchange", update);
     window.addEventListener("popstate", update);
     return () => {
@@ -82,12 +85,18 @@ function AppContent() {
       window.removeEventListener("popstate", update);
     };
   }, []);
+  if (passwordResetAdmin) {
+    return <SafeAreaProvider><SafeAreaView style={styles.safeArea}>
+      <StatusBar style="dark" />
+      <PasswordResetAdminScreen />
+    </SafeAreaView></SafeAreaProvider>;
+  }
   if (resetToken !== null) {
     return <SafeAreaProvider><SafeAreaView style={styles.safeArea}>
       <StatusBar style="dark" />
       <PasswordRecoveryScreen key={resetToken} token={resetToken} onBack={() => {
         window.history.replaceState(null, "", href("login"));
-        setResetToken(null);
+        setHash(href("login"));
       }} />
     </SafeAreaView></SafeAreaProvider>;
   }
