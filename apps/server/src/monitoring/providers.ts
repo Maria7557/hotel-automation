@@ -16,6 +16,7 @@ export function describeProvider(provider: string, input: string | URL, method: 
     paypal: [
       [/^\/v1\/oauth2\/token$/, "oauth.token", "/v1/oauth2/token"],
       [/^\/v2\/checkout\/orders$/, "order.create", "/v2/checkout/orders"],
+      [/^\/cgi-bin\/webscr$/, "ipn.verify", "/cgi-bin/webscr"],
       [/^\/v2\/checkout\/orders\/[^/]+$/, "order.status", "/v2/checkout/orders/:order"],
       [/^\/v2\/checkout\/orders\/[^/]+\/capture$/, "order.capture", "/v2/checkout/orders/:order/capture"],
       [/^\/v1\/notifications\/verify-webhook-signature$/, "webhook.verify", "/v1/notifications/verify-webhook-signature"],

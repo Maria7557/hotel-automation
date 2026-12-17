@@ -228,9 +228,9 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
   ));
   const paymentMethods = new PaymentMethodSettingsService(options.repositories.hotels, options.env.AUTH_SECRET, publicBaseUrl, payPalTransport, payPalConnections);
   const payments = monitoredService(signalMonitor, new DepositPaymentsService(
-    options.repositories.automation, options.env.AUTH_SECRET, publicBaseUrl, paymentMethods, notificationService,
+    options.repositories.automation, options.env.AUTH_SECRET, publicBaseUrl, paymentMethods, notificationService, payPalTransport,
   ), { sendLink: "payment.link_queue", requestMethod: "payment.method_request", startPaypal: "payment.paypal_start",
-    returnFromPaypal: "payment.paypal_return", handlePaypalWebhook: "payment.paypal_webhook" }, "payment");
+    returnFromPaypal: "payment.paypal_return", handlePaypalWebhook: "payment.paypal_webhook", handlePaypalIpn: "payment.paypal_ipn" }, "payment");
   await registerPaymentRoutes(app, authService, payments, publicBaseUrl, paymentMethods, automationService);
   await registerChannelRoutes(app, authService, channelService);
   await registerMailConnectionRoutes(app, authService, mailService);

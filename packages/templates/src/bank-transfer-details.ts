@@ -41,11 +41,45 @@ export function bankTransferPageIntroduction(language: TemplateLanguage) {
   return translations[language][7];
 }
 
+const copyMessages: Record<TemplateLanguage, readonly [action: string, success: string, failure: string]> = {
+  en: ["Copy {field}", "{field} copied successfully", "Copy this value manually."],
+  it: ["Copia {field}", "{field} copiato correttamente", "Copia il valore manualmente."],
+  fr: ["Copier {field}", "{field} copié avec succès", "Copiez cette valeur manuellement."],
+  de: ["{field} kopieren", "{field} erfolgreich kopiert", "Kopieren Sie diesen Wert manuell."],
+  es: ["Copiar {field}", "{field} copiado correctamente", "Copie este valor manualmente."],
+  pt: ["Copiar {field}", "{field} copiado com sucesso", "Copie este valor manualmente."],
+  nl: ["{field} kopiëren", "{field} is gekopieerd", "Kopieer deze waarde handmatig."],
+  pl: ["Kopiuj: {field}", "Skopiowano: {field}", "Skopiuj tę wartość ręcznie."],
+  uk: ["Копіювати: {field}", "Скопійовано: {field}", "Скопіюйте це значення вручну."],
+  ru: ["Копировать: {field}", "Скопировано: {field}", "Скопируйте это значение вручную."],
+  ro: ["Copiază: {field}", "{field} a fost copiat cu succes", "Copiază manual această valoare."],
+  cs: ["Zkopírovat: {field}", "Zkopírováno: {field}", "Zkopírujte tuto hodnotu ručně."],
+  el: ["Αντιγραφή: {field}", "Επιτυχής αντιγραφή: {field}", "Αντιγράψτε την τιμή χειροκίνητα."],
+  hu: ["Másolás: {field}", "Sikeres másolás: {field}", "Másolja ki kézzel ezt az értéket."],
+  sv: ["Kopiera {field}", "{field} har kopierats", "Kopiera värdet manuellt."],
+  da: ["Kopiér {field}", "{field} er kopieret", "Kopiér værdien manuelt."],
+  no: ["Kopier {field}", "{field} er kopiert", "Kopier verdien manuelt."],
+  fi: ["Kopioi: {field}", "Kopioitu: {field}", "Kopioi arvo manuaalisesti."],
+  bg: ["Копирай: {field}", "Копирано: {field}", "Копирайте стойността ръчно."],
+  hr: ["Kopiraj: {field}", "Kopirano: {field}", "Kopirajte ovu vrijednost ručno."],
+  sr: ["Kopiraj: {field}", "Kopirano: {field}", "Kopirajte ovu vrednost ručno."],
+  sk: ["Kopírovať: {field}", "Skopírované: {field}", "Skopírujte túto hodnotu ručne."],
+  sl: ["Kopiraj: {field}", "Kopirano: {field}", "Kopirajte to vrednost ročno."],
+  et: ["Kopeeri: {field}", "Kopeeritud: {field}", "Kopeeri see väärtus käsitsi."],
+  lv: ["Kopēt: {field}", "Nokopēts: {field}", "Nokopējiet šo vērtību manuāli."],
+  lt: ["Kopijuoti: {field}", "Nukopijuota: {field}", "Nukopijuokite šią reikšmę rankiniu būdu."],
+  be: ["Капіяваць: {field}", "Скапіявана: {field}", "Скапіруйце гэта значэнне ўручную."],
+  tr: ["Kopyala: {field}", "{field} başarıyla kopyalandı", "Bu değeri elle kopyalayın."],
+};
+
+const copyIcon = '<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>';
+
 export function renderBankTransferDetails(settings: BankTransferSettings, details: {
-  reservationNumber: string; amountCents: number; currency: string; depositPercent?: number | undefined;
+  reservationNumber: string; amountCents: number; currency: string; depositPercent?: number | undefined; readOnly?: boolean;
 }, language: TemplateLanguage) {
   const [beneficiary, bank, reference, number, prefix, deadline, confirmation] = translations[language];
-  const reservationNumber = details.reservationNumber.padStart(6, "0");
+  const [copyAction, copySuccess, copyFailure] = copyMessages[language];
+  const { reservationNumber } = details;
   const amount = formatMoney(details.amountCents, language, details.currency);
   const percent = details.depositPercent === undefined ? "" : ` (${formatDepositPercent(details.depositPercent, language)})`;
   const rows = [
@@ -56,11 +90,18 @@ export function renderBankTransferDetails(settings: BankTransferSettings, detail
     [bank, settings.bank],
     [number, reservationNumber],
     [reference, `${settings.referencePrefix || prefix} ${reservationNumber}`],
-  ].filter(([, value]) => value);
+  ] as const;
   return `<section class="bank-transfer-details" aria-labelledby="bank-transfer-title">
     <h3 id="bank-transfer-title">${escapeHtml(guestPaymentCopy(language).bank)}</h3>
     <p>${escapeHtml(deadline.replace("{days}", String(settings.businessDays)))}</p>
-    <dl>${rows.map(([label, value]) => `<div><dt>${escapeHtml(label!)}</dt><dd>${escapeHtml(value!)}</dd></div>`).join("")}</dl>
+    <dl>${rows.flatMap(([label, value], index) => {
+      if (!value) return [];
+      const displayedValue = escapeHtml(value);
+      const valueId = `bank-transfer-value-${index}`;
+      const copyButton = `<button class="bank-transfer-copy" type="button" aria-label="${escapeHtml(copyAction.replace("{field}", label))}" aria-describedby="${valueId}" data-copy-success="${escapeHtml(copySuccess.replace("{field}", label))}"><span id="${valueId}" data-bank-value>${displayedValue}</span>${copyIcon}</button>`;
+      return [`<div><dt>${escapeHtml(label)}</dt><dd>${details.readOnly ? displayedValue : copyButton}</dd></div>`];
+    }).join("")}</dl>
     <p>${escapeHtml(confirmation)}</p>
+    ${details.readOnly ? "" : `<p class="bank-transfer-toast" role="status" aria-atomic="true" data-copy-failure="${escapeHtml(copyFailure)}"></p>`}
   </section>`;
 }

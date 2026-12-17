@@ -1,4 +1,4 @@
-import type { BankTransferSettings, PayPalConnectionInput, PaymentMethodsSettings } from "@hotel/contracts";
+import type { BankTransferSettings, PayPalSetupInput, PaymentMethodsSettings } from "@hotel/contracts";
 import type { ActionScope } from "@hotel/monitoring/actions";
 import { cancelBookingSchema, type AvailabilityRoom, type AvailabilityUpdate, type CalendarRange, type ReservationSchedule } from "@hotel/contracts";
 import { demoCategoryRoomNumbers, demoRoomAvailability, demoStayRoomId, updateDemoRoomAvailability } from "./demo-availability";
@@ -1070,7 +1070,7 @@ return {
       { method: "PUT", body: JSON.stringify({ bankTransfer }) }, await requireToken());
     return response.data;
   },
-  async connectPayPal(input: PayPalConnectionInput): Promise<PaymentMethodsSettings> {
+  async connectPayPal(input: PayPalSetupInput): Promise<PaymentMethodsSettings> {
     const response = await apiRequest<{ data: PaymentMethodsSettings }>("/v1/hotel/payment-methods/paypal",
       { method: "PUT", body: JSON.stringify(input) }, await requireToken());
     return response.data;

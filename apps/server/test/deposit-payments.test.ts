@@ -84,7 +84,16 @@ describe("deposit payment links", () => {
     const path = new URL(offerUrl).pathname;
     const alternative = new URL(alternativeUrl).pathname;
     const selectBank = (url: string, payload: object) => app.inject({ method: "POST", url: `${url}/payment/bank?lang=en`, payload });
-    expect((await app.inject(alternative + "?lang=en")).body).toContain("Accept proposal");
+    const initial = await app.inject(`${path}?lang=en`);
+    expect(initial.body).toContain('<a class="payment-action" href="#payment-methods-0" aria-controls="payment-options-0">Pay deposit</a>');
+    expect(initial.body).toMatch(/id="option-0"[\s\S]*class="proposal-expiry"[\s\S]*id="payment-methods-0"[\s\S]*class="hotel-contact-footer"/);
+    expect(initial.body).toContain('class="payment-heading deposit-summary"');
+    expect(initial.body).not.toContain('class="payment-heading awaiting-payment"');
+    expect(initial.body).not.toContain("Accept proposal");
+    const alternativePage = await app.inject(`${alternative}?lang=en`);
+    expect(alternativePage.body).toContain('<div class="offer-actions"><button type="submit">Accept proposal</button></div>');
+    expect(alternativePage.body).not.toContain('class="payment-action"');
+    expect(repositories.automation.payments.size).toBe(0);
     expect((await selectBank(path, { option: 0, offerId })).statusCode).toBe(400);
     expect(repositories.automation.payments.size).toBe(0);
     const selected = await selectBank(path, { option: 0, offerId, cancellationPolicyAccepted: "1" });
@@ -95,6 +104,8 @@ describe("deposit payment links", () => {
     expect(payment).toMatchObject({ offerVersionId: offerId, amountCents: 7_200, bankRequestedAt: expect.any(Date) });
     const page = await app.inject(selected.headers.location!);
     expect(page.body).toContain('class="payment-methods"');
+    expect(page.body).toContain('<a class="payment-action" href="#payment-methods"');
+    expect(page.body).toMatch(/id="option-0"[\s\S]*id="payment-methods"[\s\S]*class="hotel-contact-footer"/);
     expect(page.body).not.toContain("Accept proposal");
     expect((await selectBank(path, { option: 0, offerId, cancellationPolicyAccepted: "1" })).statusCode).toBe(303);
     expect(repositories.automation.payments.size).toBe(1);
@@ -120,8 +131,11 @@ describe("deposit payment links", () => {
     const selected = await app.inject({ method: "POST", url: `${path}/payment/bank?lang=it`, payload: { cancellationPolicyAccepted: "1" } });
     expect(selected.headers.location).toBe(`${path}?lang=it&payment=1#payment-methods`);
     const italian = await app.inject(selected.headers.location!);
-    const reservationNumber = repositories.automation.inquiries.get(inquiryId)!.reservationNumber.padStart(6, "0");
-    expect(italian.body).toContain(`Caparra confirmatoria preventivo ${reservationNumber}`);
+    const { reservationNumber } = repositories.automation.inquiries.get(inquiryId)!;
+    expect(italian.body).toMatch(/<\/fieldset>\s*<\/form>\s*<section class="bank-transfer-details"/);
+    expect(italian.body).toContain(`<span id="bank-transfer-value-5" data-bank-value>${reservationNumber}</span>`);
+    expect(italian.body).toContain(`<span id="bank-transfer-value-6" data-bank-value>Caparra confirmatoria preventivo ${reservationNumber}</span>`);
+    expect(italian.body.match(/class="bank-transfer-copy"/g)).toHaveLength(7);
     expect(italian.body).toContain("3 giorni lavorativi");
     expect(italian.body).toContain("Example Hotel &amp; Co");
     expect(italian.body).toContain("72,00");
@@ -135,6 +149,106 @@ describe("deposit payment links", () => {
     expect(french.body).toContain("5 jours ouvrés");
     expect(french.body).toContain("Updated branch");
     expect(french.body).not.toContain("Example branch");
+  });
+
+  it("copies only the bank row value and shows its field name in the confirmation", async () => {
+    app = await createApp({ env, repositories: createMemoryRepositories() });
+    const script = await app.inject("/proposal/guest-payment.js");
+    const iban = "IT18 E030 6978 5611 1257 0224 406";
+    const button = {
+      dataset: { copySuccess: "IBAN copied successfully" },
+      textContent: `IBAN ${iban}`,
+      querySelector: (selector: string) => selector === "[data-bank-value]" ? { textContent: iban } : null,
+      addEventListener: vi.fn<(event: string, handler: () => Promise<void>) => void>(),
+    };
+    const toast = { textContent: "", dataset: { copyFailure: "Copy this value manually." } };
+    const section = { querySelector: () => toast, querySelectorAll: () => [button] };
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    const setTimeout = vi.fn();
+    runInNewContext(script.body, {
+      document: {
+        querySelector: () => null,
+        querySelectorAll: (selector: string) => selector === ".bank-transfer-details" ? [section] : [],
+      },
+      navigator: { clipboard: { writeText } },
+      setTimeout,
+      clearTimeout: vi.fn(),
+    });
+    const [event, click] = button.addEventListener.mock.calls[0]!;
+    expect(event).toBe("click");
+    await click();
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(iban);
+    expect(toast.textContent).toBe("IBAN copied successfully");
+    setTimeout.mock.calls[0]![0]();
+    expect(toast.textContent).toBe("");
+  });
+
+  it("starts hosted PayPal checkout from a merchant email and records only verified deposits", async () => {
+    let verified = false;
+    const transport = vi.fn<ProviderFetch>(async () => new Response(verified ? "VERIFIED" : "INVALID"));
+    const { headers, inquiryId, hotelId, offerUrl, repositories } = await setup(true, "Cancellation terms", undefined, transport);
+    const path = new URL(offerUrl).pathname;
+    const recipient = "merchant@hotel.example";
+    const connect = (paymentEmail: string) => app.inject({
+      method: "PUT", url: "/v1/hotel/payment-methods/paypal", headers, payload: { paymentEmail },
+    });
+    const connected = await connect(recipient);
+    expect(connected.statusCode, connected.body).toBe(200);
+    expect(connected.json().data).toMatchObject({ paypal: null, paypalPaymentEmail: recipient });
+    expect((await app.inject({ method: "POST", url: `${path}/payment/paypal` })).statusCode).toBe(400);
+
+    const start = () => app.inject({
+      method: "POST", url: `${path}/payment/paypal?lang=en`,
+      payload: { cancellationPolicyAccepted: "1" },
+    });
+    const checkout = await start();
+    expect(checkout.statusCode, checkout.body).toBe(200);
+    expect(checkout.body).toContain('action="https://www.paypal.com/cgi-bin/webscr"');
+    expect(checkout.body).toContain('name="cmd" value="_xclick"');
+    expect(checkout.body).toContain(`name="business" value="${recipient}"`);
+    expect(checkout.body).toContain('name="amount" value="72.00"');
+    expect(checkout.body).toContain('name="currency_code" value="EUR"');
+    expect(checkout.body).toContain('name="lc" value="US"');
+    expect(checkout.body).toContain('name="image_url" value="https://hotel.example/logo.png"');
+    const notificationPath = `/v1/public/paypal/${hotelId}/ipn`;
+    expect(checkout.body).toContain(`name="notify_url" value="https://offers.example${notificationPath}"`);
+    expect(checkout.body).toContain(`name="return" value="https://offers.example${path}/payment/paypal/return?lang=en"`);
+    const payment = [...repositories.automation.payments.values()][0]!;
+    const invoice = `wps-${payment.id}`;
+    expect(checkout.body).toContain(`name="invoice" value="${invoice}"`);
+    expect(transport).not.toHaveBeenCalled();
+    const returnUrl = `${path}/payment/paypal/return?lang=en`;
+    expect((await app.inject(returnUrl)).headers.location).toContain("paypal=pending");
+
+    expect((await connect("new-address@hotel.example")).statusCode).toBe(200);
+    expect((await start()).body).toContain(`name="business" value="${recipient}"`);
+    const notice = new URLSearchParams({
+      custom: invoice, invoice, txn_id: "PAYPAL123", receiver_email: recipient,
+      payment_status: "Completed", mc_currency: "EUR", mc_gross: "72.00", first_name: "Guest Name",
+    });
+    const notify = (payload: string) => app.inject({
+      method: "POST", url: notificationPath, headers: { "content-type": "application/x-www-form-urlencoded" }, payload,
+    });
+    const wrongAmount = new URLSearchParams(notice);
+    wrongAmount.set("mc_gross", "0.01");
+    const wrongPayee = new URLSearchParams(notice);
+    wrongPayee.set("receiver_email", "wrong@hotel.example");
+    for (const invalid of [wrongAmount, wrongPayee]) expect((await notify(invalid.toString())).statusCode).toBe(200);
+    expect(transport).not.toHaveBeenCalled();
+    const original = notice.toString().replace("Guest+Name", "Guest%20Name");
+    expect((await notify(original)).statusCode).toBe(200);
+    expect(repositories.automation.payments.get(payment.id)?.paidAt).toBeNull();
+    expect(transport.mock.calls[0]?.[0]).toBe("https://ipnpb.paypal.com/cgi-bin/webscr");
+    expect(Buffer.from(transport.mock.calls[0]?.[1]?.body as Uint8Array).toString()).toBe(`cmd=_notify-validate&${original}`);
+    verified = true;
+    expect((await notify(original)).statusCode).toBe(200);
+    expect((await notify(original)).statusCode).toBe(200);
+    expect(transport).toHaveBeenCalledTimes(2);
+    expect(repositories.automation.payments.get(payment.id)).toMatchObject({
+      paidAt: expect.any(Date), paypalCaptureId: "PAYPAL123",
+    });
+    expect(repositories.automation.inquiries.get(inquiryId)?.bookingFinalisedAt).toBeNull();
+    expect((await app.inject(returnUrl)).headers.location).toContain("paypal=paid");
   });
 
   it("verifies and stores a PayPal app for the signed-in hotel and enables its guest checkout", async () => {
@@ -459,7 +573,7 @@ describe("deposit payment links", () => {
     expect(guestPage.body).toContain('<a class="guest-page-brand" href="https://hotel.example/stay"');
     expect(guestPage.body).toContain('<img class="guest-page-logo" src="https://hotel.example/logo.png"');
     expect(guestPage.body).toContain("img-src 'self' https:");
-    expect(guestPage.body).toMatch(/<section class="option-card accepted-stay"[\s\S]*?<\/section>\s*<section class="payment-controls"/);
+    expect(guestPage.body).toMatch(/<section class="option-card accepted-stay"[\s\S]*?<section class="payment-controls"[\s\S]*?class="hotel-contact-footer"/);
     expect(guestPage.body).toContain('<a class="payment-action" href="#payment-methods" aria-controls="payment-options">Payer l’acompte</a>');
     expect(guestPage.body).toMatch(/<fieldset class="payment-methods"[^>]*>\s*<button[^>]+\/bank[\s\S]*?\/paypal[\s\S]*?\/nexi[\s\S]*?<\/fieldset>/);
     expect(guestPage.body).toContain("Offer one");

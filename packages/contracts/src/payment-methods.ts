@@ -23,10 +23,16 @@ export const paypalConnectionInputSchema = z.object({
   webhookId: z.string().trim().regex(/^[A-Za-z0-9-]{1,64}$/),
 });
 
+export const paypalPaymentEmailSchema = z.string().trim().toLowerCase().pipe(z.email().max(254));
+export const paypalEmailInputSchema = z.object({ paymentEmail: paypalPaymentEmailSchema });
+export const paypalSetupInputSchema = z.union([paypalEmailInputSchema, paypalConnectionInputSchema]);
+
 export type BankTransferSettings = z.infer<typeof bankTransferSettingsSchema>;
 export type PayPalConnectionInput = z.infer<typeof paypalConnectionInputSchema>;
+export type PayPalSetupInput = z.infer<typeof paypalSetupInputSchema>;
 export type PaymentMethodsSettings = {
   bankTransfer: BankTransferSettings | null;
   paypal: Omit<PayPalConnectionInput, "clientSecret"> | null;
   paypalWebhookUrl: string;
+  paypalPaymentEmail?: string;
 };
