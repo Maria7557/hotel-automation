@@ -12,7 +12,7 @@ const RoomTitleContext = createContext<{
 }>({ features: new Map(), refresh: () => {} });
 
 export function RoomTitleProvider({ demo, children }: { demo: boolean; children: ReactNode }) {
-  const [rooms, setRooms] = useState<Room[]>(() => demo ? demoRooms : []);
+  const [rooms, setRooms] = useState<Array<Pick<Room, "id" | "active" | "amenities">>>(() => demo ? demoRooms : []);
   const [revision, setRevision] = useState(0);
   const refresh = useCallback(() => setRevision((value) => value + 1), []);
   useEffect(() => {

@@ -5,7 +5,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { ActivityIndicator, AppState, Linking, Modal, Platform, StyleSheet, Text, View } from "react-native";
 import { Pressable } from "@/monitoring/Pressable";
 import * as Clipboard from "expo-clipboard";
-import { ArrowRight, ArrowUpRight, Baby, BedDouble, Check, ChevronDown, ChevronUp, CircleAlert, Clock, Copy, CreditCard, Inbox, Info, Languages, Mail, MessageCircle, Minus, UserRound, Users, X, type LucideIcon } from "lucide-react-native";
+import { ArrowRight, ArrowUpRight, Baby, BedDouble, Check, ChevronDown, ChevronUp, CircleAlert, Clock, Copy, CreditCard, Inbox, Info, Languages, Mail, MessageCircle, Minus, UserRound, X, type LucideIcon } from "lucide-react-native";
 import { theme, type StatusColors } from "@hotel/design";
 import { renderHotelEmailFooter, renderPaymentLinkEmailDraft, type HotelEmailProfile } from "@hotel/templates";
 import { guestEmailLanguageFor, requestStatusLabels, type TemplateLanguage } from "@hotel/contracts";
@@ -14,13 +14,13 @@ import { DetailLink } from "./DetailLink";
 import { RoomLink } from "./RoomLink";
 import { BoardBadge } from "./BoardBadge";
 import { StatusPill } from "./StatusPill";
+import { StaySummary } from "./StaySummary";
 import { Tooltip } from "./Tooltip";
 import { actionStyles } from "./actionStyles";
 import { RequestClientStatus, useRequestClient } from "./RequestClientStatus";
 import { requestAppearance, requestSendingDetails, requestStatusHelp } from "../requests/status";
-import { contactUrl, formatOccupancyParts, formatPaymentLinkWait, formatStay, formatTimestamp, requestWait, roomsForRequest } from "../requests/presentation";
+import { contactUrl, formatOccupancyParts, formatPaymentLinkWait, formatStay, formatStaySummary, formatTimestamp, requestWait, roomsForRequest } from "../requests/presentation";
 import { demoRoomReference } from "../api/demo-offers";
-import { scheduleStayDates } from "../calendar/date-label";
 import { requestSourceLabels } from "../requests/sources";
 import { StayPriceDetails } from "../requests/OfferDetails";
 
@@ -32,9 +32,10 @@ type Props = {
   onOpenClient: (clientId: string) => void;
   onManualSent?: (request: HotelRequest) => void;
   children?: ReactNode;
-} & ({ variant?: "card" | "page"; today?: never } | { variant: "stay"; today: string });
+  variant?: "card" | "page" | "stay";
+};
 
-export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient, variant, today, onManualSent, children }: Props) {
+export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient, variant, onManualSent, children }: Props) {
   const [expanded, setExpanded] = useState(false);
   const isPage = variant === "page" || variant === "stay";
   const isStay = variant === "stay";
@@ -101,16 +102,10 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
       <View pointerEvents="box-none" style={styles.summary}>
         <View pointerEvents={textPointerEvents} style={request.mealPlan ? styles.boardSlot : undefined}><BoardBadge mealPlan={request.mealPlan} requestedMealPlan={request.details?.requestedMealPlan} selectable={selectable} /></View>
         <View pointerEvents="box-none" style={styles.stayDetails}>
-          <View pointerEvents={textPointerEvents} style={styles.stayCopy}>
-            <Text selectable={selectable} style={styles.stayText}>{isStay
-              ? scheduleStayDates(request.checkIn, request.checkOut, today).label
-              : <>{formatStay(request.checkIn, request.checkOut)} · {occupancy.nights}{" "}<Text style={styles.nightUnit}>{occupancy.nights === 1 ? t("night") : t("nights")}</Text></>} ·</Text>
-            <View accessible accessibilityLabel={`${occupancy.people} ${occupancy.people === 1 ? t("person") : t("people")}`} style={styles.peopleCount}>
-              <Text selectable={selectable} style={styles.stayText}>{occupancy.people}</Text>
-              <Users aria-hidden size={theme.controls.helperIconSize} color={theme.colors.text} />
-            </View>
+          <StaySummary {...formatStaySummary(request.checkIn, request.checkOut)} people={occupancy.people}
+            selectable={selectable} pointerEvents={textPointerEvents}>
             {isPage || request.occupancy.childAges.length > 0 ? <Text selectable={selectable} style={styles.text}>{occupancy.breakdown}</Text> : null}
-          </View>
+          </StaySummary>
           {isStay ? null : number}
           {variant === "page" ? <View style={styles.statusSummary}><Text selectable style={styles.statusLabel}>{t("Status")}</Text><StatusPill label={translateLabel(request.statusLabel)} appearance={appearance} selectable={selectable} /></View> : null}
           {wait ? <WaitPill since={wait.since} description={wait.description} selectable={selectable} /> : null}
@@ -420,13 +415,10 @@ const styles = StyleSheet.create({
   clientHeading: { marginTop: theme.spacing[4] },
   summary: { minHeight: theme.controls.actionSize, flexDirection: "row", alignItems: "flex-start", gap: theme.controls.actionGap },
   boardSlot: { width: theme.controls.actionSize, height: theme.controls.actionSize, flexShrink: 0, alignItems: "center", justifyContent: "center" },
-  stayDetails: { ...actionStyles.row, flex: 1 }, stayCopy: { minHeight: theme.controls.actionSize, flexDirection: "row", flexWrap: "wrap", alignItems: "center", alignContent: "center", columnGap: theme.controls.helperGap, flexShrink: 1 },
+  stayDetails: { ...actionStyles.row, flex: 1 },
   statusSummary: { flexDirection: "row", alignItems: "center", gap: theme.spacing[2] }, statusLabel: { ...theme.typography.caption, color: theme.colors.textMuted },
-  peopleCount: { ...actionStyles.associated, flexShrink: 0 },
   statusDotTrigger: { minHeight: theme.controls.helperSize, alignItems: "center", justifyContent: "center" },
   statusDot: { width: theme.spacing[2], height: theme.spacing[2], borderWidth: 1, borderRadius: theme.radii.pill },
-  stayText: { ...theme.typography.button, color: theme.colors.text, flexShrink: 1, minWidth: 0 },
-  nightUnit: { fontFamily: theme.typography.bodySmall.fontFamily },
   priceWrap: { minHeight: theme.controls.actionSize, justifyContent: "center", flexShrink: 0, marginLeft: "auto" }, price: { ...theme.typography.bodyMedium, color: theme.colors.text, textAlign: "right" },
   row: { ...actionStyles.row, minHeight: theme.controls.helperSize, alignContent: "center" },
   detailsInset: { paddingLeft: theme.controls.actionSize + theme.controls.actionGap },

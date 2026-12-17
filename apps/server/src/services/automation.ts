@@ -1,3 +1,5 @@
+import { withRoomTitleFeatures } from "../lib/room-title-snapshot.js";
+import { roomTitleFeaturesByRoom } from "@hotel/templates";
 import { createHash, randomUUID } from "node:crypto";
 import { AUTOMATIC_SENDING_TIMEOUT_MS, AUTOMATIC_SENDING_TIMEOUT_REASON, receivedEnquiryDetailsSchema, enquiryNeedsReview, guestEmailLanguageFor, type ReceivedEnquiryDetails, type TemplateLanguage } from "@hotel/contracts";
 import { DEFAULT_GUEST_LANGUAGE, DEFAULT_PROPOSAL_DEADLINE_HOURS, isoDateSchema, manualRequestSourceSchema, mealPlanSchema, occupancySchema, offerSettingsSchema, proposalExpiresAt, type DashboardQuery, type ExpirationSettings, type InquiryFormInput, type ManualInquiryInput, type MealPlan, type OfferEditorData, type OfferSettings, type OfferSettingsUpdate, type ReactivateReservationOfferInput, type ReservationOffer, type SendReservationOffersInput } from "@hotel/contracts";
@@ -458,7 +460,8 @@ export class AutomationService {
       : offer.revokedAt ? "revoked"
       : offer.state === "active" && offer.expiresAt <= new Date() ? "expired" : offer.state;
     const websiteUrl = hotel?.website || hotel?.allowedOrigins[0] || null;
-    return { ...page, state, websiteUrl } as const;
+    const snapshot = await this.currentRoomTitleSnapshot(offer);
+    return { ...page, offer: { ...offer, snapshot }, state, websiteUrl } as const;
   }
 
   async acceptProposal(rawToken: string, selectedOptionIndex = 0, expectedOfferId?: string | null) {
@@ -609,10 +612,11 @@ export class AutomationService {
     const url = new URL(canonicalUrl);
     if (language === "en" || language === "it") url.searchParams.set("lang", language);
     const proposalUrl = url.href;
-    const guestSnapshot = isRecord(offer.snapshot.guestSnapshot) ? offer.snapshot.guestSnapshot : null;
+    const currentSnapshot = await this.currentRoomTitleSnapshot(offer);
+    const guestSnapshot = isRecord(currentSnapshot.guestSnapshot) ? currentSnapshot.guestSnapshot : null;
     const snapshot = language && guestSnapshot
-      ? { ...offer.snapshot, guestSnapshot: { ...guestSnapshot, language } }
-      : offer.snapshot;
+      ? { ...currentSnapshot, guestSnapshot: { ...guestSnapshot, language } }
+      : currentSnapshot;
     const rendered = renderOfferDelivery({
       snapshot,
       hotel: facts.hotel,
@@ -719,6 +723,12 @@ export class AutomationService {
     });
   }
 
+  private async currentRoomTitleSnapshot(offer: Pick<OfferRecord, "hotelId" | "snapshot">): Promise<Record<string, unknown>> {
+    if (!Array.isArray(offer.snapshot.options) || !offer.snapshot.options.length) return offer.snapshot;
+    const { rooms } = await this.repository.listCatalogForHotel(offer.hotelId);
+    return withRoomTitleFeatures(offer.snapshot, rooms);
+  }
+
   private persistableInquiry(inquiry: Omit<InquiryRecord, "reservationNumber">) {
     const { currentOfferId: _currentOfferId, createdAt: _createdAt, updatedAt: _updatedAt, ...persistable } = inquiry;
     return persistable;
@@ -806,11 +816,13 @@ export class AutomationService {
       weeklyStaysOnly,
     });
     if (!result.ok) return null;
+    const titles = roomTitleFeaturesByRoom(catalog.rooms);
     return {
       ...result.draft,
       hotelSnapshot: { ...result.draft.hotelSnapshot, ...hotelOfferTerms(hotel) },
       options: result.draft.options.map((option) => ({
         ...option,
+        roomSnapshot: { ...option.roomSnapshot, featureIcons: titles.get(option.roomId) ?? [] },
         ...(cancellationPolicy ? { cancellationPolicy } : {}),
         ...(option.rateDiscountCents ? { discountCents: option.rateDiscountCents, accommodationCents: option.totalCents + option.rateDiscountCents } : {}),
       })),

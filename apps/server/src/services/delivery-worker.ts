@@ -1,3 +1,4 @@
+import { withRoomTitleFeatures } from "../lib/room-title-snapshot.js";
 import { sealPrivateValue, unsealPrivateValue } from "../lib/public-token.js";
 import { renderGuestReminder } from "@hotel/templates";
 import { GoogleProvider } from "../providers/google.js";
@@ -160,8 +161,11 @@ export class DeliveryWorker {
           await this.fail(delivery, nextAttempt, now, "PROPOSAL_URL_MISSING");
           return;
         }
+        const snapshot = delivery.channel === "email"
+          ? withRoomTitleFeatures(offer.snapshot, await this.repository.listRoomTitleCatalogue(hotel.id))
+          : offer.snapshot;
         rendered = renderOfferDelivery({
-          snapshot: offer.snapshot,
+          snapshot,
           hotel,
           proposalUrl: unsealPrivateValue(sealedUrl, this.authSecret),
           channel: delivery.channel as "email" | "whatsapp",

@@ -577,6 +577,7 @@ export type ClaimedDelivery = {
 };
 
 export interface DeliveryWorkerRepository {
+  listRoomTitleCatalogue(hotelId: string): Promise<import("../lib/room-title-snapshot.js").RoomTitleCatalogue>;
   claimNextDelivery(now: Date): Promise<ClaimedDelivery | null>;
   settleClaimedDelivery(input: {
     deliveryId: string;

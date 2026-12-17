@@ -1439,6 +1439,10 @@ class MemoryDeliveryWorkerRepository implements DeliveryWorkerRepository {
     private readonly channels: MemoryChannelRepository,
   ) {}
 
+  async listRoomTitleCatalogue(hotelId: string) {
+    return (await this.automation.listCatalogForHotel(hotelId)).rooms;
+  }
+
   async claimNextDelivery(now: Date): Promise<ClaimedDelivery | null> {
     const deliveries = [...this.automation.deliveries.values()];
     const candidate = deliveries

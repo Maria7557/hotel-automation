@@ -13,9 +13,20 @@ export function formatStay(checkIn: string, checkOut: string): string {
   return `${start.getUTCDate()} - ${end.getUTCDate()} ${month(start)}`;
 }
 
+function stayNights(checkIn: string, checkOut: string) {
+  return Math.max(0, Math.round((dateParts(checkOut).getTime() - dateParts(checkIn).getTime()) / dayMs));
+}
+
+export function formatStaySummary(checkIn: string, checkOut: string) {
+  const dates = formatStay(checkIn, checkOut);
+  const nights = stayNights(checkIn, checkOut);
+  const nightUnit = nights === 1 ? t("night") : t("nights");
+  return { dates, nights: Number.isFinite(nights) ? nights : null, nightUnit };
+}
+
 type RequestStay = Pick<HotelRequest, "checkIn" | "checkOut" | "occupancy" | "details" | "acceptedAt">;
 export function formatOccupancyParts(request: RequestStay) {
-  const nights = Math.max(0, Math.round((dateParts(request.checkOut).getTime() - dateParts(request.checkIn).getTime()) / dayMs));
+  const nights = stayNights(request.checkIn, request.checkOut);
   const rooms = [request.occupancy, ...(request.acceptedAt ? [] : request.details?.additionalRooms?.map((room) => room.occupancy) ?? [])];
   const adults = rooms.reduce((total, room) => total + room.adults, 0);
   const childAges = rooms.flatMap((room) => room.childAges);

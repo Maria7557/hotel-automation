@@ -105,6 +105,24 @@ describe("message renderers", () => {
     }
   });
 
+  it("renders distinguishing icons before room titles in email and on the proposal", () => {
+    const original = offerSnapshot();
+    const [option] = original.options;
+    const snapshot = { ...original, options: [{ ...option!, roomName: "Room with a view", roomSnapshot: {
+      ...option!.roomSnapshot, featureIcons: ["City view", "Accessible"],
+    } }] };
+    for (const html of [
+      renderEmailHtml(snapshot, messageContext),
+      renderPublicOfferPage(snapshot, { state: "active", acceptActionPath: "/o/test/accept" }),
+      renderPublicOfferPage(snapshot, { state: "accepted", acceptActionPath: "/o/test/accept" }),
+    ]) {
+      const heading = [...html.matchAll(/<h[23]\b[^>]*>(.*?)<\/h[23]>/gs)]
+        .find(([, content]) => content?.endsWith("Room with a view"))?.[1];
+      expect(heading?.startsWith('<span aria-hidden="true"')).toBe(true);
+      expect(heading?.match(/<svg /g)).toHaveLength(2);
+    }
+  });
+
   it("uses the saved guest language when no rendering locale is supplied", () => {
     const original = offerSnapshot();
     const snapshot = { ...original, guestSnapshot: { ...original.guestSnapshot, language: "en-GB" } };

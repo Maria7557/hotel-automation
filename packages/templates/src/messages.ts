@@ -1,3 +1,4 @@
+import { renderRoomTitle } from "./room-title.js";
 import { guestEmailLanguageFor, localizedRoomName, resolveGuestEmailTemplates, resolveMessageTemplates, type MessageTemplateSettings, type TemplateLanguage } from "@hotel/contracts";
 import { copyFor, formatGuests, formatMoney, formatStay, languageFor } from "./content.js";
 import { escapeHtml, requirePublicOfferUrl, safeHeaderText } from "./security.js";
@@ -150,7 +151,9 @@ function offerEmailHtml(hotel: HotelEmailProfile & { logoUrl?: string | null | u
   const options = (snapshot?.options ?? [undefined]).map((option) => `<tr><td style="padding-top:20px">
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:separate">
       <tr><td style="padding:20px;border:1px solid #dfe5ec;border-radius:16px;overflow-wrap:anywhere">
-        <h2 style="margin:0;font-size:20px;line-height:26px">${escapeHtml(option ? localizedRoomName(option.roomName, option.roomSnapshot?.nameTranslations, language) : copy.room)}</h2>
+        <h2 style="margin:0;font-size:20px;line-height:26px">${option
+          ? renderRoomTitle(localizedRoomName(option.roomName, option.roomSnapshot?.nameTranslations, language), option.roomSnapshot?.featureIcons)
+          : escapeHtml(copy.room)}</h2>
         ${option?.planName ? `<p style="margin:4px 0 0;color:#4a4a4a;font-size:14px;line-height:20px">${escapeHtml(option.planName)}</p>` : ""}
         ${option ? `<div style="margin-top:12px">${renderBoardBadge(option.mealPlan, language)}</div>` : ""}
         ${snapshot && option && hasAlternativeStay(snapshot, option) ? `<div style="padding-top:12px">${emailStaySummary(snapshotForOption(snapshot, option), language, false)}</div>` : ""}
