@@ -1591,13 +1591,14 @@ function RoomPhoto({ uri, variant }: { uri?: string | undefined; variant: "card"
   return <Image source={{ uri }} resizeMode="cover" accessibilityLabel={t("Room photo")} onError={() => setFailed(true)} style={imageStyle} />;
 }
 
-function ScreenHeader({ title, roomId, titleLines = 1, onBack, action, backDisabled = false }: { title: string; roomId?: string | undefined; titleLines?: number; onBack: () => void; action?: ReactNode; backDisabled?: boolean }) {
+function ScreenHeader({ title, roomId, titleLines, onBack, action, backDisabled = false }: { title: string; roomId?: string | undefined; titleLines?: number; onBack: () => void; action?: ReactNode; backDisabled?: boolean }) {
+  const lines = titleLines ?? (action ? 1 : 2);
   return (
     <View style={styles.header}>
       <Pressable signalAction="ui.ScreenHeader.onBack.press" signalPlacement="ScreenHeader.onBack" accessibilityRole="button" accessibilityLabel={t("Back")} disabled={backDisabled} onPress={onBack} style={({ pressed }) => [styles.back, (pressed || backDisabled) && styles.pressed]}><ArrowLeft size={22} color={theme.colors.text} /></Pressable>
-      {roomId ? <View style={styles.headerTitle}><RoomTitle roomId={roomId} name={title} lines={titleLines} style={styles.headerTitle} /></View>
-        : <Text numberOfLines={titleLines} style={styles.headerTitle}>{translateLabel(title)}</Text>}
-      <View style={styles.headerAction}>{action}</View>
+      {roomId ? <View style={styles.headerTitle}><RoomTitle roomId={roomId} name={title} lines={lines} style={styles.headerTitle} /></View>
+        : <Text numberOfLines={lines} style={styles.headerTitle}>{translateLabel(title)}</Text>}
+      {action ? <View style={styles.headerAction}>{action}</View> : null}
     </View>
   );
 }
