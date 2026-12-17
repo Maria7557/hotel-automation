@@ -17,7 +17,7 @@ export const boardOptions = [
   { value: "HB", label: "HB · Half board" },
   { value: "FB", label: "FB · Full board" },
 ];
-export type FilterSummary = { label: string; keys: Array<keyof ClientFilters> };
+export type FilterSummary = { label: string; roomId?: string; keys: Array<keyof ClientFilters> };
 
 function dateLabel(value: string) {
   return new Intl.DateTimeFormat(uiLocale(), { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${value}T00:00:00Z`));
@@ -39,7 +39,7 @@ export function clientFilterSummary(filters: ClientFilters, options: ClientFilte
   }
   if (filters.roomId) {
     const room = options.rooms.find(({ id }) => id === filters.roomId);
-    summary.push({ label: t("Room: {{v0}}", { v0: room ? staffRoomName(room) : t("Selected room") }), keys: ["roomId"] });
+    summary.push({ label: t("Room: {{v0}}", { v0: room ? staffRoomName(room) : t("Selected room") }), roomId: filters.roomId, keys: ["roomId"] });
   }
   if (filters.mealPlan) summary.push({ label: t("Board: {{v0}}", { v0: filters.mealPlan }), keys: ["mealPlan"] });
   if (filters.status) summary.push({ label: t(statusOptions.find((option) => option.value === filters.status)!.label), keys: ["status"] });

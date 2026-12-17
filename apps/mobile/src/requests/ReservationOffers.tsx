@@ -409,7 +409,7 @@ function DraftOffer({ draft, index, request, demo, data, expanded, busy, preview
         if ("mealPlan" in patch) selectRoomOrBoard({ mealPlan: patch.mealPlan ?? "" });
         else onChange({ ...(patch.adults !== undefined ? { adults: patch.adults } : {}), ...(patch.childAges !== undefined ? { childAges: patch.childAges } : {}) });
       }} />
-      <Choices label={t("Offer {{v0}} room", { v0: index + 1 })} value={draft.roomId} options={data.rooms.map((room) => ({ value: room.id, label: t("{{v0}} · up to {{v1}}", { v0: staffRoomName(room), v1: room.maxGuests }) }))} onChange={(roomId) => selectRoomOrBoard({ roomId })} />
+      <Choices roomTitles label={t("Offer {{v0}} room", { v0: index + 1 })} value={draft.roomId} options={data.rooms.map((room) => ({ value: room.id, label: t("{{v0}} · up to {{v1}}", { v0: staffRoomName(room), v1: room.maxGuests }) }))} onChange={(roomId) => selectRoomOrBoard({ roomId })} />
       <Choices label={t("Offer {{v0}} rate", { v0: index + 1 })} value={draft.planCode} options={plans.map((plan) => ({ value: plan.planCode, label: plan.planName }))} onChange={(planCode) => onChange({ planCode, planName: plans.find((plan) => plan.planCode === planCode)!.planName })} />
       {!plans.length ? <InlineState tone="warning">{t("No rate is configured for this room and board. Choose another combination or add rates in Settings.")}</InlineState> : null}
       <Field label={t("Name")} value={draft.planName} onChangeText={(planName) => onChange({ planName })} maxLength={160} />
@@ -483,8 +483,8 @@ function draftInput(draft: Draft): Choice {
     ...(draft.mealPlan ? { mealPlan: draft.mealPlan } : {}), extraIds: draft.extraIds, discountPercent: draft.discount.trim() ? Number(draft.discount.replace(",", ".")) : 0,
     depositPercent: draft.deposit.trim() ? Number(draft.deposit.replace(",", ".")) : NaN, attachPayment: draft.attachPayment, note: draft.note };
 }
-function Choices({ label, value, options, onChange }: { label: string; value: string; options: Array<{ value: string; label: string }>; onChange: (value: string) => void }) {
-  return <SelectField label={translateLabel(label)} value={value} options={options} onChange={onChange} />;
+function Choices({ label, value, options, onChange, roomTitles }: { roomTitles?: boolean; label: string; value: string; options: Array<{ value: string; label: string }>; onChange: (value: string) => void }) {
+  return <SelectField roomTitles={roomTitles ?? false} label={translateLabel(label)} value={value} options={options} onChange={onChange} />;
 }
 const styles = StyleSheet.create({
   section: { gap: theme.spacing[4] }, smallGap: { gap: theme.spacing[2] }, title: { ...theme.typography.h3, color: theme.colors.text, flexShrink: 1 },

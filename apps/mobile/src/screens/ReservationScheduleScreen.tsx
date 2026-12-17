@@ -1,3 +1,4 @@
+import { RoomTitle } from "../components/RoomTitle";
 import { useState } from "react";
 import { StyleSheet, Text, useWindowDimensions, View, type PressableStateCallbackType } from "react-native";
 import { BedDouble, LogIn, LogOut, Settings } from "lucide-react-native";
@@ -152,7 +153,7 @@ function ScheduleEntry({ stay, today, arrival, stacked, narrow, onOpenStay }: St
         </View>
         <View style={!narrow && styles.field}>
           {!narrow && <Text style={uiStyles.caption}>{t("Room")}</Text>}
-          <Text style={styles.detail}>{room}</Text>
+          <RoomTitle roomId={stay.roomId} name={room} style={styles.detail} />
         </View>
         <View style={!narrow && styles.field}>
           {!narrow && <Text style={uiStyles.caption}>{t("Stay dates")}</Text>}

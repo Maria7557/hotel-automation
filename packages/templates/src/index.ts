@@ -18,3 +18,5 @@ export { guestPaymentCopy } from "./guest-payment-copy.js";
 
 export { renderBankTransferConfirmation } from "./bank-transfer-confirmation.js";
 export { renderPaymentPage } from "./payment-page.js";
+
+export { renderRoomTitle, roomTitle, roomTitleFeaturesByRoom } from "./room-title.js";

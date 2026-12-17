@@ -1,18 +1,17 @@
 import { monitoredAction } from "../monitoring/actions";
 import { scopedApiClient } from "../api/client";
 import { t, translateLabel, locale } from "../i18n";
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ActivityIndicator, AppState, Linking, Modal, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useEffect, useState, type ReactNode } from "react";
+import { ActivityIndicator, AppState, Linking, Modal, Platform, StyleSheet, Text, View } from "react-native";
 import { Pressable } from "@/monitoring/Pressable";
 import * as Clipboard from "expo-clipboard";
 import { ArrowRight, ArrowUpRight, Baby, BedDouble, Check, ChevronDown, ChevronUp, CircleAlert, Clock, Copy, CreditCard, Inbox, Info, Languages, Mail, MessageCircle, Minus, UserRound, Users, X, type LucideIcon } from "lucide-react-native";
 import { theme, type StatusColors } from "@hotel/design";
 import { renderHotelEmailFooter, renderPaymentLinkEmailDraft, type HotelEmailProfile } from "@hotel/templates";
 import { guestEmailLanguageFor, requestStatusLabels, type TemplateLanguage } from "@hotel/contracts";
-import { apiClient } from "@/api/client";
-import type { DeliverySummary, HotelRequest, OfferShareMessage } from "@/api/types";
+import type { DeliverySummary, HotelRequest } from "@/api/types";
 import { DetailLink } from "./DetailLink";
-import { RoomLink, useRoomNavigation } from "./RoomLink";
+import { RoomLink } from "./RoomLink";
 import { BoardBadge } from "./BoardBadge";
 import { StatusPill } from "./StatusPill";
 import { Tooltip } from "./Tooltip";
@@ -39,6 +38,7 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
   const [expanded, setExpanded] = useState(false);
   const isPage = variant === "page" || variant === "stay";
   const isStay = variant === "stay";
+  const showContactDetails = variant === "page" || expanded;
   const { status, clientId } = useRequestClient(request.id);
   const appearance: StatusColors = requestAppearance(request);
   const sendingDetails = isStay ? [] : requestSendingDetails(request);
@@ -56,7 +56,6 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
     inquiryId: request.id,
     demo,
     language: request.locale?.toLowerCase().startsWith("en") ? "en" : "it",
-    offerId: request.currentOfferId,
     onManualSent,
   } : undefined;
   const selectable = !onOpen;
@@ -140,23 +139,23 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
           </View>;
         })}
       </View> : null}
-      {isPage ? <View style={[styles.sectionHeading, styles.clientHeading]}><UserRound size={theme.controls.actionIconSize} style={actionStyles.icon} color={theme.colors.textMuted} /><Text selectable accessibilityRole="header" style={styles.sectionTitle}>{t("Client")}</Text></View> : null}
+      {variant === "page" ? <View style={[styles.sectionHeading, styles.clientHeading]}><UserRound size={theme.controls.actionIconSize} style={actionStyles.icon} color={theme.colors.textMuted} /><Text selectable accessibilityRole="header" style={styles.sectionTitle}>{t("Client")}</Text></View> : null}
       <View pointerEvents="box-none" style={[styles.nameRow, styles.detailsInset]}>
         <View pointerEvents="box-none" style={styles.clientDetails}>
           <View pointerEvents="box-none" style={styles.inline}>
             <View pointerEvents="box-none" style={styles.nameValue}>
-            <View pointerEvents="none"><UserRound size={theme.controls.actionIconSize} style={actionStyles.icon} color={theme.colors.textMuted} /></View>
-            {status === "present" && clientId ? <DetailLink kind="client" id={clientId} label={t("View client {{v0}}", { v0: request.guestName })} onOpen={() => onOpenClient(clientId)} style={styles.nameButton}><Text selectable={selectable} style={styles.nameLink}>{request.guestName}</Text></DetailLink> : <View pointerEvents={textPointerEvents}><Text selectable={selectable} style={styles.name}>{request.guestName}</Text></View>}
-            {isPage || expanded ? <CopyValue value={request.guestName} label={t("Client name")} iconOnly /> : null}
+              <View pointerEvents="none"><UserRound size={theme.controls.actionIconSize} style={actionStyles.icon} color={theme.colors.textMuted} /></View>
+              {status === "present" && clientId ? <DetailLink kind="client" id={clientId} label={t("View client {{v0}}", { v0: request.guestName })} onOpen={() => onOpenClient(clientId)} style={styles.nameButton}><Text selectable={selectable} style={styles.nameLink}>{request.guestName}</Text></DetailLink> : <View pointerEvents={textPointerEvents}><Text selectable={selectable} style={styles.name}>{request.guestName}</Text></View>}
+              {showContactDetails ? <CopyValue value={request.guestName} label={t("Client name")} iconOnly /> : null}
             </View>
-            {!isPage ? <Pressable signalAction="ui.RequestCard.setExpanded.press" signalPlacement="RequestCard.setExpanded" accessibilityRole="button" accessibilityLabel={expanded ? t("Hide contact details") : t("Show contact details")} accessibilityState={{ expanded }} onPress={(event) => { event.stopPropagation(); setExpanded((value) => !value); }} style={({ pressed }) => [styles.toggle, pressed && styles.pressed]}>
+            {variant !== "page" ? <Pressable signalAction="ui.RequestCard.setExpanded.press" signalPlacement="RequestCard.setExpanded" accessibilityRole="button" accessibilityLabel={expanded ? t("Hide contact details") : t("Show contact details")} accessibilityState={{ expanded }} onPress={(event) => { event.stopPropagation(); setExpanded((value) => !value); }} style={({ pressed }) => [styles.toggle, pressed && styles.pressed]}>
               {expanded ? <ChevronUp size={theme.controls.actionIconSize} color={theme.colors.textMuted} /> : <ChevronDown size={theme.controls.actionIconSize} color={theme.colors.textMuted} />}
             </Pressable> : null}
           </View>
           {status !== "present" && status !== "loading" ? <RequestClientStatus inquiryId={request.id} /> : null}
         </View>
       </View>
-      {isPage || expanded ? <View pointerEvents="box-none" style={[styles.contacts, isPage && styles.pageContacts, isPage && styles.detailsInset]}>
+      {showContactDetails ? <View pointerEvents="box-none" style={[styles.contacts, isPage && styles.pageContacts, isPage && styles.detailsInset]}>
         <ContactDetail channel="email" hotel={hotel} guestLanguage={request.locale} detail={request.email} selectable={selectable} showDeliveryStatus={!isStay}
           paymentStay={paymentPending ? request : undefined} offerContext={paymentPending ? undefined : offerContext} />
         <ContactDetail channel="whatsapp" detail={request.whatsapp} selectable={selectable} showDeliveryStatus={!isStay} offerContext={offerContext} />
@@ -252,7 +251,7 @@ export function CopyValue({ value, label, display = value, iconOnly = false, sel
   </View>;
 }
 
-type OfferContext = { inquiryId: string; demo: boolean; language: "en" | "it"; offerId: string; onManualSent?: ((request: HotelRequest) => void) | undefined };
+type OfferContext = { inquiryId: string; demo: boolean; language: "en" | "it"; onManualSent?: ((request: HotelRequest) => void) | undefined };
 type PaymentStay = Pick<HotelRequest, "guestName" | "checkIn" | "checkOut" | "offers" | "paymentLinkExpiresAt" | "proposalLinks">;
 
 type ContactDetailProps = (
@@ -262,7 +261,10 @@ type ContactDetailProps = (
 
 export function ContactDetail({ channel, hotel, guestLanguage, paymentStay, detail, showDeliveryStatus = true, selectable = false, offerContext }: ContactDetailProps) {
   const [error, setError] = useState<string | null>(null);
-  const [previewOpen, setPreviewOpen] = useState(false);
+  const [opening, setOpening] = useState(false);
+  const [confirmation, setConfirmation] = useState<{ key: string; offerId: string; language: TemplateLanguage } | null>(null);
+  const [confirmationError, setConfirmationError] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
   const label = channel === "email" ? t("Email") : "WhatsApp";
   const Icon = channel === "email" ? Mail : MessageCircle;
   const accepted = paymentStay?.offers?.find((offer) => offer.status === "accepted");
@@ -278,16 +280,76 @@ export function ContactDetail({ channel, hotel, guestLanguage, paymentStay, deta
     : undefined;
   const url = contactUrl(channel, detail.recipient, draft);
   const send = monitoredAction("action.ContactDetail.send", "ContactDetail.send", async (signalScope) => {
-    const apiClient = scopedApiClient(signalScope);
-    if (!url) return;
+    if (!url || opening) return;
     setError(null);
-    if (offerContext) {
-      setPreviewOpen(true);
-      return;
-    }
+    setOpening(true);
+    let whatsappTab: Window | null = null;
     try {
-      await Linking.openURL(url);
-    } catch { signalScope.fail(undefined); setError(t("Could not open {{v0}}. Copy the contact and try again.", { v0: label })); }
+      if (!offerContext) {
+        await Linking.openURL(url);
+        return;
+      }
+
+      // Open the tab during the click so the browser allows it after the draft loads.
+      if (Platform.OS === "web" && channel === "whatsapp") {
+        whatsappTab = window.open("about:blank", "_blank");
+        if (!whatsappTab) throw new Error("Could not open WhatsApp tab");
+        whatsappTab.opener = null;
+      }
+
+      const message = await scopedApiClient(signalScope).getOfferShareMessage(offerContext.inquiryId, channel, {
+        demo: offerContext.demo,
+        ...(channel === "whatsapp" ? { language: offerContext.language } : {}),
+      });
+      const destination = contactUrl(channel, detail.recipient, {
+        text: message.text,
+        ...(message.channel === "email" ? { subject: message.subject } : {}),
+      });
+      if (!destination) throw new Error("Invalid contact");
+
+      if (whatsappTab) {
+        if (whatsappTab.closed) return;
+        whatsappTab.location.replace(destination);
+      } else if (Platform.OS === "web") {
+        window.location.assign(destination);
+      } else {
+        await Linking.openURL(destination);
+      }
+
+      setConfirmation({
+        key: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`,
+        offerId: message.offerId,
+        language: message.language,
+      });
+    } catch {
+      whatsappTab?.close();
+      signalScope.fail(undefined);
+      setError(t("Could not open {{v0}}. Copy the contact and try again.", { v0: label }));
+    } finally {
+      setOpening(false);
+    }
+  });
+  const closeConfirmation = () => {
+    if (confirming) return;
+    setConfirmation(null);
+    setConfirmationError(null);
+  };
+  const confirmSent = monitoredAction("action.ContactDetail.confirmSent", "ContactDetail.confirmSent", async (signalScope) => {
+    if (!confirmation || !offerContext || confirming) return;
+    setConfirming(true);
+    setConfirmationError(null);
+    try {
+      const updated = await scopedApiClient(signalScope).markManualOfferSent(
+        offerContext.inquiryId, confirmation.offerId, channel, confirmation.language, confirmation.key, { demo: offerContext.demo },
+      );
+      setConfirmation(null);
+      offerContext.onManualSent?.(updated);
+    } catch {
+      signalScope.fail(undefined);
+      setConfirmationError(t("Could not mark sent. Try again."));
+    } finally {
+      setConfirming(false);
+    }
   });
   const delivery = {
     sent: { label: t("Sent"), Icon: Check, color: theme.colors.success },
@@ -313,7 +375,12 @@ export function ContactDetail({ channel, hotel, guestLanguage, paymentStay, deta
         <View pointerEvents="none" style={actionStyles.icon}><Icon size={theme.controls.actionIconSize} color={theme.colors.textMuted} /></View>
         {detail.recipient ? <CopyValue value={detail.recipient} label={translateLabel(label)} selectable={selectable} /> : <View pointerEvents={selectable ? "auto" : "none"}><Text selectable={selectable} style={styles.caption}>{t("No")}{" "}{label.toLowerCase()} {" "}{t("provided")}</Text></View>}
       </View>
-      {url ? <Pressable signalAction="ui.ContactDetail.send.press" signalPlacement="ContactDetail.send" accessibilityRole="button" accessibilityLabel={offerContext ? t("Preview offer for {{v0}}", { v0: label }) : t("Open {{v0}} for {{v1}}", { v0: label, v1: detail.recipient ?? "" })} onPress={(event) => { event.stopPropagation(); void send(); }} style={({ pressed }) => [styles.send, pressed && styles.pressed]}><Text style={styles.link}>{offerContext ? t("Preview") : label}</Text><ArrowUpRight size={theme.controls.actionIconSize} style={actionStyles.icon} color={theme.colors.action} /></Pressable> : null}
+      {url ? <Pressable signalAction="ui.ContactDetail.send.press" signalPlacement="ContactDetail.send" accessibilityRole="button"
+        accessibilityLabel={t("Open {{v0}} for {{v1}}", { v0: label, v1: detail.recipient ?? "" })} accessibilityState={{ busy: opening }}
+        disabled={opening} onPress={(event) => { event.stopPropagation(); void send(); }} style={({ pressed }) => [styles.send, pressed && styles.pressed, opening && styles.disabled]}>
+        <Text style={styles.link}>{label}</Text>
+        <ArrowUpRight size={theme.controls.actionIconSize} style={actionStyles.icon} color={theme.colors.action} />
+      </Pressable> : null}
     </View>
     {showDeliveryStatus ? <View pointerEvents="box-none" style={styles.deliveryStatus}>
       <Tooltip content={deliveryHelp}>{({ triggerProps, visible, toggle }) => <Pressable signalAction="ui.ContactDetail.toggle.press" signalPlacement="ContactDetail.toggle"
@@ -330,89 +397,17 @@ export function ContactDetail({ channel, hotel, guestLanguage, paymentStay, deta
       </Pressable>}</Tooltip>
     </View> : null}
     {error ? <Text selectable={selectable} pointerEvents={selectable ? "auto" : "none"} accessibilityRole="alert" style={styles.error}>{translateLabel(error)}</Text> : null}
-    {previewOpen && offerContext && detail.recipient ? <OfferSharePreview channel={channel} recipient={detail.recipient} context={offerContext} onClose={() => setPreviewOpen(false)} /> : null}
+    {confirmation && offerContext ? <Modal visible transparent animationType="fade" onRequestClose={closeConfirmation}>
+      <View style={styles.confirmBackdrop}><View style={styles.confirmSheet}>
+        <Text accessibilityRole="header" style={styles.confirmTitle}>{t("Sent?")}</Text>
+        {confirmationError ? <Text accessibilityRole="alert" style={styles.error}>{confirmationError}</Text> : null}
+        <View style={styles.confirmActions}>
+          <Pressable signalAction="ui.ContactDetail.closeConfirmation.press" signalPlacement="ContactDetail.closeConfirmation" accessibilityRole="button" disabled={confirming} onPress={closeConfirmation} style={({ pressed }) => [styles.confirmSecondary, pressed && styles.pressed, confirming && styles.disabled]}><Text style={styles.confirmSecondaryText}>{t("Not yet")}</Text></Pressable>
+          <Pressable signalAction="ui.ContactDetail.confirmSent.press" signalPlacement="ContactDetail.confirmSent" accessibilityRole="button" disabled={confirming} onPress={() => void confirmSent()} style={({ pressed }) => [styles.confirmPrimary, pressed && styles.pressed, confirming && styles.disabled]}>{confirming ? <ActivityIndicator color={theme.colors.onAction} /> : <Text style={styles.confirmPrimaryText}>{t("Yes")}</Text>}</Pressable>
+        </View>
+      </View></View>
+    </Modal> : null}
   </View>;
-}
-
-function OfferSharePreview({ channel, recipient, context, onClose }: { channel: "email" | "whatsapp"; recipient: string; context: OfferContext; onClose: () => void }) {
-  const { roomOpen } = useRoomNavigation();
-  const [language, setLanguage] = useState<"en" | "it">(context.language);
-  const [message, setMessage] = useState<OfferShareMessage | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [opening, setOpening] = useState(false);
-  const [confirmOpen, setConfirmOpen] = useState(false);
-  const [confirming, setConfirming] = useState(false);
-  const sentMessage = useRef<{ key: string; offerId: string; language: TemplateLanguage } | null>(null);
-  const previewLanguage = channel === "whatsapp" ? language : undefined;
-  useEffect(() => {
-    let active = true;
-    setLoading(true); setError(null); setMessage(null);
-    void apiClient.getOfferShareMessage(context.inquiryId, channel, { demo: context.demo, ...(previewLanguage ? { language: previewLanguage } : {}) })
-      .then((value) => { if (active) setMessage(value); })
-      .catch(() => { if (active) { setMessage(null); setError(t("Preview unavailable")); } })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [channel, context.demo, context.inquiryId, context.offerId, previewLanguage]);
-  const open = monitoredAction("action.OfferSharePreview.open", "OfferSharePreview.open", async (signalScope) => {
-    const apiClient = scopedApiClient(signalScope);
-    if (!message) return;
-    setOpening(true); setError(null);
-    try {
-      const destination = contactUrl(channel, recipient, { text: message.text, ...(message.channel === "email" ? { subject: message.subject } : {}) });
-      if (!destination) throw new Error("Invalid contact");
-      await Linking.openURL(destination);
-      sentMessage.current = { key: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`, offerId: message.offerId, language: message.language };
-      setConfirmOpen(true);
-    } catch { signalScope.fail(undefined); setError(t("Could not open {{v0}}. Copy the contact and try again.", { v0: channel === "email" ? t("Email") : "WhatsApp" })); }
-    finally { setOpening(false); }
-  });
-  const firstOffer = message?.offers[0];
-  const commonStay = firstOffer?.checkIn && firstOffer.checkOut && message?.offers.every((offer) => offer.checkIn === firstOffer.checkIn && offer.checkOut === firstOffer.checkOut)
-    ? formatStay(firstOffer.checkIn, firstOffer.checkOut) : null;
-  const confirmSent = monitoredAction("action.OfferSharePreview.confirmSent", "OfferSharePreview.confirmSent", async (signalScope) => {
-    const apiClient = scopedApiClient(signalScope);
-    const sent = sentMessage.current;
-    if (!sent) return;
-    setConfirming(true); setError(null);
-    try {
-      const updated = await apiClient.markManualOfferSent(context.inquiryId, sent.offerId, channel, sent.language, sent.key, { demo: context.demo });
-      context.onManualSent?.(updated);
-      onClose();
-    } catch { signalScope.fail(undefined); setError(t("Could not mark sent. Try again.")); }
-    finally { setConfirming(false); }
-  });
-  if (confirmOpen) return <Modal visible transparent animationType="fade" onRequestClose={() => setConfirmOpen(false)}>
-    <View style={styles.previewBackdrop}><View style={styles.confirmSheet}>
-      <Text accessibilityRole="header" style={styles.previewTitle}>{t("Sent?")}</Text>
-      {error ? <InlinePreviewError>{error}</InlinePreviewError> : null}
-      <View style={styles.confirmActions}>
-        <Pressable signalAction="ui.OfferSharePreview.setConfirmOpen.press" signalPlacement="OfferSharePreview.setConfirmOpen" accessibilityRole="button" disabled={confirming} onPress={() => { setConfirmOpen(false); setError(null); }} style={({ pressed }) => [styles.confirmSecondary, pressed && styles.pressed, confirming && styles.disabled]}><Text style={styles.confirmSecondaryText}>{t("Not yet")}</Text></Pressable>
-        <Pressable signalAction="ui.OfferSharePreview.confirmSent.press" signalPlacement="OfferSharePreview.confirmSent" accessibilityRole="button" disabled={confirming} onPress={() => void confirmSent()} style={({ pressed }) => [styles.confirmPrimary, pressed && styles.pressed, confirming && styles.disabled]}>{confirming ? <ActivityIndicator color={theme.colors.onAction} /> : <Text style={styles.previewSendText}>{t("Yes")}</Text>}</Pressable>
-      </View>
-    </View></View>
-  </Modal>;
-  return <Modal visible={!roomOpen} transparent animationType="fade" onRequestClose={onClose}>
-    <View style={styles.previewBackdrop}><View style={styles.previewSheet}>
-      <View style={styles.previewHeader}><Text accessibilityRole="header" style={styles.previewTitle}>{t("Send offer")}</Text><Pressable signalAction="ui.OfferSharePreview.onClose.press" signalPlacement="OfferSharePreview.onClose" accessibilityRole="button" accessibilityLabel={t("Close")} onPress={onClose} style={actionStyles.iconButton}><X size={20} color={theme.colors.textMuted} /></Pressable></View>
-      <ScrollView contentContainerStyle={styles.previewContent}>
-        <Text style={styles.previewLabel}>{t("Offer")}</Text>
-        {commonStay ? <Text style={styles.caption}>{commonStay}</Text> : null}
-        {message?.offers.map((offer) => <View key={offer.id} style={styles.previewOffer}><RoomLink roomId={offer.roomId} name={offer.roomName} nameTranslations={offer.roomNameTranslations} style={styles.previewOfferTitle} />{!commonStay && offer.checkIn && offer.checkOut ? <Text style={styles.caption}>{formatStay(offer.checkIn, offer.checkOut)}</Text> : null}<Text style={styles.caption}>{offer.mealPlan} · {new Intl.NumberFormat(locale(), { style: "currency", currency: offer.currency }).format(offer.totalCents / 100)}</Text></View>)}
-        <Text style={styles.previewLabel}>{t("Language")}</Text>
-        {channel === "email" ? (message ? <Text style={styles.caption}>{new Intl.DisplayNames(locale(), { type: "language" }).of(message.language)}</Text> : null)
-          : <View style={styles.languageRow}>{([['it', 'Italiano'], ['en', 'English']] as const).map(([value, label]) => <Pressable signalAction="ui.OfferSharePreview.setLanguage.press" signalPlacement="OfferSharePreview.setLanguage" key={value} accessibilityRole="radio" accessibilityState={{ checked: language === value }} onPress={() => setLanguage(value)} style={[styles.languageChoice, language === value && styles.languageChoiceActive]}><Text style={[styles.languageText, language === value && styles.languageTextActive]}>{label}</Text></Pressable>)}</View>}
-        <Text style={styles.previewLabel}>{t("Message")}</Text>
-        {loading ? <ActivityIndicator color={theme.colors.action} /> : message ? <View style={styles.messagePreview}>{message.channel === "email" ? <Text style={styles.previewOfferTitle}>{message.subject}</Text> : null}<Text selectable style={styles.previewMessage}>{message.text}</Text></View> : null}
-        {error ? <InlinePreviewError>{error}</InlinePreviewError> : null}
-      </ScrollView>
-      <View style={styles.previewFooter}><Pressable signalAction="ui.OfferSharePreview.open.press" signalPlacement="OfferSharePreview.open" accessibilityRole="button" disabled={!message || opening || loading} onPress={() => void open()} style={({ pressed }) => [styles.previewSend, pressed && styles.pressed, (!message || opening || loading) && styles.disabled]}>{opening ? <ActivityIndicator color={theme.colors.onAction} /> : <><Text style={styles.previewSendText}>{channel === "email" ? t("Email") : "WhatsApp"}</Text><ArrowUpRight size={18} color={theme.colors.onAction} /></>}</Pressable></View>
-    </View></View>
-  </Modal>;
-}
-
-function InlinePreviewError({ children }: { children: string }) {
-  return <Text accessibilityRole="alert" style={styles.error}>{translateLabel(children)}</Text>;
 }
 
 const styles = StyleSheet.create({
@@ -451,15 +446,9 @@ const styles = StyleSheet.create({
   additionalDetails: { gap: theme.spacing[1] }, additionalRow: { ...actionStyles.associated, minHeight: theme.controls.helperSize }, additionalHint: { alignSelf: "flex-start", maxWidth: "100%" },
   caption: { ...theme.typography.caption, color: theme.colors.textMuted, flexShrink: 1 }, error: { ...theme.typography.caption, color: theme.colors.danger, flexShrink: 1 }, nextAction: { ...theme.typography.bodySmallMedium, color: theme.colors.textSecondary, flexShrink: 1 },
   link: { ...actionStyles.label, color: theme.colors.action }, pressed: { opacity: 0.65 }, disabled: { opacity: 0.45 },
-  previewBackdrop: { flex: 1, backgroundColor: "rgba(20, 30, 50, 0.35)", alignItems: "center", justifyContent: "center", padding: theme.spacing[4] },
-  previewSheet: { width: "100%", maxWidth: 560, maxHeight: "92%", backgroundColor: theme.colors.surface, borderRadius: theme.radii.lg, overflow: "hidden" },
-  previewHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", padding: theme.controls.contentInset, borderBottomWidth: 1, borderBottomColor: theme.colors.border },
-  previewTitle: { ...theme.typography.h3, color: theme.colors.text }, previewContent: { padding: theme.controls.contentInset, gap: theme.spacing[3] },
-  previewLabel: { ...theme.typography.captionMedium, color: theme.colors.textMuted, textTransform: "uppercase" },
-  previewOffer: { padding: theme.spacing[3], borderRadius: theme.radii.md, backgroundColor: theme.colors.surfaceMuted, gap: theme.spacing[1] }, previewOfferTitle: { ...theme.typography.bodySmallMedium, color: theme.colors.text },
-  languageRow: { flexDirection: "row", gap: theme.spacing[2] }, languageChoice: { minHeight: theme.controls.minTarget, paddingHorizontal: theme.spacing[4], alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.radii.pill }, languageChoiceActive: { borderColor: theme.colors.action, backgroundColor: theme.colors.actionTint }, languageText: { ...theme.typography.bodySmallMedium, color: theme.colors.textSecondary }, languageTextActive: { color: theme.colors.action },
-  messagePreview: { padding: theme.spacing[4], borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.radii.md, gap: theme.spacing[2], backgroundColor: theme.colors.surface }, previewMessage: { ...theme.typography.bodySmall, color: theme.colors.text, lineHeight: 21 },
-  previewFooter: { padding: theme.spacing[4], borderTopWidth: 1, borderTopColor: theme.colors.border }, previewSend: { minHeight: theme.controls.minTarget, borderRadius: theme.radii.md, backgroundColor: theme.colors.actionFill, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: theme.spacing[2] }, previewSendText: { ...theme.typography.button, color: theme.colors.onAction },
+  confirmBackdrop: { flex: 1, backgroundColor: "rgba(20, 30, 50, 0.35)", alignItems: "center", justifyContent: "center", padding: theme.spacing[4] },
+  confirmTitle: { ...theme.typography.h3, color: theme.colors.text },
+  confirmPrimaryText: { ...theme.typography.button, color: theme.colors.onAction },
   confirmSheet: { width: "100%", maxWidth: 360, backgroundColor: theme.colors.surface, borderRadius: theme.radii.lg, padding: theme.controls.contentInset, gap: theme.spacing[5] },
   confirmActions: { flexDirection: "row", gap: theme.spacing[2] },
   confirmSecondary: { flex: 1, minHeight: theme.controls.minTarget, borderRadius: theme.radii.md, borderWidth: 1, borderColor: theme.colors.border, alignItems: "center", justifyContent: "center" },

@@ -24,6 +24,7 @@ import { ClientScreen, ClientsScreen } from "@/screens/ClientsScreen";
 import { ReservationScreen } from "@/screens/ReservationScreen";
 import { RequestClientStatusProvider } from "@/components/RequestClientStatus";
 import { RoomNavigation } from "@/components/RoomLink";
+import { RoomTitleProvider } from "@/components/RoomTitle";
 import { TooltipProvider } from "@/components/Tooltip";
 import { NavigationLink } from "@/components/NavigationLink";
 import { useNavigation } from "@/navigation/use-navigation";
@@ -262,7 +263,7 @@ function HotelApp() {
           </View>
         ) : profile ? (
           <RequestClientStatusProvider key={`${profile.id ?? "demo"}:${appState.status}`} demo={appState.status === "demo"}>
-          <RoomNavigation.Provider value={{ openRoom: (id) => navigate({ kind: "room", id }), roomOpen: !!roomPage }}><View style={styles.shell}>
+          <RoomTitleProvider demo={appState.status === "demo"}><RoomNavigation.Provider value={{ openRoom: (id) => navigate({ kind: "room", id }), roomOpen: !!roomPage }}><View style={styles.shell}>
             <View style={[styles.route, detail && styles.hiddenRoute]}>
               {base === "settings/profile" ? (
                 <HotelProfileScreen
@@ -350,7 +351,7 @@ function HotelApp() {
                 <NavItem label={t("Settings")} icon={Settings} selected={tab === "settings"} target="settings" onPress={() => navigate("settings")} />
               </View>
             </SafeAreaView>
-          </View></RoomNavigation.Provider></RequestClientStatusProvider>
+          </View></RoomNavigation.Provider></RoomTitleProvider></RequestClientStatusProvider>
         ) : null}
       </SafeAreaView>
       </TooltipProvider>

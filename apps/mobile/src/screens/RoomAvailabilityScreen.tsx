@@ -1,3 +1,5 @@
+import { roomTitleFeaturesByRoom } from "@hotel/templates";
+import { RoomTitle } from "../components/RoomTitle";
 import { staffRoomName } from "../i18n/room-name";
 import { useState, type ReactNode } from "react";
 import { KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
@@ -9,7 +11,7 @@ import { apiClient, scopedApiClient } from "../api/client";
 import { FilterDateField } from "../clients/FilterDateField";
 import { actionStyles } from "../components/actionStyles";
 import { AvailabilitySettings } from "../calendar/AvailabilitySettings";
-import { availabilityFeatures, availabilityRoomFeatureIcons, defaultAvailabilityFilters, filterAvailability } from "../calendar/availability";
+import { availabilityFeatures, defaultAvailabilityFilters, filterAvailability } from "../calendar/availability";
 import { CalendarIconButton } from "../calendar/CalendarMenu";
 import { isWeeklyView, shiftDate } from "../calendar/period";
 import { calendarCellSquare, calendarRowGaps, calendarTable, CalendarGrid, CalendarMonthGrids, CalendarWeekCells, desktopCalendarCellSize, useDesktopCalendar } from "../components/CalendarGrid";
@@ -181,7 +183,7 @@ export function RoomAvailabilityScreen(props: CalendarProps) {
       const nameLines = collapsedRooms ? 2 : desktop && cellSize !== undefined && cellSize < desktopCalendarCellSize ? 1
         : height >= 200 + rooms.length * 54 ? 2 : 1;
       const selected = calendar.dates.indexOf(calendar.day);
-      const featuresByRoom = availabilityRoomFeatureIcons(data);
+      const featuresByRoom = roomTitleFeaturesByRoom(data.map(({ roomId, amenities }) => ({ id: roomId, amenities })));
       const rows = rooms.map((room, index) => {
         const roomLabel = staffRoomName(room);
         const features = featuresByRoom.get(room.roomId) ?? [];
@@ -319,7 +321,7 @@ function AvailabilityEditor({ room, night, unit, demo, today, onClose, onSaved }
           <Pressable signalPlacement="RoomAvailability.close" accessibilityLabel={t("Close")} accessibilityRole="button"
             style={actionStyles.iconButton} disabled={saving} onPress={onClose}><X size={20} color={theme.colors.text} /></Pressable>
         </View>
-        <Text style={styles.title}>{staffRoomName(room)} · {t("Total rooms · {{v0}}", { v0: room.roomCount })}</Text>
+        <RoomTitle roomId={room.roomId} name={`${staffRoomName(room)} · ${t("Total rooms · {{v0}}", { v0: room.roomCount })}`} style={styles.title} />
         <Text style={styles.hint}>{t("{{v0}} · Reserved: {{v1}} · Available: {{v2}}", {
           v0: displayDate(night.date), v1: night.reserved, v2: night.available,
         })}</Text>

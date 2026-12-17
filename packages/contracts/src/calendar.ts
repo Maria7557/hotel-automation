@@ -39,6 +39,7 @@ export type ScheduledStay = {
   id: string;
   reservationNumber: string;
   guestName: string;
+  roomId?: string | null;
   roomName: string | null;
   roomNameTranslations?: RoomNameTranslations;
   categoryRoomNumbers?: string[];

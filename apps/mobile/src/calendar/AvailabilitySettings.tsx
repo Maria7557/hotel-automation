@@ -22,7 +22,7 @@ export function AvailabilitySettings({ rooms, value, onChange, canReset }: {
 
   return <>
     <View style={styles.category}>
-      <SelectField label={t("Room category")} value={category}
+      <SelectField roomTitles label={t("Room category")} value={category}
         options={[{ value: "", label: t("All rooms") }, ...rooms.map((room) => ({ value: room.roomId, label: staffRoomName(room) }))]}
         onChange={(category) => onChange({ ...value, category })} />
     </View>

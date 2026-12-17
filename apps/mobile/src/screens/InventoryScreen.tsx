@@ -1,11 +1,12 @@
+import { RoomTitle, useRefreshRoomTitles } from "@/components/RoomTitle";
 import { staffRoomName } from "../i18n/room-name";
 import { RefreshControl, Switch } from "../monitoring/controls";
 import { monitoredAction } from "../monitoring/actions";
 import { scopedApiClient } from "../api/client";
 import { getLanguage, locale as uiLocale, t, translateLabel } from "../i18n";
-import { normalizeRoomAmenities, rankRoomFeatures, roomAmenityLabel, roomAmenityOptions, roomFeatureMarker } from "@hotel/i18n";
+import { normalizeRoomAmenities, roomAmenityLabel, roomAmenityOptions } from "@hotel/i18n";
 import { AmenityChoices } from "@/components/AmenityChoices";
-import { RoomFeatureIcon, RoomFeatureMarker } from "@/components/RoomFeatureIcon";
+import { RoomFeatureIcon } from "@/components/RoomFeatureIcon";
 import { BoardBadge, BoardFilter, BoardSelector } from "@/components/BoardBadge";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -88,7 +89,7 @@ export function LinkedRoomScreen({ page, demo, onBack, navigate }: InventoryNavi
 
   if (room && !room.sample && !room.archived) return <InventoryScreen page={page} navigate={navigate} initialRoom={room} onRoomChanged={setRoom} onBack={onBack} />;
   return <ScrollView style={uiStyles.screen} contentContainerStyle={styles.screenContent}>
-    <ScreenHeader title={room ? staffRoomName(room) : t("Room")} onBack={onBack} />
+    <ScreenHeader title={room ? staffRoomName(room) : t("Room")} roomId={room?.id} onBack={onBack} />
     {room ? <>
       {room.archived ? <InlineState tone="warning">{t("This room is archived.")}</InlineState> : null}
       <RoomOverview room={room} />
@@ -111,7 +112,7 @@ export function InventoryScreen({ initialRoom, onRoomChanged, page, navigate, on
       detail: "Room", rates: "Rates", "rates/new": "RateEditor", "rate-edit": "RateEditor", preview: "RatePreview" } as const)[view]);
   }, [view]);
   const [rooms, setRooms] = useState<Room[]>([]);
-  const rankedFeatures = useMemo(() => rankRoomFeatures(rooms.filter((room) => room.active)), [rooms]);
+  const refreshRoomTitles = useRefreshRoomTitles();
   const selectedRoom = initialRoom ?? null;
   const selectedRoomId = selectedRoom?.id;
   const rateId = typeof page === "object" && "rateId" in page ? page.rateId : null;
@@ -159,6 +160,7 @@ export function InventoryScreen({ initialRoom, onRoomChanged, page, navigate, on
   useEffect(() => { if (needsRooms) void loadRooms(); }, [needsRooms, loadRooms]);
 
   const handleRoomSaved = (room: Room) => {
+    refreshRoomTitles();
     if (room.id === selectedRoom?.id) {
       onRoomChanged?.(room);
       onBack();
@@ -180,6 +182,7 @@ export function InventoryScreen({ initialRoom, onRoomChanged, page, navigate, on
 
   if (view === "import") {
     return <RoomChartImportForm onBack={onBack} onImported={(added) => {
+      refreshRoomTitles();
       setRooms((current) => [...current, ...added].sort((a, b) => a.name.localeCompare(b.name)));
       setImportedCount(added.length);
       onBack();
@@ -279,14 +282,12 @@ export function InventoryScreen({ initialRoom, onRoomChanged, page, navigate, on
               </View>
             ) : (
               <View style={styles.list}>
-                {rooms.map((room) => {
-                  const feature = room.active ? roomFeatureMarker(room.amenities, rankedFeatures) : undefined;
-                  return (
+                {rooms.map((room) => (
                     <View key={room.id} style={[uiStyles.card, styles.roomCardShell]}>
                       <NavigationLink href={href({ kind: "room", id: room.id })} signalAction="ui.InventoryScreen.setSelectedRoom.press" signalPlacement="InventoryScreen.setSelectedRoom"
                         accessibilityRole="button"
                         accessibilityLabel={t("{{v0}}, up to {{v1}} guests, {{v2}}", {
-                          v0: feature ? `${staffRoomName(room)} · ${roomAmenityLabel(feature, getLanguage())}` : staffRoomName(room),
+                          v0: staffRoomName(room),
                           v1: room.maxGuests,
                           v2: t("{{count}} room", { count: room.roomCount }),
                         })}
@@ -295,10 +296,7 @@ export function InventoryScreen({ initialRoom, onRoomChanged, page, navigate, on
                       >
                         <RoomPhoto uri={room.photoUrls[0]} variant="card" />
                         <View style={{ flex: 1 }}>
-                          <View style={styles.roomTitle}>
-                            {feature && <RoomFeatureMarker feature={feature} />}
-                            <Text style={[styles.roomName, styles.roomTitleText]}>{staffRoomName(room)}</Text>
-                          </View>
+                          <RoomTitle roomId={room.id} name={staffRoomName(room)} style={styles.roomName} />
                           {room.description?.trim() ? (
                             <Text numberOfLines={2} style={styles.roomDescription}>{room.description}</Text>
                           ) : null}
@@ -317,8 +315,7 @@ export function InventoryScreen({ initialRoom, onRoomChanged, page, navigate, on
                         <Text style={styles.roomRatesButtonText}>{t("Rates")}</Text>
                       </NavigationLink>
                     </View>
-                  );
-                })}
+                ))}
               </View>
             )}
           </View>
@@ -817,11 +814,11 @@ function RoomRatesView({ room, onBack, onAddRate, onEditRate, discountEditor }: 
 
   return (
     <ScrollView style={uiStyles.screen} contentContainerStyle={styles.screenContent} showsVerticalScrollIndicator={false}>
-      <ScreenHeader title={t("{{v0}} rates", { v0: staffRoomName(room) })} onBack={onBack} action={<HeaderAction icon={Plus} label={t("Add rate")} target={{ kind: "room", id: room.id, view: "rates/new" }} onPress={onAddRate} />} />
+      <ScreenHeader title={t("{{v0}} rates", { v0: staffRoomName(room) })} roomId={room.id} onBack={onBack} action={<HeaderAction icon={Plus} label={t("Add rate")} target={{ kind: "room", id: room.id, view: "rates/new" }} onPress={onAddRate} />} />
       <View style={styles.calendarRoomSummary}>
         <RoomPhoto uri={room.photoUrls[0]} variant="card" />
         <View style={{ flex: 1 }}>
-          <Text style={styles.roomName}>{staffRoomName(room)}</Text>
+          <RoomTitle roomId={room.id} name={staffRoomName(room)} style={styles.roomName} />
           <Text style={styles.compactMetaText}>{t("Up to")}{" "}{room.maxGuests} {" "}{t("guests ·")}{" "}{bedSummary(room)}</Text>
         </View>
       </View>
@@ -862,7 +859,7 @@ function RoomDetail({ room, onBack, onEdit, onCopy, onAddRate, onEditRate, disco
 
   return (
     <ScrollView style={uiStyles.screen} contentContainerStyle={styles.screenContent} showsVerticalScrollIndicator={false}>
-      <ScreenHeader title={staffRoomName(room)} onBack={onBack} action={
+      <ScreenHeader title={staffRoomName(room)} roomId={room.id} onBack={onBack} action={
         <View style={styles.roomActions}>
           <HeaderAction icon={Copy} label={t("Copy")} target={{ kind: "room", id: room.id, view: "copy" }} onPress={onCopy} />
           <HeaderAction icon={Edit3} label={t("Edit")} target={{ kind: "room", id: room.id, view: "edit" }} onPress={onEdit} />
@@ -1088,10 +1085,10 @@ function RateForm(props: RateFormProps) {
         {readOnly ? <View style={styles.rateTop}>
           <BoardBadge mealPlan={rate.mealPlan} />
           <View style={{ flex: 1 }}>
-            <Text style={styles.rateName}>{staffRoomName(room)}</Text>
+            <RoomTitle roomId={room.id} name={staffRoomName(room)} style={styles.rateName} />
             <Text style={styles.rateConditions}>{formatDate(rate.start)} — {formatDate(rate.endInclusive)}</Text>
           </View>
-        </View> : <Text style={styles.lead}>{staffRoomName(room)}</Text>}
+        </View> : <RoomTitle roomId={room.id} name={staffRoomName(room)} style={styles.lead} />}
         {error ? <InlineState tone="danger">{translateLabel(error)}</InlineState> : null}
         <View style={styles.formSection}>
           <SectionTitle>{t("Board basis")}</SectionTitle>
@@ -1594,11 +1591,12 @@ function RoomPhoto({ uri, variant }: { uri?: string | undefined; variant: "card"
   return <Image source={{ uri }} resizeMode="cover" accessibilityLabel={t("Room photo")} onError={() => setFailed(true)} style={imageStyle} />;
 }
 
-function ScreenHeader({ title, titleLines = 1, onBack, action, backDisabled = false }: { title: string; titleLines?: number; onBack: () => void; action?: ReactNode; backDisabled?: boolean }) {
+function ScreenHeader({ title, roomId, titleLines = 1, onBack, action, backDisabled = false }: { title: string; roomId?: string | undefined; titleLines?: number; onBack: () => void; action?: ReactNode; backDisabled?: boolean }) {
   return (
     <View style={styles.header}>
       <Pressable signalAction="ui.ScreenHeader.onBack.press" signalPlacement="ScreenHeader.onBack" accessibilityRole="button" accessibilityLabel={t("Back")} disabled={backDisabled} onPress={onBack} style={({ pressed }) => [styles.back, (pressed || backDisabled) && styles.pressed]}><ArrowLeft size={22} color={theme.colors.text} /></Pressable>
-      <Text numberOfLines={titleLines} style={styles.headerTitle}>{translateLabel(title)}</Text>
+      {roomId ? <View style={styles.headerTitle}><RoomTitle roomId={roomId} name={title} lines={titleLines} style={styles.headerTitle} /></View>
+        : <Text numberOfLines={titleLines} style={styles.headerTitle}>{translateLabel(title)}</Text>}
       <View style={styles.headerAction}>{action}</View>
     </View>
   );
@@ -1693,8 +1691,6 @@ const styles = StyleSheet.create({
   roomHeroImage: { width: "100%", height: 190, borderRadius: theme.radii.lg, backgroundColor: theme.colors.actionTint },
   roomPreviewImage: { width: 120, height: 88, borderRadius: theme.radii.md, backgroundColor: theme.colors.actionTint },
   roomImageFallback: { alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: theme.colors.border },
-  roomTitle: { flexDirection: "row", alignItems: "center", gap: theme.spacing[1] },
-  roomTitleText: { flexShrink: 1 },
   roomName: { ...theme.typography.h4, color: theme.colors.text },
   roomDescription: { ...theme.typography.caption, color: theme.colors.textMuted, marginTop: 2 },
   compactMetaText: { ...theme.typography.captionMedium, color: theme.colors.textSecondary },

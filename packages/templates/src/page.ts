@@ -1,3 +1,4 @@
+import { renderRoomTitle } from "./room-title.js";
 import { localizedRoomName, templateLanguageFor, type TemplateLanguage } from "@hotel/contracts";
 import { requestStatusAppearance } from "@hotel/design";
 import { translate } from "@hotel/i18n";

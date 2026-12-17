@@ -45,6 +45,7 @@ export type OfferSnapshot = Readonly<{
       maxGuests?: number;
       beds?: readonly Readonly<{ type: string; count: number }>[];
       amenities?: readonly string[];
+      featureIcons?: readonly string[];
       photos?: readonly Readonly<{
         url: string;
         alt: string;

@@ -474,6 +474,7 @@ return {
         .map((request) => {
           const { id, reservationNumber, guestName, checkIn, checkOut, roomLabel, occupancy } = request;
           return { id, reservationNumber, guestName, checkIn, checkOut, roomName: roomLabel,
+            roomId: demoRoomReference(roomLabel)?.roomId ?? null,
             guestCounts: { adults: occupancy.adults, children: occupancy.childAges.length },
             categoryRoomNumbers: demoCategoryRoomNumbers(request), pricing: stayPricingForRequest(request) };
         });

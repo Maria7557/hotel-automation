@@ -1,7 +1,8 @@
+import { roomTitleFeaturesByRoom } from "@hotel/templates";
 import { describe, expect, it, vi } from "vitest";
 import { availabilityQuerySchema, calendarQuerySchema, type AvailabilityRoom } from "@hotel/contracts";
 import { enumerateNights } from "@hotel/domain";
-import { availabilityFeatures, availabilityRoomFeatureIcons, defaultAvailabilityFilters, filterAvailability } from "../../mobile/src/calendar/availability.js";
+import { availabilityFeatures, defaultAvailabilityFilters, filterAvailability } from "../../mobile/src/calendar/availability.js";
 import { periodLabel, scheduleStayDates } from "../../mobile/src/calendar/date-label.js";
 import { adjacentPeriod, calendarMonths, firstDay, lastDay, monthRows, periodFor } from "../../mobile/src/calendar/period.js";
 import { i18n } from "../../mobile/src/i18n/index.js";
@@ -48,12 +49,12 @@ describe("availability search", () => {
       { roomId: "double", amenities: [...common, "wifi", "Vista mare"] },
       { roomId: "family", amenities: [...common, "Wi-Fi"] },
     ];
-    expect([...availabilityRoomFeatureIcons(catalogue)]).toEqual([
+    expect([...roomTitleFeaturesByRoom(catalogue.map(({ roomId, amenities }) => ({ id: roomId, amenities })))]).toEqual([
       ["suite", ["Accessible", "Balcony", "City view", "Minibar"]],
       ["double", ["Sea view"]],
       ["family", []],
     ]);
-    expect(availabilityRoomFeatureIcons([catalogue[0]!]).get("suite")).toEqual([]);
+    expect(roomTitleFeaturesByRoom([{ id: "suite", amenities: catalogue[0]!.amenities }]).get("suite")).toEqual([]);
   });
 
   it("offers each feature once when it belongs to some active categories and ignores obsolete selections", () => {

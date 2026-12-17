@@ -1,3 +1,4 @@
+import { RoomTitle } from "../components/RoomTitle";
 import { HotelPaymentMethods } from "./HotelPaymentMethods";
 import { staffRoomName } from "../i18n/room-name";
 import { useEffect, useState } from "react";
@@ -112,7 +113,7 @@ export function PaymentAvailabilityScreen({ demo, onBack }: { demo: boolean; onB
       {rule.enabled ? <View style={styles.card}>
         <Text accessibilityRole="header" style={uiStyles.h2}>{t("Available rooms")}</Text>
         {data.rooms.length ? data.rooms.map((room) => <View key={room.id} style={styles.row}>
-          <Text style={styles.label}>{staffRoomName(room)}</Text>
+          <RoomTitle roomId={room.id} name={staffRoomName(room)} style={styles.label} />
           <Switch signalPlacement="PaymentAvailabilityScreen.rooms" accessibilityLabel={staffRoomName(room)} value={rule.roomIds.includes(room.id)}
             disabled={saving} onValueChange={(enabled) => update({ roomIds: toggleItem(rule.roomIds, room.id, enabled) })} />
         </View>) : <Text style={styles.hint}>{t("Add active rooms in Rooms & rates.")}</Text>}
