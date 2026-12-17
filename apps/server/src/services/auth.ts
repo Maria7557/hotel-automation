@@ -108,6 +108,21 @@ export class AuthService {
     }
   }
 
+  async resetPasswordAsAdmin(admin: PublicUser, input: { email: string; password: string; adminPassword: string }): Promise<void> {
+    const account = await this.repository.findUserByEmail(admin.email);
+    if (!account?.passwordHash || account.id !== admin.id || !(await verifyPassword(input.adminPassword, account.passwordHash))) {
+      throw errors.adminPasswordIncorrect();
+    }
+
+    const target = await this.repository.findUserByEmail(normalizeEmail(input.email));
+    if (!target || target.id === admin.id) throw errors.passwordResetAccountUnavailable();
+    const updated = await this.repository.resetPasswordAsAdmin({
+      adminUserId: admin.id, expectedAdminPasswordHash: account.passwordHash, targetUserId: target.id,
+      passwordHash: await hashPassword(input.password), now: new Date(),
+    });
+    if (!updated) throw errors.passwordResetAccountUnavailable();
+  }
+
   async updateLanguage(userId: string, uiLanguage: "en" | "it") {
     await this.repository.updateUserLanguage(userId, uiLanguage);
   }

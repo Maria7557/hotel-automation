@@ -191,6 +191,19 @@ class MemoryAuthRepository implements AuthRepository {
     }
     return { id: user.id, email: user.email, displayName: user.displayName, ...(user.uiLanguage ? { uiLanguage: user.uiLanguage } : {}) };
   }
+
+  async resetPasswordAsAdmin(input: Parameters<AuthRepository["resetPasswordAsAdmin"]>[0]): Promise<boolean> {
+    const admin = this.users.get(input.adminUserId);
+    const target = this.users.get(input.targetUserId);
+    if (!target || target.id === admin?.id || admin?.passwordHash !== input.expectedAdminPasswordHash) return false;
+    target.passwordHash = input.passwordHash;
+    const reset = this.passwordResets.get(target.id);
+    if (reset && !reset.consumedAt) reset.consumedAt = input.now;
+    for (const [key, session] of this.sessions) {
+      if (session.userId === target.id) this.sessions.delete(key);
+    }
+    return true;
+  }
 }
 
 class MemoryHotelRepository implements HotelRepository {

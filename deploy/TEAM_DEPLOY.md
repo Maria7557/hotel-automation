@@ -71,6 +71,14 @@ Secrets and variables → Actions → Variables**:
 
 Backend credentials remain in `/etc/hotel-automation/server.env`. Do not put
 that file or its credentials into public frontend variables.
+
+The repository variable `OSPIO_PASSWORD_RESET_ADMIN_USER_ID` identifies the
+dedicated Ospio account allowed to use [Password administration](https://ospio.online/#/admin/passwords).
+Use the UUID returned after registering the account. The server reads it from
+the release build. Set `PASSWORD_RESET_ADMIN_USER_ID` in the server
+environment to override it. The page requires the administrator's Ospio
+password for each reset and revokes the target account's existing sessions
+and recovery links.
 Optional Signal configuration follows [monitoring.md](../docs/monitoring.md).
 
 ## 3. One-time server installation

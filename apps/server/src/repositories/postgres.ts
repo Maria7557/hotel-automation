@@ -423,6 +423,22 @@ class PostgresAuthRepository implements AuthRepository {
       return user ? { id: user.id, email: user.email, displayName: user.displayName, uiLanguage: user.uiLanguage } : null;
     });
   }
+
+  async resetPasswordAsAdmin(input: Parameters<AuthRepository["resetPasswordAsAdmin"]>[0]): Promise<boolean> {
+    return this.db.transaction(async (transaction) => {
+      const accounts = await transaction.select({ id: users.id, passwordHash: users.passwordHash })
+        .from(users).where(inArray(users.id, [input.adminUserId, input.targetUserId]))
+        .orderBy(users.id).for("update");
+      const admin = accounts.find(({ id }) => id === input.adminUserId);
+      if (accounts.length !== 2 || admin?.passwordHash !== input.expectedAdminPasswordHash) return false;
+      await transaction.update(users).set({ passwordHash: input.passwordHash, updatedAt: input.now })
+        .where(eq(users.id, input.targetUserId));
+      await transaction.update(passwordResetTokens).set({ consumedAt: input.now })
+        .where(and(eq(passwordResetTokens.userId, input.targetUserId), isNull(passwordResetTokens.consumedAt)));
+      await transaction.delete(authSessions).where(eq(authSessions.userId, input.targetUserId));
+      return true;
+    });
+  }
 }
 
 function saveHotelOfferSettings(db: Pick<Database, "insert">, hotelId: string, settings: StoredOfferSettings) {

@@ -152,6 +152,13 @@ export interface AuthRepository {
     passwordHash: string;
     now: Date;
   }): Promise<PublicUser | null>;
+  resetPasswordAsAdmin(input: {
+    adminUserId: string;
+    expectedAdminPasswordHash: string;
+    targetUserId: string;
+    passwordHash: string;
+    now: Date;
+  }): Promise<boolean>;
 }
 
 export interface HotelRepository {

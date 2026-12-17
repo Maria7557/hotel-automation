@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { resolveLanguage, translate } from "@hotel/i18n";
+import { resetPasswordAsAdminInputSchema } from "@hotel/contracts";
 import { z } from "zod";
 
 import { AppError, errors } from "../../lib/errors.js";
@@ -11,7 +12,7 @@ import { authenticatedMonitoringContext } from "../../monitoring/index.js";
 export async function registerAuthRoutes(
   app: FastifyInstance,
   authService: AuthService,
-  options: { secure: boolean },
+  options: { secure: boolean; passwordResetAdminUserId?: string | undefined },
 ): Promise<void> {
   const authenticate = requireAuthentication(authService);
   const attempts = new Map<string, { count: number; resetAt: number }>();
@@ -20,7 +21,7 @@ export async function registerAuthRoutes(
     const now = Date.now();
     // Keep the public endpoint's limiter bounded even when many IPs make requests.
     for (const [key, attempt] of attempts) if (attempt.resetAt <= now) attempts.delete(key);
-    const key = `${request.ip}:${request.routeOptions.url}`;
+    const key = `${request.currentUser?.id ?? request.ip}:${request.routeOptions.url}`;
     const current = attempts.get(key);
     const limit = request.routeOptions.url === "/v1/auth/forgot-password" ? 5 : 20;
     if ((current && current.count >= limit) || (!current && attempts.size >= 10_000)) {
@@ -42,6 +43,20 @@ export async function registerAuthRoutes(
   app.post("/v1/auth/reset-password", { preHandler: limitRecovery }, async (request, reply) => {
     await authService.resetPassword(resetPasswordSchema.parse(request.body));
     reply.clearCookie(sessionCookieName, sessionCookieOptions(options.secure));
+    return reply.code(204).send();
+  });
+
+  app.get("/v1/platform-admin/passwords/access", { preHandler: authenticate }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const admin = request.currentUser;
+    return { data: { enabled: !!admin && admin.id === options.passwordResetAdminUserId } };
+  });
+
+  app.post("/v1/platform-admin/passwords/reset", { preHandler: [authenticate, limitRecovery] }, async (request, reply) => {
+    const admin = request.currentUser;
+    if (!admin || admin.id !== options.passwordResetAdminUserId) throw errors.forbidden();
+    await authService.resetPasswordAsAdmin(admin, resetPasswordAsAdminInputSchema.parse(request.body));
+    request.log.info("Password reset by administrator.");
     return reply.code(204).send();
   });
 

@@ -87,4 +87,22 @@ describe.skipIf(!databaseUrl)("PostgreSQL password recovery", () => {
     expect(await repository.createSession({ userId: user.id, tokenHash: racingSession, expiresAt: input.expiresAt, expectedPasswordHash: user.passwordHash! })).toBe(false);
     expect(await repository.createSession({ userId: user.id, tokenHash: racingSession, expiresAt: input.expiresAt, expectedPasswordHash: passwordHash })).toBe(true);
   });
+
+  it("only lets the administrator's current password authorize a database reset", async () => {
+    const admin = await setup();
+    const target = await setup();
+    await repository.issuePasswordReset(target.input);
+    const passwordHash = await hashPassword("admin-reset-password");
+    const input = {
+      adminUserId: admin.user.id, expectedAdminPasswordHash: admin.user.passwordHash!,
+      targetUserId: target.user.id, passwordHash, now: new Date(),
+    };
+    expect(await repository.resetPasswordAsAdmin({ ...input, expectedAdminPasswordHash: passwordHash })).toBe(false);
+    expect(await repository.findUserBySessionHash(target.sessionHash, new Date())).not.toBeNull();
+    expect(await repository.resetPasswordAsAdmin(input)).toBe(true);
+    expect((await repository.findUserByEmail(target.user.email))?.passwordHash).toBe(passwordHash);
+    expect(await repository.findUserBySessionHash(target.sessionHash, new Date())).toBeNull();
+    expect(await repository.findUserBySessionHash(admin.sessionHash, new Date())).not.toBeNull();
+    expect(await repository.consumePasswordReset({ tokenHash: target.input.tokenHash, passwordHash, now: new Date() })).toBeNull();
+  });
 });

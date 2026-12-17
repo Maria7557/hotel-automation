@@ -40,6 +40,8 @@ const routes = [
   "/v1/auth/preferences",
   "/v1/auth/register",
   "/v1/auth/reset-password",
+  "/v1/platform-admin/passwords/access",
+  "/v1/platform-admin/passwords/reset",
   "/v1/auth/session",
   "/v1/auth/social",
   "/v1/clients/filter-options",
