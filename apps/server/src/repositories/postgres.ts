@@ -2115,6 +2115,11 @@ class PostgresPlatformAdminRepository implements PlatformAdminRepository {
 class PostgresDeliveryWorkerRepository implements DeliveryWorkerRepository {
   constructor(private readonly db: Database) {}
 
+  listRoomTitleCatalogue(hotelId: string) {
+    return this.db.select({ id: rooms.id, amenities: rooms.amenities }).from(rooms)
+      .where(and(eq(rooms.hotelId, hotelId), eq(rooms.active, true), isNull(rooms.deletedAt)));
+  }
+
   async claimNextDelivery(now: Date): Promise<ClaimedDelivery | null> {
     return this.db.transaction(async (transaction) => {
       const proposal = alias(deliveries, "proposal_delivery");

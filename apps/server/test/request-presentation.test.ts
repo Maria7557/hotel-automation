@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { renderPaymentLinkEmailDraft } from "@hotel/templates";
-import { contactUrl, formatOccupancy, formatPaymentLinkWait, formatStay, requestWait, roomsForRequest } from "../../mobile/src/requests/presentation.js";
+import { contactUrl, formatOccupancy, formatPaymentLinkWait, formatStay, formatStaySummary, requestWait, roomsForRequest } from "../../mobile/src/requests/presentation.js";
 import type { ReservationOffer } from "@hotel/contracts";
 
 describe("reservation summary formatting", () => {
@@ -8,6 +8,11 @@ describe("reservation summary formatting", () => {
     expect(formatStay("2026-11-01", "2026-11-03")).toBe("1 - 3 Nov");
     expect(formatStay("2026-11-30", "2026-12-02")).toBe("30 Nov - 2 Dec");
     expect(formatStay("2026-12-31", "2027-01-02")).toBe("31 Dec 2026 - 2 Jan 2027");
+  });
+  it("formats a shared stay summary across dates and night counts", () => {
+    expect(formatStaySummary("2026-12-14", "2026-12-24")).toEqual({ dates: "14 - 24 Dec", nights: 10, nightUnit: "nights" });
+    expect(formatStaySummary("2026-12-31", "2027-01-01")).toEqual({ dates: "31 Dec 2026 - 1 Jan 2027", nights: 1, nightUnit: "night" });
+    expect(formatStaySummary("", "").nights).toBeNull();
   });
   it("counts guests and nights from dates across daylight saving changes", () => {
     expect(formatOccupancy({ checkIn: "2026-10-24", checkOut: "2026-10-26", occupancy: { adults: 2, childAges: [5, 9] } })).toBe("2 nights · 4 people (2 adults, 2 children)");

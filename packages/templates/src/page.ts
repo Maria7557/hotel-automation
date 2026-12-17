@@ -1,3 +1,4 @@
+import { renderRoomTitle } from "./room-title.js";
 import { localizedRoomName, templateLanguageFor, type TemplateLanguage } from "@hotel/contracts";
 import { requestStatusAppearance } from "@hotel/design";
 import { translate } from "@hotel/i18n";
@@ -20,6 +21,7 @@ function roomGallery(
   roomName: string,
   optionIndex: number,
   { locale, mediaBaseUrl }: PageRenderContext,
+  featureIcons?: readonly string[],
 ): string {
   const copy = copyFor(locale);
   const safePhotos = [...(photos ?? [])]
@@ -44,7 +46,7 @@ function roomGallery(
           <a class="photo-backdrop" href="#option-${optionIndex}" aria-label="${escapeHtml(copy.closePhoto)}"></a>
           <span class="photo-stage">
             <img src="${escapeHtml(photo.safeUrl)}" alt="${escapeHtml(photo.alt || roomName)}" loading="lazy">
-            <span class="photo-toolbar"><strong>${escapeHtml(roomName)}</strong><span>${index + 1} / ${photoCount}</span></span>
+            <span class="photo-toolbar"><strong>${renderRoomTitle(roomName, featureIcons)}</strong><span>${index + 1} / ${photoCount}</span></span>
             <a class="photo-close" href="#option-${optionIndex}" aria-label="${escapeHtml(copy.closePhoto)}">×</a>
             ${photoCount > 1 ? `<a class="photo-nav photo-prev" href="#photo-${optionIndex}-${previous}" aria-label="${escapeHtml(copy.previousPhoto)}">‹</a><a class="photo-nav photo-next" href="#photo-${optionIndex}-${next}" aria-label="${escapeHtml(copy.nextPhoto)}">›</a>` : ""}
           </span>
@@ -67,14 +69,14 @@ function optionCards(snapshot: OfferSnapshot, context: PageRenderContext, roomNa
   return snapshot.options
     .map((option, index) => {
       const roomName = localizedRoomName(option.roomName, option.roomSnapshot?.nameTranslations, roomNameLanguage);
-      const gallery = roomGallery(option.roomSnapshot?.photos, roomName, index, context);
+      const gallery = roomGallery(option.roomSnapshot?.photos, roomName, index, context, option.roomSnapshot?.featureIcons);
       const meal = renderBoardBadge(option.mealPlan, context.locale);
       const showRateName = option.planName.trim() !== guestBoardLabel(option.mealPlan, context.locale);
       return `<article class="option-card" id="option-${index}">
         ${gallery}
         <div class="option-content">
           <div class="option-header">
-            <div><h3 class="room-name" id="option-name-${index}">${escapeHtml(roomName)}</h3>${showRateName ? `<p class="rate-name" id="option-rate-${index}">${escapeHtml(option.planName)}</p>` : ""}</div>
+            <div><h3 class="room-name" id="option-name-${index}">${renderRoomTitle(roomName, option.roomSnapshot?.featureIcons)}</h3>${showRateName ? `<p class="rate-name" id="option-rate-${index}">${escapeHtml(option.planName)}</p>` : ""}</div>
             <label class="option-select"><input type="radio" name="option" value="${index}"${index === selectedIndex ? " checked" : ""}${context.state === "active" && !context.previewMode ? "" : " disabled"} aria-labelledby="option-select-${index} option-name-${index}${showRateName ? ` option-rate-${index}` : ""} option-board-${index}"><span id="option-select-${index}">${escapeHtml(copy.select)}</span></label>
           </div>
           <div class="option-board" id="option-board-${index}">${meal}</div>
@@ -118,9 +120,9 @@ function acceptedProposal(snapshot: OfferSnapshot, context: PageRenderContext): 
     ${option ? `
       <h2 id="selected-stay-title"><span aria-hidden="true">✓</span> ${escapeHtml(additionalLanguage ? copy.stay : copy.selectedStay)}</h2>
       <section class="option-card accepted-stay" id="option-${selectedIndex}" aria-labelledby="selected-stay-title">
-        ${roomGallery(option.roomSnapshot?.photos, roomName, selectedIndex, context)}
+        ${roomGallery(option.roomSnapshot?.photos, roomName, selectedIndex, context, option.roomSnapshot?.featureIcons)}
         <div class="option-content">
-          <div><h3 class="room-name">${escapeHtml(roomName)}</h3>${rateName.trim() !== board ? `<p class="rate-name">${escapeHtml(rateName)}</p>` : ""}</div>
+          <div><h3 class="room-name">${renderRoomTitle(roomName, option.roomSnapshot?.featureIcons)}</h3>${rateName.trim() !== board ? `<p class="rate-name">${escapeHtml(rateName)}</p>` : ""}</div>
           ${offerSections(option, locale, { guestTerms: snapshot.hotelSnapshot.termsText, showPayments: !payment?.paid })}
         </div>
       </section>` : ""}

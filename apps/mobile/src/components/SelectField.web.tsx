@@ -3,11 +3,16 @@ import { useId } from "react";
 import { Text, View } from "react-native";
 import { ChevronDown } from "lucide-react-native";
 import { theme } from "@hotel/design";
-import type { SelectFieldProps } from "./SelectField";
+import { SelectMenu, type SelectFieldProps } from "./SelectMenu";
 import { selectStyles } from "./selectStyles";
 import { actions } from "../monitoring/actions";
 
-export function SelectField({ label, value, placeholder, options, onChange, toolbar = false, disabled = false, error }: SelectFieldProps) {
+export function SelectField(props: SelectFieldProps) {
+  if (props.roomTitles) return <SelectMenu {...props} />;
+  return <NativeWebSelect {...props} />;
+}
+
+function NativeWebSelect({ label, value, placeholder, options, onChange, toolbar = false, disabled = false, error }: SelectFieldProps) {
   const errorId = useId();
   const control = toolbar ? selectStyles.toolbar : selectStyles.field;
   const text = toolbar ? selectStyles.toolbarValue : selectStyles.value;

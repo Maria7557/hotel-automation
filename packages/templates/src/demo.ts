@@ -28,6 +28,7 @@ export const demoOfferSnapshot: OfferSnapshot = {
         description: "Camera luminosa con letto matrimoniale e area relax.",
         maxAdults: 2, maxChildren: 0, maxGuests: 2, beds: [{ type: "king", count: 1 }],
         amenities: ["Wi-Fi", "Aria condizionata"],
+        featureIcons: ["Air conditioning"],
         photos: [{ url: "https://images.unsplash.com/photo-1611892440504-42a792e24d32?auto=format&fit=crop&w=1200&q=85", alt: "Deluxe Room" }],
       },
       nights: ["2027-06-10", "2027-06-11"].map((date) => ({
@@ -41,6 +42,7 @@ export const demoOfferSnapshot: OfferSnapshot = {
         description: "Suite spaziosa con zona soggiorno e balcone.",
         maxAdults: 3, maxChildren: 1, maxGuests: 4, beds: [{ type: "king", count: 1 }, { type: "sofa bed", count: 1 }],
         amenities: ["Wi-Fi", "Minibar", "Balcone"],
+        featureIcons: ["Balcony", "Minibar"],
         photos: [{ url: "https://images.unsplash.com/photo-1566665797739-1674de7a421a?auto=format&fit=crop&w=1200&q=85", alt: "Junior Suite" }],
       },
       nights: ["2027-06-10", "2027-06-11"].map((date) => ({

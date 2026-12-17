@@ -1,3 +1,4 @@
+import { RoomTitle } from "../components/RoomTitle";
 import { staffRoomName } from "../i18n/room-name";
 import { t, translateLabel, getLanguage, locale } from "../i18n";
 import { validationMessage } from "@hotel/i18n";
@@ -45,7 +46,7 @@ export function ClientFiltersModal({ filters, options, optionsLoading, optionsEr
       <View style={styles.column}><Field label={t("{{v0}} · maximum", { v0: label })} placeholder={t("Any")} value={draft[max] ?? ""} onChangeText={(value) => update(max, value)} keyboardType="number-pad" maxLength={4} error={errors[max]} /></View>
     </View>
   </View>;
-  const choice = (key: keyof ClientFilters, label: string, items: Array<{ value: string; label: string }>) => <ChoiceField label={translateLabel(label)} value={draft[key] ?? ""} options={items} onChange={(value) => update(key, value)} />;
+  const choice = (key: keyof ClientFilters, label: string, items: Array<{ value: string; label: string }>) => <ChoiceField roomTitles={key === "roomId"} label={translateLabel(label)} value={draft[key] ?? ""} options={items} onChange={(value) => update(key, value)} />;
   return <Modal visible transparent animationType="fade" onRequestClose={onClose}>
     <View style={styles.backdrop}><SafeAreaView style={styles.sheet}>
       <KeyboardAvoidingView style={styles.keyboard} behavior={Platform.OS === "ios" ? "padding" : undefined}>
@@ -97,16 +98,16 @@ function languageLabel(locale: string) {
   try { return `${new Intl.DisplayNames([getLanguage()], { type: "language" }).of(locale)} (${locale})`; } catch { return locale; }
 }
 
-function ChoiceField({ label, value, options, onChange }: { label: string; value: string; options: Array<{ value: string; label: string }>; onChange: (value: string) => void }) {
+function ChoiceField({ label, value, options, onChange, roomTitles }: { roomTitles?: boolean; label: string; value: string; options: Array<{ value: string; label: string }>; onChange: (value: string) => void }) {
   const [open, setOpen] = useState(false);
   const items = [{ value: "", label: t("Any") }, ...options];
   return <View style={styles.choice}>
     <Text style={styles.label}>{translateLabel(label)}</Text>
     <Pressable signalAction="ui.ChoiceField.setOpen.press" signalPlacement="ChoiceField.setOpen" accessibilityRole="button" accessibilityLabel={`${label}: ${t(items.find((item) => item.value === value)?.label ?? value)}`} accessibilityState={{ expanded: open }} onPress={() => setOpen((current) => !current)} style={styles.select}>
-      <Text style={[styles.selectText, !value && styles.hint]}>{t(items.find((item) => item.value === value)?.label ?? value)}</Text><ChevronDown size={18} color={theme.colors.textMuted} />
+      <RoomTitle roomId={roomTitles ? value : undefined} name={t(items.find((item) => item.value === value)?.label ?? value)} style={[styles.selectText, !value && styles.hint]} /><ChevronDown size={18} color={theme.colors.textMuted} />
     </Pressable>
     {open ? <ScrollView nestedScrollEnabled style={styles.options} keyboardShouldPersistTaps="handled">{items.map((item) => <Pressable signalAction="ui.ChoiceField.onChange.press" signalPlacement="ChoiceField.onChange" key={item.value} accessibilityRole="button" accessibilityState={{ selected: item.value === value }} accessibilityLabel={`${t(label)}: ${t(item.label)}`} onPress={() => { onChange(item.value); setOpen(false); }} style={[styles.option, item.value === value && styles.optionSelected]}>
-      <Text style={styles.selectText}>{translateLabel(item.label)}</Text>{item.value === value ? <Check size={18} color={theme.colors.action} /> : null}
+      <RoomTitle roomId={roomTitles ? item.value : undefined} name={translateLabel(item.label)} style={styles.selectText} />{item.value === value ? <Check size={18} color={theme.colors.action} /> : null}
     </Pressable>)}</ScrollView> : null}
   </View>;
 }

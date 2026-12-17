@@ -29,6 +29,7 @@ export class PostgresReservationScheduleRepository implements ReservationSchedul
       reservationNumber: sql<string>`${inquiries.reservationNumber}::text`,
       guestName: inquiries.guestName, checkIn: inquiries.checkIn, checkOut: inquiries.checkOut,
       occupancies: inquiries.occupancies,
+      roomId: sql<string | null>`${option}->>'roomId'`,
       roomName: sql<string | null>`${option}->>'roomName'`,
       categoryRoomNumbers: rooms.roomNumbers,
       currentTranslations: rooms.nameTranslations,

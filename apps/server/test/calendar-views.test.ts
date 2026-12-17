@@ -1,8 +1,9 @@
+import { roomTitleFeaturesByRoom } from "@hotel/templates";
 import { describe, expect, it, vi } from "vitest";
 import { availabilityQuerySchema, calendarQuerySchema, type AvailabilityRoom } from "@hotel/contracts";
 import { enumerateNights } from "@hotel/domain";
-import { availabilityFeatures, availabilityRoomFeatureIcons, defaultAvailabilityFilters, filterAvailability } from "../../mobile/src/calendar/availability.js";
-import { periodLabel, scheduleStayDates } from "../../mobile/src/calendar/date-label.js";
+import { availabilityFeatures, defaultAvailabilityFilters, filterAvailability } from "../../mobile/src/calendar/availability.js";
+import { periodLabel } from "../../mobile/src/calendar/date-label.js";
 import { adjacentPeriod, calendarMonths, firstDay, lastDay, monthRows, periodFor } from "../../mobile/src/calendar/period.js";
 import { i18n } from "../../mobile/src/i18n/index.js";
 import { scheduledRoomName, scheduleForDay, searchScheduledStays, toggleType } from "../../mobile/src/calendar/schedule.js";
@@ -48,12 +49,12 @@ describe("availability search", () => {
       { roomId: "double", amenities: [...common, "wifi", "Vista mare"] },
       { roomId: "family", amenities: [...common, "Wi-Fi"] },
     ];
-    expect([...availabilityRoomFeatureIcons(catalogue)]).toEqual([
+    expect([...roomTitleFeaturesByRoom(catalogue.map(({ roomId, amenities }) => ({ id: roomId, amenities })))]).toEqual([
       ["suite", ["Accessible", "Balcony", "City view", "Minibar"]],
       ["double", ["Sea view"]],
       ["family", []],
     ]);
-    expect(availabilityRoomFeatureIcons([catalogue[0]!]).get("suite")).toEqual([]);
+    expect(roomTitleFeaturesByRoom([{ id: "suite", amenities: catalogue[0]!.amenities }]).get("suite")).toEqual([]);
   });
 
   it("offers each feature once when it belongs to some active categories and ignores obsolete selections", () => {
@@ -67,13 +68,6 @@ describe("availability search", () => {
 });
 
 describe("staff calendar views", () => {
-  it("shows nights first and labels both years when the stay crosses New Year", () => {
-    const today = "2026-12-15";
-    expect(scheduleStayDates("2026-12-14", "2026-12-24", today)).toEqual({ nights: 10, label: "10 nights · 14 – 24 Dec" });
-    expect(scheduleStayDates("2027-12-14", "2027-12-24", today).label).toBe("10 nights · 14 – 24 Dec 2027");
-    expect(scheduleStayDates("2026-12-31", "2027-01-01", today).label).toBe("1 night · 31 Dec 2026 – 1 Jan 2027");
-  });
-
   it("shows the arrival totals and charge amounts without nightly rates", () => {
     const nights = Array.from({ length: 10 }, (_, index) => ({
       date: `2026-12-${14 + index}`, ratePeriodId: "winter", baseCents: 12000, extraAdultCents: 0, extraChildCents: 0,

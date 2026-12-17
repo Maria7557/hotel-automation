@@ -1,3 +1,4 @@
+import { roomTitleFeaturesByRoom } from "@hotel/templates";
 import type { OfferSettings, SendReservationOffersInput } from "@hotel/contracts";
 import { buildOfferDraft, calculateOfferTotal, isWholeWeekStay, roomFitsOccupancy } from "@hotel/domain";
 import { toDomainHotel, toDomainInquiry, toDomainRatePeriod, toDomainRoom } from "../adapters/domain.js";
@@ -43,10 +44,11 @@ export function quoteReservationOffer(
     throw new AppError(409, "PAYMENT_DEPOSIT_MISSING", "Set a positive deposit before attaching payment.");
   }
   if (choice.quotedTotalCents !== undefined && pricing.totalCents !== choice.quotedTotalCents) throw errors.offerPriceChanged();
+  const featureIcons = roomTitleFeaturesByRoom(catalog.rooms).get(room.id) ?? [];
   return {
     roomId: room.id, roomName: room.name,
     roomSnapshot: { ...(room.nameTranslations ? { nameTranslations: room.nameTranslations } : {}), description: domainRoom.description, maxAdults: room.maxAdults, maxChildren: room.maxChildren,
-      maxGuests: room.maxGuests, beds: room.beds, amenities: room.amenities, photos: domainRoom.photos },
+      maxGuests: room.maxGuests, beds: room.beds, amenities: room.amenities, featureIcons, photos: domainRoom.photos },
     planCode: calculated?.planCode ?? "personal", planName: choice.planName ?? calculated?.planName ?? "Personal offer",
     mealPlan: stay.mealPlan, checkIn: stay.checkIn, checkOut: stay.checkOut, occupancy: stay.occupancy,
     currency: hotel.currency, description: choice.description ?? "", note: choice.note,
