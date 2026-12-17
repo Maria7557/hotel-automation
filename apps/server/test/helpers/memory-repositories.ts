@@ -196,6 +196,17 @@ class MemoryAuthRepository implements AuthRepository {
 class MemoryHotelRepository implements HotelRepository {
   readonly hotels = new Map<string, HotelProfile>();
   readonly memberships = new Map<string, string>();
+  readonly payPalConnections = new Map<string, string>();
+
+  async findPayPalConnection(hotelId: string) {
+    return this.hotels.has(hotelId) ? this.payPalConnections.get(hotelId) ?? null : null;
+  }
+
+  async savePayPalConnection(hotelId: string, previous: string | null, ciphertext: string) {
+    if (!this.hotels.has(hotelId) || (this.payPalConnections.get(hotelId) ?? null) !== previous) return false;
+    this.payPalConnections.set(hotelId, ciphertext);
+    return true;
+  }
   readonly offerSettings = new Map<string, StoredOfferSettings>();
 
   async findById(hotelId: string): Promise<HotelProfile | null> {
@@ -383,6 +394,7 @@ class MemoryAutomationRepository implements AutomationRepository {
       offer,
       hotel: await this.hotels.findById(offer.hotelId),
       guestLanguage: inquiry.locale,
+      reservationNumber: inquiry.reservationNumber,
       payment: !inquiry.bookingCancelledAt && inquiry.currentOfferId === offer.id && offer.state === "accepted"
         ? [...this.payments.values()].find((payment) => payment.offerVersionId === offer.id) ?? null : null,
       bookingFinalised: inquiry.currentOfferId === offer.id && inquiry.bookingFinalisedAt !== null && !inquiry.bookingCancelledAt,

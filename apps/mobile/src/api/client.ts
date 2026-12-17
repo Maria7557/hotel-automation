@@ -532,7 +532,7 @@ return {
     return response.data.room;
   },
 
-  async updateRoom(roomId: string, input: RoomInput): Promise<Room> {
+  async updateRoom(roomId: string, input: Partial<RoomInput>): Promise<Room> {
     const token = await requireToken();
     const response = await apiRequest<{ data: { room: Room } }>(
       `/v1/rooms/${encodeURIComponent(roomId)}`,

@@ -1,4 +1,4 @@
-import type { MealPlan, Occupancy, OfferNight, PackagePricing, RatePeriod, Room } from "@hotel/contracts";
+import type { MealPlan, Occupancy, OfferNight, PackagePricing, RatePeriod, Room, RoomDiscount, RoomDiscountLine } from "@hotel/contracts";
 import { dateToEpochDay, enumerateNights, isWholeWeekStay } from "./dates.js";
 
 export type RateIssue =
@@ -17,6 +17,7 @@ export type StayPrice = {
   nights: CalculatedNight[];
   totalCents: number;
   rateDiscountCents?: number;
+  roomDiscountLines?: RoomDiscountLine[];
 };
 
 export type PriceFailure = {
@@ -146,6 +147,7 @@ export function calculateStayPrice(input: {
   checkOut: string;
   occupancy: Occupancy;
   periods: readonly RatePeriod[];
+  roomDiscounts?: readonly RoomDiscount[];
   weeklyStaysOnly?: boolean;
 }): PriceSuccess | PriceFailure {
   if (input.weeklyStaysOnly && !isWholeWeekStay(input.checkIn, input.checkOut)) {
@@ -239,7 +241,33 @@ export function calculateStayPrice(input: {
     });
   }
 
-  const rateDiscountCents = nights.reduce((sum, night) => sum + (night.rateDiscountCents ?? 0), 0);
+  const subtotalCents = nights.reduce((sum, night) => sum + night.totalCents, 0);
+  // Sum room discounts on the stay price after any tariff-specific discounts.
+  let basisPoints = 0;
+  let roomDiscountCents = 0;
+  const roomDiscountLines = (input.roomDiscounts ?? []).map((discount) => {
+    basisPoints += Math.round(discount.percent * 100);
+    const cumulativeDiscount = Math.round(subtotalCents * basisPoints / 10_000);
+    const amountCents = cumulativeDiscount - roomDiscountCents;
+    roomDiscountCents = cumulativeDiscount;
+    return { ...discount, amountCents };
+  });
+  const rateDiscountCents = nights.reduce((sum, night) => sum + (night.rateDiscountCents ?? 0), roomDiscountCents);
+  if (roomDiscountCents > 0) {
+    // Apportion the stay discount so nightly totals reconcile with the quoted total.
+    let cumulativeCents = 0;
+    let allocatedCents = 0;
+    for (const night of nights) {
+      cumulativeCents += night.totalCents;
+      const cumulativeDiscount = Math.round(cumulativeCents * basisPoints / 10_000);
+      const amountCents = cumulativeDiscount - allocatedCents;
+      if (amountCents > 0) {
+        night.roomDiscountCents = amountCents;
+        night.totalCents -= amountCents;
+      }
+      allocatedCents = cumulativeDiscount;
+    }
+  }
   return {
     ok: true,
     price: {
@@ -248,7 +276,8 @@ export function calculateStayPrice(input: {
       mealPlan: input.mealPlan,
       currency: relevant[0]?.currency ?? "EUR",
       nights,
-      totalCents: nights.reduce((sum, night) => sum + night.totalCents, 0),
+      totalCents: subtotalCents - roomDiscountCents,
+      ...(roomDiscountLines.length ? { roomDiscountLines } : {}),
       ...(rateDiscountCents > 0 ? { rateDiscountCents } : {}),
     },
   };

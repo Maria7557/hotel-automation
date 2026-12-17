@@ -124,7 +124,7 @@ function acceptedProposal(snapshot: OfferSnapshot, context: PageRenderContext): 
           ${offerSections(option, locale, { guestTerms: snapshot.hotelSnapshot.termsText, showPayments: !payment?.paid })}
         </div>
       </section>` : ""}
-    ${payment ? renderOfferPayment(payment, locale, option?.totalCents) : ""}
+    ${payment ? renderOfferPayment({ ...payment, depositPercent: option?.depositPercent }, locale, option?.totalCents) : ""}
   </section>`;
 }
 
@@ -192,7 +192,7 @@ export function renderPublicOfferPage(snapshot: OfferSnapshot, context: PageRend
   const showAcceptAction = context.state === "active" && snapshot.options.length > 0;
   const payment = context.payment;
   const showPaymentAction = context.state === "accepted" && payment && !payment.paid && !payment.expired;
-  const paymentPending = showPaymentAction && (payment.bankRequested || payment.nexiRequested || payment.outcome === "pending");
+  const paymentPending = showPaymentAction && ((payment.bankRequested && !payment.bankTransfer) || payment.nexiRequested || payment.outcome === "pending");
   const paymentCopy = guestPaymentCopy(lang);
   const paymentAction = showPaymentAction ? `<div class="offer-actions${paymentPending ? " payment-actions-pending" : ""}">
     <a class="payment-action" href="#payment-methods" aria-controls="payment-options"${paymentPending ? ' aria-describedby="payment-action-status"' : ""}>${escapeHtml(paymentPending ? paymentCopy.otherOptions : paymentCopy.payDeposit)}</a>

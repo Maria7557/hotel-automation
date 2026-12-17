@@ -14,6 +14,7 @@ import type { AppEnv } from "./config/env.js";
 import { registerAuthRoutes } from "./http/routes/auth.js";
 import { registerChannelRoutes } from "./http/routes/channels.js";
 import { registerMailConnectionRoutes } from "./http/routes/mail-connections.js";
+import { PaymentMethodSettingsService } from "./services/payment-method-settings.js";
 import { registerPaymentRoutes } from "./http/routes/payments.js";
 import { registerAutomationRoutes } from "./http/routes/automation.js";
 import { registerEmbedRoutes } from "./http/routes/embed.js";
@@ -223,11 +224,12 @@ export async function createApp(options: AppOptions): Promise<FastifyInstance> {
   const payPalConnections = new Map(Object.entries(options.env.PAYPAL_CONNECTIONS ?? {}).map(
     ([hotelId, connection]) => [hotelId, new PayPalProvider(payPalTransport, connection)] as const,
   ));
+  const paymentMethods = new PaymentMethodSettingsService(options.repositories.hotels, options.env.AUTH_SECRET, publicBaseUrl, payPalTransport, payPalConnections);
   const payments = monitoredService(signalMonitor, new DepositPaymentsService(
-    options.repositories.automation, options.env.AUTH_SECRET, publicBaseUrl, payPalConnections, notificationService,
+    options.repositories.automation, options.env.AUTH_SECRET, publicBaseUrl, paymentMethods, notificationService,
   ), { sendLink: "payment.link_queue", requestMethod: "payment.method_request", startPaypal: "payment.paypal_start",
     returnFromPaypal: "payment.paypal_return", handlePaypalWebhook: "payment.paypal_webhook" }, "payment");
-  await registerPaymentRoutes(app, authService, payments, publicBaseUrl);
+  await registerPaymentRoutes(app, authService, payments, publicBaseUrl, paymentMethods);
   await registerChannelRoutes(app, authService, channelService);
   await registerMailConnectionRoutes(app, authService, mailService);
   await registerPlatformWhatsAppAdminRoutes(app, authService, platformWhatsAppAdminService);

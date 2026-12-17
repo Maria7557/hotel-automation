@@ -37,6 +37,7 @@ export function renderBankTransferDelivery(hotel: HotelProfile, inquiry: Inquiry
     channel: "email" as const,
     ...renderBankTransferConfirmation({
       hotel, guestName: inquiry.guestName, checkIn: inquiry.checkIn, checkOut: inquiry.checkOut, locale: inquiry.locale, ...deposit,
+      instructionsOnPage: Boolean(hotel.bankTransfer),
       ...(offerUrlCiphertext ? { offerUrl: unsealPrivateValue(offerUrlCiphertext, secret) }
         : { paymentUrl: unsealPrivateValue(paymentUrlCiphertext, secret) }),
     }),

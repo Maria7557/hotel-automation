@@ -28,8 +28,13 @@ const featureArtwork = new Map<string, string>([
   ["Pets allowed", `<path fill="currentColor" stroke="none" d="M4 11c0-2 3-4 4-4s4 2 4 4c0 2-2 2-4 1-2 1-4 1-4-1Z"/><circle cx="2.5" cy="7" r="1.4" fill="currentColor" stroke="none"/><circle cx="6" cy="4" r="1.4" fill="currentColor" stroke="none"/><circle cx="10" cy="4" r="1.4" fill="currentColor" stroke="none"/><circle cx="13.5" cy="7" r="1.4" fill="currentColor" stroke="none"/>`],
 ]);
 
+export function roomFeatureIconKey(feature: string): string | undefined {
+  const key = featureIconAlias(feature);
+  return featureArtwork.has(key) ? key : undefined;
+}
+
 export function roomFeatureSvg(feature: string, size = 16): string | undefined {
-  const artwork = featureArtwork.get(feature) ?? featureArtwork.get(featureIconAlias(feature));
+  const artwork = featureArtwork.get(featureIconAlias(feature));
   if (!artwork) return undefined;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 16 16" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${artwork}</g></svg>`;
 }

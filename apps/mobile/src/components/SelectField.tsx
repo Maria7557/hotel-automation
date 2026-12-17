@@ -9,6 +9,7 @@ import { selectStyles } from "./selectStyles";
 export type SelectFieldProps = {
   label: string;
   value: string;
+  placeholder?: string;
   options: Array<{ value: string; label: string }>;
   onChange: (value: string) => void;
   toolbar?: boolean;
@@ -16,9 +17,9 @@ export type SelectFieldProps = {
   error?: string | undefined;
 };
 
-export function SelectField({ label, value, options, onChange, toolbar = false, disabled = false, error }: SelectFieldProps) {
+export function SelectField({ label, value, placeholder, options, onChange, toolbar = false, disabled = false, error }: SelectFieldProps) {
   const [open, setOpen] = useState(false);
-  const selectedLabel = options.find((option) => option.value === value)?.label ?? value;
+  const selectedLabel = options.find((option) => option.value === value)?.label ?? (value || placeholder || "");
   return <View style={selectStyles.wrap}>
     {!toolbar && <Text style={selectStyles.label}>{translateLabel(label)}</Text>}
     <Pressable signalAction="ui.SelectField.setOpen.press" signalPlacement="SelectField.setOpen" accessibilityRole="button"

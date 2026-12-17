@@ -76,6 +76,13 @@ export class PayPalProvider {
     await this.post(`/v2/checkout/orders/${encodeURIComponent(orderId)}/capture`, {}, `capture-${paymentId}-${attempt}`);
   }
 
+  async hasCheckoutWebhook(url: string) {
+    const result = await this.call(`/v1/notifications/webhooks/${encodeURIComponent(this.connection.webhookId)}`, { method: "GET" });
+    const webhook = z.object({ url: z.string(), event_types: z.array(z.object({ name: z.string() })) }).parse(result);
+    const events = new Set(webhook.event_types.map(({ name }) => name));
+    return webhook.url === url && (events.has("*") || (events.has("CHECKOUT.ORDER.APPROVED") && events.has("PAYMENT.CAPTURE.COMPLETED")));
+  }
+
   async verifyWebhook(headers: Record<string, string>, event: unknown) {
     const result = await this.post("/v1/notifications/verify-webhook-signature", {
       ...headers, webhook_id: this.connection.webhookId, webhook_event: event,

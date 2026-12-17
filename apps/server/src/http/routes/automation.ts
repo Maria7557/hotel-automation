@@ -147,7 +147,7 @@ export async function registerAutomationRoutes(
 
   const renderProposal = (previewMode: boolean) => async (request: FastifyRequest, reply: FastifyReply) => {
     const { token } = publicOfferParamsSchema.parse(request.params);
-    const { offer, state, websiteUrl, hotel, guestLanguage, bookingFinalised, payment } = await automationService.proposalPage(token);
+    const { offer, state, websiteUrl, hotel, guestLanguage, reservationNumber, bookingFinalised, payment } = await automationService.proposalPage(token);
     const snapshot = offer.snapshot as unknown as OfferSnapshot;
     const { lang, paypal, payment: focusPayment } = request.query as { lang?: unknown; paypal?: unknown; payment?: unknown };
     const requestedLanguage = typeof lang === "string" ? templateLanguageFor(lang) : undefined;
@@ -163,7 +163,8 @@ export async function registerAutomationRoutes(
       previewMode,
       locale: requestedLanguage ?? snapshot.guestSnapshot.language ?? guestLanguage,
       ...(state === "accepted" && payment ? { payment: {
-        ...payments.offerOptions(payment, offer.hotelId),
+        ...await payments.offerOptions(payment, offer.hotelId),
+        reservationNumber, bankTransfer: hotel?.bankTransfer ?? null,
         readOnly: previewMode,
         actionPath: offerPaymentPath(token), amountCents: payment.amountCents, currency: payment.currency,
         cancellationPolicy: acceptedCancellationPolicy(offer.snapshot, offer.selectedOptionIndex),

@@ -1,5 +1,5 @@
 import type { AvailabilityRoom } from "@hotel/contracts";
-import { roomFeatureSvg } from "@hotel/design";
+import { roomFeatureIconKey } from "@hotel/design";
 import { roomFitsGuestCounts } from "@hotel/domain";
 import { normalizeRoomAmenities, rankRoomFeatures } from "@hotel/i18n";
 
@@ -14,19 +14,19 @@ export const defaultAvailabilityFilters: AvailabilityFilters = { category: "", a
 
 export const availabilityFeatures = rankRoomFeatures;
 
-export function collapsedRoomFeatures(amenities: readonly string[], rankedFeatures: readonly string[]) {
-  const roomFeatures = new Set(normalizeRoomAmenities(amenities));
-  const orderedFeatures = new Set([...rankedFeatures.filter((feature) => roomFeatures.has(feature)), ...roomFeatures]);
-  const artwork = new Set<string>();
-  const features: string[] = [];
-  for (const feature of orderedFeatures) {
-    const svg = roomFeatureSvg(feature);
-    if (!svg || artwork.has(svg)) continue;
-    artwork.add(svg);
-    features.push(feature);
-    if (features.length === 4) break;
-  }
-  return features;
+export function availabilityRoomFeatureIcons(rooms: readonly Pick<AvailabilityRoom, "roomId" | "amenities">[]) {
+  const featuresByRoom = rooms.map(({ roomId, amenities }) => {
+    const features = new Map<string, string>();
+    for (const feature of normalizeRoomAmenities(amenities)) {
+      const key = roomFeatureIconKey(feature);
+      if (key && !features.has(key)) features.set(key, feature);
+    }
+    return { roomId, features };
+  });
+  const rankedIcons = rankRoomFeatures(featuresByRoom.map(({ features }) => ({ amenities: [...features.keys()] })));
+  return new Map(featuresByRoom.map(({ roomId, features }) => [
+    roomId, rankedIcons.filter((key) => features.has(key)).slice(0, 4).map((key) => features.get(key)!),
+  ]));
 }
 
 export function filterAvailability(rooms: AvailabilityRoom[], { category, adults, children, features }: AvailabilityFilters) {

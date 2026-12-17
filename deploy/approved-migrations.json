@@ -90,6 +90,16 @@
       "created_at": 1797290842719,
       "sha256": "b1229b78adb23f025c8c083e14a1273955e00ff25edb2e51f238859789de7549",
       "kind": "additive"
+    },
+    "0034_room_rate_discounts": {
+      "created_at": 1797492939152,
+      "sha256": "7bdedb07e0bf272bc0eaa3d179aec5a81911b14017888a9de86cbdc770216514",
+      "kind": "additive"
+    },
+    "0035_hotel_payment_methods": {
+      "created_at": 1797495030734,
+      "sha256": "8ed0469e271461c22b24526aee5f6a3524405114ba9e19fb8bb0b114fd8dd0d2",
+      "kind": "additive"
     }
   }
 }
