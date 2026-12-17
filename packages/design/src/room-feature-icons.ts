@@ -1,7 +1,7 @@
 const featureArtwork = new Map<string, string>([
-  ["City view", `<path fill="currentColor" stroke="none" fill-rule="evenodd" d="M1 5h2V3h3v2h2v8h1V7h6v6h1v2H0v-2h1V5Zm2 1v2h3V6H3Zm0 4v2h3v-2H3Zm8-1v2h2V9h-2Z"/>`],
-  ["Sea view", `<circle cx="11.5" cy="4" r="2" fill="currentColor" stroke="none"/> <path d="M1 8.5q1.75-2 3.5 0t3.5 0t3.5 0t3.5 0M1 12.5q1.75-2 3.5 0t3.5 0t3.5 0t3.5 0" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>`],
-  ["Accessible", `<circle cx="7" cy="2.5" r="1.5" fill="currentColor" stroke="none"/> <path d="m6.5 5 1 4h4l2 4h1M7.5 6.5H11M4.7 7.1a4 4 0 1 0 5.2 5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>`],
+  ["City view", `<path d="M1.5 13.5h13M2.5 13.5V4.5A1.5 1.5 0 0 1 4 3h2.5A1.5 1.5 0 0 1 8 4.5v9m0-5h4a1.5 1.5 0 0 1 1.5 1.5v3.5M4.6 6h1.3m-1.3 2.5h1.3M4.6 11h1.3m4.5 0h1.2"/>`],
+  ["Sea view", `<circle cx="11.5" cy="4" r="2" fill="currentColor" stroke="none"/> <path d="M1 8.5q1.75-2 3.5 0t3.5 0t3.5 0t3.5 0M1 12.5q1.75-2 3.5 0t3.5 0t3.5 0t3.5 0"/>`],
+  ["Accessible", `<circle cx="7" cy="2.5" r="1.5" fill="currentColor" stroke="none"/> <path d="m6.5 5 1 4h4l2 4h1M7.5 6.5H11M4.7 7.1a4 4 0 1 0 5.2 5"/>`],
   ["Air conditioning", `<path d="M8 1.5v13m-5.6-9.75 11.2 6.5m0-6.5-11.2 6.5M6 2.5l2 2 2-2m-4 11 2-2 2 2M2.5 7l2.7-.7-.7-2.8m9 5.5-2.7.7.7 2.8m-9-3.5 2.7.7-.7 2.8m9-5.5-2.7-.7.7-2.8"/>`],
   ["Private bathroom", `<path d="M3 8V3.5a1.5 1.5 0 0 1 3 0v1M1.5 8h13l-1.1 3.1a2 2 0 0 1-1.9 1.4h-7a2 2 0 0 1-1.9-1.4L1.5 8Zm3 4.5L4 14m7.5-1.5L12 14"/>`],
   ["TV", `<rect x="1.5" y="2.5" width="13" height="8" rx="1"/><path d="M8 10.5V14m-3 0h6"/>`],
@@ -25,7 +25,7 @@ const featureArtwork = new Map<string, string>([
   ["Hair dryer", `<path d="M1.5 4h6l5-2v7l-5-2h-2l1 6h-3l-1-6h-1zm13 1h1"/>`],
   ["Desk", `<path d="M1.5 4h13m-12 0v9m11-9v9m-11-5h11m-4-2h2"/>`],
   ["Pool", `<path d="M4 8V3a1.5 1.5 0 0 1 3 0m3 5V3a1.5 1.5 0 0 1 3 0M4 5h6m-9 5q1.75-1.8 3.5 0t3.5 0t3.5 0t3.5 0m-14 4q1.75-1.8 3.5 0t3.5 0t3.5 0t3.5 0"/>`],
-  ["Pets allowed", `<path fill="currentColor" stroke="none" d="M4 11c0-2 3-4 4-4s4 2 4 4c0 2-2 2-4 1-2 1-4 1-4-1Z"/><circle cx="2.5" cy="7" r="1.4" fill="currentColor" stroke="none"/><circle cx="6" cy="4" r="1.4" fill="currentColor" stroke="none"/><circle cx="10" cy="4" r="1.4" fill="currentColor" stroke="none"/><circle cx="13.5" cy="7" r="1.4" fill="currentColor" stroke="none"/>`],
+  ["Pets allowed", `<path d="M4 11c0-2 3-4 4-4s4 2 4 4c0 2-2 2-4 1-2 1-4 1-4-1Z"/><circle cx="2.5" cy="7" r="1.4" fill="currentColor" stroke="none"/><circle cx="6" cy="4" r="1.4" fill="currentColor" stroke="none"/><circle cx="10" cy="4" r="1.4" fill="currentColor" stroke="none"/><circle cx="13.5" cy="7" r="1.4" fill="currentColor" stroke="none"/>`],
 ]);
 
 export function roomFeatureIconKey(feature: string): string | undefined {
