@@ -64,7 +64,8 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
     const { inquiryId, headers, roomId, tokenFor } = await setup();
     const reservation = `/v1/inquiries/${inquiryId}`;
     const bank = await app.inject({ method: "PUT", url: "/v1/hotel/payment-methods/bank-transfer", headers,
-      payload: { bankTransfer: { beneficiary: "Offers test hotel", iban: "IT18E030697856112570224406", businessDays: 3 } } });
+      payload: { bankTransfer: { beneficiary: "Offers test hotel", iban: "IT18 E030 6978 5611 1257 0224 406",
+        bic: "BCITITMM", bank: "Example branch", businessDays: 3, referencePrefix: "Deposit" } } });
     expect(bank.statusCode, bank.body).toBe(200);
     const sent = await app.inject({ method: "POST", url: `${reservation}/offers`, headers: { ...headers, "idempotency-key": randomUUID() },
       payload: { baseOfferId: null, offers: [{ roomId, planName: "Flexible rate", totalCents: 20_000, depositPercent: 20, attachPayment: true }] } });
