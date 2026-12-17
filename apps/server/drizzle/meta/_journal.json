@@ -253,6 +253,13 @@
       "when": 1797495030734,
       "tag": "0035_hotel_payment_methods",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1797500816680,
+      "tag": "0036_password_reset_table_access",
+      "breakpoints": true
     }
   ]
 }
