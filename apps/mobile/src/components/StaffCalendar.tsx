@@ -83,7 +83,7 @@ export function StaffCalendar<T>({ timezone, demo, mode, active = true, filters,
 
   // Keep dates, view and results together until the requested range succeeds.
   const displayed = loaded?.request.period ?? requestedPeriod;
-  const fit = availability && isWeeklyView(displayed.view);
+  const fit = availability && (isWeeklyView(displayed.view) || displayed.view === "month");
   const calendar: CalendarDaysProps = {
     view: displayed.view,
     dates: displayed === requestedPeriod ? requestedDates : enumerateNights(displayed.start, displayed.endExclusive),
@@ -155,7 +155,7 @@ export function StaffCalendar<T>({ timezone, demo, mode, active = true, filters,
       <InlineState tone="danger">{error}</InlineState>
       <Button signalPlacement="Calendar.retry" variant="secondary" onPress={refresh}>{t("Try again")}</Button>
     </View>}
-    {loaded && <View style={[styles.body, fit && styles.weekBody]}>
+    {loaded && <View style={[styles.body, fit && styles.tableBody]}>
       {children(loaded.data, calendar, refresh)}
     </View>}
   </ScrollView>;
@@ -170,7 +170,7 @@ const styles = StyleSheet.create({
   content: { width: "100%", paddingVertical: theme.spacing[1] },
   fit: { flexGrow: 1 },
   // Keep the room list independently scrollable, even with the filters open on short screens.
-  weekBody: { flexGrow: 1, flexBasis: 180 },
+  tableBody: { flexGrow: 1, flexBasis: 180 },
   controls: { zIndex: 2, paddingHorizontal: theme.spacing[2] },
   fixedControls: { zIndex: 2, paddingTop: theme.spacing[1] },
   toolbar: { flexDirection: "row", alignItems: "center", gap: theme.spacing[1], marginBottom: theme.spacing[1], zIndex: 1 },

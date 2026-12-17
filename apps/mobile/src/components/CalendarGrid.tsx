@@ -71,7 +71,7 @@ export function CalendarMonthGrids({ calendar, summary }: { calendar: CalendarDa
         <Text accessibilityRole="header" style={styles.monthTitle}>
           {displayDate(dates[0]!, { month: "long", year: "numeric" })}
         </Text>
-        <CalendarGrid calendar={{ ...calendar, view: "month", dates }}
+        <CalendarGrid calendar={{ ...calendar, view: "month", dates }} monthGrid
           summary={(date, index) => summary(date, offset + index)} />
       </View>)}
     </View>
@@ -79,25 +79,25 @@ export function CalendarMonthGrids({ calendar, summary }: { calendar: CalendarDa
 }
 
 export function CalendarGrid({ calendar, summary, readOnly = false, compactColumns = false,
-  desktopCellSize = desktopCalendarCellSize }: {
-  compactColumns?: boolean; desktopCellSize?: number;
+  monthGrid = false, cellSize }: {
+  compactColumns?: boolean; monthGrid?: boolean; cellSize?: number | undefined;
   calendar: CalendarDaysProps; readOnly?: boolean; summary: SummarizeDay;
 }) {
-  const { view, dates, day, today, selectDay } = calendar;
+  const { dates, day, today, selectDay } = calendar;
   const desktop = useDesktopCalendar();
-  const square = desktop ? calendarCellSquare(desktopCellSize) : undefined;
-  const shortSquare = desktop && desktopCellSize < desktopCalendarCellSize;
+  const size = cellSize ?? (desktop ? desktopCalendarCellSize : undefined);
+  const square = size === undefined ? undefined : calendarCellSquare(size);
+  const shortSquare = size !== undefined && size < desktopCalendarCellSize;
   const compactText = compactColumns || shortSquare;
-  const month = view === "month";
-  const rows = month ? monthRows(dates) : [dates];
+  const rows = monthGrid ? monthRows(dates) : [dates];
   // The second row of a month is always a full week, without leading blanks.
-  const weekdays = month ? rows[1]! : dates;
+  const weekdays = monthGrid ? rows[1]! : dates;
   const columns = [calendarTable.columns, compactColumns && calendarTable.compactColumns];
   return <View style={styles.grid}>
     <View style={columns}>
       <CalendarWeekCells calendar={calendar}>
-        {weekdays.map((date) => <Text key={date} style={[styles.weekday, desktop
-          && { flexGrow: 0, flexShrink: 0, flexBasis: desktopCellSize, width: desktopCellSize }]} numberOfLines={1}>
+        {weekdays.map((date) => <Text key={date} style={[styles.weekday, size !== undefined
+          && { flexGrow: 0, flexShrink: 0, flexBasis: size, width: size }]} numberOfLines={1}>
           {displayDate(date!, { weekday: compactColumns ? "narrow" : "short" })}
         </Text>)}
       </CalendarWeekCells>
@@ -107,7 +107,7 @@ export function CalendarGrid({ calendar, summary, readOnly = false, compactColum
         if (!date) return <View key={index} style={square ?? styles.space} />;
         const selected = date === day;
         const isToday = date === today;
-        const { count, label, backgroundColor, textColor, showZero } = summary(date, month ? Number(date.slice(-2)) - 1 : index);
+        const { count, label, backgroundColor, textColor, showZero } = summary(date, monthGrid ? Number(date.slice(-2)) - 1 : index);
         const cell = [styles.day, square, shortSquare && styles.shortDay, selected && styles.selected,
           backgroundColor ? { backgroundColor } : count === 0 && styles.empty];
         const content = <>
