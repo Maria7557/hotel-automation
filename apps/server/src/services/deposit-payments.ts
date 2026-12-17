@@ -5,6 +5,7 @@ import { AppError } from "../lib/errors.js";
 import { paymentLinkExpired } from "../lib/payment-delivery.js";
 import { hashPublicToken, sealPrivateValue, unsealPrivateValue } from "../lib/public-token.js";
 import { matchesPayPalAmount, paypalAmount, type PayPalOrder, type PayPalProvider } from "../providers/paypal.js";
+import type { PaymentMethodSettingsService } from "./payment-method-settings.js";
 import type { NotificationService } from "./notifications.js";
 import type { DepositPayment, DepositPaymentContext, ManualPaymentMethod, PaymentRepository } from "../repositories/types.js";
 
@@ -29,7 +30,7 @@ export class DepositPaymentsService {
     private readonly repository: PaymentRepository,
     private readonly authSecret: string,
     private readonly publicBaseUrl: string,
-    private readonly paypal: ReadonlyMap<string, PayPalProvider>,
+    private readonly methods: PaymentMethodSettingsService,
     private readonly notifications?: NotificationService,
   ) {}
 
@@ -37,10 +38,10 @@ export class DepositPaymentsService {
     return this.repository.queuePaymentLink({ userId, inquiryId, paymentId: randomUUID(), now: new Date() });
   }
 
-  offerOptions(payment: DepositPayment, hotelId: string) {
+  async offerOptions(payment: DepositPayment, hotelId: string) {
     return {
       expired: !payment.paidAt && paymentLinkExpired(payment, new Date()),
-      paypalAvailable: this.paypal.has(hotelId) && paypalAmount(payment.amountCents, payment.currency) !== null,
+      paypalAvailable: Boolean(await this.methods.paypalForHotel(hotelId)) && paypalAmount(payment.amountCents, payment.currency) !== null,
     };
   }
 
@@ -57,7 +58,7 @@ export class DepositPaymentsService {
         // The original private payment URL can still show the deposit if the offer URL is unavailable.
       }
     }
-    return { ...context, ...this.offerOptions(payment, hotel.id), offerPath };
+    return { ...context, ...await this.offerOptions(payment, hotel.id), offerPath };
   }
 
   async requestMethod(token: string, method: ManualPaymentMethod, origin: PaymentLinkOrigin, cancellationPolicyAccepted: boolean) {
@@ -65,7 +66,8 @@ export class DepositPaymentsService {
     const { payment, inquiry, hotel } = await this.openContext(token, origin, now, cancellationPolicyAccepted);
     const page = origin === "offer" ? offerPagePath(token) : legacyPaymentPath(token);
     const paymentUrlCiphertext = sealPrivateValue(new URL(page, this.publicBaseUrl).href, this.authSecret);
-    if (!await this.repository.requestManualPaymentMethod({ paymentId: payment.id, method, paymentUrlCiphertext, now })) return;
+    const showBankDetails = method === "bank" && Boolean(hotel.bankTransfer);
+    if (!await this.repository.requestManualPaymentMethod({ paymentId: payment.id, method, paymentUrlCiphertext, now })) return showBankDetails;
     try {
       await this.notifications?.notify({
         type: "payment_method", hotelId: hotel.id, inquiryId: inquiry.id, guestName: inquiry.guestName, mealPlan: inquiry.mealPlan, method,
@@ -73,13 +75,14 @@ export class DepositPaymentsService {
     } catch {
       // The persisted request and queued hotel email remain available.
     }
+    return showBankDetails;
   }
 
   async startPaypal(token: string, origin: PaymentLinkOrigin, cancellationPolicyAccepted: boolean, language?: TemplateLanguage): Promise<{ outcome: PayPalOutcome } | { approvalUrl: string }> {
     const context = await this.openContext(token, origin, new Date(), cancellationPolicyAccepted);
     const { payment, hotel } = context;
     if (payment.paidAt) return { outcome: "paid" };
-    const provider = this.paypal.get(hotel.id);
+    const provider = await this.methods.paypalForHotel(hotel.id);
     const amount = paypalAmount(payment.amountCents, payment.currency);
     if (!provider || amount === null) return { outcome: "unavailable" };
     if (payment.paypalOrderId) {
@@ -121,13 +124,13 @@ export class DepositPaymentsService {
     const { payment, hotel } = context;
     if (payment.paidAt) return "paid";
     const key = paypalId.safeParse(candidate);
-    const provider = this.paypal.get(hotel.id);
+    const provider = await this.methods.paypalForHotel(hotel.id);
     if (!provider || !key.success || key.data !== payment.paypalOrderId) return "cancelled";
     return this.confirmPayPal(context, provider, key.data);
   }
 
   async handlePaypalWebhook(hotelId: string, headers: Record<string, string>, event: unknown) {
-    const provider = this.paypal.get(hotelId);
+    const provider = await this.methods.paypalForHotel(hotelId);
     if (!provider) throw new AppError(404, "PAYPAL_NOT_CONFIGURED", "PayPal is unavailable.");
     if (!await provider.verifyWebhook(headers, event)) throw new AppError(400, "PAYPAL_WEBHOOK_INVALID", "Invalid PayPal notification.");
     const parsed = paypalEvent.safeParse(event);

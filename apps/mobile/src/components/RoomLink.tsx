@@ -5,14 +5,14 @@ import type { RoomNameTranslations } from "@hotel/contracts";
 import { theme } from "@hotel/design";
 import { roomAmenityLabel } from "@hotel/i18n";
 import { getLanguage, t } from "../i18n";
-import { RoomFeatureIcon, RoomFeatureMarker } from "./RoomFeatureIcon";
+import { RoomFeatureIcon } from "./RoomFeatureIcon";
 import { DetailLink } from "./DetailLink";
 import { Tooltip } from "./Tooltip";
 
 export const RoomNavigation = createContext({ openRoom: (_id: string) => {}, roomOpen: false });
 export const useRoomNavigation = () => useContext(RoomNavigation);
 
-export function RoomLink({ roomId, name, nameTranslations, style, plain, children, lines, hint, feature, compactFeatures }: {
+export function RoomLink({ roomId, name, nameTranslations, style, plain, children, lines, hint, features = [], iconsOnly }: {
   roomId: string;
   name: string;
   nameTranslations?: RoomNameTranslations | undefined;
@@ -20,22 +20,23 @@ export function RoomLink({ roomId, name, nameTranslations, style, plain, childre
   plain?: boolean;
   lines?: number | undefined;
   hint?: string | undefined;
-  feature?: string | undefined;
-  compactFeatures?: readonly string[] | undefined;
+  features?: readonly string[] | undefined;
+  iconsOnly?: boolean;
   children?: ReactNode;
 }) {
   const { openRoom } = useRoomNavigation();
   const label = staffRoomName({ name, nameTranslations });
-  const title = <Text numberOfLines={lines} style={[style, !plain && styles.label, feature && styles.markedLabel]}>{label}</Text>;
-  const content = compactFeatures?.length
-    ? <View style={[styles.featureGrid, compactFeatures.length === 1 && styles.singleFeature]}>
-      {compactFeatures.map((value) => <RoomFeatureIcon key={value} feature={value} />)}
-    </View>
-    : <>
-      {feature ? <View style={styles.title}><RoomFeatureMarker feature={feature} />{title}</View> : title}
-      {children}
-    </>;
-  const features = compactFeatures ?? (feature ? [feature] : []);
+  const details = <>
+    <Text numberOfLines={lines} style={[style, !plain && styles.label]}>{label}</Text>
+    {children}
+  </>;
+  const grid = features.length ? <View style={[styles.featureGrid, features.length === 1 && styles.singleFeature]}>
+    {features.map((feature) => <RoomFeatureIcon key={feature} feature={feature} />)}
+  </View> : null;
+  const content = grid ? iconsOnly ? grid : <View style={styles.title}>
+    {grid}
+    <View style={styles.details}>{details}</View>
+  </View> : details;
   const linkLabel = t("View room {{v0}}", { v0: label });
   const accessibleLabel = [linkLabel, ...features.map((value) => roomAmenityLabel(value, getLanguage()))].join(" · ");
   const link = { kind: "room" as const, id: roomId, label: accessibleLabel, style: styles.link };
@@ -47,9 +48,9 @@ export function RoomLink({ roomId, name, nameTranslations, style, plain, childre
 
 const styles = StyleSheet.create({
   link: { minHeight: theme.controls.helperSize, maxWidth: "100%", flexShrink: 1, alignSelf: "flex-start", justifyContent: "center" },
-  featureGrid: { width: 34, flexDirection: "row", flexWrap: "wrap", gap: 2 },
+  featureGrid: { width: 34, flexShrink: 0, flexDirection: "row", flexWrap: "wrap", gap: 2 },
   singleFeature: { justifyContent: "center" },
-  title: { flexDirection: "row", alignItems: "flex-start", gap: 4 },
-  markedLabel: { flexShrink: 1 },
+  title: { flexDirection: "row", alignItems: "center", gap: 6 },
+  details: { flexShrink: 1, minWidth: 0 },
   label: { color: theme.colors.action, textDecorationLine: "underline" },
 });

@@ -1,4 +1,4 @@
-import type { DashboardCounts, DashboardPagination, DashboardQuery, ExpirationSettings, MealPlan, MessageTemplateSettings, OfferSettings, OfferSettingsUpdate, PackagePricing, PaymentAvailabilitySettings, RoomNameTranslationUpdate, RoomNameTranslations, TemplateLanguage, WeeklyPrices } from "@hotel/contracts";
+import type { BankTransferSettings, DashboardCounts, DashboardPagination, DashboardQuery, ExpirationSettings, MealPlan, MessageTemplateSettings, OfferSettings, OfferSettingsUpdate, PackagePricing, PaymentAvailabilitySettings, RoomNameTranslationUpdate, RoomNameTranslations, TemplateLanguage, WeeklyPrices } from "@hotel/contracts";
 
 export type StoredOfferSettings = Partial<OfferSettingsUpdate> & { expirations?: ExpirationSettings; paymentAvailability?: PaymentAvailabilitySettings };
 export type { MessageTemplates } from "@hotel/contracts";
@@ -38,6 +38,7 @@ export type HotelProfile = {
   photoUrls: string[];
   termsText: string | null;
   bookingMethod: string | null;
+  bankTransfer?: BankTransferSettings | null;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -160,6 +161,8 @@ export interface HotelRepository {
   updateForUser(userId: string, input: HotelUpdate): Promise<HotelProfileWithOfferSettings | null>;
   updateIntakeSettingsForUser(userId: string, settings: HotelIntakeUpdate): Promise<HotelProfile | null>;
   softDeleteForUser(userId: string): Promise<boolean>;
+  findPayPalConnection(hotelId: string): Promise<string | null>;
+  savePayPalConnection(hotelId: string, previous: string | null, ciphertext: string): Promise<boolean>;
 }
 
 export type InquiryAttentionReason =
@@ -216,8 +219,9 @@ export type OfferRecord = {
 
 export type OfferPageRecord = {
   offer: OfferRecord;
-  hotel: Pick<HotelProfile, "name" | "description" | "address" | "locationDescription" | "city" | "countryCode" | "phone" | "email" | "website" | "logoUrl" | "allowedOrigins" | "timezone"> | null;
+  hotel: Pick<HotelProfile, "name" | "description" | "address" | "locationDescription" | "city" | "countryCode" | "phone" | "email" | "website" | "logoUrl" | "allowedOrigins" | "timezone" | "bankTransfer"> | null;
   guestLanguage: string;
+  reservationNumber: string;
   bookingFinalised: boolean;
   bookingCancelled: boolean;
   payment?: DepositPayment | null;

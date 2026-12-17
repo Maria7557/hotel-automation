@@ -1,3 +1,4 @@
+import { bankTransferPageIntroduction } from "./bank-transfer-details.js";
 import { guestEmailLanguageFor } from "@hotel/contracts";
 import { copyFor } from "./content.js";
 import { emailParagraphHtml, guestMessageSubject, renderGuestEmailLayout, renderGuestEmailText } from "./guest-email-layout.js";
@@ -11,11 +12,12 @@ export function renderBankTransferConfirmation(input: GuestPaymentDetails & {
   locale?: string;
   offerUrl?: string;
   paymentUrl?: string;
+  instructionsOnPage?: boolean;
 }) {
   const { hotel, offerUrl, paymentUrl } = input;
   const language = guestEmailLanguageFor(input.locale);
   const copy = guestPaymentMessageCopy(language);
-  const introduction = guestIntroduction(language, input.guestName ?? "", copy.bankIntroduction);
+  const introduction = guestIntroduction(language, input.guestName ?? "", input.instructionsOnPage ? bankTransferPageIntroduction(language) : copy.bankIntroduction);
   const url = offerUrl ?? paymentUrl;
   const actions = [{ label: paymentUrl && !offerUrl ? copy.action : copyFor(language).emailCta, url: url === undefined ? undefined : paymentOptionsUrl(url) }];
   const details = [paymentDetailsText(guestPaymentDetails(input, language).rows), copy.help].filter(Boolean).join("\n\n");

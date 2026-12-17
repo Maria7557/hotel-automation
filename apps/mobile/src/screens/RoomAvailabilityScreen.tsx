@@ -4,12 +4,12 @@ import { KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Text, us
 import { Ban, Minus, PanelLeftClose, PanelLeftOpen, Pen, Settings, X } from "lucide-react-native";
 import { availabilityUpdateSchema, isoDateSchema, type AvailabilityRoom } from "@hotel/contracts";
 import { theme } from "@hotel/design";
-import { roomAmenityLabel, roomFeatureMarker } from "@hotel/i18n";
+import { roomAmenityLabel } from "@hotel/i18n";
 import { apiClient, scopedApiClient } from "../api/client";
 import { FilterDateField } from "../clients/FilterDateField";
 import { actionStyles } from "../components/actionStyles";
 import { AvailabilitySettings } from "../calendar/AvailabilitySettings";
-import { availabilityFeatures, collapsedRoomFeatures, defaultAvailabilityFilters, filterAvailability } from "../calendar/availability";
+import { availabilityFeatures, availabilityRoomFeatureIcons, defaultAvailabilityFilters, filterAvailability } from "../calendar/availability";
 import { CalendarIconButton } from "../calendar/CalendarMenu";
 import { isWeeklyView, shiftDate } from "../calendar/period";
 import { calendarCellSquare, calendarRowGaps, calendarTable, CalendarGrid, CalendarMonthGrids, CalendarWeekCells, desktopCalendarCellSize, useDesktopCalendar } from "../components/CalendarGrid";
@@ -181,12 +181,10 @@ export function RoomAvailabilityScreen(props: CalendarProps) {
       const nameLines = collapsedRooms ? 2 : desktop && cellSize !== undefined && cellSize < desktopCalendarCellSize ? 1
         : height >= 200 + rooms.length * 54 ? 2 : 1;
       const selected = calendar.dates.indexOf(calendar.day);
-      const rankedFeatures = availabilityFeatures(data);
+      const featuresByRoom = availabilityRoomFeatureIcons(data);
       const rows = rooms.map((room, index) => {
         const roomLabel = staffRoomName(room);
-        const compactFeatures = collapsedRooms ? collapsedRoomFeatures(room.amenities, rankedFeatures) : undefined;
-        const feature = collapsedRooms ? undefined : roomFeatureMarker(room.amenities, rankedFeatures);
-        const features = compactFeatures ?? (feature ? [feature] : []);
+        const features = featuresByRoom.get(room.roomId) ?? [];
         const hint = [roomLabel, ...features.map((value) => roomAmenityLabel(value, getLanguage())), roomSummaryText(room)].join("\n");
         const selectedNight = room.nights[selected]!;
         const nights = monthly ? [selectedNight] : room.nights;
@@ -218,7 +216,7 @@ export function RoomAvailabilityScreen(props: CalendarProps) {
             <View style={[styles.name, monthly ? desktop ? styles.desktopMonthName : styles.grow
               : [styles.weekLabel, styles.roomCard, roomColumn, collapsedRooms && styles.collapsedCard]]}>
               <View style={styles.roomInfo}>
-                <RoomLink plain roomId={room.roomId} name={roomLabel} feature={feature} compactFeatures={compactFeatures}
+                <RoomLink plain roomId={room.roomId} name={roomLabel} features={features} iconsOnly={collapsedRooms}
                   lines={sideBySide ? nameLines : undefined} hint={sideBySide ? hint : undefined}
                   style={[styles.roomName, sideBySide && styles.shortName, collapsedRooms && styles.collapsedName]}>
                   {!collapsedRooms && <RoomSummary room={room} compact singleLine={sideBySide} />}

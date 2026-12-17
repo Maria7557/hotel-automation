@@ -127,6 +127,7 @@ function mapHotel(row: typeof hotels.$inferSelect): HotelProfile {
     photoUrls: row.photoUrls,
     termsText: row.termsText,
     bookingMethod: row.bookingMethod,
+    bankTransfer: row.bankTransfer,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -477,6 +478,20 @@ async function queueGuestReminder(db: Pick<Database, "select" | "insert">, sourc
 class PostgresHotelRepository implements HotelRepository {
   constructor(private readonly db: Database) {}
 
+  async findPayPalConnection(hotelId: string) {
+    const [row] = await this.db.select({ value: hotels.paypalConnectionCiphertext }).from(hotels)
+      .where(and(eq(hotels.id, hotelId), isNull(hotels.deletedAt))).limit(1);
+    return row?.value ?? null;
+  }
+
+  async savePayPalConnection(hotelId: string, previous: string | null, ciphertext: string) {
+    const [row] = await this.db.update(hotels).set({ paypalConnectionCiphertext: ciphertext, updatedAt: new Date() })
+      .where(and(eq(hotels.id, hotelId), isNull(hotels.deletedAt),
+        previous === null ? isNull(hotels.paypalConnectionCiphertext) : eq(hotels.paypalConnectionCiphertext, previous)))
+      .returning({ id: hotels.id });
+    return Boolean(row);
+  }
+
   async findById(hotelId: string): Promise<HotelProfile | null> {
     const [row] = await this.db.select().from(hotels)
       .where(and(eq(hotels.id, hotelId), isNull(hotels.deletedAt))).limit(1);
@@ -740,7 +755,9 @@ class PostgresAutomationRepository implements AutomationRepository {
           logoUrl: hotels.logoUrl,
           allowedOrigins: hotels.allowedOrigins,
           timezone: hotels.timezone,
+          bankTransfer: hotels.bankTransfer,
         },
+        reservationNumber: inquiries.reservationNumber,
         guestLanguage: inquiries.locale,
         currentOfferId: inquiries.currentOfferId,
         bookingFinalisedAt: inquiries.bookingFinalisedAt,
@@ -762,6 +779,7 @@ class PostgresAutomationRepository implements AutomationRepository {
       offer,
       hotel: row.hotel,
       guestLanguage: row.guestLanguage,
+      reservationNumber: row.reservationNumber.toString(),
       bookingFinalised: row.currentOfferId === offer.id && row.bookingFinalisedAt !== null && !row.bookingCancelledAt,
       bookingCancelled: row.currentOfferId === offer.id && !!row.bookingCancelledAt,
       payment: row.hotel && !row.bookingCancelledAt ? row.payment : null,
@@ -1283,7 +1301,7 @@ class PostgresAutomationRepository implements AutomationRepository {
         .leftJoin(deliveryVersion, eq(deliveryVersion.id, latest.deliveryVersionId))
         .where(eq(inquiries.hotelId, hotel.id)));
 
-      const reservationNumber = /^#?\s*(\d+)$/.exec(query.search)?.[1];
+      const reservationNumber = /^#?\s*0*(\d+)$/.exec(query.search)?.[1];
       const escapedSearch = query.search.replace(/[\\%_]/g, "\\$&");
       const scope = query.scope === "actions" ? inArray(rows.status, [...dashboardActionStatuses])
         : query.scope === "today" && !query.search ? eq(rows.receivedToday, true) : undefined;

@@ -1,8 +1,9 @@
-import { templateLanguageFor, type TemplateLanguage } from "@hotel/contracts";
+import { bankTransferSettingsSchema, paypalConnectionInputSchema, templateLanguageFor, type TemplateLanguage } from "@hotel/contracts";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { renderPaymentPage } from "@hotel/templates";
 import { z } from "zod";
 import { AppError } from "../../lib/errors.js";
+import type { PaymentMethodSettingsService } from "../../services/payment-method-settings.js";
 import type { AuthService } from "../../services/auth.js";
 import { legacyPaymentPath, offerPagePath, type DepositPaymentsService, type PaymentLinkOrigin, type PayPalOutcome } from "../../services/deposit-payments.js";
 import { requireAuthentication } from "../authenticate.js";
@@ -47,7 +48,21 @@ for (const link of document.querySelectorAll(".guest-page-language a")) {
 }
 `;
 
-export async function registerPaymentRoutes(app: FastifyInstance, auth: AuthService, payments: DepositPaymentsService, mediaBaseUrl: string) {
+export async function registerPaymentRoutes(app: FastifyInstance, auth: AuthService, payments: DepositPaymentsService, mediaBaseUrl: string, methods: PaymentMethodSettingsService) {
+  const authenticate = requireAuthentication(auth);
+  app.get("/v1/hotel/payment-methods", { preHandler: authenticate }, async (request, reply) => {
+    return reply.header("Cache-Control", "private, no-store").send({ data: await methods.get(request.currentUser!.id) });
+  });
+  app.put("/v1/hotel/payment-methods/bank-transfer", { preHandler: authenticate }, async (request) => {
+    const input = z.object({ bankTransfer: bankTransferSettingsSchema.nullable() }).parse(request.body);
+    return { data: await methods.saveBankTransfer(request.currentUser!.id, input.bankTransfer) };
+  });
+  app.put("/v1/hotel/payment-methods/paypal", { preHandler: authenticate }, async (request, reply) => {
+    const input = paypalConnectionInputSchema.safeParse(request.body);
+    if (!input.success) throw new AppError(400, "INVALID_PAYPAL_SETTINGS", "Enter valid PayPal credentials and webhook details.");
+    return reply.header("Cache-Control", "private, no-store").send({ data: await methods.connectPayPal(request.currentUser!.id, input.data) });
+  });
+
   app.get("/proposal/guest-payment.js", async (_request, reply) => reply
     .header("Cache-Control", "no-cache")
     .type("application/javascript; charset=utf-8")
@@ -70,7 +85,7 @@ export async function registerPaymentRoutes(app: FastifyInstance, auth: AuthServ
       stay: inquiry, amountCents: payment.amountCents,
       expiresAt: payment.expiresAt, timeZone: hotel.timezone,
       currency: payment.currency, actionPath: legacyPaymentPath(token), paypalAvailable, paid: Boolean(payment.paidAt),
-      cancellationPolicy,
+      cancellationPolicy, reservationNumber: inquiry.reservationNumber, bankTransfer: hotel.bankTransfer ?? null,
       bankRequested: Boolean(payment.bankRequestedAt), nexiRequested: Boolean(payment.nexiRequestedAt), outcome, expired,
     }));
   });
@@ -78,7 +93,7 @@ export async function registerPaymentRoutes(app: FastifyInstance, auth: AuthServ
   const returnLocation = async (token: string, origin: PaymentLinkOrigin, language?: TemplateLanguage, outcome?: PayPalOutcome, focus = outcome !== "pending") => {
     if (origin === "offer") return paymentLocation(offerPagePath(token), language, outcome, focus);
     const { offerPath } = await payments.legacyPage(token);
-    return paymentLocation(offerPath ?? legacyPaymentPath(token), language, outcome, focus && Boolean(offerPath));
+    return paymentLocation(offerPath ?? legacyPaymentPath(token), language, outcome, focus);
   };
 
   const selectMethod = (origin: PaymentLinkOrigin) => async (request: FastifyRequest, reply: FastifyReply) => {
@@ -87,8 +102,8 @@ export async function registerPaymentRoutes(app: FastifyInstance, auth: AuthServ
     const cancellationPolicyAccepted = (request.body as { cancellationPolicyAccepted?: unknown } | undefined)?.cancellationPolicyAccepted === "1";
     try {
       if (method !== "paypal") {
-        await payments.requestMethod(token, method, origin, cancellationPolicyAccepted);
-        return privatePage(reply).redirect(await returnLocation(token, origin, language, undefined, false), 303);
+        const showBankDetails = await payments.requestMethod(token, method, origin, cancellationPolicyAccepted);
+        return privatePage(reply).redirect(await returnLocation(token, origin, language, undefined, showBankDetails), 303);
       }
       const result = await paypalGuestAction(request, () => payments.startPaypal(token, origin, cancellationPolicyAccepted, language));
       const location = "approvalUrl" in result ? result.approvalUrl : await returnLocation(token, origin, language, result.outcome);

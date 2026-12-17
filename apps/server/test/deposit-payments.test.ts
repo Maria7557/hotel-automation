@@ -4,6 +4,7 @@ import type { FastifyInstance } from "fastify";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.js";
 import { createPublicToken, hashPublicToken, sealPrivateValue, unsealPrivateValue } from "../src/lib/public-token.js";
+import type { ProviderFetch } from "../src/providers/http.js";
 import { GoogleProvider } from "../src/providers/google.js";
 import { WahaProvider } from "../src/providers/waha.js";
 import { DeliveryWorker } from "../src/services/delivery-worker.js";
@@ -20,9 +21,9 @@ describe("deposit payment links", () => {
   let app: FastifyInstance;
   afterEach(async () => { await app?.close(); vi.useRealTimers(); });
 
-  async function setup(attachPayment = false, cancellationPolicy = "", termsText?: string) {
+  async function setup(attachPayment = false, cancellationPolicy = "", termsText?: string, providerFetch?: ProviderFetch) {
     const repositories = createMemoryRepositories();
-    app = await createApp({ env, repositories });
+    app = await createApp({ env, repositories, ...(providerFetch ? { providerFetch } : {}) });
     const registration = await app.inject({
       method: "POST", url: "/v1/auth/register", payload: { email: "staff@example.com", password: "a-strong-password", displayName: "Staff" },
     });
@@ -69,6 +70,86 @@ describe("deposit payment links", () => {
     const alternativeUrl = unsealPrivateValue(alternative.proposalUrlCiphertext!, env.AUTH_SECRET);
     return { repositories, inquiryId, hotelId, roomId, headers, queue, depositLink, offerUrl, alternative, alternativeUrl };
   }
+
+  it("shows current hotel bank instructions after consent and inserts the reservation number", async () => {
+    const { headers, inquiryId, offerUrl, repositories } = await setup(true, "Cancellation terms");
+    const settings = "/v1/hotel/payment-methods";
+    const path = new URL(offerUrl).pathname;
+    const bank = {
+      beneficiary: "Example Hotel & Co", iban: "IT18 E030 6978 5611 1257 0224 406", bic: "BCITITMM",
+      bank: "Example branch", businessDays: 3, referencePrefix: "Caparra confirmatoria preventivo",
+    };
+    expect((await app.inject(settings)).statusCode).toBe(401);
+    expect((await app.inject({ method: "PUT", url: `${settings}/bank-transfer`, headers,
+      payload: { bankTransfer: { ...bank, iban: bank.iban.replace("IT18", "IT19") } } })).statusCode).toBe(400);
+    const saved = await app.inject({ method: "PUT", url: `${settings}/bank-transfer`, headers, payload: { bankTransfer: bank } });
+    expect(saved.statusCode, saved.body).toBe(200);
+    expect((await app.inject({ url: settings, headers })).json().data.bankTransfer.iban).toBe(bank.iban.replaceAll(" ", ""));
+    expect((await app.inject(path)).body).not.toContain("Example branch");
+    expect((await app.inject({ method: "POST", url: `${path}/payment/bank` })).statusCode).toBe(400);
+
+    const selected = await app.inject({ method: "POST", url: `${path}/payment/bank?lang=it`, payload: { cancellationPolicyAccepted: "1" } });
+    expect(selected.headers.location).toBe(`${path}?lang=it&payment=1#payment-methods`);
+    const italian = await app.inject(selected.headers.location!);
+    const reservationNumber = repositories.automation.inquiries.get(inquiryId)!.reservationNumber.padStart(6, "0");
+    expect(italian.body).toContain(`Caparra confirmatoria preventivo ${reservationNumber}`);
+    expect(italian.body).toContain("3 giorni lavorativi");
+    expect(italian.body).toContain("Example Hotel &amp; Co");
+    expect(italian.body).toContain("72,00");
+    expect(italian.body).toContain("30%");
+    expect(italian.body).toContain("voucher dell’hotel");
+
+    const updated = await app.inject({ method: "PUT", url: `${settings}/bank-transfer`, headers,
+      payload: { bankTransfer: { ...bank, bank: "Updated branch", businessDays: 5 } } });
+    expect(updated.statusCode).toBe(200);
+    const french = await app.inject(path);
+    expect(french.body).toContain("5 jours ouvrés");
+    expect(french.body).toContain("Updated branch");
+    expect(french.body).not.toContain("Example branch");
+  });
+
+  it("verifies and stores a PayPal app for the signed-in hotel and enables its guest checkout", async () => {
+    let webhookUrl = "";
+    const transport: ProviderFetch = async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname === "/v1/oauth2/token") return Response.json({ access_token: "mock-access", expires_in: 3600 });
+      if (url.pathname === "/v1/notifications/webhooks/WEBHOOK") return Response.json({
+        url: webhookUrl, event_types: [{ name: "CHECKOUT.ORDER.APPROVED" }, { name: "PAYMENT.CAPTURE.COMPLETED" }],
+      });
+      if (url.pathname === "/v2/checkout/orders") return Response.json({
+        id: "ORDER", links: [{ rel: "payer-action", href: "https://www.sandbox.paypal.com/checkoutnow?token=ORDER" }],
+      });
+      return Response.json({}, { status: 404 });
+    };
+    const { headers, hotelId, offerUrl, repositories } = await setup(true, "", undefined, transport);
+    const settings = "/v1/hotel/payment-methods";
+    webhookUrl = (await app.inject({ url: settings, headers })).json().data.paypalWebhookUrl;
+    expect(webhookUrl).toBe(`https://offers.example/v1/public/paypal/${hotelId}/webhook`);
+    const input = {
+      environment: "sandbox", merchantId: "MERCHANT", clientId: "client", clientSecret: "private-paypal-secret", webhookId: "WEBHOOK",
+    };
+    const connect = (payload: typeof input) => app.inject({ method: "PUT", url: `${settings}/paypal`, headers, payload });
+    expect((await connect({ ...input, webhookId: "INVALID" })).statusCode).toBe(422);
+    const saved = await connect(input);
+    expect(saved.statusCode, saved.body).toBe(200);
+    expect(saved.json().data.paypal).toMatchObject({ merchantId: input.merchantId, clientId: input.clientId });
+    expect(saved.body).not.toContain(input.clientSecret);
+    const ciphertext = await repositories.hotels.findPayPalConnection(hotelId);
+    expect(ciphertext).toBeTruthy();
+    expect(ciphertext).not.toContain(input.clientSecret);
+    expect(JSON.parse(unsealPrivateValue(ciphertext!, env.AUTH_SECRET))).toEqual(input);
+
+    const secondUser = await app.inject({ method: "POST", url: "/v1/auth/register", payload: {
+      email: "other-hotel@example.com", password: "a-strong-password", displayName: "Other hotel",
+    } });
+    const otherHeaders = { authorization: `Bearer ${secondUser.json().data.accessToken}` };
+    expect((await app.inject({ method: "POST", url: "/v1/hotel", headers: otherHeaders, payload: { name: "Other hotel", city: "Rome" } })).statusCode).toBe(201);
+    expect((await app.inject({ url: settings, headers: otherHeaders })).json().data).toMatchObject({ paypal: null, bankTransfer: null });
+
+    const checkout = await app.inject({ method: "POST", url: `${new URL(offerUrl).pathname}/payment/paypal` });
+    expect(checkout.statusCode, checkout.body).toBe(303);
+    expect(checkout.headers.location).toBe("https://www.sandbox.paypal.com/checkoutnow?token=ORDER");
+  });
 
   it("closes payment and guest actions after cancellation without exposing the internal note", async () => {
     const { repositories, inquiryId, headers, offerUrl, queue } = await setup();

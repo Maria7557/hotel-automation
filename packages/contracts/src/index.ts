@@ -14,3 +14,4 @@ export * from "./ui-diagnostics.js";
 
 export * from "./payment-availability.js";
 export * from "./calendar.js";
+export * from "./payment-methods.js";

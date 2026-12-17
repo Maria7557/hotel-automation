@@ -117,7 +117,7 @@ export function SettingsScreen({
         <View style={styles.menuCard}>
           <SettingRow icon={FileText} title={t("Message templates")} subtitle={t("Email, WhatsApp and public offer previews")} {...link("settings/messages")} />
           <SettingRow icon={BedDouble} title={t("Extras & offer defaults")} subtitle={t("Services, prices and terms")} {...link("settings/offers")} />
-          <SettingRow icon={CreditCard} title={t("Payment & availability")} subtitle={t("Rules for attaching payment to offers")} {...link("settings/payment")} />
+          <SettingRow icon={CreditCard} title={t("Payment & availability")} subtitle={t("Payment methods and automatic payment rules")} {...link("settings/payment")} />
           <SettingRow icon={Clock} title={t("Expirations")} subtitle={t("Offer and payment links and reminders")} {...link("settings/expirations")} last />
         </View>
       </View>

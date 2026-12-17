@@ -1,3 +1,4 @@
+import { HotelPaymentMethods } from "./HotelPaymentMethods";
 import { staffRoomName } from "../i18n/room-name";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from "react-native";
@@ -98,6 +99,7 @@ export function PaymentAvailabilityScreen({ demo, onBack }: { demo: boolean; onB
       </Pressable>
       <Text accessibilityRole="header" style={uiStyles.h1}>{t("Payment & availability")}</Text>
     </View>
+    <HotelPaymentMethods demo={demo} />
     {loading ? <ActivityIndicator color={theme.colors.action} /> : rule ? <>
       <View style={styles.card}>
         <View style={styles.row}>

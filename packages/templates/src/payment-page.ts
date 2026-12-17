@@ -1,4 +1,5 @@
-import { guestEmailLanguageFor, type TemplateLanguage } from "@hotel/contracts";
+import { guestEmailLanguageFor, type BankTransferSettings, type TemplateLanguage } from "@hotel/contracts";
+import { renderBankTransferDetails } from "./bank-transfer-details.js";
 import { colors, requestStatusAppearance } from "@hotel/design";
 import { copyFor, formatMoney } from "./content.js";
 import { guestPageHeaderStyles, renderGuestPageHeader, type GuestPageHotel } from "./guest-page-header.js";
@@ -19,6 +20,9 @@ export type OfferPaymentControls = {
   paypalAvailable: boolean;
   paid: boolean;
   bankRequested: boolean;
+  bankTransfer?: BankTransferSettings | null;
+  reservationNumber?: string;
+  depositPercent?: number | undefined;
   nexiRequested: boolean;
   outcome: "pending" | "unavailable" | null;
   cancellationPolicy?: string;
@@ -61,6 +65,11 @@ export const offerPaymentStyles = `
 .payment-policy-error{margin:0 0 10px;color:#b42318;font-size:13px;line-height:1.45}
 .payment-notice{margin:0;padding:12px 14px;border-radius:10px;font-size:14px;font-weight:600;background:#edf3fc}
 .payment-notice + .payment-notice,.payment-notice + form{margin-top:12px}
+.bank-transfer-details{margin:0 0 16px;padding:14px;border:1px solid #dfe5ec;border-radius:10px;background:#f7f9fc;font-size:14px}
+.bank-transfer-details h3,.bank-transfer-details p{margin:0}
+.bank-transfer-details dl{display:grid;gap:8px;margin:12px 0}
+.bank-transfer-details dl div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:10px}
+.bank-transfer-details dd{margin:0;font-weight:650;overflow-wrap:anywhere;user-select:all}
 .payment-notice.paid{background:${colors.brand.primaryTint};color:#17457d}
 .payment-notice.paid .payment-heading{margin:0}
 .payment-notice.paid .payment-amount{color:inherit}
@@ -82,12 +91,14 @@ function renderPaymentMethods(input: OfferPaymentControls, language: TemplateLan
   if (paid) return `<p class="payment-notice paid" role="status">${escapeHtml(copy.paid)}</p>`;
   if (expired) return `<p class="payment-notice" role="status">${escapeHtml(expiredPaymentNotice(language))}</p>`;
   const notice = (message: string) => `<p class="payment-notice" role="status">${escapeHtml(message)}</p>`;
-  const followUpMethods = [!bankRequested && copy.bank, !nexiRequested && "Nexi"].filter(Boolean).join(" · ");
+  const bankDetails = bankRequested && input.bankTransfer && input.reservationNumber
+    ? renderBankTransferDetails(input.bankTransfer, { ...input, reservationNumber: input.reservationNumber }, language) : "";
+  const followUpMethods = [!bankRequested && !input.bankTransfer && copy.bank, !nexiRequested && "Nexi"].filter(Boolean).join(" · ");
   const openControls = input.readOnly ? '<div class="payment-form">' : '<form class="payment-form" method="post">';
   return `${deadline && !bankRequested && !nexiRequested ? `<p class="payment-deadline">${escapeHtml(details.linkExpiry)}: ${escapeHtml(deadline)}</p>` : ""}
   ${outcome === "pending" ? notice(copy.pending) : ""}
   ${outcome === "unavailable" ? notice(copy.paypalUnavailable) : ""}
-  ${bankRequested ? notice(`${copy.bank} · ${copy.requested} ${copy.followUp}`) : ""}
+  ${bankDetails || (bankRequested ? notice(`${copy.bank} · ${copy.requested} ${copy.followUp}`) : "")}
   ${nexiRequested ? notice(`Nexi · ${copy.requested} ${copy.followUp}`) : ""}
   ${openControls}
     ${cancellationPolicy ? `<div class="payment-policy">
@@ -156,7 +167,7 @@ ${guestPageFooterStyles}
 ${guestStaySummaryStyles}
 </style></head>
 <body><main>${renderGuestPageHeader({ hotel, language: copy.language, guestLanguage: guestEmailLanguageFor(input.locale), languageHref, mediaBaseUrl: input.mediaBaseUrl })}
-<section class="payment-page-card" aria-labelledby="payment-page-title">
+<section class="payment-page-card" id="payment-methods" aria-labelledby="payment-page-title">
 <h1 id="payment-page-title">${escapeHtml(message.title)}</h1>
 ${renderGuestStaySummary(input.stay, copy.language)}
 <p class="payment-heading">${escapeHtml(copyFor(copy.language).deposit)} <strong class="payment-amount">${escapeHtml(deposit)}</strong></p>
