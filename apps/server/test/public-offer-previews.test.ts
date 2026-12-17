@@ -104,6 +104,19 @@ describe("public offer previews", () => {
     expect((await app.inject(path)).body).not.toContain('class="guest-page-location"');
     expect((await app.inject(path.replace(previewPath, `${previewPath}invalid`))).statusCode).toBe(404);
     expect((await app.inject({ method: "POST", url: path })).statusCode).toBe(404);
+
+    const savedBank = await app.inject({ method: "PUT", url: "/v1/hotel/payment-methods/bank-transfer", headers,
+      payload: { bankTransfer: { beneficiary: "Updated Hotel", iban: "IT18 E030 6978 5611 1257 0224 406", bic: "BCITITMM",
+        bank: "Example branch", referencePrefix: "", businessDays: 3 } } });
+    expect(savedBank.statusCode, savedBank.body).toBe(200);
+    const panel = (body: string) => body.match(/<div class="payment-form">[\s\S]*?<section class="bank-transfer-details"[\s\S]*?<\/section>/)?.[0];
+    const open = await app.inject(`${previewPath}/offer-with-payment/awaiting-payment/pending?lang=en`);
+    const approved = await app.inject(`${previewPath}/approved-offer-with-payment/awaiting-payment/pending?lang=en`);
+    expect(panel(open.body)).toContain("Updated Hotel");
+    expect(panel(approved.body)).toBe(panel(open.body));
+    expect(panel(open.body)).not.toContain("PayPal");
+    const legacy = await app.inject(`${previewPath}/approved-offer-with-payment/paypal-disabled/pending?lang=en`);
+    expect(panel(legacy.body)).toBe(panel(approved.body));
   });
 
   it("renders each guest page with sample data, shared contact details and inactive actions", async () => {

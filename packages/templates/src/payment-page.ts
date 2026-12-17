@@ -110,23 +110,24 @@ function renderPaymentMethods(input: OfferPaymentControls, language: TemplateLan
     paypalAvailable && method("paypal", copy.payWithPayPal),
     !nexiRequested && method("nexi", "Nexi"),
   ].filter(Boolean).join("\n      ");
-  const openControls = input.readOnly ? '<div class="payment-form">' : '<form class="payment-form" method="post">';
+  const hasForm = Boolean(methods) && !input.readOnly;
+  const openControls = !hasForm ? '<div class="payment-form">' : '<form class="payment-form" method="post">';
   return `${deadline ? `<p class="payment-deadline">${escapeHtml(details.linkExpiry)}: ${escapeHtml(deadline)}</p>` : ""}
   ${outcome === "pending" ? notice(copy.pending) : ""}
   ${outcome === "unavailable" ? notice(copy.paypalUnavailable) : ""}
   ${nexiRequested ? notice(`Nexi · ${copy.requested} ${copy.followUp}`) : ""}
-  ${methods ? `${openControls}
-    ${input.proposal && !input.readOnly ? `<input type="hidden" name="offerId" value="${escapeHtml(input.proposal.id)}"><input type="hidden" name="option" value="${input.proposal.option}">` : ""}
+  ${methods || cancellationPolicy ? `${openControls}
+    ${input.proposal && hasForm ? `<input type="hidden" name="offerId" value="${escapeHtml(input.proposal.id)}"><input type="hidden" name="option" value="${input.proposal.option}">` : ""}
     ${paypalAvailable ? `<p class="payment-instructions" id="paypal-instructions${suffix}">${escapeHtml(copy.paypalInstructions)}</p>` : ""}
     ${cancellationPolicy ? `<div class="payment-policy">
       <details><summary>${escapeHtml(copy.readPolicies)}</summary><div class="payment-policy-content">${renderGuestTermsContent(cancellationPolicy)}</div></details>
-      <label><input id="payment-policy-accepted${suffix}" type="checkbox" role="switch" name="cancellationPolicyAccepted" value="1" autocomplete="off"${input.readOnly ? " disabled" : " required"}> ${escapeHtml(copy.acceptCancellation)}</label>
-      <p class="payment-policy-error" id="payment-policy-required${suffix}" role="alert" hidden>${escapeHtml(copy.cancellationRequired)}</p>
+      ${methods ? `<label><input id="payment-policy-accepted${suffix}" type="checkbox" role="switch" name="cancellationPolicyAccepted" value="1" autocomplete="off"${input.readOnly ? " disabled" : " required"}> ${escapeHtml(copy.acceptCancellation)}</label>
+      <p class="payment-policy-error" id="payment-policy-required${suffix}" role="alert" hidden>${escapeHtml(copy.cancellationRequired)}</p>` : ""}
     </div>` : ""}
-    <fieldset class="payment-methods" aria-label="${escapeHtml(details.action)}">
+    ${methods ? `<fieldset class="payment-methods" aria-label="${escapeHtml(details.action)}">
       ${methods}
-    </fieldset>
-  ${input.readOnly ? "</div>" : "</form>"}` : ""}
+    </fieldset>` : ""}
+  ${hasForm ? "</form>" : "</div>"}` : ""}
   ${bankDetails}
   ${!nexiRequested ? `<p class="payment-method-note"><strong>Nexi</strong> · ${escapeHtml(copy.followUp)}</p>` : ""}`;
 }

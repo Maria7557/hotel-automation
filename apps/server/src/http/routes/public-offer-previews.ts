@@ -60,8 +60,11 @@ export async function registerPublicOfferPreviewRoutes(
       const current = await hotels.get(claims.userId);
       if (current.id !== claims.hotelId) throw errors.offerNotFound();
       const contact = await hotelGuestContact(current, channels);
-      const { provider, paymentEmail } = await methods.paypalCheckout(current.id);
-      hotel = { ...contact, paypalAvailable: Boolean(provider || paymentEmail) };
+      hotel = contact;
+      if ((page === "offer-with-payment" || page === "approved-offer-with-payment") && paymentState === "awaiting-payment") {
+        const { provider, paymentEmail } = await methods.paypalCheckout(current.id);
+        hotel = { ...contact, paypalAvailable: Boolean(provider || paymentEmail) };
+      }
     }
     const { lang } = request.query as { lang?: unknown };
     const language = (typeof lang === "string" ? templateLanguageFor(lang) : undefined) ?? DEFAULT_GUEST_LANGUAGE;

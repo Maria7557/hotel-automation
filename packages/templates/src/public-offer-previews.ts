@@ -38,6 +38,7 @@ export const demoPublicOfferPreviewHotel: PublicOfferPreviewHotel = {
   ...demoHotelContact,
   currency: "EUR",
   timezone: "Europe/Rome",
+  paypalAvailable: true,
 };
 
 export function renderPublicOfferPreview(

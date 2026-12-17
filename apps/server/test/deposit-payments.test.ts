@@ -435,7 +435,7 @@ describe("deposit payment links", () => {
     expect(pending).toMatch(/<strong class="payment-amount">€72\.00 <span class="payment-percent">\(30%\)<\/span><\/strong>\s*<\/div>\s*<div class="payment-options" id="payment-options">/);
     expect(pending).not.toContain("formaction=");
     expect(pending).not.toContain('class="payment-notice paid"');
-    expect(pending).toMatch(/<div class="offer-actions payment-actions-pending">\s*<a[^>]+>See other payment options<\/a>/);
+    expect(pending).not.toContain('class="payment-action"');
     expect(pending).not.toContain('tabindex="-1" data-focus-payment');
   });
 

@@ -206,7 +206,8 @@ export function renderPublicOfferPage(snapshot: OfferSnapshot, context: PageRend
   const formSources = context.previewMode || context.readOnly ? "'none'" : hasPayment ? "'self' https://www.paypal.com https://www.sandbox.paypal.com" : "'self'";
   const showAcceptAction = context.state === "active" && !hasPayment && snapshot.options.length > 0;
   const payment = context.payment ?? context.directPayments?.find((option) => option && !option.paid && !option.expired);
-  const showPaymentAction = (context.state === "active" || context.state === "accepted") && payment && !payment.paid && !payment.expired;
+  const showPaymentAction = (context.state === "active" || context.state === "accepted") && payment && !payment.paid && !payment.expired
+    && (!payment.nexiRequested || payment.paypalAvailable || payment.bankTransfer);
   const paymentSuffix = payment?.proposal ? `-${payment.proposal.option}` : "";
   const paymentPending = showPaymentAction && (payment.nexiRequested || payment.outcome === "pending");
   const showSelectedStay = context.state === "accepted" || (context.state === "active" && (context.payment ||
@@ -344,8 +345,7 @@ export function renderPublicOfferPage(snapshot: OfferSnapshot, context: PageRend
         text-decoration: none;
         font: 600 14px Poppins, Inter, sans-serif;
       }
-      .payment-actions-pending .payment-action { border: 1px solid #bac8d9; background: #f7f9fc; color: #24334b; }
-` : ""}
+      .payment-actions-pending .payment-action { border: 1px solid #bac8d9; background: #f7f9fc; color: #24334b; }` : ""}
     }
 ` : ""}
 ${context.previewMode ? `    .preview-banner{display:flex;align-items:center;justify-content:center;gap:6px;background:var(--line);color:var(--muted)}
