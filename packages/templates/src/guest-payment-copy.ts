@@ -138,10 +138,42 @@ const processing: Record<TemplateLanguage, readonly [otherOptions: string, reque
   tr: ["Diğer ödeme seçeneklerini görün", "Ödeme talebinizi işleme alıyoruz"],
 };
 
+const paypalCheckout: Record<TemplateLanguage, readonly [pay: string, switchMethod: string, instructions: string]> = {
+  en: ["Pay with PayPal", "Switch to PayPal", "Complete your deposit payment on PayPal. You’ll return here to see its status."],
+  it: ["Paga con PayPal", "Passa a PayPal", "Versi la caparra su PayPal. Al termine tornerà qui per vedere lo stato del pagamento."],
+  fr: ["Payer avec PayPal", "Passer à PayPal", "Réglez votre acompte sur PayPal. Vous reviendrez ici pour consulter l’état du paiement."],
+  de: ["Mit PayPal bezahlen", "Zu PayPal wechseln", "Leisten Sie Ihre Anzahlung bei PayPal. Danach gelangen Sie hierher zurück, um den Zahlungsstatus zu sehen."],
+  es: ["Pagar con PayPal", "Cambiar a PayPal", "Abone el depósito en PayPal. Después volverá aquí para consultar el estado del pago."],
+  pt: ["Pagar com PayPal", "Mudar para PayPal", "Pague o sinal no PayPal. Depois regressará aqui para consultar o estado do pagamento."],
+  nl: ["Betalen met PayPal", "Overstappen op PayPal", "Betaal de aanbetaling via PayPal. Daarna komt u hier terug om de betaalstatus te bekijken."],
+  pl: ["Zapłać przez PayPal", "Zmień na PayPal", "Wpłać zaliczkę w PayPal. Następnie wrócisz tutaj, aby sprawdzić status płatności."],
+  uk: ["Сплатити через PayPal", "Перейти на PayPal", "Сплатіть завдаток у PayPal. Потім ви повернетеся сюди, щоб переглянути статус платежу."],
+  ru: ["Оплатить через PayPal", "Перейти на PayPal", "Внесите предоплату через PayPal. Затем вы вернётесь сюда и увидите статус платежа."],
+  ro: ["Plătește cu PayPal", "Treci la PayPal", "Achită avansul în PayPal. Apoi vei reveni aici pentru a vedea starea plății."],
+  cs: ["Zaplatit přes PayPal", "Přejít na PayPal", "Zaplaťte zálohu přes PayPal. Poté se vrátíte sem a uvidíte stav platby."],
+  el: ["Πληρωμή μέσω PayPal", "Αλλαγή σε PayPal", "Πληρώστε την προκαταβολή στο PayPal. Στη συνέχεια θα επιστρέψετε εδώ για να δείτε την κατάσταση της πληρωμής."],
+  hu: ["Fizetés PayPallal", "Váltás PayPalra", "Fizesse be az előleget a PayPalon. Ezután ide tér vissza, ahol láthatja a fizetés állapotát."],
+  sv: ["Betala med PayPal", "Byt till PayPal", "Betala handpenningen på PayPal. Sedan kommer du tillbaka hit för att se betalningens status."],
+  da: ["Betal med PayPal", "Skift til PayPal", "Betal depositummet på PayPal. Derefter kommer du tilbage hertil for at se betalingens status."],
+  no: ["Betal med PayPal", "Bytt til PayPal", "Betal depositumet på PayPal. Deretter kommer du tilbake hit for å se betalingsstatusen."],
+  fi: ["Maksa PayPalilla", "Vaihda PayPaliin", "Maksa ennakkomaksu PayPalissa. Palaat sen jälkeen tänne katsomaan maksun tilan."],
+  bg: ["Платете с PayPal", "Преминете към PayPal", "Платете депозита в PayPal. След това ще се върнете тук, за да видите статуса на плащането."],
+  hr: ["Plati putem PayPala", "Prijeđi na PayPal", "Platite predujam putem PayPala. Nakon toga vratit ćete se ovamo kako biste vidjeli status plaćanja."],
+  sr: ["Plati putem PayPala", "Pređi na PayPal", "Uplatite avans putem PayPala. Zatim ćete se vratiti ovde da proverite status uplate."],
+  sk: ["Zaplatiť cez PayPal", "Prejsť na PayPal", "Zaplaťte zálohu cez PayPal. Potom sa vrátite sem a uvidíte stav platby."],
+  sl: ["Plačaj s PayPalom", "Preklopi na PayPal", "Plačajte polog v PayPalu. Nato se boste vrnili sem, kjer boste videli stanje plačila."],
+  et: ["Maksa PayPaliga", "Vaheta PayPali vastu", "Tasu ettemaks PayPalis. Seejärel naased siia, et näha makse olekut."],
+  lv: ["Maksāt ar PayPal", "Pāriet uz PayPal", "Samaksājiet depozītu PayPal vietnē. Pēc tam atgriezīsieties šeit, lai apskatītu maksājuma statusu."],
+  lt: ["Mokėti per PayPal", "Pereiti prie PayPal", "Sumokėkite avansą per PayPal. Tada grįšite čia ir galėsite peržiūrėti mokėjimo būseną."],
+  be: ["Аплаціць праз PayPal", "Перайсці на PayPal", "Унясіце перадаплату праз PayPal. Потым вы вернецеся сюды, каб праверыць стан плацяжу."],
+  tr: ["PayPal ile öde", "PayPal’a geç", "Depozitonuzu PayPal üzerinden ödeyin. Ardından ödeme durumunu görmek için bu sayfaya döneceksiniz."],
+};
+
 export function guestPaymentCopy(locale?: string) {
   const language = guestEmailLanguageFor(locale);
   const [bank, followUp, requested, paid, pending, paypalUnavailable] = copy[language];
   const [acceptCancellation, readPolicies] = cancellation[language];
   const [otherOptions, requestProcessing] = processing[language];
-  return { language, bank, followUp, requested, paid, pending, paypalUnavailable, payDeposit: payDeposit[language], acceptCancellation, readPolicies, cancellationRequired: cancellationRequired[language], otherOptions, requestProcessing };
+  const [payWithPayPal, switchToPayPal, paypalInstructions] = paypalCheckout[language];
+  return { language, bank, followUp, requested, paid, pending, paypalUnavailable, payDeposit: payDeposit[language], acceptCancellation, readPolicies, cancellationRequired: cancellationRequired[language], otherOptions, requestProcessing, payWithPayPal, switchToPayPal, paypalInstructions };
 }

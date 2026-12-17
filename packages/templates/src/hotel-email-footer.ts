@@ -1,4 +1,5 @@
 import { guestEmailLanguageFor, hotelProfileFields, type HotelProfileApi, type TemplateLanguage } from "@hotel/contracts";
+import { emailDisplayPhone, emailDisplayText } from "./email-display-text.js";
 import { confirmationCopyFor } from "./inquiry-confirmation-copy.js";
 import { emailLink, escapeHtml, safeWebsiteUrl } from "./security.js";
 
@@ -55,7 +56,7 @@ function contactIcon(symbol: string): string {
 }
 
 function contactRow(symbol: string, content: string): string {
-  return `<div style="margin:0 0 4px">${contactIcon(symbol)}&nbsp; ${content}</div>`;
+  return `<div style="margin:0 0 4px;color:#536176">${contactIcon(symbol)}&nbsp; ${content}</div>`;
 }
 
 function guestContactRow(content: string): string {
@@ -75,18 +76,19 @@ export function renderHotelEmailFooter(hotel: HotelEmailProfile, locale?: string
   const dialNumber = phone?.replace(/[\s().-]/g, "").replace(/^00/, "+") ?? "";
   const telephone = /^\+?\d{3,15}$/.test(dialNumber) ? `tel:${dialNumber}` : null;
   const whatsapp = /^\+[1-9]\d{6,14}$/.test(dialNumber) ? `https://wa.me/${dialNumber.slice(1)}` : null;
-  const website = safeWebsiteUrl(hotel.website);
+  const website = safeWebsiteUrl(hotel.website) ? hotel.website : null;
   const email = hotelProfileFields.email.safeParse(hotel.email).data;
   const language = guestEmailLanguageFor(locale);
   const labels = confirmationCopyFor(language);
   const phoneLabel = whatsapp ? `${labels.phone} / WhatsApp` : labels.phone;
+  const displayPhone = phone && (guestPage ? phone : emailDisplayPhone(phone));
   const text = [
     hotel.name,
     address,
-    phone && `${phoneLabel}: ${phone}`,
-    website && `${labels.website}: ${hotel.website}`,
+    displayPhone && `${phoneLabel}: ${displayPhone}`,
+    website && `${labels.website}: ${website}`,
     email && `${labels.email}: ${email}`,
-  ].filter(Boolean).join("\n");
+  ].filter((line): line is string => Boolean(line)).map((line) => guestPage ? line : emailDisplayText(line)).join("\n");
 
   const addressHtml = escapeHtml(address).replace(/\r\n?|\n/g, "<br>");
   if (guestPage) {
@@ -108,15 +110,15 @@ export function renderHotelEmailFooter(hotel: HotelEmailProfile, locale?: string
   }
 
   const details = [
-    `<div style="margin:0 0 8px;color:#202020;font-size:16px"><strong>${escapeHtml(hotel.name)}</strong></div>`,
-    address && contactRow("📍", addressHtml),
-    phone && contactRow("☎︎", `${phoneLabel}: ${escapeHtml(phone)}`),
-    website && contactRow("🌐", `${labels.website}: ${escapeHtml(hotel.website)}`),
-    email && contactRow("✉︎", `${labels.email}: ${escapeHtml(email)}`),
+    `<div style="margin:0 0 8px;color:#17233b;font-size:15px"><strong>${escapeHtml(emailDisplayText(hotel.name))}</strong></div>`,
+    address && contactRow("📍︎", escapeHtml(emailDisplayText(address)).replace(/\r\n?|\n/g, "<br>")),
+    displayPhone && contactRow("☎︎", `${phoneLabel}: ${escapeHtml(displayPhone)}`),
+    website && contactRow("🌐︎", `${labels.website}: ${escapeHtml(emailDisplayText(website))}`),
+    email && contactRow("✉︎", `${labels.email}: ${escapeHtml(emailDisplayText(email))}`),
   ].filter(Boolean).join("");
 
   return {
     text,
-    html: `<footer class="hotel-contact-footer" style="margin:24px 0 0;padding-top:16px;border-top:1px solid #dfe5ec;color:#4a4a4a;font-size:14px;line-height:1.55;overflow-wrap:anywhere">${details}${afterContactHtml}</footer>`,
+    html: `<footer class="hotel-contact-footer" style="margin:24px 0 0;padding-top:16px;border-top:1px solid #e3e9f1;color:#536176;font-size:13px;line-height:1.6;overflow-wrap:anywhere">${details}${afterContactHtml}</footer>`,
   };
 }

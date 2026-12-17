@@ -16,7 +16,7 @@ import { AppError, errors } from "../lib/errors.js";
 import { snapshotRoomNameTranslations } from "../lib/room-name-translations.js";
 import { depositSummary, offerPriceFields } from "../lib/accepted-stay.js";
 import { createPublicToken, hashPublicToken, sealPrivateValue, unsealPrivateValue } from "../lib/public-token.js";
-import { hotelDate, matchesPaymentAvailability } from "../lib/payment-availability.js";
+import { hotelDate } from "../lib/payment-availability.js";
 import type { PaymentAvailabilitySettings } from "@hotel/contracts";
 import { proposalUrlCiphertext as recoverProposalUrl } from "../lib/offer-proposal-url.js";
 import { primaryProposal, proposalHeads } from "../lib/reservation-proposals.js";
@@ -25,6 +25,7 @@ import { firstPaymentLinkSentAt } from "../lib/payment-delivery.js";
 import type { ReservationProposal } from "@hotel/contracts";
 import { verifyTestOfferToken } from "../lib/test-offer-token.js";
 import { INQUIRY_CONFIRMATION_KIND, PAYMENT_LINK_KIND } from "../repositories/types.js";
+import type { RoomAvailabilityRepository } from "../repositories/room-availability.js";
 import type {
   AutomationRepository,
   DashboardFacts,
@@ -61,6 +62,7 @@ type TestOfferSample = {
 export class AutomationService {
   constructor(
     private readonly repository: AutomationRepository,
+    private readonly roomAvailability: RoomAvailabilityRepository,
     private readonly authSecret: string,
     private readonly publicBaseUrl: string,
     private readonly notifications?: NotificationService,
@@ -247,21 +249,14 @@ export class AutomationService {
   async paymentAvailability(userId: string) {
     const facts = await this.repository.dashboardFactsForUser(userId, []);
     if (!facts) throw errors.hotelNotFound();
-    const [rule, catalog] = await Promise.all([
-      this.repository.findPaymentAvailabilityForHotel(facts.hotel.id),
-      this.repository.listCatalogForHotel(facts.hotel.id),
-    ]);
-    return { rule, rooms: catalog.rooms.map(({ id, name, nameTranslations }) => ({ id, name, ...(nameTranslations ? { nameTranslations } : {}) })) };
+    const rule = await this.repository.findPaymentAvailabilityForHotel(facts.hotel.id);
+    return { rule, rooms: [] };
   }
 
   async savePaymentAvailability(userId: string, rule: PaymentAvailabilitySettings) {
-    const current = await this.paymentAvailability(userId);
-    if (rule.enabled && rule.roomIds.some((id) => !current.rooms.some((room) => room.id === id))) {
-      throw new AppError(409, "PAYMENT_ROOM_UNAVAILABLE", "Choose active rooms for automatic payment.");
-    }
     const updated = await this.repository.saveOfferSettingsForUser(userId, { paymentAvailability: rule });
     if (!updated) throw errors.hotelNotFound();
-    return { ...current, rule };
+    return { rule, rooms: [] };
   }
 
   async expirationSettings(userId: string) {
@@ -316,17 +311,27 @@ export class AutomationService {
       this.repository.listCatalogForHotel(hotel.id), this.settingsForHotel(hotel),
       this.repository.findPaymentAvailabilityForHotel(hotel.id),
     ]);
-    const result = buildOfferDraft({ hotel: toDomainHotel(hotel), rooms: catalog.rooms.map(toDomainRoom),
+    const { checkIn, checkOut } = inquiry;
+    const automaticPayment = paymentRule.enabled && checkIn >= hotelDate(inquiry.createdAt, hotel.timezone);
+    let rooms = catalog.rooms;
+    if (automaticPayment) {
+      const nights = (Date.parse(checkOut) - Date.parse(checkIn)) / 86_400_000;
+      if (!(nights > 0 && nights <= 730)) return { ok: false as const, attentionReason: "manual_review" as const, issues: [] };
+      const availability = await this.roomAvailability.list(hotel.id, { start: checkIn, endExclusive: checkOut });
+      const availableIds = new Set(availability.filter((room) => room.nights.length === nights &&
+        room.nights.every((night) => night.available > 0)).map((room) => room.roomId));
+      rooms = rooms.filter((room) => availableIds.has(room.id));
+    }
+    const result = buildOfferDraft({ hotel: toDomainHotel(hotel), rooms: rooms.map(toDomainRoom),
       ratePeriods: catalog.ratePeriods.map(toDomainRatePeriod), inquiry: toDomainInquiry(inquiry),
       weeklyStaysOnly: settings.weeklyStaysOnly });
     if (!result.ok) return result;
-    const today = paymentRule.enabled ? hotelDate(new Date(), hotel.timezone) : "";
     return { ...result, proposalDeadlineHours: settings.proposalDeadlineHours, draft: {
       ...result.draft,
       hotelSnapshot: { ...result.draft.hotelSnapshot, ...hotelOfferTerms(hotel) },
       options: result.draft.options.map(({ roomId, planCode }) => {
         const offer = quoteReservationOffer(hotel, inquiry, { roomId, planCode, pricingMode: "automatic", note: "" }, catalog, settings);
-        return matchesPaymentAvailability(paymentRule, offer, today) ? { ...offer, attachPayment: true } : offer;
+        return automaticPayment && offer.depositCents > 0 ? { ...offer, attachPayment: true } : offer;
       }),
     } };
   }

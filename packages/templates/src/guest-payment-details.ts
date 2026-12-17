@@ -34,6 +34,10 @@ export function paymentDetailsText(rows: ReturnType<typeof guestPaymentDetails>[
   return rows.map(({ label, value }) => `${label}: ${value}`).join("\n");
 }
 
+export function formatDepositPercent(percent: number, language: TemplateLanguage) {
+  return new Intl.NumberFormat(localeFor(language), { style: "percent", maximumFractionDigits: 2 }).format(percent / 100);
+}
+
 export function paymentOptionsUrl(value: string) {
   const url = new URL(requirePublicOfferUrl(value));
   if (/^\/proposal\/[A-Za-z0-9_-]+\/?$/.test(url.pathname)) {

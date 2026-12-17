@@ -102,11 +102,11 @@ describe("message settings and channel connections", () => {
     for (const { kind, html, text } of templates) {
       const footer = html.match(/<footer class="hotel-contact-footer"[^>]*>.*?<\/footer>/s)?.[0];
       for (const value of Object.values(hotel)) {
-        expect(footer).toContain(value);
-        expect(text).toContain(value);
+        expect(footer?.replaceAll("\u200B", "")).toContain(value);
+        expect(text.replaceAll("\u200B", "")).toContain(value);
       }
       expect(footer).not.toContain('href=');
-      expect(text).toContain(`WhatsApp: ${hotel.phone}`);
+      expect(text.replaceAll("\u200B", "")).toContain(`WhatsApp: ${hotel.phone}`);
       expect(text).not.toContain("https://wa.me/");
       expect(html.match(/<a\b/g) ?? []).toHaveLength(kind === "inquiry_confirmation" ? 1 : 0);
       expect(html).not.toContain("{{");

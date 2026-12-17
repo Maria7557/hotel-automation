@@ -110,15 +110,21 @@ describe("deposit payment links", () => {
 
   it("verifies and stores a PayPal app for the signed-in hotel and enables its guest checkout", async () => {
     let webhookUrl = "";
-    const transport: ProviderFetch = async (input) => {
+    const transport: ProviderFetch = async (input, request) => {
       const url = new URL(String(input));
       if (url.pathname === "/v1/oauth2/token") return Response.json({ access_token: "mock-access", expires_in: 3600 });
       if (url.pathname === "/v1/notifications/webhooks/WEBHOOK") return Response.json({
         url: webhookUrl, event_types: [{ name: "CHECKOUT.ORDER.APPROVED" }, { name: "PAYMENT.CAPTURE.COMPLETED" }],
       });
-      if (url.pathname === "/v2/checkout/orders") return Response.json({
-        id: "ORDER", links: [{ rel: "payer-action", href: "https://www.sandbox.paypal.com/checkoutnow?token=ORDER" }],
-      });
+      if (url.pathname === "/v2/checkout/orders") {
+        expect(JSON.parse(String(request?.body))).toMatchObject({
+          purchase_units: [{ description: expect.stringMatching(/^Acompte #.+ \| Hotel Payment$/) }],
+          payment_source: { paypal: { experience_context: {
+            brand_name: "Hotel Payment", locale: "fr", user_action: "PAY_NOW",
+          } } },
+        });
+        return Response.json({ id: "ORDER", links: [{ rel: "payer-action", href: "https://www.sandbox.paypal.com/checkoutnow?token=ORDER" }] });
+      }
       return Response.json({}, { status: 404 });
     };
     const { headers, hotelId, offerUrl, repositories } = await setup(true, "", undefined, transport);
@@ -146,7 +152,17 @@ describe("deposit payment links", () => {
     expect((await app.inject({ method: "POST", url: "/v1/hotel", headers: otherHeaders, payload: { name: "Other hotel", city: "Rome" } })).statusCode).toBe(201);
     expect((await app.inject({ url: settings, headers: otherHeaders })).json().data).toMatchObject({ paypal: null, bankTransfer: null });
 
-    const checkout = await app.inject({ method: "POST", url: `${new URL(offerUrl).pathname}/payment/paypal` });
+    const path = new URL(offerUrl).pathname;
+    const page = await app.inject(`${path}?lang=en`);
+    expect(page.body).toContain('<span class="payment-percent">(30%)</span>');
+    expect(page.body).toContain("Pay with PayPal");
+    expect(page.body).toContain("Complete your deposit payment on PayPal. You’ll return here to see its status.");
+    expect((await app.inject({ method: "POST", url: `${path}/payment/bank` })).statusCode).toBe(303);
+    const afterBankRequest = await app.inject(`${path}?lang=en`);
+    expect(afterBankRequest.body).toContain("Switch to PayPal");
+    expect(afterBankRequest.body).toContain('<p class="payment-deadline">Payment link available until');
+
+    const checkout = await app.inject({ method: "POST", url: `${path}/payment/paypal` });
     expect(checkout.statusCode, checkout.body).toBe(303);
     expect(checkout.headers.location).toBe("https://www.sandbox.paypal.com/checkoutnow?token=ORDER");
   });
@@ -248,7 +264,7 @@ describe("deposit payment links", () => {
     }
     const pending = (await app.inject(`${path}?lang=en`)).body;
     expect(pending).toContain("We’ve received your request.");
-    expect(pending).toMatch(/<strong class="payment-amount">€72\.00<\/strong>\s*<\/div>\s*<div class="payment-options" id="payment-options">/);
+    expect(pending).toMatch(/<strong class="payment-amount">€72\.00 <span class="payment-percent">\(30%\)<\/span><\/strong>\s*<\/div>\s*<div class="payment-options" id="payment-options">/);
     expect(pending).toContain(`formaction="${path}/payment/bank?lang=en" disabled`);
     expect(pending).toContain(`formaction="${path}/payment/nexi?lang=en" disabled`);
     expect(pending).not.toContain('class="payment-notice paid"');
@@ -300,34 +316,40 @@ describe("deposit payment links", () => {
     expect(rejected.json().error.code).toBe("CANCELLATION_POLICY_NOT_ACCEPTED");
   });
 
-  it("attaches payment to generated offers only when the room and request match the hotel's rule", async () => {
+  it("uses calendar availability for every night before generating an offer with payment", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-12-08T12:00:00Z"));
-    const { repositories, roomId, headers } = await setup();
+    const { repositories, hotelId, roomId, headers } = await setup();
     const settings = "/v1/payment-availability-settings";
     expect((await app.inject({ url: settings, headers })).json().data.rule.enabled).toBe(false);
-    const rule = { enabled: true, roomIds: [roomId], checkInFrom: "2027-01-10", checkOutBy: "2027-01-17",
-      minNights: 2, maxNights: 4, maxGuests: 2, mealPlans: ["BB"] };
-    expect((await app.inject({ method: "PUT", url: settings, headers, payload: { ...rule, roomIds: [] } })).statusCode).toBe(400);
-    const saved = await app.inject({ method: "PUT", url: settings, headers, payload: rule });
+    const saved = await app.inject({ method: "PUT", url: settings, headers, payload: { enabled: true } });
     expect(saved.statusCode, saved.body).toBe(200);
-    expect(saved.json().data.rule).toEqual(rule);
+    expect(saved.json().data.rule).toMatchObject({ enabled: true });
     const rates = ["BB", "HB"].map((mealPlan) => app.inject({ method: "POST", url: `/v1/rooms/${roomId}/rates`, headers,
       payload: { planCode: "standard", planName: "Standard", mealPlan, start: "2027-01-01", endInclusive: "2027-02-01", nightlyBaseCents: 12_000 } }));
     for (const rate of await Promise.all(rates)) expect(rate.statusCode, rate.body).toBe(201);
+    await repositories.roomAvailability.update(hotelId, {
+      roomId, start: "2027-01-18", endExclusive: "2027-01-19", availableCount: 0,
+    });
     const generated = (overrides: object) => app.inject({
       method: "POST", url: "/v1/inquiries", headers: { ...headers, "idempotency-key": randomUUID() },
       payload: { guest: { name: "Marie", email: "guest@example.com", phone: "+33612345678", language: "fr-FR" },
-        checkIn: "2027-01-11", checkOut: "2027-01-13", occupancy: { adults: 2, childAges: [] },
+        checkIn: "2027-01-12", checkOut: "2027-01-13", occupancy: { adults: 2, childAges: [] },
         mealPlan: "BB", note: "", sendOffer: true, ...overrides },
     });
-    const selections = [
-      { overrides: {}, attached: true },
-      { overrides: { checkIn: "2027-01-09" }, attached: false },
-      { overrides: { checkOut: "2027-01-12" }, attached: false },
-      { overrides: { mealPlan: "HB" }, attached: false },
-    ];
-    for (const { overrides, attached } of selections) {
+    for (const overrides of [
+      { checkIn: "2027-01-11" }, // Already reserved by setup().
+      { checkIn: "2027-01-17", checkOut: "2027-01-19" }, // Only the second night is blocked.
+    ]) {
+      const request = await generated(overrides);
+      expect(request.statusCode, request.body).toBe(201);
+      expect(request.json().data).toMatchObject({ automated: false, attentionReason: "no_matching_room" });
+      expect(request.json().data.proposalUrl).toBeUndefined();
+    }
+    for (const overrides of [
+      {}, // Same-day turnover after the existing stay.
+      { checkIn: "2027-01-13", checkOut: "2027-01-18", mealPlan: "HB" }, // A block on checkout day is fine.
+    ]) {
       const offer = await generated(overrides);
       expect(offer.statusCode, offer.body).toBe(201);
       const { proposalUrl, inquiryId } = offer.json().data;
@@ -336,7 +358,7 @@ describe("deposit payment links", () => {
       expect((await app.inject(path)).body).not.toContain('id="payment-methods"');
       const accepted = await app.inject({ method: "POST", url: `${path}/accept`, payload: { option: 0, offerId: versionId } });
       expect(accepted.statusCode, accepted.body).toBe(303);
-      expect((await app.inject(path)).body.includes("Payer l’acompte")).toBe(attached);
+      expect((await app.inject(path)).body).toContain("Payer l’acompte");
     }
   });
 
@@ -457,7 +479,7 @@ describe("deposit payment links", () => {
       .map(([, request]) => decodeGmailMessage(JSON.parse(String(request?.body)).raw).html);
     const email = emailBodies.find((message) => message.includes("Acompte pour votre séjour") && message.includes(paymentUrl));
     const checkoutUrl = `${paymentUrl}?payment=1#payment-methods`;
-    expect(email).toContain("team@hotel.example");
+    expect(email?.replaceAll("\u200B", "")).toContain("team@hotel.example");
     expect(email).toContain("10 janvier 2027 – 12 janvier 2027");
     expect(email).toContain("Lien de paiement valable jusqu’au");
     expect(email).toContain("72,00");
@@ -468,7 +490,7 @@ describe("deposit payment links", () => {
     expect(confirmation).toContain("Nous vous enverrons les coordonnées bancaires.");
     expect(confirmation?.match(/href="[^"]*"/g)).toEqual([`href="${checkoutUrl}"`]);
     expect(confirmation?.replace(/<[^>]*>/g, "")).not.toContain(`#${delivered.reservationNumber}`);
-    expect(confirmation).toContain("team@hotel.example");
+    expect(confirmation?.replaceAll("\u200B", "")).toContain("team@hotel.example");
     const whatsapp = transport.mock.calls.find(([url]) => String(url).endsWith("/api/sendText"));
     expect(JSON.parse(String(whatsapp?.[1]?.body)).text).toContain(checkoutUrl);
   });
@@ -579,6 +601,7 @@ describe("deposit payment links", () => {
         expect(JSON.parse(String(request.body))).toMatchObject({
           intent: "CAPTURE", purchase_units: [{ reference_id: payment.id, amount: requestedAmount }],
           payment_source: { paypal: { experience_context: {
+            brand_name: "Hotel Payment", locale: "it",
             return_url: `https://offers.example${path}/payment/paypal/return?lang=it`,
             cancel_url: `https://offers.example${path}/payment/paypal/cancel?lang=it`,
           } } },

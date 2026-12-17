@@ -1,6 +1,7 @@
 import type { BankTransferSettings, TemplateLanguage } from "@hotel/contracts";
-import { copyFor, formatMoney, localeFor } from "./content.js";
+import { copyFor, formatMoney } from "./content.js";
 import { guestPaymentCopy } from "./guest-payment-copy.js";
+import { formatDepositPercent } from "./guest-payment-details.js";
 import { escapeHtml } from "./security.js";
 
 type BankCopy = readonly [beneficiary: string, bank: string, reference: string, reservationNumber: string, prefix: string, deadline: string, confirmation: string, email: string];
@@ -46,7 +47,7 @@ export function renderBankTransferDetails(settings: BankTransferSettings, detail
   const [beneficiary, bank, reference, number, prefix, deadline, confirmation] = translations[language];
   const reservationNumber = details.reservationNumber.padStart(6, "0");
   const amount = formatMoney(details.amountCents, language, details.currency);
-  const percent = details.depositPercent === undefined ? "" : ` (${new Intl.NumberFormat(localeFor(language), { style: "percent", maximumFractionDigits: 2 }).format(details.depositPercent / 100)})`;
+  const percent = details.depositPercent === undefined ? "" : ` (${formatDepositPercent(details.depositPercent, language)})`;
   const rows = [
     [copyFor(language).deposit, amount + percent],
     [beneficiary, settings.beneficiary],

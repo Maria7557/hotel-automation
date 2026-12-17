@@ -176,10 +176,12 @@ describe("DeliveryWorker", () => {
     });
     const request = (fetchMock.mock.calls as unknown as Array<[string | URL, RequestInit?]>)[0];
     const requestBody = JSON.parse(String(request?.[1]?.body)) as { raw: string };
-    const { headers, html } = decodeGmailMessage(requestBody.raw);
+    const { headers, html, text } = decodeGmailMessage(requestBody.raw);
     expect(headers).toContain("To: anna@example.com");
     expect(headers).toContain(`Subject: =?UTF-8?B?${Buffer.from(subject).toString("base64")}?=\r\n`);
     const action = 'href="https://offers.example/proposal/opaque-token"';
+    expect(text).toContain(greeting);
+    expect(text).toContain("https://offers.example/proposal/opaque-token");
     expect(html).toContain(`<html lang="${language}">`);
     expect(html).toContain(greeting);
     expect(html).toContain(action);
