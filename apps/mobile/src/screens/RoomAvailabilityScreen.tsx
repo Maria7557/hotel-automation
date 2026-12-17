@@ -96,20 +96,32 @@ export function RoomAvailabilityScreen(props: CalendarProps) {
   const desktop = useDesktopCalendar();
   const compact = width < 700;
   const shortDesktop = Platform.OS === "web" && width >= 1024 && height < 720;
-  const weekRow = compact ? styles.stackedRow : [styles.weekRow, desktop && styles.desktopWeekRow];
   const [collapsed, setCollapsed] = useState(false);
   const CollapseIcon = collapsed ? PanelLeftOpen : PanelLeftClose;
-  const weekLayout = ({ dates, view }: CalendarDaysProps) => {
+  const tableLayout = ({ dates, view }: CalendarDaysProps) => {
+    const scrollable = view === "month";
     const days = dates.length;
     const gap = calendarTable.columns.gap;
     const gaps = calendarRowGaps({ dates, view });
     // Budget for the edit button, row gutters and a desktop scrollbar.
     const controls = editButtonWidth + 2 * (theme.spacing[2] + gap) + 20;
-    const cellSize = Math.min(desktopCalendarCellSize, Math.floor((width - controls - 92 - gaps) / days));
-    const labelWidth = Math.min(desktopRoomNameWidth * 0.75, width - controls - gaps - days * cellSize);
-    const nameColumn = desktop ? { width: collapsed ? desktopCalendarCellSize : labelWidth }
+    const cellSize = scrollable ? desktopCalendarCellSize
+      : Math.min(desktopCalendarCellSize, Math.floor((width - controls - 92 - gaps) / days));
+    const labelWidth = scrollable ? desktopRoomNameWidth * 0.75
+      : Math.min(desktopRoomNameWidth * 0.75, width - controls - gaps - days * cellSize);
+    const fixedWidth = desktop || scrollable;
+    const sideBySide = scrollable || !compact;
+    const nameWidth = collapsed ? desktopCalendarCellSize : labelWidth;
+    const nameColumn = fixedWidth ? { width: nameWidth, flexShrink: 0 }
       : collapsed ? { width: Math.max(48, (width - days * gap) / (days + 1)) } : styles.expandedColumn;
-    return { cellSize, nameColumn };
+    return {
+      cellSize: fixedWidth ? cellSize : undefined, sideBySide, nameColumn,
+      row: sideBySide ? [styles.weekRow, fixedWidth && styles.desktopWeekRow] : styles.stackedRow,
+      datesStyle: fixedWidth ? styles.desktopWeekDates : styles.weekDates,
+      columns: fixedWidth ? styles.desktopDateColumns : styles.cells,
+      compactColumns: compact && view === "twoWeeks",
+      tableWidth: controls + nameWidth + gaps + days * cellSize,
+    };
   };
   const { roomOpen } = useRoomNavigation();
   const [filters, setFilters] = useState(defaultAvailabilityFilters);
@@ -118,6 +130,26 @@ export function RoomAvailabilityScreen(props: CalendarProps) {
   const guestCountsChanged = filters.adults > 1 || filters.children > 0;
   const [expanded, setExpanded] = useState<string | null>(null);
   const [edit, setEdit] = useState<Edit | null>(null);
+  const tableHeader = (rooms: AvailabilityRoom[], calendar: CalendarDaysProps, layout: ReturnType<typeof tableLayout>) => {
+    const { sideBySide, nameColumn, cellSize, datesStyle, compactColumns } = layout;
+    return <View style={[styles.tableHeader, styles.weekRow, cellSize !== undefined && styles.desktopWeekRow]}>
+      {sideBySide && <Pressable signalPlacement="RoomAvailability.names" accessibilityRole="button"
+        accessibilityLabel={t(collapsed ? "Expand room names" : "Collapse room names")}
+        accessibilityState={{ expanded: !collapsed }} onPress={() => setCollapsed(!collapsed)}
+        style={({ pressed }) => [nameColumn, styles.nameHeading, collapsed && styles.collapsedHeading, pressed && styles.pressed]}>
+        {!collapsed && <Text numberOfLines={1} style={styles.nameLabel}>{t("Room")}</Text>}
+        <CollapseIcon pointerEvents="none" size={17} color={theme.colors.actionPressed} />
+      </Pressable>}
+      <View style={datesStyle}>
+        <View style={cellSize === undefined ? styles.dateColumns : styles.fixedDateHeader}>
+          <CalendarGrid calendar={calendar} readOnly={calendar.view !== "month"}
+            compactColumns={compactColumns} cellSize={cellSize}
+            summary={(date, index) => dayAvailability(rooms, date, index)} />
+        </View>
+        <View style={styles.editSpacer} />
+      </View>
+    </View>;
+  };
   return <StaffCalendar {...props} mode="availability" active={!roomOpen} load={apiClient.getRoomAvailability}
     filters={(_, rooms = []) =>
       <CalendarIconButton icon={Settings} placement="RoomAvailability.settings" label={t("Settings")}
@@ -129,39 +161,21 @@ export function RoomAvailabilityScreen(props: CalendarProps) {
     pinned={(data, calendar) => {
       if (!isWeeklyView(calendar.view)) return null;
       const rooms = filterAvailability(data, filters);
-      if (!rooms.length) return null;
-      const { cellSize, nameColumn } = weekLayout(calendar);
-      return <View style={[styles.tableHeader, styles.weekRow, desktop && styles.desktopWeekRow]}>
-        {!compact && <Pressable signalPlacement="RoomAvailability.names" accessibilityRole="button"
-          accessibilityLabel={t(collapsed ? "Expand room names" : "Collapse room names")}
-          accessibilityState={{ expanded: !collapsed }} onPress={() => setCollapsed(!collapsed)}
-          style={({ pressed }) => [nameColumn, styles.nameHeading, collapsed && styles.collapsedHeading, pressed && styles.pressed]}>
-          {!collapsed && <Text numberOfLines={1} style={styles.nameLabel}>{t("Room")}</Text>}
-          <CollapseIcon pointerEvents="none" size={17} color={theme.colors.actionPressed} />
-        </Pressable>}
-        <View style={desktop ? styles.desktopWeekDates : styles.weekDates}>
-          <View style={desktop ? styles.desktopDateColumns : styles.dateColumns}>
-            <CalendarGrid calendar={calendar} readOnly compactColumns={compact && calendar.view === "twoWeeks"}
-              desktopCellSize={cellSize}
-              summary={(date, index) => dayAvailability(rooms, date, index)} />
-          </View>
-          <View style={styles.editSpacer} />
-        </View>
-      </View>;
+      return rooms.length ? tableHeader(rooms, calendar, tableLayout(calendar)) : null;
     }}>
     {(data, calendar, refresh) => {
       if (!data.length) return <EmptyState title={t("No active rooms")} description={t("Add active rooms in Rooms & rates.")} />;
       const rooms = filterAvailability(data, filters);
       if (!rooms.length) return <EmptyState title={t("No matching rooms")}
         description={t("Try another room category, fewer guests or fewer required features.")} />;
-      const monthly = !isWeeklyView(calendar.view);
-      const week = monthly ? null : weekLayout(calendar);
-      const cellSize = desktop ? week?.cellSize ?? desktopCalendarCellSize : undefined;
+      const monthly = calendar.view === "fourMonths";
+      const layout = tableLayout(calendar);
+      const cellSize = monthly ? desktop ? desktopCalendarCellSize : undefined : layout.cellSize;
       const square = cellSize ? calendarCellSquare(cellSize) : undefined;
-      const sideBySide = !monthly && !compact;
-      const roomColumn = sideBySide && week?.nameColumn;
-      const compactColumns = compact && calendar.view === "twoWeeks";
-      const cells = [desktop ? styles.desktopDateColumns : styles.cells, compactColumns && calendarTable.compactColumns];
+      const sideBySide = !monthly && layout.sideBySide;
+      const roomColumn = sideBySide && layout.nameColumn;
+      const { compactColumns, datesStyle } = layout;
+      const cells = [layout.columns, compactColumns && calendarTable.compactColumns];
       const collapsedRooms = sideBySide && collapsed;
       // Allow two lines when each room has space for its title, summary and gutter.
       const nameLines = collapsedRooms ? 2 : desktop && cellSize !== undefined && cellSize < desktopCalendarCellSize ? 1
@@ -183,7 +197,7 @@ export function RoomAvailabilityScreen(props: CalendarProps) {
             cellSize={cellSize}
             editButton={<EditAvailabilityButton edit={{ room, night: selectedNight, unit }} onEdit={setEdit} />} />)}
         </View>;
-        const fitRow = !monthly && !compact && !desktop && !open;
+        const fitRow = sideBySide && cellSize === undefined && !open;
         const counts = <View style={monthly ? [styles.single, desktop && styles.desktopSingle] : cells}>
           <CalendarWeekCells calendar={calendar}>{nights.map((night) => {
             const appearance = availabilityAppearance(night.available, room.roomCount);
@@ -200,7 +214,7 @@ export function RoomAvailabilityScreen(props: CalendarProps) {
         const editButton = <EditAvailabilityButton edit={{ room, night: selectedNight }} onEdit={setEdit} />;
         return <View key={room.roomId} style={[monthly && styles.category, monthly && index > 0 && styles.divider,
           fitRow && styles.weekCategory]}>
-          <View style={monthly ? styles.row : [weekRow, fitRow && styles.fillRow]}>
+          <View style={monthly ? styles.row : [layout.row, fitRow && styles.fillRow]}>
             <View style={[styles.name, monthly ? desktop ? styles.desktopMonthName : styles.grow
               : [styles.weekLabel, styles.roomCard, roomColumn, collapsedRooms && styles.collapsedCard]]}>
               <View style={styles.roomInfo}>
@@ -219,14 +233,14 @@ export function RoomAvailabilityScreen(props: CalendarProps) {
             </View>
             {!desktop && !compact && numbers}
             {monthly && desktop ? <View style={styles.desktopMonthValues}>{numbers}{counts}{editButton}</View>
-              : monthly ? <>{counts}{editButton}</> : <View style={desktop ? styles.desktopWeekDates : styles.weekDates}>{counts}{editButton}</View>}
+              : monthly ? <>{counts}{editButton}</> : <View style={datesStyle}>{counts}{editButton}</View>}
           </View>
           {compact && numbers}
           {!monthly && open && <>
-            {room.units.map((unit) => <View key={unit.id} style={[weekRow, styles.weekDivider]}>
-              <Text numberOfLines={desktop ? 1 : undefined}
+            {room.units.map((unit) => <View key={unit.id} style={[layout.row, styles.weekDivider]}>
+              <Text numberOfLines={cellSize === undefined ? undefined : 1}
                 style={[styles.unit, styles.weekLabel, sideBySide && [roomColumn, styles.unitLabel]]}>#{unit.number}</Text>
-              <View style={desktop ? styles.desktopWeekDates : styles.weekDates}>
+              <View style={datesStyle}>
                 <View style={cells}>
                   <CalendarWeekCells calendar={calendar}>
                     {nights.map((night) => <RoomNumber key={night.date} unit={unit} night={night} cellSize={cellSize} />)}
@@ -238,6 +252,8 @@ export function RoomAvailabilityScreen(props: CalendarProps) {
           </>}
         </View>;
       });
+      const roomList = <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled" style={styles.table}
+        contentContainerStyle={[styles.roomList, shortDesktop && styles.shortList]}>{rows}</ScrollView>;
       return <>
         {monthly ? <>
           <AvailabilityMonths calendar={calendar} rooms={rooms} />
@@ -245,8 +261,14 @@ export function RoomAvailabilityScreen(props: CalendarProps) {
             {displayDate(calendar.day, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}
           </Text>
           <View style={styles.monthTable}>{rows}</View>
-        </> : <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled" style={styles.table}
-          contentContainerStyle={[styles.roomList, shortDesktop && styles.shortList]}>{rows}</ScrollView>}
+        </> : calendar.view === "month"
+          ? <ScrollView horizontal nestedScrollEnabled keyboardShouldPersistTaps="handled" style={styles.table}>
+            <View style={{ width: layout.tableWidth }}>
+              {tableHeader(rooms, calendar, layout)}
+              {roomList}
+            </View>
+          </ScrollView>
+          : roomList}
         {edit ? <AvailabilityEditor {...edit} today={calendar.today} demo={props.demo} onClose={() => setEdit(null)}
           onSaved={() => { setEdit(null); refresh(); }} /> : null}
       </>;
@@ -370,6 +392,7 @@ const styles = StyleSheet.create({
   weekDates: { ...calendarTable.columns, flex: 1, minWidth: 0 },
   desktopWeekDates: { ...calendarTable.columns, flexShrink: 0 },
   dateColumns: { flex: 1, minWidth: 0 },
+  fixedDateHeader: { flexShrink: 0 },
   desktopDateColumns: { ...calendarTable.columns, flexShrink: 0 },
   editSpacer: { width: editButtonWidth },
   editButton: { width: editButtonWidth, height: 32, alignSelf: "center", alignItems: "center", justifyContent: "center" },
