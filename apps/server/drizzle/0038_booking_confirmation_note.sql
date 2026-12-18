@@ -1,0 +1,1 @@
+ALTER TABLE "inquiries" ADD COLUMN "booking_confirmation_note" text;

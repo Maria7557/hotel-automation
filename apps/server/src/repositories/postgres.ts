@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { PostgresRoomAvailabilityRepository } from "./room-availability.js";
+import { PostgresRoomAvailabilityRepository, activeRooms, readRoomAvailability } from "./room-availability.js";
 import { PostgresReservationScheduleRepository } from "./reservation-schedule.js";
 import { MailConnectionLostError, MailConnectionBusyError, mailKinds, selectMailConnection } from "./mail-selection.js";
 import { and, asc, desc, eq, getTableColumns, gt, gte, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
@@ -154,6 +154,7 @@ function mapInquiry(row: typeof inquiries.$inferSelect): InquiryRecord {
     currentOfferId: row.currentOfferId,
     closedAt: row.closedAt,
     bookingFinalisedAt: row.bookingFinalisedAt,
+    bookingConfirmationNote: row.bookingConfirmationNote,
     bookingCancelledAt: row.bookingCancelledAt,
     bookingCancellationNote: row.bookingCancellationNote,
     createdAt: row.createdAt,
@@ -934,8 +935,11 @@ class PostgresAutomationRepository implements AutomationRepository {
       if (current.id !== expectedOfferId) throw errors.publicOfferChanged();
       if (current.state !== "active" || current.expiresAt <= now) return current;
       if (current.selectedOptionIndex !== null) {
-        if (startPayment && current.selectedOptionIndex === selectedOptionIndex) return current;
-        throw errors.paymentStarted();
+        if (current.selectedOptionIndex !== selectedOptionIndex) throw errors.paymentStarted();
+        // A payment started before guest acceptance was recorded already has a deposit.
+        const [accepted] = await transaction.update(offerVersions).set({ state: "accepted", acceptedAt: now })
+          .where(eq(offerVersions.id, current.id)).returning();
+        return accepted ? mapOffer(accepted) : null;
       }
       const [chosen] = await transaction.select({ id: offerVersions.id }).from(offerVersions)
         .where(and(eq(offerVersions.inquiryId, current.inquiryId),
@@ -944,9 +948,21 @@ class PostgresAutomationRepository implements AutomationRepository {
         const [expired] = await transaction.update(offerVersions).set({ state: "expired" }).where(eq(offerVersions.id, current.id)).returning();
         return expired ? mapOffer(expired) : null;
       }
-      // Payment fixes the quoted option for checkout. Only explicit acceptance records acceptedAt.
-      const [result] = await transaction.update(offerVersions).set(startPayment
-        ? { selectedOptionIndex } : { state: "accepted", acceptedAt: now, selectedOptionIndex })
+      const stay = acceptedStay(current.snapshot, selectedOptionIndex);
+      if (stay?.roomId) {
+        // Serialize competing acceptances and availability edits for this room.
+        const [room] = await transaction.select({ id: rooms.id }).from(rooms)
+          .where(and(activeRooms(current.hotelId), eq(rooms.id, stay.roomId))).for("update");
+        if (current.snapshot.kind === "alternative_stays") {
+          const inventory = room ? await readRoomAvailability(transaction, current.hotelId, {
+            start: stay.checkIn, endExclusive: stay.checkOut,
+          }, "automatic-offer") : [];
+          if (!inventory.some(({ roomId, nights }) => roomId === stay.roomId && nights.length && nights.every(({ available }) => available > 0))) {
+            throw errors.offerStayUnavailable();
+          }
+        }
+      }
+      const [result] = await transaction.update(offerVersions).set({ state: "accepted", acceptedAt: now, selectedOptionIndex })
         .where(and(eq(offerVersions.id, current.id), eq(offerVersions.state, "active"), gt(offerVersions.expiresAt, now))).returning();
       if (!result) return current;
       await transaction.update(offerVersions).set({ state: "expired", revokedAt: null }).where(and(eq(offerVersions.inquiryId, current.inquiryId),
@@ -978,7 +994,6 @@ class PostgresAutomationRepository implements AutomationRepository {
         }
       }
       if (startPayment && !paymentEnabled) throw new AppError(404, "PAYMENT_LINK_NOT_FOUND", "This payment link is unavailable.");
-      const stay = acceptedStay(current.snapshot, selectedOptionIndex);
       await transaction.update(inquiries).set({ currentOfferId: current.id, updatedAt: now, ...(paymentEnabled ? { closedAt: now } : {}),
         ...(stay ? { checkIn: stay.checkIn, checkOut: stay.checkOut, mealPlan: stay.mealPlan,
           occupancies: [{ adults: stay.occupancy.adults, childrenAges: stay.occupancy.childAges }] } : {}),
@@ -1164,7 +1179,7 @@ class PostgresAutomationRepository implements AutomationRepository {
     });
   }
 
-  async finaliseBookingForUser(userId: string, inquiryId: string, now: Date): Promise<InquiryRecord | null> {
+  async finaliseBookingForUser(userId: string, inquiryId: string, now: Date, note: string | null = null): Promise<InquiryRecord | null> {
     return this.db.transaction(async (transaction) => {
       const [row] = await transaction.select({ inquiry: inquiries })
         .from(inquiries)
@@ -1177,7 +1192,7 @@ class PostgresAutomationRepository implements AutomationRepository {
       if (!row || row.inquiry.bookingCancelledAt) return null;
       if (row.inquiry.bookingFinalisedAt) return mapInquiry(row.inquiry);
       const [updated] = await transaction.update(inquiries)
-        .set({ bookingFinalisedAt: now, updatedAt: now })
+        .set({ bookingFinalisedAt: now, bookingConfirmationNote: note, updatedAt: now })
         .where(eq(inquiries.id, inquiryId))
         .returning();
       return updated ? mapInquiry(updated) : null;

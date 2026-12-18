@@ -30,9 +30,12 @@ export const paypalSetupInputSchema = z.union([paypalEmailInputSchema, paypalCon
 export type BankTransferSettings = z.infer<typeof bankTransferSettingsSchema>;
 export type PayPalConnectionInput = z.infer<typeof paypalConnectionInputSchema>;
 export type PayPalSetupInput = z.infer<typeof paypalSetupInputSchema>;
+export type PayPalMode = "email" | "business";
 export type PaymentMethodsSettings = {
   bankTransfer: BankTransferSettings | null;
   paypal: Omit<PayPalConnectionInput, "clientSecret"> | null;
+  paypalBusiness?: Omit<PayPalConnectionInput, "clientSecret">;
   paypalWebhookUrl: string;
   paypalPaymentEmail?: string;
+  paypalMode?: PayPalMode;
 };

@@ -154,7 +154,9 @@ describe("staff calendar views", () => {
     expect(await schedule()).toEqual({ stays: [], roomCapacity: 15 });
     await apiClient.markPaymentLinkSent(request.id, demo);
     expect((await schedule()).stays).toEqual([]);
+    await apiClient.finaliseBooking(request.id, { ...demo, note: " Payment verified. " });
     await apiClient.finaliseBooking(request.id, demo);
+    expect(await apiClient.getRequest(request.id, demo)).toMatchObject({ bookingConfirmationNote: "Payment verified." });
     expect((await schedule()).stays).toMatchObject([{
       id: request.id, guestCounts: { adults: 2, children: 1 }, categoryRoomNumbers: ["101", "102", "103", "104"],
       pricing: { accommodationCents: 64000, depositCents: 19200 },

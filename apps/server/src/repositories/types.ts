@@ -201,6 +201,7 @@ export type InquiryRecord = {
   currentOfferId: string | null;
   closedAt: Date | null;
   bookingFinalisedAt: Date | null;
+  bookingConfirmationNote: string | null;
   bookingCancelledAt: Date | null;
   bookingCancellationNote: string | null;
   createdAt: Date;
@@ -310,7 +311,7 @@ export const PENDING_PROPOSAL_DELIVERY_STATES: readonly DeliveryRecord["state"][
 export const CONFIRMATION_SUPPRESSED_BY_PROPOSAL_STATES: readonly DeliveryRecord["state"][] = ["provider_accepted", "delivered", "unknown"];
 
 export type InquiryBundleCreate = {
-  inquiry: Omit<InquiryRecord, "reservationNumber" | "currentOfferId" | "createdAt" | "updatedAt" | "bookingCancelledAt" | "bookingCancellationNote">;
+  inquiry: Omit<InquiryRecord, "reservationNumber" | "currentOfferId" | "createdAt" | "updatedAt" | "bookingConfirmationNote" | "bookingCancelledAt" | "bookingCancellationNote">;
   offer?: Omit<OfferRecord, "createdAt">;
   deliveries?: Array<Omit<DeliveryRecord, "createdAt" | "updatedAt">>;
 };
@@ -393,7 +394,7 @@ export interface AutomationRepository extends PaymentRepository {
   startAttachedPaymentByTokenHash(tokenHash: string, now: Date, selectedOptionIndex: number, expectedOfferId: string): Promise<OfferRecord | null>;
   recordManualOfferSentForUser(input: ManualOfferSentCreate): Promise<DeliveryRecord | null>;
   markPaymentLinkSentForUser(userId: string, inquiryId: string, now: Date): Promise<InquiryRecord | null>;
-  finaliseBookingForUser(userId: string, inquiryId: string, now: Date): Promise<InquiryRecord | null>;
+  finaliseBookingForUser(userId: string, inquiryId: string, now: Date, note?: string | null): Promise<InquiryRecord | null>;
   cancelBookingForUser(userId: string, inquiryId: string, note: string, now: Date): Promise<InquiryRecord | null>;
   dashboardFactsForUser(userId: string, inquiryIds?: string[]): Promise<DashboardFacts | null>;
   dashboardPageForUser(userId: string, query: DashboardQuery): Promise<DashboardPageFacts | null>;

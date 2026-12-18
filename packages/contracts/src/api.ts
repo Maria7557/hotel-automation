@@ -44,14 +44,17 @@ const nullableEmail = z.email().max(320).nullable();
 
 export const hotelLocationLabels = ["Excellent location", "Good location"] as const;
 export const hotelLocationLinkUrlSchema = z.string().trim().max(2_048)
-  .pipe(z.url({ protocol: /^https?$/ }))
   .refine((value) => {
-    const url = new URL(value);
-    return !url.username && !url.password;
-  });
+    try {
+      const url = new URL(value);
+      return ["https:", "http:"].includes(url.protocol) && !url.username && !url.password;
+    } catch {
+      return false;
+    }
+  }, "Enter a complete URL starting with http:// or https://");
 export const hotelLocationLinkSchema = z.object({
   label: z.enum(hotelLocationLabels),
-  url: hotelLocationLinkUrlSchema,
+  url: hotelLocationLinkUrlSchema.optional(),
   title: z.string().trim().min(1).max(200).optional(),
 });
 export type HotelLocationLink = z.infer<typeof hotelLocationLinkSchema>;

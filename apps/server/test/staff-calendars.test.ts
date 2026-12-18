@@ -235,7 +235,7 @@ describe.each(databaseUrl ? ["memory", "postgres"] : ["memory"])("staff calendar
     const pending = await reserve("2026-12-28", "2026-12-31");
     expect((await nights()).every((night) => night.available === 1)).toBe(true);
     await first.accept();
-    expect(await pending.startPayment()).toMatchObject({ acceptedAt: null, selectedOptionIndex: 1 });
+    expect(await pending.startPayment()).toMatchObject({ state: "accepted", acceptedAt: expect.any(Date), selectedOptionIndex: 1 });
     expect((await nights()).every((night) => night.available === 1 && night.reserved === 0)).toBe(true);
     expect(await a.stays(december)).toEqual([]);
     const offerInventory = await repositories.roomAvailability.list(a.hotelId, december, "automatic-offer");
@@ -327,14 +327,21 @@ describe.each(databaseUrl ? ["memory", "postgres"] : ["memory"])("staff calendar
     const cancel = (note: string, headers = a.headers) => app.inject({
       method: "POST", url: `${url}/cancel-booking`, headers, payload: { note },
     });
-    const finalise = () => app.inject({ method: "POST", url: `${url}/finalise-booking`, headers: a.headers });
+    const finalise = (note?: string, headers = a.headers) => app.inject({
+      method: "POST", url: `${url}/finalise-booking`, headers, ...(note === undefined ? {} : { payload: { note } }),
+    });
     expect(await a.stays()).toEqual([]);
     expect((await cancel("Too early")).statusCode).toBe(404);
     expect((await app.inject({ method: "POST", url: `${url}/payment-link-sent`, headers: a.headers })).statusCode).toBe(200);
     expect(await a.stays()).toEqual([]);
-    const confirmed = await finalise();
+    expect((await finalise("Another hotel", b.headers)).statusCode).toBe(404);
+    expect((await finalise("a".repeat(1001))).statusCode).toBe(400);
+    expect(await a.stays()).toEqual([]);
+    const confirmed = await finalise("  Payment verified.\nLate arrival arranged.  ");
     expect(confirmed.statusCode, confirmed.body).toBe(200);
-    expect(confirmed.json().data.inquiry.workflowState).toBe("booking_finalised");
+    const bookingConfirmationNote = "Payment verified.\nLate arrival arranged.";
+    expect(confirmed.json().data.inquiry).toMatchObject({ workflowState: "booking_finalised", bookingConfirmationNote });
+    expect((await finalise("Later retry")).json().data.inquiry).toMatchObject({ bookingConfirmationNote });
     await a.edit(roomId, { nameTranslations: { en: "Double Room", it: "Camera matrimoniale" } });
     const stays = await a.stays();
     expect(stays).toEqual([{ id, reservationNumber: inquiry.reservationNumber, guestName: "Ada", roomId, roomName: "Double", categoryRoomNumbers: roomNumbers,
@@ -347,6 +354,7 @@ describe.each(databaseUrl ? ["memory", "postgres"] : ["memory"])("staff calendar
     expect(details.statusCode, details.body).toBe(200);
     expect(details.json().data.inquiry).toMatchObject({
       id, guestName: "Ada", guestEmail: "ada@example.com", checkIn: "2027-03-26", checkOut: "2027-03-28",
+      bookingConfirmationNote,
       offerSummary: { roomName: "Double", mealPlan: "BB", totalCents: 32000, currency: "EUR" },
       offers: [expect.objectContaining({ roomId, roomNameTranslations: { en: "Double Room", it: "Camera matrimoniale" } })],
     });
@@ -370,10 +378,11 @@ describe.each(databaseUrl ? ["memory", "postgres"] : ["memory"])("staff calendar
     const { bookingCancelledAt } = cancelled.json().data.inquiry;
     expect(Number.isFinite(Date.parse(bookingCancelledAt))).toBe(true);
     const expected = { workflowState: "booking_cancelled", bookingCancellationNote: "Called to cancel.", bookingCancelledAt,
-      bookingFinalisedAt: confirmed.json().data.inquiry.bookingFinalisedAt, note: "" };
+      bookingFinalisedAt: confirmed.json().data.inquiry.bookingFinalisedAt, bookingConfirmationNote, note: "" };
     expect(cancelled.json().data.inquiry).toMatchObject(expected);
     const summaries = await app.inject({ method: "POST", url: "/v1/inquiries/summaries", headers: a.headers, payload: { inquiryIds: [id] } });
     expect(summaries.json().data.inquiries[0]).not.toHaveProperty("bookingCancellationNote");
+    expect(summaries.json().data.inquiries[0]).not.toHaveProperty("bookingConfirmationNote");
     expect((await cancel("Later retry")).json().data.inquiry).toMatchObject(expected);
     expect((await finalise()).statusCode).toBe(404);
     expect((await app.inject({ method: "GET", headers: a.headers, url })).json().data.inquiry).toMatchObject(expected);

@@ -92,12 +92,21 @@ describe("public offer previews", () => {
     expect(linkedPage.body).toContain('<svg class="guest-page-location-pin"');
     expect(linkedPage.body).toContain('<span>Via Roma 1 – <a class="guest-page-location-link" href="https://maps.example/hotel?place=1&amp;zoom=16#map" target="_blank" rel="noreferrer" title="Check the &quot;hotel&quot; location">Excellent location</a> – 30 meters from the sea</span>');
     expect((await app.inject({
+      method: "PATCH", url: "/v1/hotel", headers, payload: { locationLink: { label: "Excellent location", url: "https://" } },
+    })).statusCode).toBe(400);
+    expect((await app.inject({
       method: "PATCH", url: "/v1/hotel", headers, payload: { locationLink: { ...locationLink, url: "javascript:alert(1)" } },
     })).statusCode).toBe(400);
     expect((await app.inject({
       method: "PATCH", url: "/v1/hotel", headers, payload: { locationLink: { ...locationLink, label: "Good location" } },
     })).statusCode).toBe(200);
     expect((await app.inject(`${path}?lang=it`)).body).toContain(">Buona posizione</a> – 30 meters from the sea");
+    expect((await app.inject({
+      method: "PATCH", url: "/v1/hotel", headers, payload: { locationLink: { label: "Excellent location" } },
+    })).statusCode).toBe(200);
+    const ratedPage = await app.inject(`${path}?lang=en`);
+    expect(ratedPage.body).toContain('<svg class="guest-page-location-pin"');
+    expect(ratedPage.body).toContain("<span>Via Roma 1 – <strong>Excellent location</strong> – 30 meters from the sea</span>");
     expect((await app.inject({ method: "PATCH", url: "/v1/hotel", headers, payload: { locationLink: null } })).statusCode).toBe(200);
     expect((await app.inject(path)).body).toContain('<p class="guest-page-location">30 meters from the sea</p>');
     expect((await app.inject({ method: "PATCH", url: "/v1/hotel", headers, payload: { locationDescription: null } })).statusCode).toBe(200);
@@ -122,6 +131,7 @@ describe("public offer previews", () => {
   it("renders each guest page with sample data, shared contact details and inactive actions", async () => {
     const pages = {
       offer: 'class="offer-list"',
+      "alternative-stays": "Alternative stay dates",
       "offer-with-payment": '<h2 id="payment-title">Deposit for your stay</h2>',
       "approved-offer": 'id="booking-status-title"',
       "approved-offer-with-payment": '<h2 id="payment-title">Deposit for your stay</h2>',

@@ -2,10 +2,10 @@ import { hotelGuestContact, hotelSenderEmail } from "../lib/hotel-guest-contact.
 import { withRoomTitleFeatures } from "../lib/room-title-snapshot.js";
 import { roomTitleFeaturesByRoom } from "@hotel/templates";
 import { createHash, randomUUID } from "node:crypto";
-import { AUTOMATIC_SENDING_TIMEOUT_MS, AUTOMATIC_SENDING_TIMEOUT_REASON, automaticOfferIssueSchema, receivedEnquiryDetailsSchema, enquiryNeedsReview, guestEmailLanguageFor, type AutomaticOfferIssue, type AvailabilityRoom, type ReceivedEnquiryDetails, type TemplateLanguage } from "@hotel/contracts";
+import { AUTOMATIC_SENDING_TIMEOUT_MS, AUTOMATIC_SENDING_TIMEOUT_REASON, automaticOfferIssueSchema, receivedEnquiryDetailsSchema, enquiryNeedsReview, guestEmailLanguageFor, type AutomaticOfferIssue, type ReceivedEnquiryDetails, type TemplateLanguage } from "@hotel/contracts";
 import { DEFAULT_GUEST_LANGUAGE, DEFAULT_PROPOSAL_DEADLINE_HOURS, isoDateSchema, manualRequestSourceSchema, mealPlanSchema, occupancySchema, offerSettingsSchema, proposalExpiresAt, type DashboardQuery, type ExpirationSettings, type InquiryFormInput, type ManualInquiryInput, type MealPlan, type OfferEditorData, type OfferSettings, type OfferSettingsUpdate, type ReactivateReservationOfferInput, type ReservationOffer, type SendReservationOffersInput } from "@hotel/contracts";
 
-import { buildOfferDraft, isWholeWeekStay, roomFitsGuestCounts } from "@hotel/domain";
+import { buildOfferDraft, isWholeWeekStay, roomFitsOccupancy } from "@hotel/domain";
 import { observe } from "@hotel/monitoring";
 import { monitoringCarrier, monitoringScope } from "../monitoring/scope.js";
 import type { Monitor } from "../monitoring/workflows.js";
@@ -15,7 +15,7 @@ import { MAX_OFFER_STAY_NIGHTS, quoteReservationOffer } from "./reservation-offe
 import { toDomainHotel, toDomainInquiry, toDomainRatePeriod, toDomainRoom } from "../adapters/domain.js";
 import { AppError, errors } from "../lib/errors.js";
 import { snapshotRoomNameTranslations } from "../lib/room-name-translations.js";
-import { acceptedCancellationPolicy, acceptedDeposit, depositSummary, offerPriceFields } from "../lib/accepted-stay.js";
+import { acceptedCancellationPolicy, acceptedDeposit, acceptedStay, depositSummary, offerPriceFields } from "../lib/accepted-stay.js";
 import { createPublicToken, hashPublicToken, sealPrivateValue, unsealPrivateValue } from "../lib/public-token.js";
 import { hotelDate } from "../lib/payment-availability.js";
 import type { PaymentAvailabilitySettings } from "@hotel/contracts";
@@ -41,6 +41,7 @@ import type {
 import type { NotificationEvent, NotificationService } from "./notifications.js";
 import { snapshotRequestedStay } from "./inquiry-confirmation.js";
 import { renderOfferDelivery } from "./offer-delivery-renderer.js";
+import { availableRoomIds, closestAlternativeStays } from "./alternative-stays.js";
 
 export type PublicInquiryInput = {
   guest: { name: string; email: string | null; phone: string | null; language: string };
@@ -72,22 +73,6 @@ function storedOfferIssues(inquiry: InquiryRecord, details: ReceivedEnquiryDetai
   }) : [];
   if (issues.length || inquiry.attentionReason !== "manual_review") return issues;
   return intakeReviewIssues(inquiry, details);
-}
-
-function unavailableRoomIssues(availability: AvailabilityRoom[], suitableRoomIds: Set<string>): AutomaticOfferIssue[] {
-  const issues: AutomaticOfferIssue[] = [{ type: "rooms_unavailable" }];
-  for (const room of availability) {
-    if (!suitableRoomIds.has(room.roomId)) continue;
-    for (const night of room.nights) {
-      if (night.available > 0) continue;
-      if (night.limit === 0 || night.blockedUnitIds.length >= room.roomCount) {
-        issues.push({ type: "calendar_blocked", date: night.date });
-      } else if (night.reserved > 0) {
-        issues.push({ type: "calendar_reserved", date: night.date });
-      }
-    }
-  }
-  return issues;
 }
 
 type TestOfferSample = {
@@ -163,7 +148,7 @@ export class AutomationService {
       currentOfferId: null,
       closedAt: null,
       bookingFinalisedAt: null,
-      bookingCancelledAt: null, bookingCancellationNote: null,
+      bookingConfirmationNote: null, bookingCancelledAt: null, bookingCancellationNote: null,
       createdAt: now,
       updatedAt: now,
     };
@@ -358,33 +343,47 @@ export class AutomationService {
     if (nights > MAX_OFFER_STAY_NIGHTS) {
       return { ok: false as const, attentionReason: "manual_review" as const, issues: [{ type: "stay_too_long" as const }] };
     }
-    const automaticPayment = paymentRule.enabled && checkIn >= hotelDate(inquiry.createdAt, hotel.timezone);
-    let rooms = catalog.rooms;
-    let availability: AvailabilityRoom[] | undefined;
-    if (automaticPayment) {
-      availability = await this.roomAvailability.list(hotel.id, { start: checkIn, endExclusive: checkOut }, "automatic-offer");
-      const availableIds = new Set(availability.filter((room) => room.nights.length === nights &&
-        room.nights.every((night) => night.available > 0)).map((room) => room.roomId));
-      rooms = rooms.filter((room) => availableIds.has(room.id));
-    }
-    const result = buildOfferDraft({ hotel: toDomainHotel(hotel), rooms: rooms.map(toDomainRoom),
+    const today = hotelDate(inquiry.createdAt, hotel.timezone);
+    const automaticPayment = paymentRule.enabled && checkIn >= today;
+    const draftInput = {
+      hotel: toDomainHotel(hotel), rooms: catalog.rooms.map(toDomainRoom),
       ratePeriods: catalog.ratePeriods.map(toDomainRatePeriod), inquiry: toDomainInquiry(inquiry),
-      weeklyStaysOnly: settings.weeklyStaysOnly });
-    if (!result.ok) {
-      if (result.attentionReason !== "no_matching_room") return result;
-      if (!catalog.rooms.length) return { ...result, issues: [{ type: "no_active_rooms" as const }] };
-      const { adults, childAges } = inquiry.occupancy;
-      const suitableRoomIds = new Set(catalog.rooms.filter((room) => roomFitsGuestCounts(room, adults, childAges.length)).map(({ id }) => id));
-      if (!suitableRoomIds.size) return { ...result, issues: [{ type: "room_capacity" as const }] };
-      return availability ? { ...result, issues: unavailableRoomIssues(availability, suitableRoomIds) } : result;
+      weeklyStaysOnly: settings.weeklyStaysOnly,
+    };
+    const quote = (roomId: string, planCode: string, arrival = checkIn, departure = checkOut) => {
+      const offer = quoteReservationOffer(hotel, inquiry, {
+        roomId, planCode, checkIn: arrival, checkOut: departure, pricingMode: "automatic", note: "",
+      }, catalog, settings);
+      return automaticPayment && offer.depositCents > 0 ? { ...offer, attachPayment: true } : offer;
+    };
+    const availabilityFor = (range: { start: string; endExclusive: string }) =>
+      this.roomAvailability.list(hotel.id, range, "automatic-offer");
+    const unrestricted = buildOfferDraft(draftInput);
+    if (!unrestricted.ok && unrestricted.attentionReason === "manual_review") return unrestricted;
+    const suitable = draftInput.rooms.filter((room) => roomFitsOccupancy(room, inquiry.occupancy));
+    if (!suitable.length) {
+      return { ok: false as const, attentionReason: "no_matching_room" as const,
+        issues: [{ type: catalog.rooms.length ? "room_capacity" as const : "no_active_rooms" as const }] };
     }
-    return { ...result, proposalDeadlineHours: settings.proposalDeadlineHours, draft: {
-      ...result.draft,
-      hotelSnapshot: { ...result.draft.hotelSnapshot, ...hotelOfferTerms(hotel) },
-      options: result.draft.options.map(({ roomId, planCode }) => {
-        const offer = quoteReservationOffer(hotel, inquiry, { roomId, planCode, pricingMode: "automatic", note: "" }, catalog, settings);
-        return automaticPayment && offer.depositCents > 0 ? { ...offer, attachPayment: true } : offer;
-      }),
+    // Preserve rate-only behavior for historical requests.
+    const ids = checkIn >= today ? availableRoomIds(await availabilityFor({ start: checkIn, endExclusive: checkOut }), 0, nights) : null;
+    const rooms = ids ? suitable.filter(({ id }) => ids.has(id)) : suitable;
+    const result = ids ? buildOfferDraft({ ...draftInput, rooms }) : unrestricted;
+    if (result.ok) {
+      return { ...result, proposalDeadlineHours: settings.proposalDeadlineHours, draft: {
+        ...result.draft,
+        hotelSnapshot: { ...result.draft.hotelSnapshot, ...hotelOfferTerms(hotel) },
+        options: result.draft.options.map(({ roomId, planCode }) => quote(roomId, planCode)),
+      } };
+    }
+    if (!inquiry.mealPlan || !ids || (rooms.length && !unrestricted.ok)) return result;
+
+    const alternatives = await closestAlternativeStays({ ...draftInput, rooms: suitable }, today, availabilityFor);
+    return { ok: true as const, proposalDeadlineHours: settings.proposalDeadlineHours, draft: {
+      ...inquiryOfferSnapshot(hotel, inquiry, inquiry.mealPlan),
+      kind: "alternative_stays" as const,
+      options: alternatives.flatMap(({ guestSnapshot, options }) =>
+        options.map(({ roomId, planCode }) => quote(roomId, planCode, guestSnapshot.checkIn, guestSnapshot.checkOut))),
     } };
   }
 
@@ -395,14 +394,7 @@ export class AutomationService {
     return {
       proposalDeadlineHours: settings.proposalDeadlineHours,
       draft: {
-        inquiryId: inquiry.id,
-        hotelSnapshot: { id: hotel.id, name: hotel.name, description: hotel.description,
-          currency: hotel.currency, locale: hotel.locale, timezone: hotel.timezone,
-          logoUrl: hotel.logoUrl, websiteUrl: hotel.website,
-          ...hotelOfferTerms(hotel),
-          photos: hotel.photoUrls.map((url, sortOrder) => ({ url, alt: hotel.name, sortOrder })) },
-        guestSnapshot: { name: inquiry.guestName, language: inquiry.locale, checkIn: inquiry.checkIn, checkOut: inquiry.checkOut,
-          occupancy: inquiry.occupancy, mealPlan },
+        ...inquiryOfferSnapshot(hotel, inquiry, mealPlan),
         options: choices.map((choice) => quoteReservationOffer(hotel, inquiry, choice, catalog, settings)),
       },
     };
@@ -517,11 +509,14 @@ export class AutomationService {
       : offer.revokedAt ? "revoked"
       : offer.state === "active" && !page.payment && offer.expiresAt <= new Date() ? "expired" : offer.state;
     const websiteUrl = hotel?.website || hotel?.allowedOrigins[0] || null;
-    const [snapshot, email] = await Promise.all([
+    const [snapshot, email, selectableOptions] = await Promise.all([
       this.currentRoomTitleSnapshot(offer),
       hotel ? hotelSenderEmail(offer.hotelId, this.channels) : null,
+      state === "active" && !page.payment && offer.snapshot.kind === "alternative_stays" && Array.isArray(offer.snapshot.options)
+        ? Promise.all(offer.snapshot.options.map((_option, index) => this.alternativeStayAvailable(offer, index, new Date())))
+        : undefined,
     ]);
-    return { ...page, hotel: hotel ? { ...hotel, email } : null, offer: { ...offer, snapshot }, state, websiteUrl } as const;
+    return { ...page, hotel: hotel ? { ...hotel, email } : null, offer: { ...offer, snapshot }, state, websiteUrl, selectableOptions } as const;
   }
 
   async acceptProposal(rawToken: string, selectedOptionIndex = 0, expectedOfferId?: string | null) {
@@ -554,6 +549,10 @@ export class AutomationService {
     }
     const selected = options[selectedOptionIndex];
     if (!isRecord(selected)) throw errors.invalidOfferOption();
+    if (current.snapshot.kind === "alternative_stays" && current.state === "active" && current.selectedOptionIndex === null &&
+      !await this.alternativeStayAvailable(current, selectedOptionIndex, now)) {
+      throw errors.offerStayUnavailable();
+    }
     if (payment) {
       const deposit = acceptedDeposit(current.snapshot, selectedOptionIndex, true);
       if (!deposit) throw new AppError(404, "PAYMENT_LINK_NOT_FOUND", "This payment link is unavailable.");
@@ -590,6 +589,19 @@ export class AutomationService {
     return this.publicOffer(offer);
   }
 
+  private async alternativeStayAvailable(offer: OfferRecord, index: number, now: Date) {
+    const stay = acceptedStay(offer.snapshot, index);
+    if (!stay?.roomId) return false;
+    const profile = isRecord(offer.snapshot.hotelSnapshot) ? offer.snapshot.hotelSnapshot : {};
+    const timezone = typeof profile.timezone === "string" ? profile.timezone : "UTC";
+    if (stay.checkIn < hotelDate(now, timezone)) return false;
+    const nights = (Date.parse(stay.checkOut) - Date.parse(stay.checkIn)) / 86_400_000;
+    const inventory = await this.roomAvailability.list(offer.hotelId, {
+      start: stay.checkIn, endExclusive: stay.checkOut,
+    }, "automatic-offer");
+    return availableRoomIds(inventory, 0, nights).has(stay.roomId);
+  }
+
   private async safeNotify(event: NotificationEvent): Promise<void> {
     try {
       await this.notifications?.notify(event);
@@ -604,8 +616,8 @@ export class AutomationService {
     return { inquiryId: inquiry.id, reservationNumber: inquiry.reservationNumber, paymentLinkSentAt: inquiry.closedAt?.toISOString() ?? null };
   }
 
-  async finaliseBooking(userId: string, inquiryId: string) {
-    const inquiry = await this.repository.finaliseBookingForUser(userId, inquiryId, new Date());
+  async finaliseBooking(userId: string, inquiryId: string, note: string) {
+    const inquiry = await this.repository.finaliseBookingForUser(userId, inquiryId, new Date(), note || null);
     if (!inquiry) throw errors.bookingUnavailable();
     return { inquiry: await this.request(userId, inquiryId) };
   }
@@ -659,7 +671,9 @@ export class AutomationService {
       messageHistory: history.get(offer.proposalId ?? offer.id) ?? [],
     }));
     const primary = proposals.find(({ id }) => id === inquiry.currentOfferId);
-    return { ...inquiry, ...(record.bookingCancelledAt ? { bookingCancellationNote: record.bookingCancellationNote } : {}),
+    return { ...inquiry,
+      ...(record.bookingConfirmationNote ? { bookingConfirmationNote: record.bookingConfirmationNote } : {}),
+      ...(record.bookingCancelledAt ? { bookingCancellationNote: record.bookingCancellationNote } : {}),
       proposals, proposalLinks: primary?.links ?? null, offerReactivation: primary?.reactivation ?? null };
   }
 
@@ -679,7 +693,8 @@ export class AutomationService {
         // The reservation is still available if its stored link cannot be recovered.
       }
     }
-    return { id: offer.id, links, reactivation, validityHours };
+    return { id: offer.id, links, reactivation, validityHours,
+      ...(offer.snapshot.kind === "alternative_stays" ? { kind: "alternative_stays" as const } : {}) };
   }
 
   async offerShareMessage(userId: string, inquiryId: string, channel: "email" | "whatsapp", requestedLanguage?: "en" | "it") {
@@ -694,7 +709,8 @@ export class AutomationService {
     const sealedUrl = recoverProposalUrl(offer, facts.deliveries);
     if (!sealedUrl) throw errors.offerNotFound();
     const canonicalUrl = unsealPrivateValue(sealedUrl, this.authSecret);
-    const language = channel === "email" ? guestEmailLanguageFor(inquiry.locale) : requestedLanguage;
+    const language = channel === "email" || offer.snapshot.kind === "alternative_stays"
+      ? guestEmailLanguageFor(inquiry.locale) : requestedLanguage;
     const url = new URL(canonicalUrl);
     if (language === "en" || language === "it") url.searchParams.set("lang", language);
     const proposalUrl = url.href;
@@ -893,7 +909,7 @@ export class AutomationService {
       occupancy: { adults: sample.adults, childAges: [] }, source: { test: true }, note: "",
       mealPlan: sample.mealPlan,
       attentionReason: null, currentOfferId: null, closedAt: null, bookingFinalisedAt: null, createdAt: now, updatedAt: now,
-      bookingCancelledAt: null, bookingCancellationNote: null,
+      bookingConfirmationNote: null, bookingCancelledAt: null, bookingCancellationNote: null,
     };
     const result = buildOfferDraft({
       hotel: toDomainHotel(hotel),
@@ -945,6 +961,19 @@ export class AutomationService {
       offers: reservationOffers(offer, new Date()),
     };
   }
+}
+
+function inquiryOfferSnapshot(hotel: HotelProfile, inquiry: Omit<InquiryRecord, "reservationNumber">, mealPlan: MealPlan) {
+  return {
+    inquiryId: inquiry.id,
+    hotelSnapshot: { id: hotel.id, name: hotel.name, description: hotel.description,
+      currency: hotel.currency, locale: hotel.locale, timezone: hotel.timezone,
+      logoUrl: hotel.logoUrl, websiteUrl: hotel.website,
+      ...hotelOfferTerms(hotel),
+      photos: hotel.photoUrls.map((url, sortOrder) => ({ url, alt: hotel.name, sortOrder })) },
+    guestSnapshot: { name: inquiry.guestName, language: inquiry.locale, checkIn: inquiry.checkIn, checkOut: inquiry.checkOut,
+      occupancy: inquiry.occupancy, mealPlan },
+  };
 }
 
 function offerRevisionId(parts: Array<string | null>): string {

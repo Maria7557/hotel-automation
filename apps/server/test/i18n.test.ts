@@ -51,12 +51,12 @@ describe("full app language behavior", () => {
   });
   it("gives each live message template a distinct title in both staff languages", async () => {
     expect(hotelEmailTemplateKinds.map(messageTemplateTitle)).toEqual([
-      "Inquiry confirmation", "Stay proposal", "Proposal reminder", "Payment link",
+      "Inquiry confirmation", "Stay proposal", "Alternative stay dates", "Proposal reminder", "Payment link",
       "Payment reminder", "Bank transfer selection", "Payment request", "New request notification",
     ]);
     await i18n.changeLanguage("it");
     expect(hotelEmailTemplateKinds.map(messageTemplateTitle)).toEqual([
-      "Conferma della richiesta", "Proposta di soggiorno", "Promemoria per la proposta", "Link per il pagamento",
+      "Conferma della richiesta", "Proposta di soggiorno", "Date alternative per il soggiorno", "Promemoria per la proposta", "Link per il pagamento",
       "Promemoria di pagamento", "Scelta del bonifico", "Richiesta di pagamento", "Notifica di nuova richiesta",
     ]);
   });

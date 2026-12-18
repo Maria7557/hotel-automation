@@ -29,8 +29,8 @@ import { pickProfileImages, readProfileImageFiles, type ProfileImage } from "./h
 import { ProfileImageInput } from "./ProfileImageInput";
 
 const MAX_HOTEL_PHOTOS = 20;
-const locationLinkOptions = [
-  { value: "", label: "No link" },
+const locationLabelOptions = [
+  { value: "", label: "No rating" },
   ...hotelLocationLabels.map((label) => ({ value: label, label })),
 ];
 
@@ -62,7 +62,6 @@ export function HotelProfileScreen({
   const [locationDescription, setLocationDescription] = useState("");
   const [locationLabel, setLocationLabel] = useState<HotelLocationLink["label"] | "">("");
   const [locationUrl, setLocationUrl] = useState("");
-  const [locationTitle, setLocationTitle] = useState("");
   const [countryCode, setCountryCode] = useState("IT");
   const [locale, setLocale] = useState("en-GB");
   const [email, setEmail] = useState("");
@@ -83,7 +82,6 @@ export function HotelProfileScreen({
     setLocationDescription(next.locationDescription);
     setLocationLabel(next.locationLink?.label ?? "");
     setLocationUrl(next.locationLink?.url ?? "");
-    setLocationTitle(next.locationLink?.title ?? "");
     setCountryCode(next.countryCode || "IT");
     setLocale(next.locale || "it-IT");
     setEmail(next.email);
@@ -119,15 +117,16 @@ export function HotelProfileScreen({
   const selectedCountry = countryOptions.find((country) => country.code === countryCode.toUpperCase()) ?? countryOptions[0]!;
   const cityOptions = getCityOptions(selectedCountry, city);
   const invalidWebsite = Boolean(website.trim()) && !isHttpUrl(website.trim());
+  const savedLocationLink = profile?.locationLink;
+  const mapUrl = locationUrl.trim();
   const locationLink: HotelLocationLink | null = locationLabel ? {
     label: locationLabel,
-    url: locationUrl.trim(),
-    ...(locationTitle.trim() ? { title: locationTitle.trim() } : {}),
+    ...(mapUrl ? { url: mapUrl } : {}),
+    ...(savedLocationLink?.url === mapUrl && savedLocationLink.title ? { title: savedLocationLink.title } : {}),
   } : null;
-  const savedLocationLink = profile?.locationLink;
   const locationLinkChanged = locationLink?.label !== savedLocationLink?.label ||
-    locationLink?.url !== savedLocationLink?.url || locationLink?.title !== savedLocationLink?.title;
-  const invalidLocationUrl = locationLink !== null && !hotelLocationLinkUrlSchema.safeParse(locationLink.url).success;
+    locationLink?.url !== savedLocationLink?.url;
+  const invalidLocationUrl = Boolean(locationLink?.url && !hotelLocationLinkUrlSchema.safeParse(locationLink.url).success);
   const valid =
     name.trim().length >= 2 && city.trim().length >= 2 && /^[A-Za-z]{2}$/.test(countryCode.trim()) &&
     locale.trim().length >= 2 && (!email.trim() || email.includes("@")) && !invalidWebsite && !invalidLocationUrl &&
@@ -322,18 +321,15 @@ export function HotelProfileScreen({
               <SectionTitle>{t("Contact details")}</SectionTitle>
               <Field label={t("Hotel address")} value={address} onChangeText={setAddress} maxLength={300} editable={!saving} />
               <SelectField
-                label={t("Location link")}
-                value={t(locationLabel || "No link")}
+                label={t("Location rating")}
+                value={t(locationLabel || "No rating")}
                 icon={MapPin}
                 disabled={saving}
                 expanded={activeSelector === "location"}
                 onPress={() => setActiveSelector("location")}
               />
               {locationLabel ? (
-                <>
-                  <Field label={t("Location URL")} value={locationUrl} onChangeText={setLocationUrl} keyboardType="url" autoCapitalize="none" autoCorrect={false} maxLength={2048} editable={!saving} placeholder="https://" error={submitted && invalidLocationUrl ? t("Enter a complete URL starting with http:// or https://") : undefined} />
-                  <Field label={t("Location link title (optional)")} value={locationTitle} onChangeText={setLocationTitle} maxLength={200} editable={!saving} />
-                </>
+                <Field label={t("Map URL (optional)")} value={locationUrl} onChangeText={setLocationUrl} keyboardType="url" autoCapitalize="none" autoCorrect={false} maxLength={2048} editable={!saving} placeholder="https://" error={submitted && invalidLocationUrl ? t("Enter a complete URL starting with http:// or https://") : undefined} />
               ) : null}
               <Field label={t("Location description")} value={locationDescription} onChangeText={setLocationDescription} placeholder={t("30 meters from the sea")} maxLength={200} editable={!saving} />
               <Field label={t("Hotel email")} value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" editable={!saving} error={submitted && email.trim() && !email.includes("@") ? t("Check the email address") : undefined} />
@@ -428,9 +424,9 @@ export function HotelProfileScreen({
       />
       <OptionModal
         visible={activeSelector === "location"}
-        title={t("Location link")}
+        title={t("Location rating")}
         selected={locationLabel}
-        options={locationLinkOptions}
+        options={locationLabelOptions}
         onClose={() => setActiveSelector(null)}
         onSelect={(value) => setLocationLabel(hotelLocationLabels.find((label) => label === value) ?? "")}
       />

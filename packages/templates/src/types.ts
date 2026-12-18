@@ -5,6 +5,7 @@ export type OfferPageState = "active" | "expired" | "accepted" | "revoked" | "ca
 type SnapshotNight = Omit<OfferNight, "boardCents"> & { boardCents?: number };
 
 export type OfferSnapshot = Readonly<{
+  kind?: "alternative_stays";
   inquiryId: string;
   hotelSnapshot: Readonly<{
     id?: string;
@@ -91,6 +92,7 @@ export type PageRenderContext = Readonly<{
   expiresAt?: Date;
   mediaBaseUrl?: string;
   selectedOptionIndex?: number;
+  selectableOptions?: readonly boolean[];
   testMode?: boolean;
   previewMode?: boolean;
   readOnly?: boolean;

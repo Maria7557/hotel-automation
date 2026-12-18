@@ -3,6 +3,7 @@ import { t } from "./index";
 
 const titles: Record<HotelEmailTemplateKind, string> = {
   inquiry_confirmation: "Inquiry confirmation",
+  alternative_stays: "Alternative stay dates",
   stay_proposal: "Stay proposal",
   offer_review_reminder: "Proposal reminder",
   payment_link: "Payment link",

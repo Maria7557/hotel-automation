@@ -56,6 +56,11 @@ for (const details of document.querySelectorAll(".bank-transfer-details")) {
 for (const consent of document.querySelectorAll('input[name="cancellationPolicyAccepted"]')) {
   const consentError = consent.closest(".payment-policy")?.querySelector(".payment-policy-error");
   if (!consentError) continue;
+  const methods = consent.form?.querySelector(".payment-methods");
+  const updateMethods = () => {
+    if (methods) methods.disabled = !consent.checked;
+  };
+  updateMethods();
   consent.addEventListener("invalid", (event) => {
     event.preventDefault();
     consentError.hidden = false;
@@ -64,6 +69,7 @@ for (const consent of document.querySelectorAll('input[name="cancellationPolicyA
     consent.focus();
   });
   consent.addEventListener("change", () => {
+    updateMethods();
     if (!consent.checked) return;
     consentError.hidden = true;
     consent.removeAttribute("aria-invalid");
@@ -175,7 +181,7 @@ export async function registerPaymentRoutes(app: FastifyInstance, auth: AuthServ
     } catch (error) {
       if (!(error instanceof AppError)) throw error;
       if (error.code === "PAYMENT_LINK_EXPIRED") return privatePage(reply).redirect(await returnLocation(token, origin, language), 303);
-      if (origin === "offer" && ["OFFER_UPDATED", "OFFER_EXPIRED", "OFFER_REVOKED", "PAYMENT_ALREADY_STARTED"].includes(error.code)) {
+      if (origin === "offer" && ["OFFER_UPDATED", "OFFER_EXPIRED", "OFFER_REVOKED", "PAYMENT_ALREADY_STARTED", "OFFER_STAY_UNAVAILABLE"].includes(error.code)) {
         return privatePage(reply).redirect(paymentLocation(offerPagePath(token), language), 303);
       }
       if (error.code === "PAYPAL_NOT_CONFIGURED") {

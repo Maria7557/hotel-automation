@@ -66,6 +66,9 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
   const textPointerEvents = selectable ? "auto" : "none";
   const number = <CopyValue value={request.reservationNumber} label={isStay ? t("Reservation number") : t("Request number")}
     display={`#${request.reservationNumber}`} selectable={selectable} />;
+  const confirmationNote = request.bookingConfirmationNote ? <AdditionalDetail icon={Check}>
+    <Text selectable={selectable} style={styles.caption}>{t("Booking confirmation note")}{" · "}{request.bookingConfirmationNote}</Text>
+  </AdditionalDetail> : null;
   const additional = variant === "page" ? <View pointerEvents={textPointerEvents} style={styles.additional}>
     <View style={styles.sectionHeading}><Info size={theme.controls.actionIconSize} style={actionStyles.icon} color={theme.colors.textMuted} /><Text selectable accessibilityRole="header" style={styles.sectionTitle}>{t("More")}</Text></View>
     <View style={[styles.additionalDetails, styles.detailsInset]}>
@@ -82,6 +85,7 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
       {request.depositPaidAt ? <AdditionalDetail icon={Check}><Text selectable={selectable} style={styles.caption}>{t("PayPal deposit paid")}{" · "}{formatTimestamp(request.depositPaidAt)}</Text></AdditionalDetail> : null}
       {request.nexiRequestedAt ? <AdditionalDetail icon={CreditCard}><Text selectable={selectable} style={styles.caption}>{t("Nexi payment requested")}{" · "}{formatTimestamp(request.nexiRequestedAt)}</Text></AdditionalDetail> : null}
       {request.bookingFinalisedAt ? <AdditionalDetail icon={Check}><Text selectable={selectable} style={styles.caption}>{t(requestStatusLabels.booked)}{" · "}{formatTimestamp(request.bookingFinalisedAt)}</Text></AdditionalDetail> : null}
+      {confirmationNote}
       {request.bookingCancelledAt ? <AdditionalDetail icon={X}>
         <Text selectable={selectable} style={styles.caption}>{t(requestStatusLabels.cancelled)}{" · "}{formatTimestamp(request.bookingCancelledAt)}
           {request.bookingCancellationNote ? `\n${t("Cancellation note")} · ${request.bookingCancellationNote}` : null}
@@ -133,6 +137,7 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
       </View> : null}
       {isStay ? <View style={[styles.additionalDetails, styles.detailsInset]}>
         <GuestDetails request={request} selectable={selectable} />
+        {confirmationNote}
       </View> : null}
       {isStay ? <StayPriceDetails request={request} /> : null}
       {sendingDetails.length ? <View pointerEvents={textPointerEvents} style={[styles.sendingDetails, styles.detailsInset]}>

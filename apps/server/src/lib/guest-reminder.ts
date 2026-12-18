@@ -18,6 +18,7 @@ export function guestReminderDelivery(
   { offer, payment, urlCiphertext }: { offer?: OfferRecord; payment?: DepositPayment; urlCiphertext: unknown },
 ) {
   const isPayment = source.kind === PAYMENT_LINK_KIND;
+  if (!isPayment && offer?.snapshot.kind === "alternative_stays" && Array.isArray(offer.snapshot.options) && !offer.snapshot.options.length) return null;
   const delay = isPayment ? settings.paymentReminderHours : settings.offerReminderHours;
   const expiration = isPayment ? payment?.expiresAt : offer?.expiresAt;
   if (delay === null || !expiration || typeof urlCiphertext !== "string") return null;
@@ -42,7 +43,8 @@ export function reminderSuppressed(
 ) {
   if (!inquiry || inquiry.bookingFinalisedAt) return true;
   if (delivery.kind === PAYMENT_REMINDER_KIND) {
-    return settings.paymentReminderHours === null || !payment || !paymentAwaitingGuest(payment, now)
+    return settings.paymentReminderHours === null || offer?.state !== "accepted" || !offer.acceptedAt
+      || !payment || payment.offerVersionId !== offer.id || !paymentAwaitingGuest(payment, now)
       || payment.expiresAt?.getTime() !== delivery.payload.expiresAt;
   }
   return settings.offerReminderHours === null || inquiry.closedAt !== null || !offer || !offerIsActive(offer, now)

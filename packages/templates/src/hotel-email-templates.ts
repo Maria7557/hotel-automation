@@ -1,3 +1,4 @@
+import { renderAlternativeStayTemplate } from "./alternative-stay-message.js";
 import { hotelEmailTemplateKinds, hotelWhatsAppTemplateKinds, type HotelEmailTemplate, type HotelEmailTemplateKind, type HotelWhatsAppTemplate, type MessageTemplateSettings, type TemplateLanguage } from "@hotel/contracts";
 import { resolveLanguage, translate, type Language } from "@hotel/i18n";
 import { renderBankTransferConfirmation } from "./bank-transfer-confirmation.js";
@@ -68,6 +69,7 @@ export function renderHotelPaymentRequest(hotel: HotelEmailProfile & { locale: s
 
 const renderTemplate: Record<HotelEmailTemplateKind, (context: TemplateContext) => Omit<HotelEmailTemplate, "kind">> = {
   inquiry_confirmation: ({ hotel, language }) => renderInquiryConfirmation(hotel, null, language),
+  alternative_stays: ({ hotel, language }) => renderAlternativeStayTemplate(hotel, language),
   stay_proposal: ({ hotel, language, settings }) => renderOfferEmailTemplate(hotel, language, settings),
   offer_review_reminder: ({ hotel, language }) => renderGuestReminderTemplate({ hotel, locale: language, payment: false }),
   payment_link: ({ hotel, language, settings }) => renderPaymentLinkMessage({
@@ -91,6 +93,10 @@ export function renderHotelEmailTemplates(context: TemplateContext): HotelEmailT
 export function renderHotelMessageTemplates(context: TemplateContext) {
   const { hotel, language, settings } = context;
   const whatsappTemplates = hotelWhatsAppTemplateKinds.map((kind): HotelWhatsAppTemplate => {
+    if (kind === "alternative_stays") {
+      const message = renderAlternativeStayTemplate(hotel, language);
+      return { kind, name: message.subject, text: message.whatsapp };
+    }
     if (kind === "stay_proposal") return { kind, ...renderOfferWhatsAppTemplate(hotel, language, settings) };
     const message = kind === "payment_link"
       ? renderPaymentLinkMessage({ hotel, locale: language, templates: settings?.translations?.[language]?.paymentLink })

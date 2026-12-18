@@ -2,7 +2,7 @@ import { currencySchema, isoDateSchema, mealPlanSchema, nonNegativeCentsSchema, 
 import { z } from "zod";
 import type { DepositPayment } from "../repositories/types.js";
 
-const staySchema = z.object({ checkIn: isoDateSchema, checkOut: isoDateSchema, occupancy: occupancySchema, mealPlan: mealPlanSchema })
+const staySchema = z.object({ roomId: z.string().optional(), checkIn: isoDateSchema, checkOut: isoDateSchema, occupancy: occupancySchema, mealPlan: mealPlanSchema })
   .refine(({ checkIn, checkOut }) => checkIn < checkOut);
 
 export function acceptedStay(snapshot: Record<string, unknown>, index: number) {

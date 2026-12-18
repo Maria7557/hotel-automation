@@ -56,8 +56,8 @@ export class DepositPaymentsService {
 
   async paypalAvailable(hotelId: string, { amountCents, currency }: Pick<DepositPayment, "amountCents" | "currency">) {
     if (paypalAmount(amountCents, currency) === null) return false;
-    const { provider, paymentEmail } = await this.methods.paypalCheckout(hotelId);
-    return Boolean(provider || paymentEmail);
+    const { mode } = await this.methods.paypalCheckout(hotelId);
+    return mode !== undefined;
   }
 
   async legacyPage(token: string) {
@@ -97,7 +97,7 @@ export class DepositPaymentsService {
     const context = await this.openContext(token, origin, new Date(), cancellationPolicyAccepted);
     const { payment, hotel, inquiry } = context;
     if (payment.paidAt) return { outcome: "paid" };
-    const { provider, paymentEmail } = await this.methods.paypalCheckout(hotel.id);
+    const { mode, provider, paymentEmail } = await this.methods.paypalCheckout(hotel.id);
     const amount = paypalAmount(payment.amountCents, payment.currency);
     if (amount === null) return { outcome: "unavailable" };
     const checkoutLanguage = language ?? guestEmailLanguageFor(inquiry.locale);
@@ -107,15 +107,16 @@ export class DepositPaymentsService {
     const returnUrl = `${callback}/paypal/return${languageQuery}`;
     const cancelUrl = `${callback}/paypal/cancel${languageQuery}`;
     const description = `${copyFor(checkoutLanguage).deposit} #${inquiry.reservationNumber} | ${hotel.name}`;
-    if (paymentEmail) {
-      const reference = `wps-${payment.id}`;
-      const payeeUrl = `${paypalStandardCheckoutUrl}?${new URLSearchParams({ business: paymentEmail })}`;
-      const saved = !payment.paypalOrderId &&
-        await this.repository.savePaypalOrder(payment.id, payment.paypalAttempt, reference, payeeUrl, new Date());
-      const current = saved ? null : await this.openContext(token, origin, new Date(), cancellationPolicyAccepted);
-      if (current?.payment.paidAt) return { outcome: "paid" };
-      const payee = saved ? paymentEmail : current?.payment.paypalOrderId === reference
-        ? paypalStandardPayee(current.payment.paypalApprovalUrl) : null;
+    const reference = `wps-${payment.id}`;
+    if (payment.paypalOrderId === reference || (!payment.paypalOrderId && mode === "email")) {
+      let payee = paypalStandardPayee(payment.paypalApprovalUrl);
+      if (!payment.paypalOrderId && paymentEmail) {
+        const payeeUrl = `${paypalStandardCheckoutUrl}?${new URLSearchParams({ business: paymentEmail })}`;
+        if (!await this.repository.savePaypalOrder(payment.id, payment.paypalAttempt, reference, payeeUrl, new Date())) {
+          return this.startPaypal(token, origin, cancellationPolicyAccepted, language);
+        }
+        payee = paymentEmail;
+      }
       if (!payee) return { outcome: "unavailable" };
       const logo = safeImageUrl(hotel.logoUrl, this.publicBaseUrl);
       return {

@@ -87,6 +87,7 @@ describe("message settings and channel connections", () => {
     expect(templates.map(({ kind }) => kind)).toEqual([
       "inquiry_confirmation",
       "stay_proposal",
+      "alternative_stays",
       "offer_review_reminder",
       "payment_link",
       "payment_reminder",

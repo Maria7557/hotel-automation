@@ -50,12 +50,14 @@ export function offerMessageHistory(
   const histories = new Map<string, OfferMessageHistoryEntry[]>();
   for (const delivery of deliveries) {
     if (delivery.inquiryId !== inquiry.id || !delivery.offerVersionId || delivery.channel === "push") continue;
-    const kind = Object.hasOwn(offerMessageKinds, delivery.kind) ? offerMessageKinds[delivery.kind] : undefined;
-    if (!kind || (delivery.channel === "whatsapp" && !whatsappKinds.has(kind))) continue;
+    const defaultKind = Object.hasOwn(offerMessageKinds, delivery.kind) ? offerMessageKinds[delivery.kind] : undefined;
+    if (!defaultKind) continue;
     const version = versions.get(delivery.offerVersionId);
     if (!version) continue;
     const payloadOfferId = delivery.payload.offerId;
     const sentOffer = (typeof payloadOfferId === "string" ? versions.get(payloadOfferId) : undefined) ?? version;
+    const kind = delivery.kind === "offer" && sentOffer.snapshot.kind === "alternative_stays" ? "alternative_stays" : defaultKind;
+    if (delivery.channel === "whatsapp" && !whatsappKinds.has(kind)) continue;
     const proposalId = version.proposalId ?? version.id;
     // Payment reminders can repeat for the same offer when the payment deadline is renewed.
     const expiresAt = delivery.payload.expiresAt;

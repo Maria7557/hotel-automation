@@ -60,7 +60,7 @@ export function ReservationOffers({ request, demo, createSignal = 0, onOpenMessa
   const hasPaymentLink = Boolean(request.paymentLinkExpiresAt || request.depositPaidAt || request.bankTransferRequestedAt ||
     request.nexiRequestedAt || paymentEmail || paymentWhatsApp);
   const atLimit = offers.length >= MAX_RESERVATION_OFFERS;
-  const proposalFor = (id: string) => request.proposals?.find((proposal) => proposal.id === id)
+  const proposalFor = (id: string): Omit<ReservationProposal, "validityHours"> | undefined => request.proposals?.find((proposal) => proposal.id === id)
     ?? (id === request.currentOfferId ? { id, links: request.proposalLinks ?? null, reactivation: request.offerReactivation ?? null, messageHistory: [] } : undefined);
   const updateAvailability = monitoredAction("action.ReservationOffers.updateAvailability", "ReservationOffers.updateAvailability", async (signalScope, change: AvailabilityConfirmation | { action: "delete"; offerId: string }, action: OfferAction) => {
     if (availabilityPending.current) return;
@@ -119,6 +119,12 @@ export function ReservationOffers({ request, demo, createSignal = 0, onOpenMessa
       {reactivated.sentAgain ? ` ${t(demo ? "Delivery simulated in demo." : "Offer queued to send again.")}` : null}
     </InlineState> : null}
     {request.note && request.attentionReason === "manual_review" ? <InlineState tone="warning">{t("Request note:")}{" "}{request.note} {" "}{t("Review it, then create and send the offer.")}</InlineState> : null}
+    {request.proposals?.filter((proposal) => proposal.kind === "alternative_stays" &&
+      !offers.some((offer) => offerProposalId(offer) === proposal.id)).map((proposal) => <View key={proposal.id} style={styles.offer}>
+      <Text style={styles.offerTitle}>{t("Alternative stay dates")}</Text>
+      {proposal.links ? <OfferLinkActions {...proposal.links} /> : null}
+      <OfferMessageHistory history={proposal.messageHistory ?? []} onOpenTemplate={onOpenMessageTemplate} />
+    </View>)}
     {offers.map((offer, index) => {
       const status = offer.status === "available" && Date.parse(offer.expiresAt) <= now ? "expired" : offer.status;
       const paymentAttached = offer.attachPayment || (status === "accepted" && hasPaymentLink);
@@ -127,7 +133,7 @@ export function ReservationOffers({ request, demo, createSignal = 0, onOpenMessa
       const proposal = offers.find((choice) => offerProposalId(choice) === proposalId)?.id === offer.id ? offerProposal : undefined;
       return <View key={offer.id} style={styles.offer}>
         <View style={styles.heading}>
-          <View style={styles.offerName}><Text style={styles.offerTitle}>{t("Offer")} {index + 1} ·</Text><RoomLink roomId={offer.roomId} name={offer.roomName} nameTranslations={offer.roomNameTranslations} style={styles.offerTitle} /></View>
+          <View style={styles.offerName}><Text style={styles.offerTitle}>{offerProposal?.kind === "alternative_stays" ? t("Alternative stay dates") : `${t("Offer")} ${index + 1}`} ·</Text><RoomLink roomId={offer.roomId} name={offer.roomName} nameTranslations={offer.roomNameTranslations} style={styles.offerTitle} /></View>
           <View style={styles.offerBadges}>
             <StatusPill label={t(offerStatusLabels[status])} tone={status === "accepted" ? "success" : status === "available" ? "action" : "neutral"} />
             <StatusPill label={t(paymentAttached ? "Payment attached" : "No payment attached")} tone={paymentAttached ? "action" : "neutral"} />
@@ -146,7 +152,7 @@ export function ReservationOffers({ request, demo, createSignal = 0, onOpenMessa
             {proposal.reactivation ? <Button signalAction="ui.ReservationOffers.reactivate.press" signalPlacement="ReservationOffers.reactivate" variant="secondary" size="compact" disabled={updatingAvailability !== null} icon={RotateCcw} onPress={() => confirmReactivation(proposal, offer.expiresAt)}>{t("Re-activate offer")}</Button> : null}
           </View> : null}
         </View> : null}
-        <OfferMessageHistory history={offerProposal?.messageHistory ?? []} onOpenTemplate={onOpenMessageTemplate} />
+        <OfferMessageHistory history={proposal?.messageHistory ?? []} onOpenTemplate={onOpenMessageTemplate} />
       </View>;
     })}
     <View style={styles.linkActions}>

@@ -13,6 +13,11 @@ export const dashboardQuerySchema = z.object({
 }).strict();
 
 export type DashboardQuery = z.infer<typeof dashboardQuerySchema>;
+export const MAX_BOOKING_CONFIRMATION_NOTE_LENGTH = 1000;
+export const finaliseBookingSchema = z.object({
+  note: z.string().trim().max(MAX_BOOKING_CONFIRMATION_NOTE_LENGTH).default(""),
+});
+
 export const MAX_CANCELLATION_NOTE_LENGTH = 1000;
 export const cancelBookingSchema = z.object({
   note: z.string().trim().min(1).max(MAX_CANCELLATION_NOTE_LENGTH),

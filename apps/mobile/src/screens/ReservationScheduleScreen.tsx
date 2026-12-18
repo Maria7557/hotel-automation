@@ -1,6 +1,6 @@
 import { RoomTitle } from "../components/RoomTitle";
 import { useState } from "react";
-import { StyleSheet, Text, useWindowDimensions, View, type PressableStateCallbackType } from "react-native";
+import { ScrollView, StyleSheet, Text, useWindowDimensions, View, type PressableStateCallbackType } from "react-native";
 import { BedDouble, LogIn, LogOut, Settings } from "lucide-react-native";
 import { theme } from "@hotel/design";
 import type { ScheduledStay } from "@hotel/contracts";
@@ -10,7 +10,7 @@ import { isWeeklyView } from "../calendar/period";
 import { scheduledRoomName, scheduleForDay, searchScheduledStays, type StayType } from "../calendar/schedule";
 import { formatSchedulePricing } from "../calendar/stay-pricing";
 import { StayTypeFilter } from "../calendar/StayTypeFilter";
-import { CalendarGrid, CalendarMonthGrids, calendarRowGaps, calendarTable, desktopCalendarCellSize, useDesktopCalendar } from "../components/CalendarGrid";
+import { CalendarGrid, CalendarMonthGrids, calendarRowGaps, desktopCalendarCellSize, useDesktopCalendar } from "../components/CalendarGrid";
 import { displayDate } from "../calendar/date-label";
 import { StaffCalendar, type CalendarDaysProps, type CalendarProps } from "../components/StaffCalendar";
 import { DetailLink } from "../components/DetailLink";
@@ -73,7 +73,10 @@ function Agenda({ calendar, stays, roomCapacity, searching, types, onOpenStay }:
     {isWeeklyView(view) ? <View style={styles.calendarInset}>
       <CalendarGrid calendar={calendar} compactColumns={view === "twoWeeks" && width < 700}
         cellSize={desktop ? weeklyCellSize : undefined} summary={summary} />
-    </View> : view === "month" ? <ScheduleMonth calendar={calendar} summary={summary} />
+    </View> : view === "month" ? <ScrollView horizontal nestedScrollEnabled keyboardShouldPersistTaps="handled"
+      style={styles.monthStrip} contentContainerStyle={styles.calendarInset}>
+      <CalendarGrid calendar={calendar} cellSize={desktopCalendarCellSize} divideWeeks summary={summary} />
+    </ScrollView>
       : view === "fourMonths" && <CalendarMonthGrids calendar={calendar} summary={summary} />}
     {view !== "day" && <Text accessibilityRole="header" style={[uiStyles.h3, styles.dateHeading]}>
       {displayDate(day, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}
@@ -95,32 +98,6 @@ function Agenda({ calendar, stays, roomCapacity, searching, types, onOpenStay }:
       </View>;
     })}
   </>;
-}
-
-function ScheduleMonth({ calendar, summary }: {
-  calendar: CalendarDaysProps;
-  summary: (date: string, index: number) => { count: number; backgroundColor: string; label: string };
-}) {
-  const { width } = useWindowDimensions();
-  const [measuredWidth, setMeasuredWidth] = useState<number>();
-  const availableWidth = (measuredWidth ?? width) - 2 * theme.spacing[2];
-  const { dates } = calendar;
-  const minimumCellSize = 34;
-  const gap = calendarTable.compactColumns.gap;
-  const columns = Math.max(1, Math.floor((availableWidth + gap) / (minimumCellSize + gap)));
-  const rowCount = Math.ceil(dates.length / columns);
-  const daysPerRow = Math.ceil(dates.length / rowCount);
-  const cellSize = Math.min(desktopCalendarCellSize, Math.floor((availableWidth - (daysPerRow - 1) * gap) / daysPerRow));
-  return <View style={[styles.calendarInset, styles.monthRows]}
-    onLayout={({ nativeEvent }) => { if (nativeEvent.layout.width > 0) setMeasuredWidth(nativeEvent.layout.width); }}>
-    {Array.from({ length: rowCount }, (_, row) => {
-      const offset = row * daysPerRow;
-      const rowDates = dates.slice(offset, offset + daysPerRow);
-      if (!rowDates.length) return null;
-      return <CalendarGrid key={rowDates[0]} calendar={{ ...calendar, dates: rowDates }}
-        compactColumns cellSize={cellSize} summary={(date, index) => summary(date, offset + index)} />;
-    })}
-  </View>;
 }
 
 function ScheduleEntry({ stay, arrival, stacked, narrow, onOpenStay }: StayNavigation & {
@@ -184,7 +161,7 @@ const styles = StyleSheet.create({
   search: { flexGrow: 1, flexBasis: 340, minWidth: 0, maxWidth: "100%" },
   pressed: { opacity: 0.7 },
   calendarInset: { paddingHorizontal: theme.spacing[2] },
-  monthRows: { gap: theme.spacing[2] },
+  monthStrip: { flexGrow: 0 },
   dateHeading: { paddingHorizontal: theme.spacing[3], fontSize: 18 },
   section: { paddingHorizontal: theme.spacing[3], gap: 8 },
   groupTitle: { flexDirection: "row", alignItems: "center", gap: 7 },

@@ -58,9 +58,12 @@ export function renderGuestPageHeader({ hotel, language, guestLanguage, language
   const locationDescription = hotel.locationDescription?.trim();
   const locationLink = hotel.locationLink;
   const locationUrl = safeWebsiteUrl(locationLink?.url);
-  const linkedLocation = locationLink && locationUrl ? [
+  const locationLabel = locationLink ? escapeHtml(translate(resolveLanguage(language), locationLink.label)) : "";
+  const ratedLocation = locationLink ? [
     address && escapeHtml(address),
-    `<a class="guest-page-location-link" href="${escapeHtml(locationUrl)}" target="_blank" rel="noreferrer"${locationLink.title ? ` title="${escapeHtml(locationLink.title)}"` : ""}>${escapeHtml(translate(resolveLanguage(language), locationLink.label))}</a>`,
+    locationUrl
+      ? `<a class="guest-page-location-link" href="${escapeHtml(locationUrl)}" target="_blank" rel="noreferrer"${locationLink.title ? ` title="${escapeHtml(locationLink.title)}"` : ""}>${locationLabel}</a>`
+      : `<strong>${locationLabel}</strong>`,
     locationDescription && escapeHtml(locationDescription),
   ].filter(Boolean).join(" – ") : null;
   const mark = logo ? `<img class="guest-page-logo" src="${escapeHtml(logo)}" alt="" width="72" height="72">`
@@ -75,7 +78,7 @@ export function renderGuestPageHeader({ hotel, language, guestLanguage, language
   return `<header class="guest-page-header">
   <div class="guest-page-identity">
     ${website ? `<a class="guest-page-brand" href="${escapeHtml(website)}" rel="noreferrer">${brand}</a>` : `<span class="guest-page-brand">${brand}</span>`}
-    ${linkedLocation ? `<p class="guest-page-location guest-page-location-row"><svg class="guest-page-location-pin" width="12" height="18" viewBox="0 0 12 18" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M6 0a6 6 0 0 1 6 6c0 3.6-4 9.6-5.5 11.7a.6.6 0 0 1-1 0C4 15.6 0 9.6 0 6a6 6 0 0 1 6-6Zm0 3.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6Z"/></svg><span>${linkedLocation}</span></p>` : [
+    ${ratedLocation ? `<p class="guest-page-location guest-page-location-row"><svg class="guest-page-location-pin" width="12" height="18" viewBox="0 0 12 18" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M6 0a6 6 0 0 1 6 6c0 3.6-4 9.6-5.5 11.7a.6.6 0 0 1-1 0C4 15.6 0 9.6 0 6a6 6 0 0 1 6-6Zm0 3.2a2.8 2.8 0 1 0 0 5.6 2.8 2.8 0 0 0 0-5.6Z"/></svg><span>${ratedLocation}</span></p>` : [
       address && `<p class="guest-page-address">${escapeHtml(address)}</p>`,
       locationDescription && `<p class="guest-page-location">${escapeHtml(locationDescription)}</p>`,
     ].filter(Boolean).join("\n    ")}

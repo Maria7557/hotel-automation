@@ -12,6 +12,7 @@ import { templateLanguageOptions } from "../i18n/template-languages";
 const pageLabels: Record<PublicOfferPreviewPage, string> = {
   offer: "Offer",
   "offer-with-payment": "Offer with payment",
+  "alternative-stays": "Alternative stay dates",
   "approved-offer": "Approved offer",
   "approved-offer-with-payment": "Approved offer with payment",
   expired: "Expired offer",
