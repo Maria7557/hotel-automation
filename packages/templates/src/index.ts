@@ -20,3 +20,5 @@ export { renderBankTransferConfirmation } from "./bank-transfer-confirmation.js"
 export { renderPaymentPage } from "./payment-page.js";
 
 export { renderRoomTitle, roomTitle, roomTitleFeaturesByRoom } from "./room-title.js";
+
+export { renderAlternativeStayMessage } from "./alternative-stay-message.js";

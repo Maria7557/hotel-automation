@@ -1,6 +1,6 @@
 import type { BankTransferSettings, PayPalSetupInput, PaymentMethodsSettings } from "@hotel/contracts";
 import type { ActionScope } from "@hotel/monitoring/actions";
-import { cancelBookingSchema, type AvailabilityRoom, type AvailabilityUpdate, type CalendarRange, type ReservationSchedule } from "@hotel/contracts";
+import { cancelBookingSchema, finaliseBookingSchema, type AvailabilityRoom, type AvailabilityUpdate, type CalendarRange, type ReservationSchedule } from "@hotel/contracts";
 import { demoCategoryRoomNumbers, demoRoomAvailability, demoStayRoomId, updateDemoRoomAvailability } from "./demo-availability";
 import { refreshActionContext } from "@hotel/monitoring/actions";
 import { actions } from "../monitoring/actions";
@@ -111,6 +111,7 @@ type ApiDashboard = {
     nexiRequestedAt?: string | null;
     bookingFinalisedAt: string | null;
     bookingCancelledAt: string | null;
+    bookingConfirmationNote?: string | null;
     bookingCancellationNote?: string | null;
     mealPlan: "BB" | "HB" | "FB" | null;
     checkIn: string;
@@ -1144,22 +1145,25 @@ return {
     const token = await requireToken();
     await apiRequest(`/v1/inquiries/${encodeURIComponent(inquiryId)}/payment-link-sent`, { method: "POST" }, token);
   },
-  async finaliseBooking(inquiryId: string, options: { demo?: boolean } = {}): Promise<HotelRequest> {
+  async finaliseBooking(inquiryId: string, options: { demo?: boolean; note?: string } = {}): Promise<HotelRequest> {
+    const input = finaliseBookingSchema.parse({ note: options.note });
     if (options.demo) {
       const request = mockDashboard.requests.find(({ id }) => id === inquiryId);
       if (!request || request.status === "cancelled" || !hasAcceptedOffer(request)) throw new ApiError("BOOKING_UNAVAILABLE", "Choose a request with an accepted offer.");
+      if (request.status === "booked") return request;
       const { nextAction: _next, ...details } = request;
       const updated: HotelRequest = {
         ...details,
         status: "booked",
         statusLabel: requestLabel("booked"),
         bookingFinalisedAt: request.bookingFinalisedAt ?? new Date().toISOString(),
+        bookingConfirmationNote: input.note || null,
       };
       mockDashboard.requests = mockDashboard.requests.map((item) => item.id === inquiryId ? updated : item);
       return updated;
     }
-    const token = await requireToken();
-    const response = await apiRequest<{ data: { inquiry: ApiDashboard["inquiries"][number] } }>(`/v1/inquiries/${encodeURIComponent(inquiryId)}/finalise-booking`, { method: "POST" }, token);
+    const response = await apiRequest<{ data: { inquiry: ApiDashboard["inquiries"][number] } }>(
+      `/v1/inquiries/${encodeURIComponent(inquiryId)}/finalise-booking`, { method: "POST", body: JSON.stringify(input) }, await requireToken());
     return mapRequest(response.data.inquiry);
   },
   async cancelBooking(inquiryId: string, note: string, options: { demo?: boolean } = {}): Promise<HotelRequest> {
@@ -1315,6 +1319,7 @@ function mapRequest(inquiry: ApiDashboard["inquiries"][number]): HotelRequest {
     nexiRequestedAt: inquiry.nexiRequestedAt ?? null,
     bookingFinalisedAt: inquiry.bookingFinalisedAt ?? null,
     bookingCancelledAt: inquiry.bookingCancelledAt ?? null,
+    bookingConfirmationNote: inquiry.bookingConfirmationNote ?? null,
     bookingCancellationNote: inquiry.bookingCancellationNote ?? null,
     currentOfferId: inquiry.currentOfferId ?? null,
     proposalLinks: inquiry.proposalLinks ?? null,

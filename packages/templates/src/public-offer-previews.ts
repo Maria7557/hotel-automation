@@ -8,7 +8,7 @@ import type { OfferPageState, OfferSnapshot } from "./types.js";
 export const PUBLIC_OFFER_PREVIEW_PATH = "/proposal/examples";
 
 export const publicOfferPreviewPages = [
-  "offer", "offer-with-payment", "approved-offer", "approved-offer-with-payment",
+  "offer", "alternative-stays", "offer-with-payment", "approved-offer", "approved-offer-with-payment",
   "expired", "revoked", "staff-preview",
 ] as const;
 export const publicOfferPreviewPaymentStates = [
@@ -52,6 +52,7 @@ export function renderPublicOfferPreview(
   const stayDate = (offset: number) => new Date(now.getTime() + offset * day).toISOString().slice(0, 10);
   const checkIn = stayDate(30);
   const checkOut = stayDate(32);
+  const alternative = page === "alternative-stays";
   const approved = page === "approved-offer" || page === "approved-offer-with-payment";
   const hasDeposit = page === "offer-with-payment" || page === "approved-offer-with-payment";
   const depositPercent = 30;
@@ -90,14 +91,19 @@ export function renderPublicOfferPreview(
       ...(hotel.bookingMethod ? { bookingMethod: hotel.bookingMethod } : {}),
     },
     guestSnapshot: stay,
-    options: demoOfferSnapshot.options.map((option) => ({
-      ...option,
-      planName: language === "it" ? option.planName : "Flexible rate",
-      currency: hotel.currency,
-      nights: option.nights.map((night, index) => ({ ...night, date: stayDate(30 + index) })),
-      ...(hasDeposit ? { depositPercent, depositCents: depositAmount(option.totalCents), attachPayment: true, cancellationPolicy }
-        : hotel.cancellationPolicy ? { cancellationPolicy: hotel.cancellationPolicy } : {}),
-    })),
+    ...(alternative ? { kind: "alternative_stays" } : {}),
+    options: (alternative ? [demoOfferSnapshot.options[0]!, demoOfferSnapshot.options[0]!] : demoOfferSnapshot.options).map((option, index) => {
+      const arrival = alternative ? (index === 0 ? 28 : 32) : 30;
+      return {
+        ...option,
+        planName: language === "it" ? option.planName : "Flexible rate",
+        currency: hotel.currency,
+        nights: option.nights.map((night, index) => ({ ...night, date: stayDate(arrival + index) })),
+        ...(alternative ? { checkIn: stayDate(arrival), checkOut: stayDate(arrival + 2) } : {}),
+        ...(hasDeposit ? { depositPercent, depositCents: depositAmount(option.totalCents), attachPayment: true, cancellationPolicy }
+          : hotel.cancellationPolicy ? { cancellationPolicy: hotel.cancellationPolicy } : {}),
+      };
+    }),
   };
   return renderPublicOfferPage(snapshot, {
     ...media, hotel, websiteUrl, state, locale: language,

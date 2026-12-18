@@ -313,6 +313,7 @@ export const inquiries = pgTable(
     currentOfferId: uuid("current_offer_id"),
     closedAt: timestamp("closed_at", { withTimezone: true }),
     bookingFinalisedAt: timestamp("booking_finalised_at", { withTimezone: true }),
+    bookingConfirmationNote: text("booking_confirmation_note"),
     bookingCancelledAt: timestamp("booking_cancelled_at", { withTimezone: true }),
     bookingCancelledBy: uuid("booking_cancelled_by").references(() => users.id, { onDelete: "set null" }),
     bookingCancellationNote: text("booking_cancellation_note"),

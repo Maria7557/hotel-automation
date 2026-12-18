@@ -129,6 +129,7 @@ export const sendReservationOffersSchema = z.object({
 export type SendReservationOffersInput = z.infer<typeof sendReservationOffersSchema>;
 export type ProposalLinks = { guestUrl: string; previewUrl: string };
 export type ReservationProposal = {
+  kind?: "alternative_stays";
   id: string;
   links: ProposalLinks | null;
   reactivation: OfferReactivationDetails | null;

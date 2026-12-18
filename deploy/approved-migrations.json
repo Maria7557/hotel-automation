@@ -110,6 +110,11 @@
       "created_at": 1797532841758,
       "sha256": "d965c8c039f78d2b6bbc4e7534047bd09afc61d451c9c95618f7c9fb5ba01a6a",
       "kind": "additive"
+    },
+    "0038_booking_confirmation_note": {
+      "created_at": 1797617765230,
+      "sha256": "7a3b9898c93d8fa669afa9164c04035089bd3afd2de622a8f2849eb64ba3e7d7",
+      "kind": "additive"
     }
   }
 }

@@ -98,6 +98,56 @@ describe("automatic offer composer and extras", () => {
     }
   });
 
+  it("sends one localized alternative proposal and accepts only one of its stays", async () => {
+    const owner = await setup();
+    await repositories.roomAvailability.update(owner.hotelId, {
+      roomId: owner.roomId, start: "2027-01-08", endExclusive: "2027-01-13", availableCount: 0,
+    });
+    const result = (await owner.intake()).json().data;
+    const offer = [...repositories.automation.offers.values()][0]!;
+    expect(result).toMatchObject({ automated: true, deliveriesScheduled: 2 });
+    expect(offer.snapshot).toMatchObject({ kind: "alternative_stays", options: [
+      { checkIn: "2027-01-06", checkOut: "2027-01-08", totalCents: 22_800, mealPlan: "BB" },
+      { checkIn: "2027-01-13", checkOut: "2027-01-15", totalCents: 22_800, mealPlan: "BB" },
+    ] });
+    const message = renderOfferDelivery({ snapshot: offer.snapshot, proposalUrl: result.proposalUrl, channel: "email",
+      hotel: { name: "Composer Hotel", phone: "+393331234567", website: origin }, settings: null });
+    expect(message).toMatchObject({ subject: "Alternative stay dates — Composer Hotel" });
+    expect(message.text).toContain("no rooms are available for your requested dates");
+    expect(message.text).toContain("Bed & Breakfast");
+    expect(message.text.indexOf(result.proposalUrl)).toBeLessThan(message.text.indexOf("Bed & Breakfast"));
+    expect(message.text.replaceAll("\u200b", "")).toContain("+393331234567");
+    const path = new URL(result.proposalUrl).pathname;
+    const page = await app.inject(path);
+    expect(page.body).toContain('name="option" value="0"');
+    expect(page.body).toContain('name="option" value="1"');
+    const acceptPath = `/v1/public/offers/${path.split("/").at(-1)}/accept`;
+    const results = await Promise.all([0, 1].map((option) => app.inject({
+      method: "POST", url: acceptPath, payload: { option, offerId: offer.id },
+    })));
+    expect(results.map(({ statusCode }) => statusCode).sort()).toEqual([200, 410]);
+    const choice = results.findIndex(({ statusCode }) => statusCode === 200);
+    const staff = (await app.inject({ url: `/v1/inquiries/${result.inquiryId}`, headers: owner.headers })).json().data.inquiry;
+    expect(staff).toMatchObject({ checkIn: choice === 0 ? "2027-01-06" : "2027-01-13", proposals: [{ kind: "alternative_stays" }] });
+  });
+
+  it("sends a sold-out message without an acceptance action when no alternative can be priced", async () => {
+    const owner = await setup();
+    await repositories.roomAvailability.update(owner.hotelId, {
+      roomId: owner.roomId, start: "2027-01-01", endExclusive: "2028-01-01", availableCount: 0,
+    });
+    const result = (await owner.intake()).json().data;
+    const offer = [...repositories.automation.offers.values()][0]!;
+    expect(offer.snapshot).toMatchObject({ kind: "alternative_stays", options: [] });
+    const message = renderOfferDelivery({ snapshot: offer.snapshot, proposalUrl: result.proposalUrl, channel: "email",
+      hotel: { name: "Composer Hotel" }, settings: null });
+    expect(message.text).toContain("no rooms are available for your requested dates");
+    expect(message.text).not.toContain(result.proposalUrl);
+    const page = await app.inject(new URL(result.proposalUrl).pathname);
+    expect(page.body).toContain("no rooms are available for your requested dates");
+    expect(page.body).not.toContain('name="option"');
+  });
+
   it("returns the guest link and a read-only preview of the current proposal", async () => {
     const owner = await setup();
     const { inquiryId, proposalUrl } = (await owner.intake()).json().data;

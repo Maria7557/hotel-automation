@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { supportedLanguage } from "@hotel/i18n";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { DEMO_OFFER_PATH, demoOfferSnapshot, renderDemoOfferPage, renderPublicOfferPage, type OfferSnapshot } from "@hotel/templates";
-import { cancelBookingSchema, paymentAvailabilitySettingsSchema } from "@hotel/contracts";
+import { cancelBookingSchema, finaliseBookingSchema, paymentAvailabilitySettingsSchema } from "@hotel/contracts";
 import { z } from "zod";
 import { dashboardQuerySchema, expirationSettingsSchema, inquiryFormInputSchema, manualInquiryInputSchema, offerSettingsUpdateSchema, reactivateReservationOfferSchema, reservationOfferInputSchema, sendReservationOffersSchema, templateLanguageFor, templateLanguages } from "@hotel/contracts";
 
@@ -147,7 +147,7 @@ export async function registerAutomationRoutes(
 
   const renderProposal = (previewMode: boolean) => async (request: FastifyRequest, reply: FastifyReply) => {
     const { token } = publicOfferParamsSchema.parse(request.params);
-    const { offer, state, websiteUrl, hotel, guestLanguage, reservationNumber, bookingFinalised, payment } = await automationService.proposalPage(token);
+    const { offer, state, websiteUrl, hotel, guestLanguage, reservationNumber, bookingFinalised, payment, selectableOptions } = await automationService.proposalPage(token);
     const snapshot = offer.snapshot as unknown as OfferSnapshot;
     const { lang, paypal, payment: focusPayment } = request.query as { lang?: unknown; paypal?: unknown; payment?: unknown };
     const requestedLanguage = typeof lang === "string" ? templateLanguageFor(lang) : undefined;
@@ -155,6 +155,7 @@ export async function registerAutomationRoutes(
     const actionPath = offerPaymentPath(token);
     const directPayments = state === "active" && !payment && hotel
       ? await Promise.all(snapshot.options.map(async (option, index) => {
+        if (selectableOptions?.[index] === false) return null;
         const deposit = acceptedDeposit(offer.snapshot, index, true);
         return deposit ? {
           ...deposit, actionPath, paypalAvailable: await payments.paypalAvailable(offer.hotelId, deposit),
@@ -174,6 +175,7 @@ export async function registerAutomationRoutes(
       previewMode,
       locale: requestedLanguage ?? snapshot.guestSnapshot.language ?? guestLanguage,
       ...(directPayments.some(Boolean) ? { directPayments } : {}),
+      ...(selectableOptions ? { selectableOptions } : {}),
       ...((state === "accepted" || state === "active") && payment ? { payment: {
         ...await payments.offerOptions(payment, offer.hotelId),
         reservationNumber, bankTransfer: hotel?.bankTransfer ?? null,
@@ -202,15 +204,22 @@ export async function registerAutomationRoutes(
   app.post("/proposal/:token/accept", async (request, reply) => {
     const { token } = publicOfferParamsSchema.parse(request.params);
     const { option, offerId } = acceptOfferSchema.parse(request.body ?? {});
-    const requestedLanguage = (request.body as { lang?: unknown } | undefined)?.lang;
+    const { lang: requestedLanguage, payment } = (request.body ?? {}) as { lang?: unknown; payment?: unknown };
     const language = typeof requestedLanguage === "string" ? templateLanguageFor(requestedLanguage) : undefined;
+    const query = new URLSearchParams();
+    if (language) query.set("lang", language);
+    let fragment = "";
     try {
       await automationService.acceptProposal(token, option, offerId ?? null);
+      if (payment === "1") {
+        query.set("payment", "1");
+        fragment = "#payment-methods";
+      }
     } catch (error) {
       // Reopen the link so the guest sees the latest terms or the expired offer.
-      if (!(error instanceof AppError) || (error.statusCode !== 410 && error.code !== "OFFER_UPDATED" && error.code !== "PAYMENT_ALREADY_STARTED")) throw error;
+      if (!(error instanceof AppError) || (error.statusCode !== 410 && !["OFFER_UPDATED", "PAYMENT_ALREADY_STARTED", "OFFER_STAY_UNAVAILABLE"].includes(error.code))) throw error;
     }
-    return reply.redirect(`/proposal/${token}${language ? `?lang=${language}` : ""}`, 303);
+    return reply.redirect(`/proposal/${token}${query.size ? `?${query}` : ""}${fragment}`, 303);
   });
 
   const authenticate = requireAuthentication(authService);
@@ -323,8 +332,9 @@ export async function registerAutomationRoutes(
 
   app.post("/v1/inquiries/:inquiryId/finalise-booking", { preHandler: authenticate }, async (request, reply) => {
     const { inquiryId } = z.object({ inquiryId: z.uuid() }).parse(request.params);
+    const { note } = finaliseBookingSchema.parse(request.body === undefined ? {} : request.body);
     reply.header("Cache-Control", "private, no-store");
-    return { data: await automationService.finaliseBooking(request.currentUser!.id, inquiryId) };
+    return { data: await automationService.finaliseBooking(request.currentUser!.id, inquiryId, note) };
   });
   app.post("/v1/inquiries/:inquiryId/cancel-booking", { preHandler: authenticate }, async (request, reply) => {
     const { inquiryId } = z.object({ inquiryId: z.uuid() }).parse(request.params);

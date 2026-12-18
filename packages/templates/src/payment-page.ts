@@ -44,8 +44,8 @@ export const offerPaymentStyles = `
 .payment-heading.deposit-summary{padding:12px 14px;color:#17233b}
 .payment-option-label{margin:0 0 10px;color:#445471;font-size:14px}
 .payment-heading:has(+.payment-options>.payment-deadline){margin-bottom:4px}
-.payment-deadline,.payment-instructions,.payment-method-note{color:#445471;font-size:13px;line-height:1.5;margin:0 0 14px}
-.payment-method-note{margin:10px 0 0}
+.payment-deadline,.payment-instructions{color:#445471;font-size:13px;line-height:1.5;margin:0 0 14px}
+.payment-methods+.payment-instructions{margin:8px 0 0}
 .payment-methods{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,108px),1fr));gap:clamp(6px,1.8vw,10px);min-inline-size:0;margin:0;padding:0;border:0}
 .payment-methods button{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:6px;min-width:0;min-height:76px;padding:10px 4px;border:1px solid #c8d3e2;border-radius:10px;background:#fff;color:#17233b;font:inherit;font-size:clamp(12px,3vw,14px);line-height:1.25;font-weight:650;text-align:center;overflow-wrap:anywhere;cursor:pointer}
 .payment-methods .payment-method-primary:enabled{border-color:#5b8fd1;background:#edf3fc;color:#17457d}
@@ -69,15 +69,20 @@ export const offerPaymentStyles = `
 .payment-notice{margin:0;padding:12px 14px;border-radius:10px;font-size:14px;font-weight:600;background:#edf3fc}
 .payment-notice + .payment-notice,.payment-notice + form,.payment-form + .payment-notice{margin-top:12px}
 .bank-transfer-details{margin:16px 0 0;padding:14px;border:1px solid #dfe5ec;border-radius:10px;background:#f7f9fc;font-size:14px}
+.payment-form:has(.payment-policy input:enabled:not(:checked))>.bank-transfer-details{display:none}
+.bank-transfer-details+.payment-methods{margin-top:12px}
 .bank-transfer-details h3,.bank-transfer-details p{margin:0}
-.bank-transfer-details dl{display:grid;gap:8px;margin:12px 0}
-.bank-transfer-details dl div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:10px}
+.bank-transfer-details dl{margin:8px 0}
+.bank-transfer-details dl>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);align-items:center;gap:10px;padding-inline:4px}
+.bank-transfer-details dl>div+div{border-block-start:1px solid #e3e8ef}
+.bank-transfer-details dt{padding-block:6px;color:#445471;overflow-wrap:anywhere}
 .bank-transfer-details dd{margin:0;font-weight:650;overflow-wrap:anywhere;user-select:all}
-.bank-transfer-details dl div:has(.bank-transfer-copy){position:relative;align-items:center;padding:0 10px;border:1px solid #dfe5ec;border-radius:8px;background:#fff}
-.bank-transfer-details dl div:has(.bank-transfer-copy:hover){background:#edf3fc;border-color:#aec6e8}
-.bank-transfer-details .bank-transfer-copy{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;padding:8px 0;border-radius:0;background:transparent;color:#17233b;font:inherit;text-align:start;overflow-wrap:anywhere}
-.bank-transfer-copy::before{content:"";position:absolute;inset:0;border-radius:8px}
-.bank-transfer-copy:focus-visible::before{outline:2px solid #1758ad;outline-offset:2px}
+.bank-transfer-details dl>div:has(.bank-transfer-copy){position:relative}
+@media(hover:hover){.bank-transfer-details dl>div:has(.bank-transfer-copy:hover){background:#edf3fc}}
+.bank-transfer-details .bank-transfer-copy{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:44px;padding:6px 0;border:0;border-radius:0;background:transparent;color:#17233b;font:inherit;text-align:start;overflow-wrap:anywhere;cursor:pointer}
+.bank-transfer-details .bank-transfer-copy:focus-visible{outline:none}
+.bank-transfer-copy::before{content:"";position:absolute;inset:0;border-radius:4px}
+.bank-transfer-copy:focus-visible::before{outline:2px solid #1758ad;outline-offset:-2px}
 .bank-transfer-copy svg{flex:none;color:#1758ad}
 .bank-transfer-details .bank-transfer-toast{position:fixed;z-index:11;inset-block-start:max(16px,env(safe-area-inset-top));inset-inline:16px;width:max-content;max-width:calc(100% - 32px);margin:0 auto;padding:10px 16px;border:1px solid #aec6e8;border-radius:10px;background:#edf3fc;color:#17233b;box-shadow:0 4px 16px #17233b26;font-weight:650;text-align:center;pointer-events:none}
 .bank-transfer-toast:empty{opacity:0}
@@ -116,20 +121,19 @@ function renderPaymentMethods(input: OfferPaymentControls, language: TemplateLan
   ${outcome === "pending" ? notice(copy.pending) : ""}
   ${outcome === "unavailable" ? notice(copy.paypalUnavailable) : ""}
   ${nexiRequested ? notice(`Nexi · ${copy.requested} ${copy.followUp}`) : ""}
-  ${methods || cancellationPolicy ? `${openControls}
+  ${methods || cancellationPolicy || bankDetails ? `${openControls}
     ${input.proposal && hasForm ? `<input type="hidden" name="offerId" value="${escapeHtml(input.proposal.id)}"><input type="hidden" name="option" value="${input.proposal.option}">` : ""}
-    ${paypalAvailable ? `<p class="payment-instructions" id="paypal-instructions${suffix}">${escapeHtml(copy.paypalInstructions)}</p>` : ""}
     ${cancellationPolicy ? `<div class="payment-policy">
       <details><summary>${escapeHtml(copy.readPolicies)}</summary><div class="payment-policy-content">${renderGuestTermsContent(cancellationPolicy)}</div></details>
-      ${methods ? `<label><input id="payment-policy-accepted${suffix}" type="checkbox" role="switch" name="cancellationPolicyAccepted" value="1" autocomplete="off"${input.readOnly ? " disabled" : " required"}> ${escapeHtml(copy.acceptCancellation)}</label>
+      ${methods || bankDetails ? `<label><input id="payment-policy-accepted${suffix}" type="checkbox" role="switch" name="cancellationPolicyAccepted" value="1" autocomplete="off"${input.readOnly ? " disabled" : hasForm ? " required" : ""}> ${escapeHtml(copy.acceptCancellation)}</label>
       <p class="payment-policy-error" id="payment-policy-required${suffix}" role="alert" hidden>${escapeHtml(copy.cancellationRequired)}</p>` : ""}
     </div>` : ""}
+    ${bankDetails}
     ${methods ? `<fieldset class="payment-methods" aria-label="${escapeHtml(details.action)}">
       ${methods}
     </fieldset>` : ""}
-  ${hasForm ? "</form>" : "</div>"}` : ""}
-  ${bankDetails}
-  ${!nexiRequested ? `<p class="payment-method-note"><strong>Nexi</strong> · ${escapeHtml(copy.followUp)}</p>` : ""}`;
+    ${paypalAvailable ? `<p class="payment-instructions" id="paypal-instructions${suffix}">${escapeHtml(copy.paypalInstructions)}</p>` : ""}
+  ${hasForm ? "</form>" : "</div>"}` : ""}`;
 }
 
 export function renderOfferPayment(input: OfferPaymentControls, locale?: string, stayTotalCents?: number) {

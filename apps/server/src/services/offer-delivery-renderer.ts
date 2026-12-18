@@ -4,6 +4,7 @@ import {
   guestOfferBoardLabel,
   languageFor,
   offerBoardLabel,
+  renderAlternativeStayMessage,
   renderEmailHtml,
   renderEmailSubject,
   renderEmailText,
@@ -33,6 +34,10 @@ export function renderOfferDelivery(input: {
   const snapshot = requireOfferSnapshot(input.snapshot);
   const locale = snapshot.guestSnapshot.language ?? DEFAULT_GUEST_LANGUAGE;
   const publicOfferUrl = requirePublicOfferUrl(input.proposalUrl);
+  if (snapshot.kind === "alternative_stays") {
+    const { subject, text, html, whatsapp } = renderAlternativeStayMessage(snapshot, { publicOfferUrl, locale, hotel: input.hotel });
+    return input.channel === "email" ? { channel: "email", subject, text, html } : { channel: "whatsapp", text: whatsapp };
+  }
   if (input.channel === "whatsapp") {
     if (!input.settings) return { channel: "whatsapp", text: renderWhatsAppText(snapshot, { publicOfferUrl, locale }) };
     const { templates, language } = resolveMessageTemplates(input.settings, locale);

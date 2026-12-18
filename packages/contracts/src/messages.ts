@@ -3,6 +3,7 @@ import { DEFAULT_GUEST_LANGUAGE, templateLanguageFor, type TemplateLanguage } fr
 export const hotelEmailTemplateKinds = [
   "inquiry_confirmation",
   "stay_proposal",
+  "alternative_stays",
   "offer_review_reminder",
   "payment_link",
   "payment_reminder",
@@ -14,7 +15,7 @@ export const hotelEmailTemplateKinds = [
 export type HotelEmailTemplateKind = typeof hotelEmailTemplateKinds[number];
 export type HotelEmailTemplate = { kind: HotelEmailTemplateKind; subject: string; html: string; text: string };
 
-export const hotelWhatsAppTemplateKinds = ["stay_proposal", "offer_review_reminder", "payment_link", "payment_reminder"] as const;
+export const hotelWhatsAppTemplateKinds = ["stay_proposal", "alternative_stays", "offer_review_reminder", "payment_link", "payment_reminder"] as const;
 export type HotelWhatsAppTemplateKind = typeof hotelWhatsAppTemplateKinds[number];
 export type HotelWhatsAppTemplate = { kind: HotelWhatsAppTemplateKind; name: string; text: string };
 

@@ -101,9 +101,9 @@ export function offerSections(
       <div class="guest-rule-content">${renderGuestTermsContent(value)}</div>
     </details>`;
   const priceTableStyle = `width:100%;${email ? "border-collapse:separate;border-spacing:0" : "border-collapse:collapse"};font-size:14px;line-height:20px`;
-  const row = ({ label, amount, calculation, description }: OfferPriceRow, total = false) => {
+  const row = ({ label, amount, calculation, description }: OfferPriceRow, total = false, showDivider = true) => {
     const subline = (value: string) => `<small style="display:block;color:#4a4a4a;font-size:13px;font-weight:400">${escapeHtml(value)}</small>`;
-    const border = total ? "border-top:1px solid #ccd9ec;background:#edf3fc;" : "border-bottom:1px solid #edf0f4;";
+    const border = total ? "border-top:1px solid #ccd9ec;background:#edf3fc;" : showDivider ? "border-bottom:1px solid #edf0f4;" : "";
     const rowPadding = email ? 10 : 8;
     const labelStyle = email && total
       ? "padding:12px 8px 12px 14px;background:#edf3fc;border-radius:12px 0 0 12px;color:#17233b;text-align:left;vertical-align:middle;font-weight:700"
@@ -113,6 +113,7 @@ export function offerSections(
       : `${border}padding:${rowPadding}px ${total ? 8 : 0}px;text-align:right;vertical-align:top;white-space:nowrap;font-weight:700${total ? ";font-size:22px;font-size:clamp(18px,5vw,24px);line-height:28px" : ""}`;
     return `<tr><th scope="row" style="${labelStyle}">${escapeHtml(label)}${calculation ? subline(calculation) : ""}${description ? subline(description) : ""}</th><td style="${amountStyle}">${escapeHtml(amount)}</td></tr>`;
   };
+  const rulesFollowPricing = !email && Boolean(cancellationPolicy || guestTerms?.trim());
   return `<div class="offer-sections">
     ${option?.note?.trim() ? `<p class="offer-note detail-copy" style="${detailStyle};${email ? "margin-top:16px;" : ""}white-space:pre-line">${escapeHtml(option.note).replace(/\r\n?|\n/g, "<br>")}</p>` : ""}
     ${descriptions.length || facts ? `<section class="offer-section room-details" style="${sectionStyle}">
@@ -125,7 +126,8 @@ export function offerSections(
       <table class="price-breakdown" width="100%"${email ? ' cellspacing="0" cellpadding="0"' : ""} style="${priceTableStyle}">
         ${charges.length ? `<tbody>${charges.map((charge) => row(charge)).join("")}</tbody>` : ""}
         <tbody class="price-total">${row(total, true)}</tbody>
-        ${showPayments && payments.length ? `<tbody class="payment-rows">${payments.map((payment) => row(payment)).join("")}</tbody>` : ""}
+        ${showPayments && payments.length ? `<tbody class="payment-rows">${payments.map((payment, index) =>
+          row(payment, false, !rulesFollowPricing || index < payments.length - 1)).join("")}</tbody>` : ""}
       </table>
     </section>
     ${cancellationPolicy ? email ? `<section class="offer-section cancellation-section" style="${sectionStyle}">

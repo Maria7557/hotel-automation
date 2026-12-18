@@ -66,6 +66,37 @@ const acceptAndGoToPayment: Record<TemplateLanguage, string> = {
   tr: "Kabul et ve ödemeye geç",
 };
 
+const confirmYourStay: Record<TemplateLanguage, string> = {
+  en: "Confirm your stay",
+  it: "Conferma il tuo soggiorno",
+  fr: "Confirmez votre séjour",
+  de: "Bestätigen Sie Ihren Aufenthalt",
+  es: "Confirma tu estancia",
+  pt: "Confirme a sua estadia",
+  nl: "Bevestig uw verblijf",
+  pl: "Potwierdź swój pobyt",
+  uk: "Підтвердьте своє перебування",
+  ru: "Подтвердите своё проживание",
+  ro: "Confirmă-ți sejurul",
+  cs: "Potvrďte svůj pobyt",
+  el: "Επιβεβαιώστε τη διαμονή σας",
+  hu: "Erősítse meg tartózkodását",
+  sv: "Bekräfta din vistelse",
+  da: "Bekræft dit ophold",
+  no: "Bekreft oppholdet ditt",
+  fi: "Vahvista majoituksesi",
+  bg: "Потвърдете престоя си",
+  hr: "Potvrdite svoj boravak",
+  sr: "Potvrdite svoj boravak",
+  sk: "Potvrďte svoj pobyt",
+  sl: "Potrdite svoje bivanje",
+  et: "Kinnitage oma peatumine",
+  lv: "Apstipriniet savu uzturēšanos",
+  lt: "Patvirtinkite savo viešnagę",
+  be: "Пацвердзіце сваё пражыванне",
+  tr: "Konaklamanızı onaylayın",
+};
+
 const cancellation: Record<TemplateLanguage, readonly [acceptCancellation: string, readPolicies: string]> = {
   en: ["I accept the cancellation policy", "Read the policies"],
   it: ["Accetto le condizioni di cancellazione", "Leggi le condizioni"],
@@ -195,5 +226,5 @@ export function guestPaymentCopy(locale?: string) {
   const [bank, followUp, requested, paid, pending, paypalUnavailable] = copy[language];
   const [acceptCancellation, readPolicies] = cancellation[language];
   const [payWithPayPal, paypalInstructions] = paypalCheckout[language];
-  return { language, bank, followUp, requested, paid, pending, paypalUnavailable, acceptAndGoToPayment: acceptAndGoToPayment[language], acceptCancellation, readPolicies, cancellationRequired: cancellationRequired[language], otherOptions: otherOptions[language], payWithPayPal, paypalInstructions };
+  return { language, bank, followUp, requested, paid, pending, paypalUnavailable, acceptAndGoToPayment: acceptAndGoToPayment[language], confirmYourStay: confirmYourStay[language], acceptCancellation, readPolicies, cancellationRequired: cancellationRequired[language], otherOptions: otherOptions[language], payWithPayPal, paypalInstructions };
 }

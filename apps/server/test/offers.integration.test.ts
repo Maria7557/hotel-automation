@@ -60,7 +60,7 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
       headers: { ...context.headers, "idempotency-key": key }, payload: { offerId, channel: "email", language: "en", ...overrides } });
   }
 
-  it("starts one attached payment without accepting the proposal on concurrent submissions", async () => {
+  it("accepts the proposal and starts one attached payment on concurrent submissions", async () => {
     const { inquiryId, headers, roomId, tokenFor } = await setup();
     const reservation = `/v1/inquiries/${inquiryId}`;
     const bank = await app.inject({ method: "PUT", url: "/v1/hotel/payment-methods/bank-transfer", headers,
@@ -75,12 +75,47 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
     const chooseBank = () => app.inject({ method: "POST", url: `${path}/payment/bank`, payload: { offerId, option: 0 } });
     const attempts = await Promise.all([chooseBank(), chooseBank()]);
     for (const result of attempts) expect(result.statusCode, result.body).toBe(303);
-    const rows = await core.client`select offer.state, offer.accepted_at, payment.amount_cents, payment.bank_requested_at is not null as bank_requested
+    const rows = await core.client`select offer.state, offer.accepted_at is not null as accepted,
+      payment.amount_cents, payment.bank_requested_at is not null as bank_requested, payment.paid_at
       from offer_versions offer join deposit_payments payment on payment.offer_version_id = offer.id where offer.id = ${offerId}`;
-    expect(rows).toEqual([{ state: "active", accepted_at: null, amount_cents: 4_000, bank_requested: false }]);
+    expect(rows).toEqual([{ state: "accepted", accepted: true, amount_cents: 4_000, bank_requested: false, paid_at: null }]);
     const confirmation = await app.inject({ method: "POST", url: `${reservation}/finalise-booking`, headers });
     expect(confirmation.statusCode, confirmation.body).toBe(200);
-    expect(confirmation.json().data.inquiry).toMatchObject({ workflowState: "booking_finalised", acceptedAt: null });
+    expect(confirmation.json().data.inquiry).toMatchObject({ workflowState: "booking_finalised", acceptedAt: expect.any(String) });
+  });
+
+  it("does not accept the same last available alternative for two different requests", async () => {
+    const { hotelId, roomId, headers } = await setup();
+    const rate = await app.inject({ method: "POST", url: `/v1/rooms/${roomId}/rates`, headers, payload: {
+      planCode: "standard", planName: "Standard", mealPlan: "BB", start: "2027-01-01", endInclusive: "2027-01-31", nightlyBaseCents: 12_000,
+    } });
+    expect(rate.statusCode, rate.body).toBe(201);
+    await createPostgresRepositories(core.db).roomAvailability.update(hotelId, {
+      roomId, start: "2027-01-01", endExclusive: "2027-01-12", availableCount: 0,
+    });
+    const create = () => app.inject({ method: "POST", url: "/v1/inquiries", headers: { ...headers, "idempotency-key": randomUUID() }, payload: {
+      guest: { name: "Guest", email: "guest@example.com", phone: "+393331234567", language: "en" }, checkIn: "2027-01-10", checkOut: "2027-01-12",
+      occupancy: { adults: 2, childAges: [] }, mealPlan: "BB", note: "", sendOffer: true,
+    } });
+    const requests = await Promise.all([create(), create()]);
+    const paths = requests.map((result) => {
+      expect(result.statusCode, result.body).toBe(201);
+      return new URL(result.json().data.proposalUrl).pathname;
+    });
+    for (const path of paths) {
+      const offer = await app.inject(`/v1/public/offers/${path.split("/").at(-1)}`);
+      expect(offer.json().data.offer.offers).toMatchObject([{ checkIn: "2027-01-12", checkOut: "2027-01-14" }]);
+      expect(offer.json().data.offer.offers).toHaveLength(1);
+    }
+    const acceptances = await Promise.all(paths.map((path) => app.inject({
+      method: "POST", url: `/v1/public/offers/${path.split("/").at(-1)}/accept`, payload: { option: 0 },
+    })));
+    expect(acceptances.map(({ statusCode }) => statusCode).sort()).toEqual([200, 409]);
+    const unavailable = acceptances.findIndex(({ statusCode }) => statusCode === 409);
+    expect(acceptances[unavailable]?.json().error.code).toBe("OFFER_STAY_UNAVAILABLE");
+    const page = await app.inject(paths[unavailable]!);
+    expect(page.body).toContain("No options are available.");
+    expect(page.body).not.toContain('name="option"');
   });
 
   it("can re-activate without sending or queue one fresh delivery per guest channel", async () => {
@@ -654,7 +689,7 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
     const winner = results.findIndex(({ statusCode }) => statusCode === 200);
     const [payment] = await core.client`select offer_version_id, amount_cents from deposit_payments where inquiry_id = ${context.inquiryId}`;
     expect(payment).toMatchObject({ offer_version_id: ids[winner], amount_cents: 6_000 });
-    expect((await app.inject(`/proposal/${tokens[winner]}?lang=en`)).body).toContain("Accept &amp; Go to Payment");
+    expect((await app.inject(`/proposal/${tokens[winner]}?lang=en`)).body).toContain("Confirm your stay");
     expect((await app.inject({ method: "POST", url: `/proposal/${tokens[1 - winner]}/payment/bank` })).statusCode).toBe(404);
   });
 
@@ -690,6 +725,26 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
     })))).toEqual([true, true]);
     const [closed] = await core.client`select closed_at is not null as sent from inquiries where id = ${context.inquiryId}`;
     expect(closed?.sent).toBe(true);
+    const due = new Date(now.getTime() + 4 * 3_600_000);
+    async function claimPaymentReminders(suppressed: boolean) {
+      const claimable = [];
+      for (let job; (job = await repository.claimNextDelivery(due));) claimable.push(job);
+      const reminders = claimable.filter(({ delivery }) => delivery.kind === "payment_reminder");
+      expect(reminders.map(({ delivery, suppressReminder }) => [delivery.channel, delivery.nextAttemptAt, suppressReminder]))
+        .toEqual(expect.arrayContaining([["email", due, suppressed], ["whatsapp", due, suppressed]]));
+      expect(reminders).toHaveLength(2);
+    }
+    const rescheduleReminders = () => core.client`update deliveries set state = 'scheduled'
+      where inquiry_id = ${context.inquiryId} and kind = 'payment_reminder'`;
+
+    // Older proposals could have a selected option and a sent payment link before guest acceptance.
+    await core.client`update offer_versions set state = 'active', accepted_at = null where id = ${offerId}`;
+    await claimPaymentReminders(true);
+    await rescheduleReminders();
+    expect((await app.inject({ method: "POST", url: `/v1/public/offers/${token}/accept`, payload: { option: 0 } })).statusCode).toBe(200);
+    await claimPaymentReminders(false);
+    await rescheduleReminders();
+
     const [guestLink] = await core.client`select payload from deliveries where inquiry_id = ${context.inquiryId} and kind = 'payment_link' limit 1`;
     const paymentUrl = unsealPrivateValue(guestLink!.payload.urlCiphertext, env.AUTH_SECRET);
     const nexiPath = new URL(paymentUrl).pathname + "/payment/nexi";
@@ -705,13 +760,7 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
     const notices = await core.client`select payload from deliveries
       where inquiry_id = ${context.inquiryId} and kind = 'hotel_payment_notice'`;
     expect(notices).toEqual([{ payload: { amountCents: 6001, currency: "EUR", method: "nexi" } }]);
-    const due = new Date(now.getTime() + 4 * 3_600_000);
-    const claimable = [];
-    for (let job; (job = await repository.claimNextDelivery(due));) claimable.push(job);
-    const reminders = claimable.filter(({ delivery }) => delivery.kind === "payment_reminder");
-    expect(reminders.map(({ delivery, suppressReminder }) => [delivery.channel, delivery.nextAttemptAt, suppressReminder]))
-      .toEqual(expect.arrayContaining([["email", due, true], ["whatsapp", due, true]]));
-    expect(reminders).toHaveLength(2);
+    await claimPaymentReminders(true);
   });
 
   it("serializes editing against acceptance of the previous email link", async () => {

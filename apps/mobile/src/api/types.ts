@@ -57,6 +57,7 @@ export type HotelRequest = {
   nexiRequestedAt?: string | null;
   bookingFinalisedAt?: string | null;
   bookingCancelledAt?: string | null;
+  bookingConfirmationNote?: string | null;
   bookingCancellationNote?: string | null;
   currentOfferId?: string | null;
   offerReactivation?: OfferReactivationDetails | null;

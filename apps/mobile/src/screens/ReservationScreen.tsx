@@ -1,30 +1,33 @@
 import { RefreshControl } from "../monitoring/controls";
 import { monitoredAction } from "../monitoring/actions";
-import { Alert, confirmAction } from "../monitoring/dialogs";
 import { scopedApiClient } from "../api/client";
 import { t, translateLabel } from "../i18n";
 import { hasAcceptedOffer } from "../requests/status";
 import { CancelBooking } from "../requests/CancelBooking";
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Pressable } from "@/monitoring/Pressable";
 import { ArrowLeft, Check, CopyPlus, Plus, Send } from "lucide-react-native";
 import { theme } from "@hotel/design";
-import { MAX_RESERVATION_OFFERS } from "@hotel/contracts";
+import { MAX_BOOKING_CONFIRMATION_NOTE_LENGTH, MAX_RESERVATION_OFFERS } from "@hotel/contracts";
 import { apiClient } from "@/api/client";
 import type { HotelProfile } from "@/api/types";
 import { useReservation } from "../requests/use-reservation";
 import { RequestCard } from "@/components/RequestCard";
 import { actionStyles } from "@/components/actionStyles";
 import { PAYMENT_LINK_POLL_INTERVAL_MS, PaymentLinkActions, PaymentLinkDeliveryStatus, paymentLinkQueued } from "@/components/PaymentLinkActions";
-import { Button, EmptyState, InlineState, uiStyles } from "@/components/ui";
+import { Button, EmptyState, Field, InlineState, uiStyles } from "@/components/ui";
 import { ReservationOffers } from "../requests/ReservationOffers";
 import { ManualRequestModal } from "../requests/ManualRequestModal";
+import { OfferDialog } from "../requests/OfferActionDialog";
 
 export function ReservationScreen({ id, hotel, demo, onBack, onOpenClient, onOpenRequest, onOpenMessageTemplate, onChanged }: { id: string; hotel: HotelProfile; demo: boolean; onBack: () => void; onOpenClient: (id: string) => void; onOpenRequest: (id: string) => void; onOpenMessageTemplate: (id: string) => void; onChanged: () => void }) {
   const { request, setRequest, loading, error, setError, reload } = useReservation(id, demo);
   const [saving, setSaving] = useState(false);
   const [duplicating, setDuplicating] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [confirmationNote, setConfirmationNote] = useState("");
+  const [confirmationFailed, setConfirmationFailed] = useState(false);
   const [createOfferSignal, setCreateOfferSignal] = useState(0);
   useEffect(() => {
     const deadline = Date.parse(request?.processingDeadlineAt ?? "");
@@ -37,6 +40,7 @@ export function ReservationScreen({ id, hotel, demo, onBack, onOpenClient, onOpe
   const offerMessagesPending = request?.email.status === "pending" || request?.whatsapp.status === "pending";
   const paymentDeadline = Date.parse(request?.paymentLinkExpiresAt ?? "");
   const closed = status === "booked" || status === "cancelled";
+  const canConfirmBooking = !!request && hasAcceptedOffer(request) && !closed;
   const paymentLinkExpired = paymentDeadline <= Date.now() && !request?.depositPaidAt && !closed;
   const paymentChannels = Object.values(request?.paymentLinkChannels ?? {});
   const canRetryPayment = request?.status === "completed" && !request.depositPaidAt && paymentChannels.includes("failed");
@@ -86,27 +90,26 @@ export function ReservationScreen({ id, hotel, demo, onBack, onOpenClient, onOpe
     finally { setSaving(false); }
   });
   const finaliseBooking = monitoredAction("action.ReservationScreen.finaliseBooking", "ReservationScreen.finaliseBooking", async (signalScope) => {
-    setSaving(true); setError(null);
+    if (!canConfirmBooking || loading || saving) return;
+    setSaving(true); setError(null); setConfirmationFailed(false);
     try {
-      setRequest(await scopedApiClient(signalScope).finaliseBooking(id, { demo }));
-      onChanged();
+      setRequest(await scopedApiClient(signalScope).finaliseBooking(id, { demo, note: confirmationNote }));
     } catch (error) {
       signalScope.fail(error);
-      setError("Could not confirm the booking. Try again.");
+      setConfirmationFailed(true);
+      return;
     } finally { setSaving(false); }
+    resetConfirmation();
+    onChanged();
   });
-  const confirmBooking = () => {
-    const title = t("Confirm this booking?");
-    const message = t("Verify that you have received any required payment before adding this stay to the schedule.");
-    if (Platform.OS === "web") {
-      if (confirmAction(`${title}\n\n${message}`)) void finaliseBooking();
-    } else {
-      Alert.alert(title, message, [
-        { text: t("Cancel"), style: "cancel" },
-        { text: t("Confirm booking"), onPress: () => void finaliseBooking() },
-      ]);
-    }
-  };
+  function resetConfirmation() {
+    setConfirming(false);
+    setConfirmationNote("");
+    setConfirmationFailed(false);
+  }
+  function closeConfirmation() {
+    if (!saving) resetConfirmation();
+  }
   return <><ScrollView style={uiStyles.screen} contentContainerStyle={styles.content} refreshControl={<RefreshControl signalPlacement="ReservationScreen" refreshing={loading && !!request} onRefresh={reload} tintColor={theme.colors.action} />}>
     <View style={styles.heading}><Pressable signalAction="ui.ReservationScreen.onBack.press" signalPlacement="ReservationScreen.onBack" accessibilityRole="button" accessibilityLabel={t("Back")} onPress={onBack} style={styles.back}><ArrowLeft size={theme.controls.actionIconSize} color={theme.colors.text} /></Pressable><Text selectable accessibilityRole="header" style={styles.title}>{t("Request")}{request ? ` #${request.reservationNumber}` : ""}</Text>{request ? <View style={styles.actions}><Button signalAction="ui.ReservationScreen.setCreateOfferSignal.press" signalPlacement="ReservationScreen.setCreateOfferSignal" variant="create" icon={Plus} disabled={loading || saving || hasAcceptedOffer(request) || (request.offers?.length ?? 0) >= MAX_RESERVATION_OFFERS} onPress={() => setCreateOfferSignal((value) => value + 1)}>{t(request.offers?.length ? "Add offer" : "Create offer")}</Button><Button signalAction="ui.ReservationScreen.setDuplicating.press" signalPlacement="ReservationScreen.setDuplicating" variant="tertiary" icon={CopyPlus} disabled={loading || saving} onPress={() => setDuplicating(true)}>{t("Duplicate")}</Button></View> : null}</View>
     {loading && !request ? <ActivityIndicator color={theme.colors.action} /> : null}
@@ -123,12 +126,31 @@ export function ReservationScreen({ id, hotel, demo, onBack, onOpenClient, onOpe
         signalPlacement="ReservationScreen.updatePaymentLink" icon={Send} disabled={loading || saving || paymentLinkIsQueued}
         onPress={() => void updatePaymentLink(true)}>{t("Retry payment link delivery")}</Button> : null}
       {request.status === "completed" && !paymentLinkExpired && !request.depositPaidAt ? <PaymentLinkDeliveryStatus request={request} /> : null}
-      {hasAcceptedOffer(request) && !closed ? <Button signalAction="ui.ReservationScreen.confirmBooking.press" signalPlacement="ReservationScreen.confirmBooking" variant="secondary" icon={Check} disabled={loading || saving} onPress={confirmBooking}>{t("Confirm booking")}</Button> : null}
+      {canConfirmBooking ? <Button signalAction="ui.ReservationScreen.confirmBooking.press" signalPlacement="ReservationScreen.confirmBooking" variant="secondary" icon={Check} disabled={loading || saving} onPress={() => setConfirming(true)}>{t("Confirm booking")}</Button> : null}
       <CancelBooking request={request} demo={demo} disabled={loading || saving}
         onCancelled={(updated) => { setRequest(updated); setPaymentMessage(null); onChanged(); }} />
     </RequestCard> : null}
     {request ? <ReservationOffers request={request} demo={demo} createSignal={createOfferSignal} onOpenMessageTemplate={onOpenMessageTemplate} onChanged={(updated) => { setRequest(updated); onChanged(); }} /> : null}
-  </ScrollView>{duplicating && request ? <ManualRequestModal demo={demo} initialRequest={request} onClose={() => setDuplicating(false)} onCreated={(result) => { setDuplicating(false); onChanged(); onOpenRequest(result.inquiryId); }} /> : null}</>;
+  </ScrollView>
+    {confirming ? <Modal visible transparent animationType="fade" onRequestClose={closeConfirmation}>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+        <ScrollView contentContainerStyle={{ flexGrow: 1 }} keyboardShouldPersistTaps="handled">
+          <OfferDialog title={t("Confirm this booking?")} actions={<>
+            <Button signalPlacement="ReservationScreen.cancelConfirmation" variant="secondary" disabled={saving}
+              onPress={closeConfirmation}>{t("Cancel")}</Button>
+            <Button signalPlacement="ReservationScreen.submitConfirmation" loading={saving}
+              disabled={loading || !canConfirmBooking} onPress={() => void finaliseBooking()}>{t("Confirm booking")}</Button>
+          </>}>
+            <Text style={uiStyles.body}>{t("Verify that you have received any required payment before adding this stay to the schedule.")}</Text>
+            <Field label={t("Booking confirmation note (optional)")} helper={t("Only hotel staff can see this note.")}
+              value={confirmationNote} onChangeText={setConfirmationNote} multiline maxLength={MAX_BOOKING_CONFIRMATION_NOTE_LENGTH} editable={!saving} />
+            {confirmationFailed ? <InlineState tone="danger">{t("Could not confirm the booking. Try again.")}</InlineState> : null}
+          </OfferDialog>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </Modal> : null}
+    {duplicating && request ? <ManualRequestModal demo={demo} initialRequest={request} onClose={() => setDuplicating(false)} onCreated={(result) => { setDuplicating(false); onChanged(); onOpenRequest(result.inquiryId); }} /> : null}
+  </>;
 }
 const styles = StyleSheet.create({
   content: { padding: theme.controls.contentInset, paddingBottom: theme.spacing[8], gap: theme.spacing[6] }, heading: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: theme.controls.actionGap }, back: { ...actionStyles.iconButton }, title: { ...theme.typography.h3, color: theme.colors.text, flex: 1, minWidth: 160 },
