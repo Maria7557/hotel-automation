@@ -1,7 +1,8 @@
-import { hotelSenderEmail } from "../../lib/hotel-guest-contact.js";
+import { migrationTestingSettingsSchema } from "@hotel/contracts";
 import type { FastifyInstance } from "fastify";
 
 import { AppError, errors } from "../../lib/errors.js";
+import { hotelSenderEmail } from "../../lib/hotel-guest-contact.js";
 import type { ChannelRepository, HotelUpdate } from "../../repositories/types.js";
 import type { AuthService } from "../../services/auth.js";
 import type { HotelService } from "../../services/hotels.js";
@@ -54,6 +55,17 @@ export async function registerHotelRoutes(
     const settings = Object.fromEntries(Object.entries(parsed).filter(([, value]) => value !== undefined));
     const hotel = await hotelService.updateIntakeSettings(user.id, settings);
     return { data: { publicKey: hotel.publicKey, allowedOrigins: hotel.allowedOrigins, widgetCss: hotel.widgetCss } };
+  });
+
+  app.get("/v1/hotel/migration-testing", { preHandler: authenticate }, async (request, reply) => {
+    const settings = await hotelService.getMigrationTesting(request.currentUser!.id);
+    return reply.header("Cache-Control", "private, no-store").send({ data: { settings } });
+  });
+
+  app.put("/v1/hotel/migration-testing", { preHandler: authenticate }, async (request, reply) => {
+    const input = migrationTestingSettingsSchema.parse(request.body);
+    const settings = await hotelService.updateMigrationTesting(request.currentUser!.id, input);
+    return reply.header("Cache-Control", "private, no-store").send({ data: { settings } });
   });
 
   app.delete("/v1/hotel", { preHandler: authenticate }, async (request, reply) => {

@@ -7,6 +7,7 @@ import { alias } from "drizzle-orm/pg-core";
 import type { DashboardQuery, MealPlan, OfferSettings, RoomNameTranslationUpdate } from "@hotel/contracts";
 import { AUTOMATIC_SENDING_TIMEOUT_MS, dashboardActionStatuses, proposalExpiresAt, receivedEnquiryDetailsSchema, requestStatusLabels } from "@hotel/contracts";
 import { translate } from "@hotel/i18n";
+import { defaultMigrationTestingSettings, type MigrationTestingSettings } from "@hotel/contracts";
 
 import { createMailDatabase, type Database } from "../db/client.js";
 import {
@@ -494,6 +495,21 @@ async function queueGuestReminder(db: Pick<Database, "select" | "insert">, sourc
 
 class PostgresHotelRepository implements HotelRepository {
   constructor(private readonly db: Database) {}
+
+  async findMigrationTestingForUser(userId: string) {
+    const [row] = await this.db.select({ settings: hotels.migrationTesting }).from(hotelMembers)
+      .innerJoin(hotels, eq(hotelMembers.hotelId, hotels.id))
+      .where(and(eq(hotelMembers.userId, userId), isNull(hotels.deletedAt))).limit(1);
+    return row ? row.settings ?? defaultMigrationTestingSettings : null;
+  }
+
+  async updateMigrationTestingForUser(userId: string, settings: MigrationTestingSettings) {
+    const memberships = this.db.select({ id: hotelMembers.hotelId }).from(hotelMembers).where(eq(hotelMembers.userId, userId));
+    const [row] = await this.db.update(hotels).set({ migrationTesting: settings, updatedAt: new Date() })
+      .where(and(inArray(hotels.id, memberships), isNull(hotels.deletedAt)))
+      .returning({ settings: hotels.migrationTesting });
+    return row?.settings ?? null;
+  }
 
   async findPayPalConnection(hotelId: string) {
     const [row] = await this.db.select({ value: hotels.paypalConnectionCiphertext }).from(hotels)
@@ -2273,6 +2289,7 @@ class PostgresDeliveryWorkerRepository implements DeliveryWorkerRepository {
       const canonical = depositMessage && offer ? await storedOfferUrl(transaction, offer) : undefined;
       return {
         delivery: mapDelivery(canonical ? { ...claimed, payload: { ...claimed.payload, urlCiphertext: canonical } } : claimed),
+        migrationTesting: hotel?.migrationTesting ?? null,
         suppressConfirmation: candidate.proposalState !== null && CONFIRMATION_SUPPRESSED_BY_PROPOSAL_STATES.includes(candidate.proposalState),
         suppressReminder: expirations !== null && reminderSuppressed(claimed, expirations, mappedInquiry, offer ?? null, payment, now),
         payment,

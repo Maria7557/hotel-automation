@@ -1,4 +1,5 @@
 import type { BankTransferSettings, DashboardCounts, DashboardPagination, DashboardQuery, ExpirationSettings, HotelLocationLink, MealPlan, MessageTemplateSettings, OfferSettings, OfferSettingsUpdate, PackagePricing, PaymentAvailabilitySettings, RoomNameTranslationUpdate, RoomNameTranslations, TemplateLanguage, WeeklyPrices } from "@hotel/contracts";
+import type { MigrationTestingSettings } from "@hotel/contracts";
 
 export type StoredOfferSettings = Partial<OfferSettingsUpdate> & { expirations?: ExpirationSettings; paymentAvailability?: PaymentAvailabilitySettings };
 export type { MessageTemplates } from "@hotel/contracts";
@@ -168,6 +169,8 @@ export interface HotelRepository {
   findForUser(userId: string): Promise<HotelProfileWithOfferSettings | null>;
   updateForUser(userId: string, input: HotelUpdate): Promise<HotelProfileWithOfferSettings | null>;
   updateIntakeSettingsForUser(userId: string, settings: HotelIntakeUpdate): Promise<HotelProfile | null>;
+  findMigrationTestingForUser(userId: string): Promise<MigrationTestingSettings | null>;
+  updateMigrationTestingForUser(userId: string, settings: MigrationTestingSettings): Promise<MigrationTestingSettings | null>;
   softDeleteForUser(userId: string): Promise<boolean>;
   findPayPalConnection(hotelId: string): Promise<string | null>;
   savePayPalConnection(hotelId: string, previous: string | null, ciphertext: string): Promise<boolean>;
@@ -575,6 +578,7 @@ export interface PlatformAdminRepository {
 
 export type ClaimedDelivery = {
   delivery: DeliveryRecord;
+  migrationTesting: MigrationTestingSettings | null;
   suppressConfirmation: boolean;
   suppressReminder: boolean;
   payment: DepositPayment | null;

@@ -2,7 +2,7 @@ import { memoryReservationSchedule, memoryRoomAvailability } from "./calendar-re
 import { isMailConnection, selectMailConnection } from "../../src/repositories/mail-selection.js";
 import { randomUUID } from "node:crypto";
 import { sentMessagesForDelivery } from "../../src/lib/offer-message-history.js";
-import { dashboardIncludesRequest, requestStatusLabels } from "@hotel/contracts";
+import { dashboardIncludesRequest, defaultMigrationTestingSettings, requestStatusLabels, type MigrationTestingSettings } from "@hotel/contracts";
 import type { DashboardQuery, OfferSettings, RequestStatus, RoomNameTranslationUpdate } from "@hotel/contracts";
 import { AUTOMATIC_SENDING_TIMEOUT_MS, proposalExpiresAt } from "@hotel/contracts";
 import { translate } from "@hotel/i18n";
@@ -209,6 +209,19 @@ class MemoryHotelRepository implements HotelRepository {
   readonly hotels = new Map<string, HotelProfile>();
   readonly memberships = new Map<string, string>();
   readonly payPalConnections = new Map<string, string>();
+  readonly migrationTesting = new Map<string, MigrationTestingSettings>();
+
+  async findMigrationTestingForUser(userId: string) {
+    const hotel = await this.findForUser(userId);
+    return hotel ? this.migrationTesting.get(hotel.id) ?? defaultMigrationTestingSettings : null;
+  }
+
+  async updateMigrationTestingForUser(userId: string, settings: MigrationTestingSettings) {
+    const hotel = await this.findForUser(userId);
+    if (!hotel) return null;
+    this.migrationTesting.set(hotel.id, settings);
+    return settings;
+  }
 
   async findPayPalConnection(hotelId: string) {
     return this.hotels.has(hotelId) ? this.payPalConnections.get(hotelId) ?? null : null;
@@ -283,6 +296,7 @@ class MemoryHotelRepository implements HotelRepository {
     this.memberships.delete(userId);
     this.hotels.delete(hotelId);
     this.offerSettings.delete(hotelId);
+    this.migrationTesting.delete(hotelId);
     return true;
   }
 
@@ -1517,6 +1531,7 @@ class MemoryDeliveryWorkerRepository implements DeliveryWorkerRepository {
       ? [...this.automation.payments.values()].find(({ inquiryId }) => inquiryId === claimed.inquiryId) ?? null : null;
     return {
       delivery: claimed,
+      migrationTesting: this.hotels.migrationTesting.get(claimed.hotelId) ?? null,
       suppressConfirmation: candidate.suppressConfirmation,
       suppressReminder: isGuestReminder(claimed.kind) && reminderSuppressed(claimed,
         expirationSettingsFromStorage(this.hotels.offerSettings.get(claimed.hotelId)), inquiry ?? null, offer, payment, now),

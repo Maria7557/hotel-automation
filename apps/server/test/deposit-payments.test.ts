@@ -619,8 +619,10 @@ describe("deposit payment links", () => {
     }
   });
 
-  it("uses the chosen deposit in both delivered messages and queues one Nexi notice", async () => {
+  it.each([false, true])("uses the chosen deposit and sends the hotel its Nexi notice with migration testing set to %s", async (enabled) => {
     const { repositories, inquiryId, hotelId, headers, queue, depositLink, offerUrl, alternative, alternativeUrl } = await setup();
+    const testingEmail = "redirect@example.com";
+    const testingPhone = "+393331112233";
     const acceptedPath = new URL(offerUrl).pathname;
     expect((await app.inject(acceptedPath)).body).not.toContain('id="payment-methods"');
     expect((await app.inject({ method: "POST", url: `${acceptedPath}/payment/bank` })).statusCode).toBe(404);
@@ -684,6 +686,9 @@ describe("deposit payment links", () => {
     expect((await app.inject(`${path}?lang=en`)).body).toContain("We’ll send you instructions to complete your payment.");
 
     const now = new Date();
+    const savedRedirects = await app.inject({ method: "PUT", url: "/v1/hotel/migration-testing", headers,
+      payload: { enabled, email: testingEmail, phone: testingPhone } });
+    expect(savedRedirects.statusCode, savedRedirects.body).toBe(200);
     await repositories.channels.activateMailConnectionForHotel({
       hotelId, kind: "google", metadata: { senderEmail: "bookings@hotel.example" }, lastCheckedAt: now, lastErrorCode: null,
       encryptedCredentials: sealPrivateValue(JSON.stringify({ accessToken: "access", refreshToken: "refresh", accessTokenExpiresAt: "2030-01-01T00:00:00Z" }), env.AUTH_SECRET),
@@ -727,14 +732,18 @@ describe("deposit payment links", () => {
       .sort((a: unknown[], b: unknown[]) => b.length - a.length);
     expect(empty).toEqual([]);
     expect(history).toEqual(expect.arrayContaining([
-      expect.objectContaining({ subject: "Acompte pour votre séjour — Hotel Payment", recipient: "guest@example.com",
+      expect.objectContaining({ subject: "Acompte pour votre séjour — Hotel Payment", recipient: enabled ? testingEmail : "guest@example.com",
         template: { channel: "email", kind: "payment_link", language: "fr" } }),
-      expect.objectContaining({ recipient: "+33612345678", template: { channel: "whatsapp", kind: "payment_link", language: "fr" } }),
+      expect.objectContaining({ recipient: enabled ? testingPhone : "+33612345678", template: { channel: "whatsapp", kind: "payment_link", language: "fr" } }),
     ]));
-    const emailBodies = transport.mock.calls
+    const emails = transport.mock.calls
       .filter(([url]) => String(url).includes("gmail"))
-      .map(([, request]) => decodeGmailMessage(JSON.parse(String(request?.body)).raw).html);
-    const email = emailBodies.find((message) => message.includes("Acompte pour votre séjour") && message.includes(paymentUrl));
+      .map(([, request]) => decodeGmailMessage(JSON.parse(String(request?.body)).raw));
+    const guestEmail = emails.find(({ html }) => html.includes("Acompte pour votre séjour") && html.includes(paymentUrl));
+    const hotelEmail = emails.find(({ headers }) => headers.includes("To: team@hotel.example"));
+    const email = guestEmail?.html;
+    expect(guestEmail?.headers).toContain(`To: ${enabled ? testingEmail : "guest@example.com"}`);
+    expect(hotelEmail?.headers).toContain(`Reply-To: ${enabled ? testingEmail : "guest@example.com"}`);
     const checkoutUrl = `${paymentUrl}?payment=1#payment-methods`;
     expect(email?.replaceAll("\u200B", "")).toContain("bookings@hotel.example");
     expect(email).toContain("10 janvier 2027 – 12 janvier 2027");
@@ -742,10 +751,12 @@ describe("deposit payment links", () => {
     expect(email).toContain("72,00");
     expect(email?.replace(/<[^>]*>/g, "")).not.toContain(`#${delivered.reservationNumber}`);
     expect(email?.match(/href="[^"]*"/g)).toEqual([`href="${checkoutUrl}"`]);
-    const confirmation = emailBodies.find((message) => message.includes("Demande de virement reçue"));
+    const confirmation = emails.find(({ html }) => html.includes("Demande de virement reçue"));
     expect(confirmation).toBeUndefined();
     const whatsapp = transport.mock.calls.find(([url]) => String(url).endsWith("/api/sendText"));
     expect(JSON.parse(String(whatsapp?.[1]?.body)).text).toContain(checkoutUrl);
+    const lookup = transport.mock.calls.find(([url]) => String(url).includes("/api/contacts/check-exists"));
+    expect(new URL(String(lookup?.[0])).searchParams.get("phone")).toBe((enabled ? testingPhone : "+33612345678").slice(1));
   });
 
   it("expires payment links, renders their contact details and renews them with the current hotel duration", async () => {

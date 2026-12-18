@@ -16,9 +16,10 @@ import {
   View,
 } from "react-native";
 import { Pressable } from "@/monitoring/Pressable";
+import { Switch } from "../monitoring/controls";
 import { ArrowLeft, Building2, Check, ChevronDown, ChevronLeft, ChevronRight, Globe2, ImageIcon, Languages, MapPin, Trash2, X } from "lucide-react-native";
 import { theme } from "@hotel/design";
-import { hotelLocationLabels, hotelLocationLinkUrlSchema, type HotelLocationLink } from "@hotel/contracts";
+import { hotelLocationLabels, hotelProposalMapEnabled, type HotelLocationLink } from "@hotel/contracts";
 import { ApiError, authErrorMessage } from "@/api/client";
 import { getDemoOfferSettings, saveDemoOfferSettings } from "@/api/demo-offers";
 import type { HotelProfile, HotelProfileInput } from "@/api/types";
@@ -60,8 +61,8 @@ export function HotelProfileScreen({
   const [city, setCity] = useState("");
   const [address, setAddress] = useState("");
   const [locationDescription, setLocationDescription] = useState("");
-  const [locationLabel, setLocationLabel] = useState<HotelLocationLink["label"] | "">("");
-  const [locationUrl, setLocationUrl] = useState("");
+  const [locationLabel, setLocationLabel] = useState<typeof hotelLocationLabels[number] | "">("");
+  const [showProposalMap, setShowProposalMap] = useState(false);
   const [countryCode, setCountryCode] = useState("IT");
   const [locale, setLocale] = useState("en-GB");
   const [email, setEmail] = useState("");
@@ -81,7 +82,7 @@ export function HotelProfileScreen({
     setAddress(next.address);
     setLocationDescription(next.locationDescription);
     setLocationLabel(next.locationLink?.label ?? "");
-    setLocationUrl(next.locationLink?.url ?? "");
+    setShowProposalMap(hotelProposalMapEnabled(next.locationLink) && Boolean(next.address.trim()));
     setCountryCode(next.countryCode || "IT");
     setLocale(next.locale || "it-IT");
     setEmail(next.email);
@@ -118,18 +119,16 @@ export function HotelProfileScreen({
   const cityOptions = getCityOptions(selectedCountry, city);
   const invalidWebsite = Boolean(website.trim()) && !isHttpUrl(website.trim());
   const savedLocationLink = profile?.locationLink;
-  const mapUrl = locationUrl.trim();
-  const locationLink: HotelLocationLink | null = locationLabel ? {
-    label: locationLabel,
-    ...(mapUrl ? { url: mapUrl } : {}),
-    ...(savedLocationLink?.url === mapUrl && savedLocationLink.title ? { title: savedLocationLink.title } : {}),
+  const locationLink: HotelLocationLink | null = locationLabel || showProposalMap ? {
+    ...(locationLabel ? { label: locationLabel } : {}),
+    showMap: showProposalMap,
   } : null;
-  const locationLinkChanged = locationLink?.label !== savedLocationLink?.label ||
-    locationLink?.url !== savedLocationLink?.url;
-  const invalidLocationUrl = Boolean(locationLink?.url && !hotelLocationLinkUrlSchema.safeParse(locationLink.url).success);
+  const locationLinkChanged = (locationLabel || undefined) !== savedLocationLink?.label ||
+    (showProposalMap !== hotelProposalMapEnabled(savedLocationLink) && Boolean(address.trim() || profile?.address.trim()));
+  const mapNeedsAddress = showProposalMap && !address.trim();
   const valid =
     name.trim().length >= 2 && city.trim().length >= 2 && /^[A-Za-z]{2}$/.test(countryCode.trim()) &&
-    locale.trim().length >= 2 && (!email.trim() || email.includes("@")) && !invalidWebsite && !invalidLocationUrl &&
+    locale.trim().length >= 2 && (!email.trim() || email.includes("@")) && !invalidWebsite && !mapNeedsAddress &&
     photos.length <= MAX_HOTEL_PHOTOS;
   const mediaDisabled = saving || picking;
 
@@ -319,7 +318,8 @@ export function HotelProfileScreen({
 
             <View style={styles.section}>
               <SectionTitle>{t("Contact details")}</SectionTitle>
-              <Field label={t("Hotel address")} value={address} onChangeText={setAddress} maxLength={300} editable={!saving} />
+              <Field label={t("Hotel address")} value={address} onChangeText={setAddress} maxLength={300} editable={!saving}
+                error={submitted && mapNeedsAddress ? t("Enter the hotel address to show a map.") : undefined} />
               <SelectField
                 label={t("Location rating")}
                 value={t(locationLabel || "No rating")}
@@ -328,9 +328,14 @@ export function HotelProfileScreen({
                 expanded={activeSelector === "location"}
                 onPress={() => setActiveSelector("location")}
               />
-              {locationLabel ? (
-                <Field label={t("Map URL (optional)")} value={locationUrl} onChangeText={setLocationUrl} keyboardType="url" autoCapitalize="none" autoCorrect={false} maxLength={2048} editable={!saving} placeholder="https://" error={submitted && invalidLocationUrl ? t("Enter a complete URL starting with http:// or https://") : undefined} />
-              ) : null}
+              <View style={styles.mapSetting}>
+                <View style={styles.mapSettingCopy}>
+                  <Text style={styles.selectLabel}>{t("Show map on proposals")}</Text>
+                  <Text style={styles.mediaHelper}>{t("Uses the hotel address to show a map at the bottom of guest proposals.")}</Text>
+                </View>
+                <Switch signalPlacement="HotelProfileScreen.showProposalMap" accessibilityLabel={t("Show map on proposals")}
+                  value={showProposalMap} onValueChange={setShowProposalMap} disabled={saving} />
+              </View>
               <Field label={t("Location description")} value={locationDescription} onChangeText={setLocationDescription} placeholder={t("30 meters from the sea")} maxLength={200} editable={!saving} />
               <Field label={t("Hotel email")} value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" editable={!saving} error={submitted && email.trim() && !email.includes("@") ? t("Check the email address") : undefined} />
               <Field label={t("Phone")} value={phone} onChangeText={setPhone} keyboardType="phone-pad" editable={!saving} placeholder="+39 055 000 0000" />
@@ -680,6 +685,8 @@ const styles = StyleSheet.create({
   fieldHalf: { flex: 1 },
   selectWrap: { gap: theme.spacing[2] },
   selectLabel: { ...theme.typography.bodySmallMedium, color: theme.colors.text },
+  mapSetting: { flexDirection: "row", alignItems: "center", gap: theme.spacing[3], minHeight: 44 },
+  mapSettingCopy: { flex: 1, gap: theme.spacing[1] },
   select: { minHeight: theme.controls.inputHeight, flexDirection: "row", alignItems: "center", gap: theme.spacing[2], borderRadius: theme.radii.md, borderWidth: 1, borderColor: theme.colors.borderStrong, backgroundColor: theme.colors.surface, paddingHorizontal: theme.spacing[4] },
   selectError: { borderWidth: 2, borderColor: theme.colors.danger },
   selectDisabled: { opacity: 0.5 },

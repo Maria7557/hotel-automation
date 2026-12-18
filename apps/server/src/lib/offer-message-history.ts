@@ -18,8 +18,9 @@ const sentMessagesSchema = z.array(z.object({
   sentAt: z.iso.datetime(),
   language: z.enum(templateLanguages).optional(),
   subjectCiphertext: z.string().optional(),
+  redirectedRecipient: z.string().optional(),
 }));
-export type SentMessageMetadata = { language: TemplateLanguage; subjectCiphertext?: string };
+export type SentMessageMetadata = { language: TemplateLanguage; subjectCiphertext?: string; redirectedRecipient?: string };
 
 // Older delivery rows record only the latest successful send.
 export function sentMessagesForDelivery(delivery: Pick<DeliveryRecord, "payload" | "state" | "createdAt" | "processedAt">): z.infer<typeof sentMessagesSchema> {
@@ -62,7 +63,7 @@ export function offerMessageHistory(
     // Payment reminders can repeat for the same offer when the payment deadline is renewed.
     const expiresAt = delivery.payload.expiresAt;
     const groupId = kind === "payment_reminder" && typeof expiresAt === "number" ? `${sentOffer.id}:${expiresAt}` : sentOffer.id;
-    sentMessagesForDelivery(delivery).forEach(({ sentAt, subjectCiphertext, language }, index) => {
+    sentMessagesForDelivery(delivery).forEach(({ sentAt, subjectCiphertext, language, redirectedRecipient }, index) => {
       const locale = language ?? deliveryTemplateLanguage(delivery, hotel, inquiry, sentOffer);
       const template = delivery.channel === "email"
         ? { channel: "email" as const, kind, language: locale }
@@ -73,7 +74,7 @@ export function offerMessageHistory(
         try { subject = unsealPrivateValue(subjectCiphertext, secret); }
         catch { /* Older records can use the template title if their original subject is unavailable. */ }
       }
-      history.push({ id: `${delivery.id}:${index}`, groupId, sentAt, template, recipient: delivery.recipient, ...(subject ? { subject } : {}) });
+      history.push({ id: `${delivery.id}:${index}`, groupId, sentAt, template, recipient: redirectedRecipient ?? delivery.recipient, ...(subject ? { subject } : {}) });
       histories.set(proposalId, history);
     });
   }

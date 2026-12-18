@@ -1,0 +1,1 @@
+ALTER TABLE "hotels" ADD COLUMN "migration_testing" jsonb;

@@ -1,6 +1,7 @@
 import type { HotelLocationLink, TemplateLanguage } from "@hotel/contracts";
 import { resolveLanguage, translate } from "@hotel/i18n";
 import { hotelMailingAddress, type HotelEmailProfile } from "./hotel-email-footer.js";
+import { guestProposalMapId } from "./guest-proposal-map.js";
 import { escapeHtml, safeImageUrl, safeWebsiteUrl } from "./security.js";
 
 export type GuestPageHotel = HotelEmailProfile & {
@@ -45,25 +46,24 @@ a.guest-page-brand:hover .guest-page-name{text-decoration:underline;text-underli
 .guest-page-brand:focus-visible,.guest-page-location-link:focus-visible,.guest-page-language :is(summary,a):focus-visible{outline:2px solid #1758ad;outline-offset:2px}
 `;
 
-export function renderGuestPageHeader({ hotel, language, guestLanguage, languageHref, mediaBaseUrl }: {
+export function renderGuestPageHeader({ hotel, language, guestLanguage, languageHref, mediaBaseUrl, showProposalMap }: {
   hotel: GuestPageHotel;
   language: TemplateLanguage;
   guestLanguage?: TemplateLanguage | undefined;
   languageHref: (language: TemplateLanguage) => string;
   mediaBaseUrl?: string | undefined;
+  showProposalMap?: boolean;
 }): string {
   const logo = safeImageUrl(hotel.logoUrl, mediaBaseUrl);
   const website = safeWebsiteUrl(hotel.website);
   const address = hotelMailingAddress(hotel);
   const locationDescription = hotel.locationDescription?.trim();
-  const locationLink = hotel.locationLink;
-  const locationUrl = safeWebsiteUrl(locationLink?.url);
-  const locationLabel = locationLink ? escapeHtml(translate(resolveLanguage(language), locationLink.label)) : "";
-  const ratedLocation = locationLink ? [
-    address && escapeHtml(address),
-    locationUrl
-      ? `<a class="guest-page-location-link" href="${escapeHtml(locationUrl)}" target="_blank" rel="noreferrer"${locationLink.title ? ` title="${escapeHtml(locationLink.title)}"` : ""}>${locationLabel}</a>`
-      : `<strong>${locationLabel}</strong>`,
+  const rating = hotel.locationLink?.label;
+  const mapLink = (label: string) => `<a class="guest-page-location-link" href="#${guestProposalMapId}">${label}</a>`;
+  const locationLabel = rating ? escapeHtml(translate(resolveLanguage(language), rating)) : "";
+  const ratedLocation = rating || showProposalMap ? [
+    address && (showProposalMap && !rating ? mapLink(escapeHtml(address)) : escapeHtml(address)),
+    locationLabel && (showProposalMap ? mapLink(locationLabel) : `<strong>${locationLabel}</strong>`),
     locationDescription && escapeHtml(locationDescription),
   ].filter(Boolean).join(" – ") : null;
   const mark = logo ? `<img class="guest-page-logo" src="${escapeHtml(logo)}" alt="" width="72" height="72">`

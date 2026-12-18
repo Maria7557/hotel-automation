@@ -49,6 +49,7 @@ const routes = [
   "/v1/connections/mail",
   "/v1/connections/waha",
   "/v1/hotel/intake-settings",
+  "/v1/hotel/migration-testing",
   "/v1/hotel/email-templates",
   "/v1/hotel/public-offer-preview-link",
   "/v1/hotel/message-settings",

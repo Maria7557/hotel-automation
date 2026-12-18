@@ -6,6 +6,7 @@ import { translate } from "@hotel/i18n";
 import { copyFor, formatDate, formatStay, languageFor, localeFor } from "./content.js";
 import { additionalAcceptanceCopy, bookingCancelled } from "./guest-acceptance-copy.js";
 import { guestPageHeaderStyles, renderGuestPageHeader } from "./guest-page-header.js";
+import { guestProposalMapOrigin, guestProposalMapStyles, renderGuestProposalMap } from "./guest-proposal-map.js";
 import { guestPaymentCopy } from "./guest-payment-copy.js";
 import { guestPaymentMessageCopy } from "./guest-payment-message-copy.js";
 import { offerPaymentStyles, renderOfferPayment } from "./payment-page.js";
@@ -209,6 +210,8 @@ export function renderPublicOfferPage(snapshot: OfferSnapshot, context: PageRend
     ...context.hotel,
     logoUrl: context.hotel?.logoUrl === undefined ? snapshot.hotelSnapshot.logoUrl : context.hotel.logoUrl,
   };
+  const proposalMap = renderGuestProposalMap(hotel, acceptanceLanguage);
+  const mapFramePolicy = proposalMap ? `; frame-src ${guestProposalMapOrigin}` : "";
   const formSources = context.previewMode || context.readOnly ? "'none'" : hasPayment ? "'self' https://www.paypal.com https://www.sandbox.paypal.com" : "'self'";
   const showAcceptAction = context.state === "active" && !hasPayment && (context.selectableOptions?.some(Boolean) ?? snapshot.options.length > 0);
   const payment = context.payment ?? context.directPayments?.find((option) => option && !option.paid && !option.expired);
@@ -294,10 +297,10 @@ export function renderPublicOfferPage(snapshot: OfferSnapshot, context: PageRend
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' https:; style-src 'unsafe-inline'; form-action ${formSources}; base-uri 'none'; frame-ancestors 'none'${scriptPolicy}${monitoringPolicy}">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' https:; style-src 'unsafe-inline'; form-action ${formSources}; base-uri 'none'; frame-ancestors 'none'${scriptPolicy}${monitoringPolicy}${mapFramePolicy}">
   ${paymentScript ? '<script defer src="/proposal/guest-payment.js"></script>\n  ' : ""}${collectorOrigin ? '<script defer src="/signal.js" data-signal-screen="Offer"></script>\n  ' : ""}<title>${escapeHtml(alternative ? `${heading} — ${hotel.name}` : copy.title(snapshot.hotelSnapshot.name))}</title>
   <style>
-    ${guestPageHeaderStyles}
+    ${guestPageHeaderStyles}${proposalMap ? guestProposalMapStyles : ""}
     ${guestPageFooterStyles}
     ${guestStaySummaryStyles}
     ${hasPayment ? `${offerPaymentStyles}\n    ` : ""}.proposal-intro{margin:12px 0 0;color:var(--muted);overflow-wrap:anywhere}
@@ -383,11 +386,11 @@ ${context.previewMode ? `    .preview-banner{display:flex;align-items:center;jus
 ` : ""}  </style>
 </head>
 <body><main>
-  ${renderGuestPageHeader({ hotel, language: acceptanceLanguage, guestLanguage, languageHref, mediaBaseUrl: context.mediaBaseUrl })}
+  ${renderGuestPageHeader({ hotel, language: acceptanceLanguage, guestLanguage, languageHref, mediaBaseUrl: context.mediaBaseUrl, showProposalMap: Boolean(proposalMap) })}
   ${banner ? `${banner}\n  ` : ""}${context.state === "cancelled"
     ? `<section class="confirmation"><h1 class="status revoked">${escapeHtml(bookingCancelled[lang])}</h1></section>`
     : showSelectedStay ? acceptedProposal(snapshot, context) : context.state === "expired" || context.state === "revoked" ? expiredContent() : standardContent()}
-  ${paymentAction ? `${paymentAction}\n  ` : ""}${terms ? `${terms}\n  ` : ""}${expiry ? `${expiry}\n  ` : ""}${paymentControls ? `${paymentControls}\n  ` : ""}${renderHotelEmailFooter(hotel, lang, { guestPage: true }).html}
+  ${paymentAction ? `${paymentAction}\n  ` : ""}${terms ? `${terms}\n  ` : ""}${expiry ? `${expiry}\n  ` : ""}${paymentControls ? `${paymentControls}\n  ` : ""}${proposalMap ? `${proposalMap}\n  ` : ""}${renderHotelEmailFooter(hotel, lang, { guestPage: true }).html}
 </main></body>
 </html>`;
 }

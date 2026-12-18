@@ -44,6 +44,7 @@ import { SupportScreen } from "@/screens/SupportScreen";
 import { NotificationSettingsScreen } from "@/screens/NotificationSettingsScreen";
 import { PaymentAvailabilityScreen } from "@/screens/PaymentAvailabilityScreen";
 import { ExpirationSettingsScreen } from "@/screens/ExpirationSettingsScreen";
+import { MigrationTestingScreen } from "@/screens/MigrationTestingScreen";
 import { OfferSettingsScreen } from "@/screens/OfferSettingsScreen";
 import { DemoOfferPreviewScreen, isDemoOfferPreview } from "@/screens/DemoOfferPreviewScreen";
 import { PasswordRecoveryScreen } from "@/screens/PasswordRecoveryScreen";
@@ -137,7 +138,7 @@ function HotelApp() {
     : detail ? ({ client: "Client", reservation: "Reservation", scheduleItem: "ScheduleItem", room: "Room", messageTemplate: "MessageSettings" } as const)[detail.kind]
     : base === "settings/profile" ? "HotelProfile" : isInventoryPage(base) ? "Inventory" : base === "settings/offers" ? "OfferSettings"
     : base === "settings/payment" ? "PaymentAvailability" : base === "settings/expirations" ? "ExpirationSettings" : base.startsWith("settings/messages") ? "MessageSettings" : base === "settings/connections" ? "Connections" : base === "settings/website" ? "SiteIntegration"
-    : base === "settings/notifications" ? "Notifications" : base === "settings/support" ? "Support"
+    : base === "settings/notifications" ? "Notifications" : base === "settings/migration-testing" ? "MigrationTesting" : base === "settings/support" ? "Support"
     : ({ requests: "Requests", schedule: "ReservationSchedule", availability: "RoomAvailability", clients: "Clients", settings: "Settings" } as const)[tab];
   useEffect(() => {
     if (currentScreen !== "Authentication" && currentScreen !== "Inventory") screenViewed(currentScreen);
@@ -292,6 +293,8 @@ function HotelApp() {
                 <PaymentAvailabilityScreen demo={appState.status === "demo"} onBack={back} />
               ) : base === "settings/expirations" ? (
                 <ExpirationSettingsScreen demo={appState.status === "demo"} onBack={back} />
+              ) : base === "settings/migration-testing" ? (
+                <MigrationTestingScreen demo={appState.status === "demo"} onBack={back} />
               ) : base.startsWith("settings/messages") ? (
                 <MessageSettingsScreen hotel={profile} page={base} navigate={navigate} onBack={back} demo={appState.status === "demo"} />
               ) : base === "settings/connections" ? (

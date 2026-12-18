@@ -15,7 +15,7 @@ import {
   varchar,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import type { BankTransferSettings, HotelLocationLink, MessageTemplates, RoomDiscount, RoomNameTranslations, TemplateLanguage } from "@hotel/contracts";
+import type { BankTransferSettings, HotelLocationLink, MessageTemplates, MigrationTestingSettings, RoomDiscount, RoomNameTranslations, TemplateLanguage } from "@hotel/contracts";
 import type { StoredOfferSettings } from "../repositories/types.js";
 
 const timestamps = {
@@ -113,6 +113,7 @@ export const hotels = pgTable("hotels", {
   bookingMethod: text("booking_method"),
   bankTransfer: jsonb("bank_transfer").$type<BankTransferSettings>(),
   paypalConnectionCiphertext: text("paypal_connection_ciphertext"),
+  migrationTesting: jsonb("migration_testing").$type<MigrationTestingSettings>(),
   deletedAt: timestamp("deleted_at", { withTimezone: true }),
   ...timestamps,
 });

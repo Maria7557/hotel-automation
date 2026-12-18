@@ -1,3 +1,4 @@
+import { guestDeliveryRecipient } from "@hotel/contracts";
 import { configuredSenderEmail } from "../lib/hotel-guest-contact.js";
 import { sealPrivateValue, unsealPrivateValue } from "../lib/public-token.js";
 import { renderGuestReminder } from "@hotel/templates";
@@ -172,21 +173,27 @@ export class DeliveryWorker {
         });
       }
 
+      const hotelNotice = delivery.kind === HOTEL_PAYMENT_NOTICE_KIND;
+      const recipient = hotelNotice ? delivery.recipient : guestDeliveryRecipient(rendered.channel, delivery.recipient, job.migrationTesting);
       sentMessage = {
         language: deliveryTemplateLanguage(delivery, hotel, inquiry, offer),
+        ...(recipient === delivery.recipient ? {} : { redirectedRecipient: recipient }),
         ...(rendered.channel === "email" ? { subjectCiphertext: sealPrivateValue(rendered.subject, this.authSecret) } : {}),
       };
       if (rendered.channel === "email") {
         const { subject, html, text } = rendered;
-        const replyTo = "replyTo" in rendered ? rendered.replyTo?.trim() : undefined;
+        const originalReplyTo = "replyTo" in rendered ? rendered.replyTo?.trim() ?? null : null;
+        const replyTo = hotelNotice && originalReplyTo
+          ? guestDeliveryRecipient("email", originalReplyTo, job.migrationTesting)
+          : originalReplyTo;
         sent = await this.mailSender().send(job.connection, {
-          to: delivery.recipient, subject, html, text,
-          ...(replyTo && replyTo.toLowerCase() !== delivery.recipient.trim().toLowerCase() ? { replyTo } : {}),
+          to: recipient, subject, html, text,
+          ...(replyTo && replyTo.toLowerCase() !== recipient.trim().toLowerCase() ? { replyTo } : {}),
         });
       } else {
         sent = await this.wahaProvider.sendText(
           wahaConfig(job.connection, this.authSecret, this.wahaPlatform),
-          delivery.recipient,
+          recipient,
           rendered.text,
         );
       }
