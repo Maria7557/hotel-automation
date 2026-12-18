@@ -19,11 +19,11 @@ import {
   Code2,
   CreditCard,
   FileText,
+  FlaskConical,
   Globe2,
   Headphones,
   LogOut,
-  Mail,
-  MessageCircle,
+  Plug,
   Users,
 } from "lucide-react-native";
 import { theme } from "@hotel/design";
@@ -80,8 +80,7 @@ export function SettingsScreen({
     return [
       { title: t("Hotel profile"), detail: t("Name, location and photos"), complete: Boolean(profile.name && profile.city && profile.countryCode), icon: Building2, target: "settings/profile" as const },
       { title: t("Rooms & rates"), detail: roomCount > 0 ? t("Add prices for every room") : t("Add your first room and its prices"), complete: roomCount > 0 && hasRates, icon: BedDouble, target: "settings/rooms" as const },
-      { title: t("Mail"), detail: t("Send offers from your hotel address"), complete: mailConnected, icon: Mail, target: "settings/connections" as const },
-      { title: "WhatsApp", detail: t("Send offers from your hotel number"), complete: whatsappConnected, icon: MessageCircle, target: "settings/connections" as const },
+      { title: t("Connection"), detail: t("Manage email and WhatsApp"), complete: mailConnected && whatsappConnected, icon: Plug, target: "settings/connections" as const },
       { title: t("Website form"), detail: t("Receive website requests"), complete: demo || profile.allowedOrigins.length > 0, icon: Code2, target: "settings/website" as const },
     ];
   }, [connections, demo, hasRates, profile, roomCount, getLanguage()]);
@@ -127,6 +126,13 @@ export function SettingsScreen({
           <View style={{ padding: 20, gap: 12 }}><Text style={uiStyles.h2}>{t("App language")}</Text><LanguageSelector authenticated={!demo} /></View>
           <SettingRow icon={Bell} title={t("Notifications")} subtitle={t("Phone and email alerts")} {...link("settings/notifications")} />
           <SettingRow icon={Users} title={t("Team members")} subtitle={t("Invitations will be added later")} onPress={() => notReady(t("Team members"))} last />
+        </View>
+      </View>
+
+      <View style={styles.section}>
+        <SectionTitle>{t("Migration testing")}</SectionTitle>
+        <View style={styles.menuCard}>
+          <SettingRow icon={FlaskConical} title={t("Migration testing")} subtitle={t("Redirects")} {...link("settings/migration-testing")} last />
         </View>
       </View>
 

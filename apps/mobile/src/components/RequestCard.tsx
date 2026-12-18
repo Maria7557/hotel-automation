@@ -9,7 +9,7 @@ import * as Clipboard from "expo-clipboard";
 import { ArrowRight, ArrowUpRight, Baby, BedDouble, Check, ChevronDown, ChevronUp, CircleAlert, Clock, Copy, CreditCard, Inbox, Info, Languages, Mail, MessageCircle, Minus, UserRound, X, type LucideIcon } from "lucide-react-native";
 import { theme, type StatusColors } from "@hotel/design";
 import { renderHotelEmailFooter, renderPaymentLinkEmailDraft, type HotelEmailProfile } from "@hotel/templates";
-import { guestEmailLanguageFor, requestStatusLabels, type TemplateLanguage } from "@hotel/contracts";
+import { guestDeliveryRecipient, guestEmailLanguageFor, requestStatusLabels, type TemplateLanguage } from "@hotel/contracts";
 import type { DeliverySummary, HotelRequest } from "@/api/types";
 import { DetailLink } from "./DetailLink";
 import { RoomLink } from "./RoomLink";
@@ -168,7 +168,7 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
       {showContactDetails ? <View pointerEvents="box-none" style={[styles.contacts, isPage && styles.pageContacts, isPage && styles.detailsInset]}>
         <ContactDetail channel="email" hotel={hotel} demo={demo} guestLanguage={request.locale} detail={request.email} selectable={selectable} showDeliveryStatus={!isStay}
           paymentStay={paymentPending ? request : undefined} offerContext={paymentPending ? undefined : offerContext} />
-        <ContactDetail channel="whatsapp" detail={request.whatsapp} selectable={selectable} showDeliveryStatus={!isStay} offerContext={offerContext} />
+        <ContactDetail channel="whatsapp" demo={demo} detail={request.whatsapp} selectable={selectable} showDeliveryStatus={!isStay} offerContext={offerContext} />
       </View> : null}
       {additional}
       {children}
@@ -265,9 +265,9 @@ type OfferContext = { inquiryId: string; demo: boolean; language: "en" | "it"; o
 type PaymentStay = Pick<HotelRequest, "guestName" | "checkIn" | "checkOut" | "offers" | "paymentLinkExpiresAt" | "proposalLinks">;
 
 type ContactDetailProps = (
-  | { channel: "email"; hotel: HotelEmailProfile; demo: boolean; guestLanguage?: string | undefined; paymentStay?: PaymentStay | undefined }
-  | { channel: "whatsapp"; hotel?: never; demo?: never; guestLanguage?: never; paymentStay?: never }
-) & { detail: DeliverySummary; showDeliveryStatus?: boolean; selectable?: boolean; offerContext?: OfferContext | undefined };
+  | { channel: "email"; hotel: HotelEmailProfile; guestLanguage?: string | undefined; paymentStay?: PaymentStay | undefined }
+  | { channel: "whatsapp"; hotel?: never; guestLanguage?: never; paymentStay?: never }
+) & { demo: boolean; detail: DeliverySummary; showDeliveryStatus?: boolean; selectable?: boolean; offerContext?: OfferContext | undefined };
 
 export function ContactDetail({ channel, hotel, demo, guestLanguage, paymentStay, detail, showDeliveryStatus = true, selectable = false, offerContext }: ContactDetailProps) {
   const [error, setError] = useState<string | null>(null);
@@ -295,20 +295,6 @@ export function ContactDetail({ channel, hotel, demo, guestLanguage, paymentStay
     setOpening(true);
     let whatsappTab: Window | null = null;
     try {
-      if (!offerContext) {
-        if (channel === "email") {
-          const profile = demo ? null : await scopedApiClient(signalScope).getHotel();
-          const contact = profile ? { ...profile, email: profile.senderEmail ?? null } : hotel;
-          const destination = contactUrl("email", detail.recipient, emailDraft(contact));
-          if (!destination) throw new Error("Invalid contact");
-          if (Platform.OS === "web") window.location.assign(destination);
-          else await Linking.openURL(destination);
-        } else {
-          await Linking.openURL(url);
-        }
-        return;
-      }
-
       // Open the tab during the click so the browser allows it after the draft loads.
       if (Platform.OS === "web" && channel === "whatsapp") {
         whatsappTab = window.open("about:blank", "_blank");
@@ -316,14 +302,22 @@ export function ContactDetail({ channel, hotel, demo, guestLanguage, paymentStay
         whatsappTab.opener = null;
       }
 
-      const message = await scopedApiClient(signalScope).getOfferShareMessage(offerContext.inquiryId, channel, {
-        demo: offerContext.demo,
-        ...(channel === "whatsapp" ? { language: offerContext.language } : {}),
-      });
-      const destination = contactUrl(channel, detail.recipient, {
+      const api = scopedApiClient(signalScope);
+      const isDemo = offerContext?.demo ?? demo;
+      const [message, profile] = await Promise.all([
+        offerContext ? api.getOfferShareMessage(offerContext.inquiryId, channel, {
+          demo: isDemo,
+          ...(channel === "whatsapp" ? { language: offerContext.language } : {}),
+        }) : null,
+        !offerContext && channel === "email" && !isDemo ? api.getHotel() : null,
+      ]);
+      const settings = await api.getMigrationTesting({ demo: isDemo });
+      const recipient = guestDeliveryRecipient(channel, detail.recipient ?? null, settings);
+      const draft = message ? {
         text: message.text,
         ...(message.channel === "email" ? { subject: message.subject } : {}),
-      });
+      } : channel === "email" ? emailDraft(profile ? { ...profile, email: profile.senderEmail ?? null } : hotel) : undefined;
+      const destination = contactUrl(channel, recipient ?? undefined, draft);
       if (!destination) throw new Error("Invalid contact");
 
       if (whatsappTab) {
@@ -335,7 +329,7 @@ export function ContactDetail({ channel, hotel, demo, guestLanguage, paymentStay
         await Linking.openURL(destination);
       }
 
-      setConfirmation({
+      if (message) setConfirmation({
         key: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`,
         offerId: message.offerId,
         language: message.language,
@@ -343,7 +337,7 @@ export function ContactDetail({ channel, hotel, demo, guestLanguage, paymentStay
     } catch {
       whatsappTab?.close();
       signalScope.fail(undefined);
-      setError(t("Could not open {{v0}}. Copy the contact and try again.", { v0: label }));
+      setError(t("Could not open {{v0}}. Try again.", { v0: label }));
     } finally {
       setOpening(false);
     }

@@ -1,7 +1,7 @@
 import { hotelGuestContact } from "../../lib/hotel-guest-contact.js";
 import type { ChannelRepository } from "../../repositories/types.js";
 import { DEFAULT_GUEST_LANGUAGE, templateLanguageFor } from "@hotel/contracts";
-import { PUBLIC_OFFER_PREVIEW_PATH, demoPublicOfferPreviewHotel, publicOfferPreviewPages, publicOfferPreviewPaymentStates, renderPublicOfferPreview } from "@hotel/templates";
+import { PUBLIC_OFFER_PREVIEW_PATH, demoPublicOfferPreviewHotel, guestProposalMapOrigin, publicOfferPreviewPages, publicOfferPreviewPaymentStates, renderPublicOfferPreview } from "@hotel/templates";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { errors } from "../../lib/errors.js";
@@ -73,7 +73,7 @@ export async function registerPublicOfferPreviewRoutes(
       .header("Cache-Control", "private, no-store")
       .header("Referrer-Policy", "no-referrer")
       .header("X-Robots-Tag", "noindex, nofollow, noarchive, nosnippet")
-      .header("Content-Security-Policy", "default-src 'none'; img-src 'self' https:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'")
+      .header("Content-Security-Policy", `default-src 'none'; img-src 'self' https:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'; frame-src ${guestProposalMapOrigin}`)
       .type("text/html; charset=utf-8")
       .send(html);
   });

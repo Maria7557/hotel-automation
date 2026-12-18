@@ -1,3 +1,4 @@
+import type { MigrationTestingSettings } from "@hotel/contracts";
 import { errors } from "../lib/errors.js";
 import type { HotelCreate, HotelIntakeUpdate, HotelRepository, HotelUpdate } from "../repositories/types.js";
 
@@ -30,6 +31,18 @@ export class HotelService {
     const hotel = await this.repository.updateIntakeSettingsForUser(userId, settings);
     if (!hotel) throw errors.hotelNotFound();
     return hotel;
+  }
+
+  async getMigrationTesting(userId: string) {
+    const settings = await this.repository.findMigrationTestingForUser(userId);
+    if (!settings) throw errors.hotelNotFound();
+    return settings;
+  }
+
+  async updateMigrationTesting(userId: string, settings: MigrationTestingSettings) {
+    const updated = await this.repository.updateMigrationTestingForUser(userId, settings);
+    if (!updated) throw errors.hotelNotFound();
+    return updated;
   }
 
   async remove(userId: string): Promise<void> {

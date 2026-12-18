@@ -60,6 +60,28 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
       headers: { ...context.headers, "idempotency-key": key }, payload: { offerId, channel: "email", language: "en", ...overrides } });
   }
 
+  it("stores and claims migration redirects per hotel", async () => {
+    const hotel = await setup();
+    const url = "/v1/hotel/migration-testing";
+    const defaults = { enabled: false, email: null, phone: null };
+    const redirects = { enabled: true, email: "migrations@example.com", phone: "+393331112233" };
+    expect((await app.inject(url)).statusCode).toBe(401);
+    expect((await app.inject({ url, headers: hotel.headers })).json().data.settings).toEqual(defaults);
+    expect((await app.inject({ method: "PUT", url, headers: hotel.headers, payload: { ...redirects, phone: null } })).statusCode).toBe(400);
+    const saved = await app.inject({ method: "PUT", url, headers: hotel.headers, payload: { ...redirects, phone: "0039 333 111 2233" } });
+    expect(saved.statusCode, saved.body).toBe(200);
+    expect(saved.json().data.settings).toEqual(redirects);
+    expect((await hotel.send(null, randomUUID(), { sendNotifications: true })).statusCode).toBe(201);
+    const worker = createPostgresRepositories(core.db).deliveryWorker;
+    const claimed = await worker.claimNextDelivery(new Date());
+    expect(claimed).toMatchObject({ delivery: { hotelId: hotel.hotelId }, migrationTesting: redirects });
+    const disabled = await app.inject({ method: "PUT", url, headers: hotel.headers, payload: { ...redirects, enabled: false } });
+    expect(disabled.json().data.settings).toEqual({ ...redirects, enabled: false });
+    expect(await worker.claimNextDelivery(new Date())).toMatchObject({ migrationTesting: { ...redirects, enabled: false } });
+    const otherHotel = await setup();
+    expect((await app.inject({ url, headers: otherHotel.headers })).json().data.settings).toEqual(defaults);
+  });
+
   it("accepts the proposal and starts one attached payment on concurrent submissions", async () => {
     const { inquiryId, headers, roomId, tokenFor } = await setup();
     const reservation = `/v1/inquiries/${inquiryId}`;
@@ -458,7 +480,8 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
     expect(pending.body).toContain('<html lang="en">');
     expect(pending.body).toContain('<h1 id="confirmation-title">Dear Phone guest,</h1>');
     expect(pending.body).toContain("Thank you for accepting our stay proposal.");
-    expect(pending.body).toContain('<span>Via Roma 30 – <a class="guest-page-location-link" href="https://maps.example/casa-blu" target="_blank" rel="noreferrer">Excellent location</a> – 30 meters from the sea</span>');
+    expect(pending.body).toContain('<span>Via Roma 30 – <a class="guest-page-location-link" href="#hotel-map">Excellent location</a> – 30 meters from the sea</span>');
+    expect(pending.body).toContain('id="hotel-map"');
     expect(pending.body).toContain('<a class="guest-page-brand" href="https://hotel.example/contact"');
     expect(pending.body).toContain('<img class="guest-page-logo" src="https://hotel.example/new-logo.png"');
     expect(pending.body).toContain('<p class="hotel-contact-description">Overlooking the harbour.</p>');

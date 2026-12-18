@@ -6,7 +6,7 @@ const pages = [
   "requests", "requests/all", "requests/new", "schedule", "availability", "clients", "clients/new", "settings",
   "settings/profile", ...inventoryPages, "settings/offers", "settings/payment", "settings/expirations",
   "settings/messages", "settings/messages/whatsapp", "settings/messages/public-offers", "settings/connections",
-  "settings/website", "settings/notifications", "settings/support",
+  "settings/website", "settings/notifications", "settings/migration-testing", "settings/support",
 ] as const;
 const namedPages = [...authPages, ...pages];
 export type AuthPage = typeof authPages[number];

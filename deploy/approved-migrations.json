@@ -115,6 +115,11 @@
       "created_at": 1797617765230,
       "sha256": "7a3b9898c93d8fa669afa9164c04035089bd3afd2de622a8f2849eb64ba3e7d7",
       "kind": "additive"
+    },
+    "0039_migration_testing": {
+      "created_at": 1797621250268,
+      "sha256": "b6d9d1a96643c330c17510beb6b9a57352bf5764e0c39a5b565829aa805594ef",
+      "kind": "additive"
     }
   }
 }

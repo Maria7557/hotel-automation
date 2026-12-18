@@ -53,11 +53,16 @@ export const hotelLocationLinkUrlSchema = z.string().trim().max(2_048)
     }
   }, "Enter a complete URL starting with http:// or https://");
 export const hotelLocationLinkSchema = z.object({
-  label: z.enum(hotelLocationLabels),
+  label: z.enum(hotelLocationLabels).optional(),
+  showMap: z.boolean().optional(),
   url: hotelLocationLinkUrlSchema.optional(),
   title: z.string().trim().min(1).max(200).optional(),
 });
 export type HotelLocationLink = z.infer<typeof hotelLocationLinkSchema>;
+
+export function hotelProposalMapEnabled(location?: HotelLocationLink | null): boolean {
+  return location?.showMap ?? Boolean(location?.url);
+}
 
 export const hotelProfileFields = {
   name: z.string().trim().min(2).max(120),

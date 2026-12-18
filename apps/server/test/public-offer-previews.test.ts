@@ -90,7 +90,12 @@ describe("public offer previews", () => {
     expect(updated.json().data.hotel.locationLink).toEqual(locationLink);
     const linkedPage = await app.inject(`${path}?lang=en`);
     expect(linkedPage.body).toContain('<svg class="guest-page-location-pin"');
-    expect(linkedPage.body).toContain('<span>Via Roma 1 – <a class="guest-page-location-link" href="https://maps.example/hotel?place=1&amp;zoom=16#map" target="_blank" rel="noreferrer" title="Check the &quot;hotel&quot; location">Excellent location</a> – 30 meters from the sea</span>');
+    expect(linkedPage.body).toContain('<span>Via Roma 1 – <a class="guest-page-location-link" href="#hotel-map">Excellent location</a> – 30 meters from the sea</span>');
+    expect(linkedPage.body).toContain('id="hotel-map"');
+    expect(linkedPage.body).toMatch(/<iframe src="https:\/\/www\.google\.com\/maps\?q=Via\+Roma\+1.*?&amp;hl=en&amp;output=embed".*?<\/iframe>/);
+    expect(linkedPage.body.indexOf('id="hotel-map"')).toBeLessThan(linkedPage.body.indexOf('<footer class="hotel-contact-footer"'));
+    expect(linkedPage.headers["content-security-policy"]).toContain("frame-src https://www.google.com");
+    expect(linkedPage.body).not.toContain("maps.example");
     expect((await app.inject({
       method: "PATCH", url: "/v1/hotel", headers, payload: { locationLink: { label: "Excellent location", url: "https://" } },
     })).statusCode).toBe(400);
@@ -98,15 +103,20 @@ describe("public offer previews", () => {
       method: "PATCH", url: "/v1/hotel", headers, payload: { locationLink: { ...locationLink, url: "javascript:alert(1)" } },
     })).statusCode).toBe(400);
     expect((await app.inject({
-      method: "PATCH", url: "/v1/hotel", headers, payload: { locationLink: { ...locationLink, label: "Good location" } },
+      method: "PATCH", url: "/v1/hotel", headers, payload: { locationLink: { label: "Good location", showMap: true } },
     })).statusCode).toBe(200);
     expect((await app.inject(`${path}?lang=it`)).body).toContain(">Buona posizione</a> – 30 meters from the sea");
     expect((await app.inject({
-      method: "PATCH", url: "/v1/hotel", headers, payload: { locationLink: { label: "Excellent location" } },
+      method: "PATCH", url: "/v1/hotel", headers, payload: { locationLink: { ...locationLink, showMap: false } },
     })).statusCode).toBe(200);
     const ratedPage = await app.inject(`${path}?lang=en`);
     expect(ratedPage.body).toContain('<svg class="guest-page-location-pin"');
     expect(ratedPage.body).toContain("<span>Via Roma 1 – <strong>Excellent location</strong> – 30 meters from the sea</span>");
+    expect(ratedPage.body).not.toContain('id="hotel-map"');
+    expect((await app.inject({ method: "PATCH", url: "/v1/hotel", headers, payload: { locationLink: { showMap: true } } })).statusCode).toBe(200);
+    expect((await app.inject(`${path}?lang=en`)).body).toContain('href="#hotel-map">Via Roma 1</a>');
+    expect((await app.inject({ method: "PATCH", url: "/v1/hotel", headers, payload: { address: null } })).statusCode).toBe(200);
+    expect((await app.inject(path)).body).not.toContain('id="hotel-map"');
     expect((await app.inject({ method: "PATCH", url: "/v1/hotel", headers, payload: { locationLink: null } })).statusCode).toBe(200);
     expect((await app.inject(path)).body).toContain('<p class="guest-page-location">30 meters from the sea</p>');
     expect((await app.inject({ method: "PATCH", url: "/v1/hotel", headers, payload: { locationDescription: null } })).statusCode).toBe(200);

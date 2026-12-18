@@ -1,4 +1,4 @@
-import type { BankTransferSettings, PayPalSetupInput, PaymentMethodsSettings } from "@hotel/contracts";
+import { defaultMigrationTestingSettings, type BankTransferSettings, type MigrationTestingSettings, type PayPalSetupInput, type PaymentMethodsSettings } from "@hotel/contracts";
 import type { ActionScope } from "@hotel/monitoring/actions";
 import { cancelBookingSchema, finaliseBookingSchema, type AvailabilityRoom, type AvailabilityUpdate, type CalendarRange, type ReservationSchedule } from "@hotel/contracts";
 import { demoCategoryRoomNumbers, demoRoomAvailability, demoStayRoomId, updateDemoRoomAvailability } from "./demo-availability";
@@ -278,6 +278,8 @@ async function requireToken(): Promise<string> {
 }
 
 // Contacts have their own short timeout and never participate in dashboard loading.
+
+let demoMigrationTestingSettings = defaultMigrationTestingSettings;
 
 function createApiClient(signalScope?: ActionScope) {
   const apiRequest = <T>(path: string, options: RequestInit & { timeoutMs?: number } = {}, token?: string | null, clearUnauthorized = true) => performApiRequest<T>(path, options, token, clearUnauthorized, signalScope);
@@ -1090,6 +1092,20 @@ return {
     const response = await apiRequest<{ data: PaymentAvailabilityData }>("/v1/payment-availability-settings",
       { method: "PUT", body: JSON.stringify(rule) }, await requireToken());
     return response.data;
+  },
+  async getMigrationTesting(options: { demo?: boolean } = {}): Promise<MigrationTestingSettings> {
+    if (options.demo) return demoMigrationTestingSettings;
+    const response = await apiRequest<{ data: { settings: MigrationTestingSettings } }>("/v1/hotel/migration-testing", {}, await requireToken());
+    return response.data.settings;
+  },
+  async saveMigrationTesting(settings: MigrationTestingSettings, options: { demo?: boolean } = {}): Promise<MigrationTestingSettings> {
+    if (options.demo) {
+      demoMigrationTestingSettings = settings;
+      return settings;
+    }
+    const response = await apiRequest<{ data: { settings: MigrationTestingSettings } }>("/v1/hotel/migration-testing",
+      { method: "PUT", body: JSON.stringify(settings) }, await requireToken());
+    return response.data.settings;
   },
   async getExpirationSettings(options: { demo?: boolean } = {}): Promise<ExpirationSettings> {
     if (options.demo) return getDemoExpirationSettings();
