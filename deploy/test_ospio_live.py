@@ -17,13 +17,18 @@ class LiveReleaseTest(unittest.TestCase):
             source = root / "opt" / "current"
             web = root / "www" / "hotel-automation"
             label = "20261219T103000123456Z-0123456789ab"
+            latest_pair = "20261219T104000123456Z-abcdef012345"
+            orphan = "20261219T105000123456Z-fedcba987654"
             obsolete = [
                 source.with_name(f".ospio-retained-current-{label}"),
                 web.with_name(f".ospio-retained-hotel-automation-{label}"),
                 source.with_name(f".candidate-{label}"),
                 web.with_name(f".ospio-candidate-{label}"),
+                source.with_name(f".ospio-retained-current-{orphan}"),
             ]
             preserved = [source, web, web.with_name("hotel-automation.previous"),
+                         source.with_name(f".ospio-retained-current-{latest_pair}"),
+                         web.with_name(f".ospio-retained-hotel-automation-{latest_pair}"),
                          web.with_name(f".ospio-retained-other-app-{label}"),
                          source.with_name(".candidate-manual"), root / "runner" / f"backup-{label}"]
             for path in obsolete + preserved:
