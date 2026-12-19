@@ -192,11 +192,18 @@ def ownership(path: Path, uid: int, gid: int) -> None:
 
 
 def prune_old_builds() -> None:
+    retained = []
     builds = []
     for live, candidate_prefix in ((SOURCE, ".candidate-"), (WEB, ".ospio-candidate-")):
-        for prefix in (f".ospio-retained-{live.name}-", candidate_prefix):
-            builds.extend(path for path in live.parent.glob(prefix + "*")
-                          if BUILD_LABEL.fullmatch(path.name[len(prefix):]))
+        prefix = f".ospio-retained-{live.name}-"
+        retained.append({path.name[len(prefix):]: path for path in live.parent.glob(prefix + "*")
+                         if BUILD_LABEL.fullmatch(path.name[len(prefix):])})
+        builds.extend(path for path in live.parent.glob(candidate_prefix + "*")
+                      if BUILD_LABEL.fullmatch(path.name[len(candidate_prefix):]))
+    complete = retained[0].keys() & retained[1].keys()
+    rollback = max((label for label in complete if all(group[label].is_dir() and not group[label].is_symlink()
+                                                      for group in retained)), default=None)
+    builds.extend(path for group in retained for label, path in group.items() if label != rollback)
     if not builds:
         return
 
