@@ -1,8 +1,9 @@
 import { runInNewContext } from "node:vm";
+import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.js";
-import { sealPrivateValue } from "../src/lib/public-token.js";
+import { sealPrivateValue, unsealPrivateValue } from "../src/lib/public-token.js";
 import { GoogleProvider } from "../src/providers/google.js";
 import { WahaProvider } from "../src/providers/waha.js";
 import { DeliveryWorker } from "../src/services/delivery-worker.js";
@@ -134,9 +135,7 @@ describe("website multipart enquiries", () => {
     expect([...repositories.automation.deliveries.values()]).toEqual([
       expect.objectContaining({ kind: "inquiry_confirmation", inquiryId, recipient: capturedFields.email }),
     ]);
-    const automaticOfferIssues = [
-      { type: "guest_note" }, { type: "additional_rooms" },
-    ];
+    const automaticOfferIssues = [{ type: "guest_note" }];
     expect(repositories.automation.inquiries.get(inquiryId)?.source).toEqual({
       adapter: "multipart", type: "existing_form", origin, heldForGuestNote: true,
       automationIssues: automaticOfferIssues, consentRecordedAt: expect.any(String), enquiryDetails: expect.any(Object),
@@ -154,6 +153,61 @@ describe("website multipart enquiries", () => {
         consents: { privacy: true, marketing: false },
       },
     });
+  });
+
+  async function setRoomRates(roomCount: number) {
+    const headers = { authorization };
+    const room = await app.inject({ method: "POST", url: "/v1/rooms", headers, payload: {
+      name: "Family room", roomCount, maxAdults: 3, maxChildren: 1, maxGuests: 4, beds: [], amenities: [], photoUrls: [],
+    } });
+    expect(room.statusCode, room.body).toBe(201);
+    const { id } = room.json().data.room;
+    for (const mealPlan of ["FB", "HB"]) {
+      const rate = await app.inject({ method: "POST", url: `/v1/rooms/${id}/rates`, headers, payload: {
+        planCode: mealPlan, planName: mealPlan, mealPlan, start: "2027-06-01", endInclusive: "2027-06-30", nightlyBaseCents: 12_000,
+      } });
+      expect(rate.statusCode, rate.body).toBe(201);
+    }
+  }
+
+  it("creates independently acceptable proposals for each requested room and replays the complete enquiry", async () => {
+    await setRoomRates(2);
+    const fields = { ...capturedFields, messaggio: "" };
+    const results = await Promise.all([submit(fields), submit(fields)]);
+    const fresh = results.find(({ statusCode }) => statusCode === 202);
+    const replay = results.find(({ statusCode }) => statusCode === 200);
+    expect(fresh?.json().data).toMatchObject({ automated: true, deliveriesScheduled: 2, replayed: false });
+    const { inquiryId } = fresh!.json().data;
+    expect(replay?.json().data).toMatchObject({ inquiryId, deliveriesScheduled: 2, replayed: true });
+    expect(repositories.automation.inquiries.size).toBe(2);
+    expect(repositories.automation.offers.size).toBe(2);
+    const deliveries = [...repositories.automation.deliveries.values()];
+    expect(deliveries.filter(({ kind }) => kind === "inquiry_confirmation")).toHaveLength(1);
+    const proposals = deliveries.filter(({ kind }) => kind === "offer");
+    expect(proposals).toHaveLength(2);
+    const snapshots = [];
+    for (const delivery of proposals) {
+      const proposalUrl = unsealPrivateValue(String(delivery.payload.proposalUrlCiphertext), secret);
+      const token = proposalUrl.split("/").at(-1);
+      const accepted = await app.inject({ method: "POST", url: `/v1/public/offers/${token}/accept`, payload: { option: 0 } });
+      expect(accepted.statusCode, accepted.body).toBe(200);
+      const offer = accepted.json().data.offer;
+      expect(offer.state).toBe("accepted");
+      snapshots.push(offer.snapshot.guestSnapshot);
+    }
+    expect(snapshots).toEqual(expect.arrayContaining([
+      expect.objectContaining({ mealPlan: "FB", occupancy: { adults: 2, childAges: [0] } }),
+      expect.objectContaining({ mealPlan: "HB", occupancy: { adults: 3, childAges: [] } }),
+    ]));
+  });
+
+  it("keeps the enquiry together for review when there is only one available unit for two requested rooms", async () => {
+    await setRoomRates(1);
+    const response = await submit({ ...capturedFields, messaggio: "" });
+    expect(response.statusCode, response.body).toBe(202);
+    expect(response.json().data).toMatchObject({ automated: false, attentionReason: "no_matching_room", deliveriesScheduled: 0 });
+    expect(repositories.automation.inquiries.size).toBe(1);
+    expect(repositories.automation.offers.size).toBe(0);
   });
 
   it("returns the original browser confirmation POST with the Ospio reservation number", async () => {
@@ -327,6 +381,74 @@ describe("website multipart enquiries", () => {
       expect.objectContaining({ channel: "email", recipient: capturedFields.email }),
       expect.objectContaining({ channel: "whatsapp", recipient: "+442079460958" }),
     ]);
+  });
+
+  it("uses the confirmed request phone for WhatsApp and redirects both test deliveries", async () => {
+    const room = await app.inject({
+      method: "POST", url: "/v1/rooms", headers: { authorization },
+      payload: { name: "Family room", maxAdults: 2, maxChildren: 1, maxGuests: 3 },
+    });
+    expect(room.statusCode, room.body).toBe(201);
+    const fields = { ...capturedFields, TipoSoggiorno_1: "Half Board", TipoSoggiorno_3: "", NumAdulti_3: "" };
+    const created = await submit(fields);
+    expect(created.statusCode, created.body).toBe(202);
+    const { inquiryId } = created.json().data;
+    const inquiryUrl = `/v1/inquiries/${inquiryId}`;
+    const confirmPhone = (phone: string) => app.inject({
+      method: "PUT", url: `${inquiryUrl}/phone`, headers: { authorization }, payload: { phone },
+    });
+    expect((await confirmPhone(fields.telefono)).statusCode).toBe(400);
+    const guestPhone = "+442079460958";
+    const confirmed = await confirmPhone("0044 20 7946 0958");
+    expect(confirmed.statusCode, confirmed.body).toBe(200);
+    expect(confirmed.json().data.inquiry).toMatchObject({ guestPhone, details: { phoneWithoutCountryCode: fields.telefono } });
+    expect((await confirmPhone(guestPhone)).statusCode).toBe(200);
+    expect((await confirmPhone("+442079460999")).statusCode).toBe(409);
+    expect([...repositories.automation.deliveries.values()].map(({ kind }) => kind)).toEqual(["inquiry_confirmation"]);
+
+    const redirect = { enabled: true, email: "staff-test@example.test", phone: "+442079460999" };
+    const saved = await app.inject({ method: "PUT", url: "/v1/hotel/migration-testing", headers: { authorization }, payload: redirect });
+    expect(saved.statusCode, saved.body).toBe(200);
+    const result = await app.inject({
+      method: "POST", url: `${inquiryUrl}/offers`, headers: { authorization, "idempotency-key": "test-redirected-offer" },
+      payload: { baseOfferId: null, offers: [{ roomId: room.json().data.room.id, pricingMode: "manual", totalCents: 20_000 }] },
+    });
+    expect(result.statusCode, result.body).toBe(201);
+    const scheduled = [...repositories.automation.deliveries.values()].filter(({ kind }) => kind === "offer");
+    expect(scheduled).toMatchObject([{ channel: "email", recipient: fields.email }, { channel: "whatsapp", recipient: guestPhone }]);
+
+    const hotelId = scheduled[0]!.hotelId;
+    const now = new Date();
+    await repositories.channels.activateMailConnectionForHotel({
+      hotelId, kind: "google", metadata: { senderEmail: "hotel@example.test" }, lastCheckedAt: now, lastErrorCode: null,
+      encryptedCredentials: sealPrivateValue(JSON.stringify({
+        accessToken: "test-access", refreshToken: "test-refresh", accessTokenExpiresAt: new Date(now.getTime() + 3_600_000).toISOString(),
+      }), secret),
+    });
+    repositories.channels.connections.set(`${hotelId}:waha`, {
+      id: randomUUID(), hotelId, kind: "waha", state: "connected", lastCheckedAt: now, lastErrorCode: null, createdAt: now, updatedAt: now,
+      metadata: { baseUrl: "https://waha.example", sessionName: "test-hotel" },
+      encryptedCredentials: sealPrivateValue(JSON.stringify({ apiKey: "test-waha" }), secret),
+    });
+    const chatId = `${redirect.phone.slice(1)}@c.us`;
+    const fetcher = vi.fn(async (input: string | URL, _init?: RequestInit) =>
+      new URL(input).pathname.endsWith("/check-exists") ? Response.json({ numberExists: true, chatId }) : Response.json({ id: "test-message" }));
+    const worker = new DeliveryWorker(repositories.deliveryWorker, repositories.channels, secret, {
+      GOOGLE_CLIENT_ID: "test-id", GOOGLE_CLIENT_SECRET: "test-secret", GOOGLE_REDIRECT_URI: "https://api.example/callback",
+    }, new GoogleProvider(fetcher), new WahaProvider(fetcher));
+    while (await worker.processNext(now)) { /* Process the pending confirmation and offer channels. */ }
+    expect(fetcher.mock.calls.filter(([input]) => new URL(input).pathname.endsWith("/check-exists"))
+      .map(([input]) => new URL(input).searchParams.get("phone"))).toEqual([redirect.phone.slice(1)]);
+    const sentTexts = fetcher.mock.calls.filter(([input]) => new URL(input).pathname.endsWith("/sendText"));
+    expect(sentTexts.map(([, init]) => JSON.parse(String(init?.body)).chatId)).toEqual([chatId]);
+    const sentEmails = fetcher.mock.calls.filter(([input]) => new URL(input).pathname.endsWith("/messages/send"));
+    expect(sentEmails).toHaveLength(1);
+    for (const [, init] of sentEmails) {
+      const { headers } = decodeGmailMessage(JSON.parse(String(init?.body)).raw);
+      expect(headers).toContain(`To: ${redirect.email}`);
+      expect(headers).not.toContain(`To: ${fields.email}`);
+    }
+    expect(scheduled.map(({ id }) => repositories.automation.deliveries.get(id)?.state)).toEqual(["provider_accepted", "provider_accepted"]);
   });
 
   it("accepts the configured website and rejects submissions from other origins", async () => {

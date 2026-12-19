@@ -68,8 +68,8 @@ export function newDemoProposalExpiry(): string {
 }
 
 type RequestStay = Pick<HotelRequest, "id" | "guestName" | "checkIn" | "checkOut" | "occupancy" | "mealPlan">;
-function draftFor(request: RequestStay, choice?: SendReservationOffersInput["offers"][number]) {
-  return buildOfferDraft({ hotel, rooms: choice ? rooms.filter(({ id }) => id === choice.roomId) : rooms, ratePeriods: demoRates, weeklyStaysOnly: settings.weeklyStaysOnly,
+function draftFor(request: RequestStay, choice?: SendReservationOffersInput["offers"][number], selectPreferredRoom = false) {
+  return buildOfferDraft({ hotel, rooms: choice ? rooms.filter(({ id }) => id === choice.roomId) : rooms, ratePeriods: demoRates, weeklyStaysOnly: settings.weeklyStaysOnly, selectPreferredRoom,
     inquiry: inquirySchema.parse({ id: request.id, hotelId: hotel.id, guest: { name: request.guestName, email: "guest@example.com" },
       checkIn: choice?.checkIn ?? request.checkIn, checkOut: choice?.checkOut ?? request.checkOut,
       occupancy: choice?.occupancy ?? request.occupancy, mealPlan: choice?.mealPlan ?? request.mealPlan, createdAt: timestamp }) });
@@ -101,8 +101,8 @@ export function quoteDemoOffer(request: RequestStay, choice: SendReservationOffe
     ...(option.roomDiscountLines ? { roomDiscountLines: option.roomDiscountLines } : {}),
     ...(choice.attachPayment ? { attachPayment: true } : {}), ...pricing };
 }
-export function demoOfferEditor(request: RequestStay): OfferEditorData {
-  const result = draftFor(request);
+export function demoOfferEditor(request: RequestStay, selectPreferredRoom = false): OfferEditorData {
+  const result = draftFor(request, undefined, selectPreferredRoom);
   return { settings: getDemoOfferSettings(), rooms, plans: demoRates.map(({ roomId, planCode, planName, mealPlan }) => ({ roomId, planCode, planName, mealPlan })),
     suggestions: result.ok ? result.draft.options.map(({ roomId, planCode }) => quoteDemoOffer(request, { roomId, planCode, note: "" })) : [] };
 }

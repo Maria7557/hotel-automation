@@ -72,7 +72,7 @@ export function MessageSettingsScreen({ onBack, demo, hotel, initialTemplate, pa
           accessibilityRole="button" accessibilityLabel={t("Back")} onPress={onBack} style={styles.back}>
           <ArrowLeft size={22} color={theme.colors.text} />
         </Pressable>
-        <Text accessibilityRole="header" style={styles.headerTitle}>{t("Message templates")}</Text>
+        <Text accessibilityRole="header" style={styles.headerTitle}>{t(initialTemplate ? "Message templates" : "Messages")}</Text>
         <View style={styles.headerSpacer} />
       </View>
 

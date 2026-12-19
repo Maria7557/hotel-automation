@@ -59,6 +59,11 @@ export function hasAcceptedOffer(request: Pick<HotelRequest, "status" | "accepte
     || request.status === "booked" || request.status === "cancelled";
 }
 
+export function canBulkDeleteRequest(request: HotelRequest): boolean {
+  return request.canDelete ?? (!hasAcceptedOffer(request) && !request.depositPaidAt
+    && request.email.state !== "processing" && request.whatsapp.state !== "processing");
+}
+
 export function requestStatusHelp(request: Pick<HotelRequest, "status" | "email" | "whatsapp" | "attentionReason">): string {
   if (request.attentionReason === AUTOMATIC_SENDING_TIMEOUT_REASON) return t("Automatic sending was not confirmed within 15 minutes, so this request moved from NEW to errors. Check delivery details and channel connections. A queued retry or in-progress send may still finish; check before resending.");
   if (request.status === "new") {

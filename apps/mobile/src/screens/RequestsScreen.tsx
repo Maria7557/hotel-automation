@@ -2,7 +2,7 @@ import { RefreshControl, TextInput } from "../monitoring/controls";
 import { monitoredAction } from "../monitoring/actions";
 import { scopedApiClient } from "../api/client";
 import { t, translateLabel, getLanguage, locale } from "../i18n";
-import { requestStatusDescriptions } from "../requests/status";
+import { canBulkDeleteRequest, requestStatusDescriptions } from "../requests/status";
 import { DASHBOARD_PAGE_SIZE, dashboardActionStatuses, requestStatusLabels, type DashboardActionStatus, type DashboardQuery } from "@hotel/contracts";
 import { RequestCard } from "@/components/RequestCard";
 import { CreateActionLink } from "@/components/CreateActionLink";
@@ -14,12 +14,13 @@ import { ActivityIndicator, FlatList, StyleSheet, Text, useWindowDimensions, Vie
 import { NavigationLink } from "../components/NavigationLink";
 import { href, type Navigate, type MainPage } from "../navigation/routes";
 import { Pressable } from "@/monitoring/Pressable";
-import { AlertTriangle, ArrowDown, ArrowUp, BedDouble, Building2, Check, CheckCircle2, ChevronRight, Code2, Mail, MessageCircle, Search, X } from "lucide-react-native";
+import { ArrowDown, ArrowUp, BedDouble, Building2, Check, CheckCircle2, ChevronRight, Code2, ListChecks, Mail, MessageCircle, Search, SlidersHorizontal, Trash2, X } from "lucide-react-native";
 import { requestStatusAppearance, theme, type StatusColors } from "@hotel/design";
 import { apiClient } from "@/api/client";
 import type { ConnectionStatus, DashboardSnapshot, HotelProfile, HotelRequest, RequestStatus } from "@/api/types";
 import { Button, EmptyState, InlineState, uiStyles } from "@/components/ui";
 import { ManualRequestModal } from "../requests/ManualRequestModal";
+import { RequestBulkDeleteModal } from "../requests/RequestBulkDeleteModal";
 
 type ViewMode = "actions" | "all";
 type ActionFilter = "all" | DashboardActionStatus;
@@ -56,10 +57,11 @@ type RequestsScreenProps = {
   onOpenConnections: () => void;
   onOpenSiteIntegration: () => void;
   onOpenRequest: (id: string) => void;
+  onRequestsChanged: () => void;
   onOpenClient: (id: string) => void;
 };
 
-export function RequestsScreen({ page: route, navigate, onBack, profile, demo, reloadVersion, onOpenProfile, onOpenInventory, onOpenConnections, onOpenSiteIntegration, onOpenRequest, onOpenClient }: RequestsScreenProps) {
+export function RequestsScreen({ page: route, navigate, onBack, profile, demo, reloadVersion, onOpenProfile, onOpenInventory, onOpenConnections, onOpenSiteIntegration, onOpenRequest, onOpenClient, onRequestsChanged }: RequestsScreenProps) {
   const [dashboard, setDashboard] = useState<DashboardSnapshot | null>(null);
   const [connections, setConnections] = useState<ConnectionStatus[]>([]);
   const [roomCount, setRoomCount] = useState(demo ? 2 : 0);
@@ -81,6 +83,28 @@ export function RequestsScreen({ page: route, navigate, onBack, profile, demo, r
   const [error, setError] = useState<string | null>(null);
   const creating = route === "requests/new";
   const [createdMessage, setCreatedMessage] = useState<string | null>(null);
+
+  const [selected, setSelected] = useState<Set<string> | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{ ids: string[] } | { status: AllFilter } | null>(null);
+
+  function toggleRequest(id: string) {
+    setSelected((current) => {
+      if (!current) return current;
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function requestsDeleted(count: number) {
+    setDeleteTarget(null);
+    setSelected(null);
+    setActionError(null);
+    setCreatedMessage(count === 1 ? t("1 request deleted.") : t("Requests deleted: {{v0}}", { v0: count }));
+    setPage(1);
+    onRequestsChanged();
+  }
 
   const scope: DashboardQuery["scope"] = viewMode;
   const status = viewMode === "actions" ? actionFilter : allFilter;
@@ -190,6 +214,7 @@ export function RequestsScreen({ page: route, navigate, onBack, profile, demo, r
     setDebouncedSearch(`#${result.reservationNumber}`);
     setPage(1);
     setCreatedMessage(demo ? t("Request #{{v0}} added to this demo. No messages were sent.", { v0: result.reservationNumber })
+      : result.roomProposalCount && result.deliveriesScheduled > 0 ? t("Request #{{v0}} created. {{v1}} room proposals are queued for delivery.", { v0: result.reservationNumber, v1: result.roomProposalCount })
       : result.deliveriesScheduled > 0 ? t("Request #{{v0}} created. The offer is queued for delivery.", { v0: result.reservationNumber })
       : t("Request #{{v0}} saved for review. No guest message was sent.", { v0: result.reservationNumber }));
   }} /> : null;
@@ -226,9 +251,28 @@ export function RequestsScreen({ page: route, navigate, onBack, profile, demo, r
     contentContainerStyle={styles.content}
     data={visibleRequests}
     keyExtractor={(item) => item.id}
-    renderItem={({ item }) => <RequestCard request={item} hotel={profile} demo={demo} onOpen={() => onOpenRequest(item.id)} onOpenClient={onOpenClient} onManualSent={() => { void latestLoad.current(true); }}>
-      {viewMode === "actions" && item.status === "payment" ? <PaymentLinkActions request={item} busy={busyRequestId !== null} onMarkSent={() => void updatePaymentLink(item, false)} onSend={() => void updatePaymentLink(item, true)} /> : null}
-    </RequestCard>}
+    renderItem={({ item }) => {
+      if (selected) {
+        const checked = selected.has(item.id);
+        const disabled = !checked && !canBulkDeleteRequest(item);
+        return <View style={styles.selectionRow}>
+          <Pressable signalPlacement="RequestsScreen.selectRequest" accessibilityRole="checkbox"
+            accessibilityLabel={disabled
+              ? t("Request #{{v0}} cannot be deleted", { v0: item.reservationNumber })
+              : t("Select request #{{v0}}", { v0: item.reservationNumber })}
+            accessibilityState={{ checked, disabled }} disabled={disabled} onPress={() => toggleRequest(item.id)}
+            style={styles.checkboxTarget}>
+            <View style={[styles.checkbox, checked && styles.checkboxChecked, disabled && styles.checkboxDisabled]}>
+              {checked ? <Check size={15} color={theme.colors.onAction} /> : null}
+            </View>
+          </Pressable>
+          <View style={styles.selectionCard}><RequestCard request={item} hotel={profile} demo={demo} onOpenClient={onOpenClient} /></View>
+        </View>;
+      }
+      return <RequestCard request={item} hotel={profile} demo={demo} onOpen={() => onOpenRequest(item.id)} onOpenClient={onOpenClient} onChanged={() => { void latestLoad.current(true); }}>
+        {viewMode === "actions" && item.status === "payment" ? <PaymentLinkActions request={item} busy={busyRequestId !== null} onMarkSent={() => void updatePaymentLink(item, false)} onSend={() => void updatePaymentLink(item, true)} /> : null}
+      </RequestCard>;
+    }}
     ItemSeparatorComponent={() => <View style={{ height: theme.spacing[3] }} />}
     ListHeaderComponent={<>
       <DashboardHeader
@@ -246,7 +290,19 @@ export function RequestsScreen({ page: route, navigate, onBack, profile, demo, r
         sort={sort}
         setSort={(value) => { setSort(value); setPage(1); }}
         onCreateRequest={() => navigate("requests/new")}
+        onOpenDeclineRules={() => navigate("requests/decline-rules")}
       />
+      {dashboard.hasRequests ? <View style={styles.bulkActions}>
+        {selected ? <>
+          <Text style={styles.shownCount} accessibilityLiveRegion="polite">{t("Selected: {{v0}}", { v0: selected.size })}</Text>
+          <Button signalPlacement="RequestsScreen.cancelSelection" size="compact" variant="tertiary" onPress={() => setSelected(null)}>{t("Cancel")}</Button>
+          <Button signalPlacement="RequestsScreen.deleteSelected" size="compact" variant="danger" icon={Trash2}
+            disabled={!selected.size} onPress={() => setDeleteTarget({ ids: [...selected] })}>{t("Delete selected")}</Button>
+          <Button signalPlacement="RequestsScreen.deleteByFilters" size="compact" variant="secondary" icon={SlidersHorizontal}
+            onPress={() => setDeleteTarget({ status })}>{t("Delete by filters")}</Button>
+        </> : <Button signalPlacement="RequestsScreen.startBulkDelete" size="compact" variant="tertiary" icon={Trash2}
+          disabled={busyRequestId !== null} onPress={() => setSelected(new Set())}>{t("Bulk delete")}</Button>}
+      </View> : null}
       {createdMessage ? <View style={styles.requestAlert}><InlineState tone="success">{createdMessage}</InlineState></View> : null}
       {actionError ? <View style={styles.requestAlert}><InlineState tone="danger">{actionError}</InlineState></View> : null}
     </>}
@@ -260,7 +316,10 @@ export function RequestsScreen({ page: route, navigate, onBack, profile, demo, r
     windowSize={8}
     removeClippedSubviews
     showsVerticalScrollIndicator={false}
-  />{createForm}</>;
+  />{createForm}
+    {deleteTarget ? <RequestBulkDeleteModal target={deleteTarget} statusLabels={filterLabels} demo={demo}
+      onClose={() => setDeleteTarget(null)} onDeleted={requestsDeleted} /> : null}
+  </>;
 }
 
 function SetupPath(props: {
@@ -282,8 +341,8 @@ function SetupPath(props: {
   const steps = [
     { title: t("Hotel profile"), detail: t("Name, location and photos"), complete: Boolean(profile.name && profile.city && profile.countryCode), icon: Building2, target: "settings/profile" as const, onPress: onOpenProfile },
     { title: t("Rooms & rates"), detail: roomCount ? t("Add prices for your rooms") : t("Add your first room and its prices"), complete: roomCount > 0 && hasRates, icon: BedDouble, target: "settings/rooms" as const, onPress: onOpenInventory },
-    { title: t("Mail"), detail: t("Send offers from your hotel address"), complete: mailConnected, icon: Mail, target: "settings/connections" as const, onPress: onOpenConnections },
-    { title: "WhatsApp", detail: t("Send offers from your hotel number"), complete: whatsappConnected, icon: MessageCircle, target: "settings/connections" as const, onPress: onOpenConnections },
+    { title: t("Mail"), detail: t("Send offers from your hotel address"), complete: mailConnected, icon: Mail, target: "settings/messages/connections" as const, onPress: onOpenConnections },
+    { title: "WhatsApp", detail: t("Send offers from your hotel number"), complete: whatsappConnected, icon: MessageCircle, target: "settings/messages/connections" as const, onPress: onOpenConnections },
     { title: t("Website form"), detail: t("Receive website requests"), complete: profile.allowedOrigins.length > 0, icon: Code2, target: "settings/website" as const, onPress: onOpenSiteIntegration },
   ];
   const completed = steps.filter((step) => step.complete).length;
@@ -328,20 +387,16 @@ function DashboardHeader(props: {
   searchQuery: string; setSearchQuery: (value: string) => void;
   sort: DashboardQuery["sort"]; setSort: (value: DashboardQuery["sort"]) => void;
   onCreateRequest: () => void;
+  onOpenDeclineRules: () => void;
 }) {
-  const { hotelName, dashboard, connectionIssues, viewMode, setViewMode, actionFilter, setActionFilter, allFilter, setAllFilter, searchQuery, setSearchQuery, sort, setSort, onCreateRequest } = props;
+  const { hotelName, dashboard, connectionIssues, viewMode, setViewMode, actionFilter, setActionFilter, allFilter, setAllFilter, searchQuery, setSearchQuery, sort, setSort, onCreateRequest, onOpenDeclineRules } = props;
   const [searchFocused, setSearchFocused] = useState(false);
   const { width } = useWindowDimensions();
   const inlineSearch = width >= 768;
   const { statusCounts } = dashboard;
   const allCount = Object.values(statusCounts).reduce((total, count) => total + count, 0);
   const actionableCount = dashboardActionStatuses.reduce((total, status) => total + statusCounts[status], 0);
-  const connectionNames = [...new Set([
-    ...connectionIssues.map((connection) => connection.kind === "mail" ? t("Mail") : "WhatsApp"),
-    ...dashboard.requests.flatMap((request) => request.status === "attention"
-      ? [request.email, request.whatsapp].flatMap((delivery, index) => delivery.status === "failed" || delivery.status === "pending" ? [index === 0 ? t("Mail") : "WhatsApp"] : [])
-      : []),
-  ])];
+  const connectionNames = [...new Set(connectionIssues.map((connection) => connection.kind === "mail" ? t("Mail") : "WhatsApp"))];
 
   return <View>
     <RequestsHeader hotelName={hotelName} greeting={t("Today at")} onCreateRequest={onCreateRequest} />
@@ -353,8 +408,7 @@ function DashboardHeader(props: {
     {viewMode === "actions" ? <>
       {actionableCount > 0 ? <View style={styles.actionMetrics}>
         {dashboardActionStatuses.filter((status) => statusCounts[status] > 0).map((status) =>
-          <ActionMetric key={status} selected={actionFilter === status} appearance={requestStatusAppearance.deliveryFailed}
-            icon={status === "payment" ? CheckCircle2 : AlertTriangle} count={statusCounts[status]} label={filterLabels[status]}
+          <ActionMetric key={status} selected={actionFilter === status} status={status} count={statusCounts[status]}
             onPress={() => setActionFilter(actionFilter === status ? "all" : status)} />)}
       </View> : null}
       {connectionNames.length > 0 && actionFilter !== "payment" && statusCounts.attention > 0 ? <View style={styles.requestAlert}><InlineState tone="danger">{t("Check sending channels:")}{" "}{connectionNames.join(" and ")}.</InlineState></View> : null}
@@ -382,6 +436,11 @@ function DashboardHeader(props: {
         })}
       </View>
     </View>}
+    {(viewMode === "actions" ? actionFilter !== "payment" : allFilter === "attention") ? <View style={styles.declineRulesAction}>
+      <Button href={href("requests/decline-rules")} signalAction="ui.DashboardHeader.onOpenDeclineRules.press"
+        signalPlacement="DashboardHeader.onOpenDeclineRules" variant="secondary" size="compact" icon={ListChecks}
+        onPress={onOpenDeclineRules}>{t("Rules for Decline")}</Button>
+    </View> : null}
     <View style={styles.listHeading}>
       <Text style={styles.listTitle}>{t("Requests")}</Text>
       <View accessibilityLabel={t("Sort by time received")} style={styles.sortControls}>
@@ -429,12 +488,25 @@ function ModeButton({ target, selected, label, count, countTone, onPress }: { ta
   </NavigationLink>;
 }
 
-function ActionMetric({ selected, appearance, icon: Icon, count, label, onPress }: { selected: boolean; appearance: StatusColors; icon: typeof CheckCircle2; count: number; label: string; onPress: () => void }) {
-  const { color, backgroundColor: tint } = appearance;
+function ActionMetric({ selected, status, count, onPress }: { selected: boolean; status: DashboardActionStatus; count: number; onPress: () => void }) {
+  const compact = status === "attention";
+  const label = t(filterLabels[status]);
+  const { color, backgroundColor } = requestStatusAppearance.deliveryFailed;
   const formattedCount = new Intl.NumberFormat(locale()).format(count);
-  return <Pressable signalAction="ui.ActionMetric.onPress.press" signalPlacement="ActionMetric.onPress" accessibilityRole="button" accessibilityLabel={t("{{v0}}: {{v1}}", { v0: t(label), v1: formattedCount })} accessibilityState={{ selected }} onPress={onPress} style={({ pressed }) => [styles.actionMetric, selected && { borderColor: color, backgroundColor: tint }, pressed && styles.pressed]}>
-    <View style={styles.metricTop}><Icon size={20} color={color} /><Text style={[styles.metricCount, { color }]}>{formattedCount}</Text></View>
-    <Text style={styles.metricLabel}>{translateLabel(label)}</Text>
+  return <Pressable signalAction="ui.ActionMetric.onPress.press" signalPlacement="ActionMetric.onPress" accessibilityRole="button"
+    accessibilityLabel={t("{{v0}}: {{v1}}", { v0: label, v1: formattedCount })} accessibilityState={{ selected }}
+    onPress={onPress} style={({ pressed }) => [
+      compact ? [styles.filter, styles.filterChip] : styles.actionMetric,
+      selected && (compact ? styles.filterSelected : { borderColor: color, backgroundColor }),
+      pressed && styles.pressed,
+    ]}>
+    {compact ? <>
+      <Text style={[styles.filterText, selected && styles.filterSelectedText]}>{label}</Text>
+      <CountBadge tone="action" value={formattedCount} />
+    </> : <>
+      <View style={styles.metricTop}><CheckCircle2 size={20} color={color} /><Text style={[styles.metricCount, { color }]}>{formattedCount}</Text></View>
+      <Text style={styles.metricLabel}>{label}</Text>
+    </>}
   </Pressable>;
 }
 
@@ -504,11 +576,19 @@ const styles = StyleSheet.create({
   modeCount: { minWidth: 25, minHeight: 25, paddingHorizontal: 7 },
   countText: { ...theme.typography.captionMedium, fontVariant: ["tabular-nums"] },
   actionMetrics: { flexDirection: "row", flexWrap: "wrap", gap: theme.spacing[3], marginTop: theme.spacing[5], marginBottom: theme.spacing[2] },
+  declineRulesAction: { alignSelf: "flex-start", marginTop: theme.spacing[3] },
   actionMetric: { flex: 1, minWidth: 140, minHeight: 92, padding: theme.spacing[3], borderRadius: theme.radii.lg, backgroundColor: theme.colors.surface, borderWidth: 1, borderColor: theme.colors.border }, metricTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: theme.spacing[2] }, metricCount: { ...theme.typography.h2 }, metricLabel: { ...theme.typography.bodySmallMedium, color: theme.colors.text },
   listHeading: { marginTop: theme.spacing[5], marginBottom: theme.spacing[3], flexDirection: "row", flexWrap: "wrap", gap: theme.spacing[2], alignItems: "center", justifyContent: "space-between" }, listTitle: { ...theme.typography.h3, color: theme.colors.text }, shownCount: { ...theme.typography.captionMedium, color: theme.colors.textMuted },
   sortControls: { flexDirection: "row", flexWrap: "wrap", gap: theme.controls.actionGap },
   sortButton: { ...actionStyles.control, gap: theme.controls.helperGap, paddingHorizontal: theme.spacing[2], borderRadius: theme.radii.md },
   sortSelected: { backgroundColor: theme.colors.actionTint }, sortSelectedText: { color: theme.colors.action },
+  bulkActions: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: theme.spacing[2], marginBottom: theme.spacing[3] },
+  selectionRow: { flexDirection: "row", alignItems: "flex-start", gap: theme.spacing[1] },
+  selectionCard: { flex: 1, minWidth: 0 },
+  checkboxTarget: { width: theme.controls.minTarget, height: theme.controls.minTarget, alignItems: "center", justifyContent: "center" },
+  checkbox: { width: 22, height: 22, borderWidth: 1, borderColor: theme.colors.borderStrong, borderRadius: theme.radii.sm, alignItems: "center", justifyContent: "center", backgroundColor: theme.colors.surface },
+  checkboxChecked: { backgroundColor: theme.colors.actionFill, borderColor: theme.colors.actionFill },
+  checkboxDisabled: { opacity: 0.45 },
   listState: { alignItems: "center", paddingVertical: theme.spacing[6], gap: theme.spacing[3] },
   pagination: { alignItems: "center", gap: theme.spacing[3], marginTop: theme.spacing[5] },
   paginationControls: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "center", gap: theme.spacing[3] },

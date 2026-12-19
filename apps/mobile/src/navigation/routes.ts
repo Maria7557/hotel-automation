@@ -3,9 +3,12 @@ import { detailFromHash, detailHref, type DetailPage } from "./detail-href";
 const authPages = ["welcome", "login", "register", "forgot-password", "setup"] as const;
 const inventoryPages = ["settings/rooms", "settings/rooms/new", "settings/rooms/import"] as const;
 const pages = [
-  "requests", "requests/all", "requests/new", "schedule", "availability", "clients", "clients/new", "settings",
-  "settings/profile", ...inventoryPages, "settings/offers", "settings/payment", "settings/expirations",
-  "settings/messages", "settings/messages/whatsapp", "settings/messages/public-offers", "settings/connections",
+  "requests", "requests/all", "requests/new", "requests/decline-rules", "schedule", "availability", "clients", "clients/new", "settings",
+  "settings/profile", ...inventoryPages, "settings/offers",
+  "settings/messages", "settings/messages/whatsapp", "settings/messages/public-offers",
+  "settings/messages/connections", "settings/messages/rules", "settings/messages/rules/expirations",
+  "settings/payment/connections", "settings/payment/connections/paypal", "settings/payment/connections/bank-transfer",
+  "settings/payment/rules",
   "settings/website", "settings/notifications", "settings/migration-testing", "settings/support",
 ] as const;
 const namedPages = [...authPages, ...pages];
@@ -38,6 +41,9 @@ export function href(page: Page): string {
 
 export function fromHash(hash: string): Page | null {
   if (hash === "#/settings/rooms/translations") return "settings/rooms";
+  if (hash === "#/settings/connections") return "settings/messages/connections";
+  if (hash === "#/settings/expirations") return "settings/messages/rules/expirations";
+  if (hash === "#/settings/payment") return "settings/payment/connections";
   const page = namedPages.find(name => href(name) === hash);
   if (page) return page;
   const room = /^#\/rooms\/([^/]+)\/(edit|copy|rates|rates\/new|rates\/([^/]+)\/(edit|preview))$/.exec(hash);
@@ -64,6 +70,9 @@ export function parentPage(page: Page): Page {
   if (isAuthPage(page)) return "welcome";
   if (page === "clients/new") return "clients";
   if (page === "settings/offers" || page.startsWith("settings/rooms/")) return "settings/rooms";
+  if (page === "settings/messages/whatsapp" || page === "settings/messages/public-offers") return "settings/messages";
+  if (page === "settings/messages/rules/expirations") return "settings/messages/rules";
+  if (page.startsWith("settings/payment/connections/")) return "settings/payment/connections";
   if (page.startsWith("settings/")) return "settings";
   return "requests";
 }

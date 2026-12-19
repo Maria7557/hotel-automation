@@ -2,9 +2,9 @@ import { createHash } from "node:crypto";
 import { supportedLanguage } from "@hotel/i18n";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { DEMO_OFFER_PATH, demoOfferSnapshot, renderDemoOfferPage, renderPublicOfferPage, type OfferSnapshot } from "@hotel/templates";
-import { cancelBookingSchema, finaliseBookingSchema, paymentAvailabilitySettingsSchema } from "@hotel/contracts";
+import { cancelBookingSchema, finaliseBookingSchema, internationalGuestPhoneSchema, paymentAvailabilitySettingsSchema } from "@hotel/contracts";
 import { z } from "zod";
-import { dashboardQuerySchema, expirationSettingsSchema, inquiryFormInputSchema, manualInquiryInputSchema, offerSettingsUpdateSchema, reactivateReservationOfferSchema, reservationOfferInputSchema, sendReservationOffersSchema, templateLanguageFor, templateLanguages } from "@hotel/contracts";
+import { bulkRequestDeletionSchema, requestDeletionFiltersSchema, dashboardQuerySchema, expirationSettingsSchema, inquiryFormInputSchema, manualInquiryInputSchema, offerSettingsUpdateSchema, reactivateReservationOfferSchema, reservationOfferInputSchema, sendReservationOffersSchema, templateLanguageFor, templateLanguages } from "@hotel/contracts";
 
 import { acceptedCancellationPolicy, acceptedDeposit } from "../../lib/accepted-stay.js";
 import { AppError, errors } from "../../lib/errors.js";
@@ -300,6 +300,16 @@ export async function registerAutomationRoutes(
     reply.header("Cache-Control", "private, no-store");
     return reply.code(result.replayed ? 200 : 201).send({ data: result });
   });
+  app.post("/v1/inquiries/bulk-delete/preview", { preHandler: authenticate }, async (request, reply) => {
+    const filters = requestDeletionFiltersSchema.parse(request.body);
+    reply.header("Cache-Control", "private, no-store");
+    return { data: await automationService.previewRequestDeletion(request.currentUser!.id, filters) };
+  });
+  app.post("/v1/inquiries/bulk-delete", { preHandler: authenticate }, async (request, reply) => {
+    const input = bulkRequestDeletionSchema.parse(request.body);
+    reply.header("Cache-Control", "private, no-store");
+    return { data: await automationService.deleteRequests(request.currentUser!.id, input) };
+  });
   app.get("/v1/inquiries/:inquiryId", { preHandler: authenticate }, async (request, reply) => {
     const { inquiryId } = z.object({ inquiryId: z.uuid() }).parse(request.params);
     reply.header("Cache-Control", "private, no-store");
@@ -309,6 +319,12 @@ export async function registerAutomationRoutes(
     const { inquiryId } = z.object({ inquiryId: z.uuid() }).parse(request.params);
     await automationService.deleteRequest(request.currentUser!.id, inquiryId);
     return reply.code(204).send();
+  });
+  app.put("/v1/inquiries/:inquiryId/phone", { preHandler: authenticate }, async (request, reply) => {
+    const { inquiryId } = z.object({ inquiryId: z.uuid() }).parse(request.params);
+    const { phone } = z.object({ phone: internationalGuestPhoneSchema }).strict().parse(request.body);
+    reply.header("Cache-Control", "private, no-store");
+    return { data: { inquiry: await automationService.confirmRequestPhone(request.currentUser!.id, inquiryId, phone) } };
   });
   app.get("/v1/inquiries/:inquiryId/share-message", { preHandler: authenticate }, async (request, reply) => {
     const { inquiryId } = z.object({ inquiryId: z.uuid() }).parse(request.params);

@@ -39,7 +39,7 @@ import {
 } from "lucide-react-native";
 import * as Clipboard from "expo-clipboard";
 import * as ImagePicker from "expo-image-picker";
-import { DEFAULT_ROOM_COUNT, MAX_ROOM_DISCOUNT_NOTE_LENGTH, MAX_ROOM_DISCOUNTS, mealPlanSchema, packagePricingSchema, roomChartImportSchema, roomCountSchema, roomDiscountReasonLabel, roomDiscountReasonSchema, roomDiscountsSchema, type PackagePricing, type RoomDiscount, type RoomNameTranslations } from "@hotel/contracts";
+import { DEFAULT_BOOKING_PREFERENCE, DEFAULT_ROOM_COUNT, MAX_ROOM_DISCOUNT_NOTE_LENGTH, MAX_ROOM_DISCOUNTS, bookingPreferenceSchema, mealPlanSchema, packagePricingSchema, roomChartImportSchema, roomCountSchema, roomDiscountReasonLabel, roomDiscountReasonSchema, roomDiscountsSchema, type PackagePricing, type RoomDiscount, type RoomNameTranslations } from "@hotel/contracts";
 import { RoomNameTranslationFields } from "@/components/RoomNameTranslationFields";
 import { RoomSummary, bedOptions, bedSummary } from "@/components/RoomSummary";
 import { RoomNumberFields, RoomNumberList, useRoomNumbers } from "@/components/RoomNumbers";
@@ -448,6 +448,7 @@ function RoomForm({ room, rooms, onBack, onSaved }: { room: Room | null; rooms: 
   const [translationDraft, setTranslationDraft] = useState<RoomNameTranslations>();
   const [description, setDescription] = useState(room?.description ?? "");
   const [roomCount, setRoomCount] = useState(String(room?.roomCount ?? DEFAULT_ROOM_COUNT));
+  const [bookingPreference, setBookingPreference] = useState(String(room?.bookingPreference ?? DEFAULT_BOOKING_PREFERENCE));
   const numbers = useRoomNumbers(rooms, room);
   const [maxAdults, setMaxAdults] = useState(String(room?.maxAdults ?? 2));
   const [maxChildren, setMaxChildren] = useState(String(room?.maxChildren ?? 0));
@@ -465,6 +466,9 @@ function RoomForm({ room, rooms, onBack, onSaved }: { room: Room | null; rooms: 
   const parsedNumbers = numbers.parsed;
   const numberedCount = numbers.fields.length;
   const parsedRoomCount = roomCountSchema.safeParse(numberedCount || (/^\d+$/.test(roomCount.trim()) ? Number(roomCount) : undefined));
+  const parsedBookingPreference = bookingPreferenceSchema.safeParse(
+    /^-?\d+$/.test(bookingPreference.trim()) ? Number(bookingPreference) : undefined,
+  );
   const adults = parseInteger(maxAdults);
   const children = parseInteger(maxChildren);
   const guests = parseInteger(maxGuests);
@@ -539,7 +543,7 @@ function RoomForm({ room, rooms, onBack, onSaved }: { room: Room | null; rooms: 
     const apiClient = scopedApiClient(signalScope);
     setSubmitted(true);
     setError(null);
-    if (!valid || !numbers.valid || !parsedNumbers.success || !parsedRoomCount.success || adults === null || children === null || guests === null) return;
+    if (!valid || !numbers.valid || !parsedNumbers.success || !parsedRoomCount.success || !parsedBookingPreference.success || adults === null || children === null || guests === null) return;
     setSaving(true);
     try {
       const uploadedPhotos: RoomPhotoDraft[] = [];
@@ -569,6 +573,7 @@ function RoomForm({ room, rooms, onBack, onSaved }: { room: Room | null; rooms: 
         }),
         description: description.trim() || null,
         roomCount: parsedRoomCount.data,
+        bookingPreference: parsedBookingPreference.data,
         roomNumbers: parsedNumbers.data,
         maxAdults: adults,
         maxChildren: children,
@@ -605,6 +610,15 @@ function RoomForm({ room, rooms, onBack, onSaved }: { room: Room | null; rooms: 
             inputMode="numeric"
             editable={!saving && !numberedCount}
             error={submitted && !parsedRoomCount.success ? t("Enter a valid whole number of rooms (at least 1).") : undefined}
+          />
+          <Field
+            label={t("Preference for booking")}
+            helper={t("The higher the number the more preferably the option with this room will be shown to user")}
+            value={bookingPreference}
+            onChangeText={setBookingPreference}
+            keyboardType={Platform.OS === "ios" ? "numbers-and-punctuation" : "numeric"}
+            editable={!saving}
+            error={submitted && !parsedBookingPreference.success ? t("Enter a valid whole number.") : undefined}
           />
           <Field label={t("Description")} placeholder={t("Spacious room with a garden view")} value={description} onChangeText={setDescription} multiline numberOfLines={4} style={styles.textArea} editable={!saving} />
         </View>

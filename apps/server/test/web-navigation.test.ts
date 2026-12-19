@@ -7,11 +7,12 @@ import { DEMO_OFFER_PATH } from "@hotel/templates";
 describe("Ospio web navigation", () => {
   const pages: Page[] = [
     "welcome", "register", "login", "forgot-password", "setup",
-    "requests", "requests/all", "requests/new", "schedule", "availability", "clients", "clients/new", "settings",
+    "requests", "requests/all", "requests/new", "requests/decline-rules", "schedule", "availability", "clients", "clients/new", "settings",
     "settings/rooms", "settings/rooms/import", "settings/rooms/new",
     "settings/profile", "settings/messages", "settings/messages/whatsapp", "settings/messages/public-offers",
-    "settings/website", "settings/offers", "settings/payment", "settings/expirations",
-    "settings/connections", "settings/notifications", "settings/support",
+    "settings/messages/connections", "settings/messages/rules", "settings/messages/rules/expirations",
+    "settings/payment/connections", "settings/payment/connections/paypal", "settings/payment/connections/bank-transfer", "settings/payment/rules",
+    "settings/website", "settings/offers", "settings/notifications", "settings/support",
     { kind: "client", id: "client-id" }, { kind: "reservation", id: "reservation-id" },
     { kind: "scheduleItem", id: "reservation-id" },
     { kind: "messageTemplate", id: "whatsapp:payment_reminder:it" },
@@ -36,8 +37,20 @@ describe("Ospio web navigation", () => {
     expect(href(page!)).toBe("#/settings/rooms");
   });
 
+  it("opens moved automation settings from old bookmarks", () => {
+    expect(fromHash("#/settings/connections")).toBe("settings/messages/connections");
+    expect(fromHash("#/settings/expirations")).toBe("settings/messages/rules/expirations");
+    expect(fromHash("#/settings/payment")).toBe("settings/payment/connections");
+  });
+
   it("returns pasted links to their hotel section", () => {
+    expect(parentPage("requests/decline-rules")).toBe("requests");
     expect(parentPage("settings/profile")).toBe("settings");
+    expect(parentPage("settings/messages/connections")).toBe("settings");
+    expect(parentPage("settings/messages/rules/expirations")).toBe("settings/messages/rules");
+    expect(parentPage("settings/payment/connections/paypal")).toBe("settings/payment/connections");
+    expect(parentPage("settings/payment/connections/bank-transfer")).toBe("settings/payment/connections");
+    expect(parentPage("settings/payment/rules")).toBe("settings");
     expect(parentPage("settings/offers")).toBe("settings/rooms");
     expect(parentPage("settings/rooms/new")).toBe("settings/rooms");
     expect(parentPage({ kind: "room", id: "r", view: "rate-edit", rateId: "p" })).toEqual({ kind: "room", id: "r", view: "rates" });

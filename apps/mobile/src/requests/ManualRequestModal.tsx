@@ -43,7 +43,7 @@ export function ManualRequestModal({ demo, initialRequest, onClose, onCreated }:
   const [saving, setSaving] = useState(false);
   const submitting = useRef(false);
   const submission = useRef<{ body: string; key: string } | null>(null);
-  const needsReview = draft.rooms.length > 1 || draft.alternativeDates.length > 0;
+  const needsReview = draft.alternativeDates.length > 0 || (draft.rooms.length > 1 && (demo || offers.length > 0));
   const close = () => { if (!submitting.current) onClose(); };
   const closeModal = () => offerWithActions !== null ? setOfferWithActions(null) : close();
   const selectClient = (client: ClientProfile) => {

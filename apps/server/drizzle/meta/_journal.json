@@ -288,6 +288,13 @@
       "when": 1797680581851,
       "tag": "0040_website_all_inclusive",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1797703377663,
+      "tag": "0041_room_booking_preference",
+      "breakpoints": true
     }
   ]
 }

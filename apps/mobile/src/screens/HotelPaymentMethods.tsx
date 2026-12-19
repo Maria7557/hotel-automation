@@ -5,7 +5,7 @@ import { bankTransferSettingsSchema, paypalConnectionInputSchema, paypalEmailInp
 import { theme } from "@hotel/design";
 import { apiClient, scopedApiClient } from "../api/client";
 import { monitoredAction } from "../monitoring/actions";
-import { Button, Field, InlineState, uiStyles } from "../components/ui";
+import { Button, Field, InlineState } from "../components/ui";
 import { t, translateLabel } from "../i18n";
 import { Pressable } from "../monitoring/Pressable";
 import { Switch } from "../monitoring/controls";
@@ -65,7 +65,6 @@ function BankTransferCard({ initial, demo }: { initial: BankTransferSettings | n
   });
 
   return <View style={styles.card}>
-    <Text accessibilityRole="header" style={uiStyles.h2}>{t("Bank transfer")}</Text>
     <View style={styles.row}>
       <Text style={styles.label}>{t("Show bank transfer instructions")}</Text>
       <Switch signalPlacement="HotelPaymentMethods.bankTransfer" accessibilityLabel={t("Show bank transfer instructions")}
@@ -129,7 +128,6 @@ function PayPalCard({ initial, demo }: { initial: PaymentMethodsSettings; demo: 
   });
 
   return <View style={styles.card}>
-    <Text accessibilityRole="header" style={uiStyles.h2}>PayPal</Text>
     <Text style={styles.hint}>{demo ? t("Connect PayPal from a hotel account.") : activeMode === "business"
       ? t(settings.paypal?.environment === "sandbox" ? "PayPal sandbox connected" : "Live PayPal account connected")
       : settings.paypalPaymentEmail || t("Choose a PayPal integration to accept deposits.")}</Text>
@@ -185,7 +183,7 @@ function PayPalCard({ initial, demo }: { initial: PaymentMethodsSettings; demo: 
   </View>;
 }
 
-export function HotelPaymentMethods({ demo }: { demo: boolean }) {
+export function HotelPaymentMethods({ demo, method }: { demo: boolean; method: "paypal" | "bank-transfer" }) {
   const [settings, setSettings] = useState<PaymentMethodsSettings | null>(null);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -209,10 +207,9 @@ export function HotelPaymentMethods({ demo }: { demo: boolean }) {
       onPress={() => setAttempt((value) => value + 1)}>{t("Try again")}</Button>
   </>;
   if (!settings) return <ActivityIndicator color={theme.colors.action} />;
-  return <>
-    <BankTransferCard initial={settings.bankTransfer} demo={demo} />
-    <PayPalCard initial={settings} demo={demo} />
-  </>;
+  return method === "paypal"
+    ? <PayPalCard initial={settings} demo={demo} />
+    : <BankTransferCard initial={settings.bankTransfer} demo={demo} />;
 }
 
 const styles = StyleSheet.create({

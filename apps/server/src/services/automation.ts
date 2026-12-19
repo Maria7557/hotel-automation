@@ -3,7 +3,8 @@ import { withRoomTitleFeatures } from "../lib/room-title-snapshot.js";
 import { roomTitleFeaturesByRoom } from "@hotel/templates";
 import { createHash, randomUUID } from "node:crypto";
 import { AUTOMATIC_SENDING_TIMEOUT_MS, AUTOMATIC_SENDING_TIMEOUT_REASON, automaticOfferIssueSchema, receivedEnquiryDetailsSchema, enquiryNeedsReview, guestEmailLanguageFor, type AutomaticOfferIssue, type ReceivedEnquiryDetails, type TemplateLanguage } from "@hotel/contracts";
-import { DEFAULT_GUEST_LANGUAGE, DEFAULT_PROPOSAL_DEADLINE_HOURS, isoDateSchema, manualRequestSourceSchema, mealPlanSchema, occupancySchema, offerSettingsSchema, proposalExpiresAt, type DashboardQuery, type ExpirationSettings, type InquiryFormInput, type ManualInquiryInput, type MealPlan, type OfferEditorData, type OfferSettings, type OfferSettingsUpdate, type ReactivateReservationOfferInput, type ReservationOffer, type SendReservationOffersInput } from "@hotel/contracts";
+import { inquiryDeletionBlock } from "../lib/request-deletion.js";
+import { DEFAULT_GUEST_LANGUAGE, DEFAULT_PROPOSAL_DEADLINE_HOURS, isoDateSchema, manualRequestSourceSchema, mealPlanSchema, occupancySchema, offerSettingsSchema, proposalExpiresAt, type BulkRequestDeletion, type RequestDeletionFilters, type DashboardQuery, type ExpirationSettings, type InquiryFormInput, type ManualInquiryInput, type MealPlan, type OfferEditorData, type OfferSettings, type OfferSettingsUpdate, type ReactivateReservationOfferInput, type ReservationOffer, type SendReservationOffersInput } from "@hotel/contracts";
 
 import { buildOfferDraft, isWholeWeekStay, roomFitsOccupancy } from "@hotel/domain";
 import { observe } from "@hotel/monitoring";
@@ -35,6 +36,7 @@ import type {
   HotelProfile,
   InquiryAttentionReason,
   InquiryBundle,
+  InquiryBundleCreate,
   InquiryRecord,
   OfferRecord,
 } from "../repositories/types.js";
@@ -54,12 +56,12 @@ export type PublicInquiryInput = {
   details?: ReceivedEnquiryDetails | undefined;
 };
 
-function intakeReviewIssues(inquiry: Pick<InquiryRecord, "source" | "mealPlan" | "guestEmail">, details?: ReceivedEnquiryDetails | null) {
+function intakeReviewIssues(inquiry: Pick<InquiryRecord, "source" | "mealPlan" | "guestEmail" | "guestPhone">, details?: ReceivedEnquiryDetails | null) {
   const issues: AutomaticOfferIssue[] = [];
   if (inquiry.source.heldForGuestNote === true) issues.push({ type: "guest_note" });
   if (details?.alternativeDates?.length) issues.push({ type: "alternative_dates" });
-  if (details?.additionalRooms?.length) issues.push({ type: "additional_rooms" });
-  if (details?.phoneWithoutCountryCode && !inquiry.guestEmail) issues.push({ type: "missing_phone_country_code" });
+  if (details?.additionalRooms?.some(({ mealPlan }) => !mealPlan) && inquiry.mealPlan) issues.push({ type: "meal_plan_needed" });
+  if (details?.phoneWithoutCountryCode && !inquiry.guestPhone && !inquiry.guestEmail) issues.push({ type: "missing_phone_country_code" });
   if (!inquiry.mealPlan) issues.push({ type: "meal_plan_needed" });
   if (inquiry.source.staffReviewSelected === true) issues.push({ type: "staff_review_selected" });
   return issues;
@@ -69,7 +71,8 @@ function storedOfferIssues(inquiry: InquiryRecord, details: ReceivedEnquiryDetai
   const stored = inquiry.source.automationIssues;
   const issues = Array.isArray(stored) ? stored.flatMap((issue) => {
     const parsed = automaticOfferIssueSchema.safeParse(issue);
-    if (!parsed.success || (parsed.data.type === "meal_plan_needed" && inquiry.mealPlan)) return [];
+    if (!parsed.success || (parsed.data.type === "meal_plan_needed" && inquiry.mealPlan && !details?.additionalRooms?.some(({ mealPlan }) => !mealPlan))) return [];
+    if (parsed.data.type === "missing_phone_country_code" && inquiry.guestPhone) return [];
     return [parsed.data];
   }) : [];
   if (issues.length || inquiry.attentionReason !== "manual_review") return issues;
@@ -118,7 +121,7 @@ export class AutomationService {
   async createManualInquiry(userId: string, idempotencyKey: string, input: ManualInquiryInput) {
     const facts = await this.repository.dashboardFactsForUser(userId, []);
     if (!facts) throw errors.hotelNotFound();
-    const needsReview = enquiryNeedsReview(input.details, input.guest.email);
+    const needsReview = enquiryNeedsReview(input.details, input.guest.email) || !!(input.details?.additionalRooms?.length && input.offers?.length);
     return this.createInquiry(facts.hotel, `manual:${idempotencyKey}`, {
       ...input,
       source: { type: "manual", receivedVia: input.receivedVia, createdByUserId: userId,
@@ -131,7 +134,7 @@ export class AutomationService {
     if (current) Object.assign(current, { companyId: hotel.id, companyName: hotel.name });
     const now = new Date();
     const inquiryId = randomUUID();
-    const { enquiryDetails: _untrustedDetails, consentRecordedAt: _untrustedTime, automationIssues: _untrustedIssues, ...source } = input.source;
+    const { enquiryDetails: _untrustedDetails, consentRecordedAt: _untrustedTime, automationIssues: _untrustedIssues, roomEnquiryId: _untrustedRoomEnquiry, roomEnquiryCount: _untrustedCount, ...source } = input.source;
     const inquiry: Omit<InquiryRecord, "reservationNumber"> = {
       id: inquiryId,
       hotelId: hotel.id,
@@ -172,11 +175,15 @@ export class AutomationService {
       lastErrorMessage: null,
       processedAt: null,
     } : null;
-    const result = choices?.length
+    const additionalRooms = input.details?.additionalRooms ?? [];
+    const multiple = sendOffer && additionalRooms.length
+      ? await this.buildMultiRoomOffers(hotel, inquiry, input.details!, additionalRooms)
+      : null;
+    const result = multiple ?? (choices?.length
       ? { ok: true as const, ...await this.buildStaffInquiryOffer(hotel, inquiry, choices) }
       : sendOffer
         ? await this.buildInquiryOffer(hotel, inquiry)
-        : { ok: false as const, attentionReason: "manual_review" as const, issues: intakeReviewIssues(inquiry, input.details) };
+        : { ok: false as const, attentionReason: "manual_review" as const, issues: intakeReviewIssues(inquiry, input.details) });
 
     if (!result.ok) {
       const bundle = await this.repository.createInquiryBundle({
@@ -203,57 +210,40 @@ export class AutomationService {
       return this.intakeResponse(bundle);
     }
 
-    const rawToken = createPublicToken();
-    const tokenHash = hashPublicToken(rawToken);
-    const offerId = randomUUID();
-    const proposalUrl = `${this.publicBaseUrl}/proposal/${rawToken}`;
-    const proposalUrlCiphertext = sealPrivateValue(proposalUrl, this.authSecret);
-    const expiresAt = proposalExpiresAt(now, result.proposalDeadlineHours);
-    const offer = {
-      id: offerId,
-      hotelId: hotel.id,
-      inquiryId,
-      version: 1,
-      state: "active" as const,
-      publicTokenHash: tokenHash,
-      proposalUrlCiphertext,
-      snapshot: JSON.parse(JSON.stringify({ schemaVersion: 2, ...result.draft, proposalValidityHours: result.proposalDeadlineHours })) as Record<string, unknown>,
-      expiresAt,
-      acceptedAt: null,
-      selectedOptionIndex: null,
-      revokedAt: null,
-    };
-    const recipients = sendOffer ? [
-      ...(input.guest.email ? [{ channel: "email" as const, recipient: input.guest.email }] : []),
-      ...(input.guest.phone ? [{ channel: "whatsapp" as const, recipient: input.guest.phone }] : []),
-    ] : [];
-    const deliveries = recipients.map(({ channel, recipient }): Omit<DeliveryRecord, "createdAt" | "updatedAt"> => ({
-      id: randomUUID(),
-      hotelId: hotel.id,
-      inquiryId,
-      offerVersionId: offerId,
-      kind: "offer",
-      channel,
-      state: "scheduled",
-      idempotencyKey: `${offerId}:${channel}`,
-      recipient,
-      payload: {
-        schemaVersion: 1,
-        proposalUrlCiphertext,
-        monitoring: monitoringCarrier(),
-      },
-      attemptCount: 0,
-      nextAttemptAt: now,
-      providerMessageId: null,
-      lastErrorCode: null,
-      lastErrorMessage: null,
-      processedAt: null,
-    }));
-    const bundle = await this.repository.createInquiryBundle({
-      inquiry: this.persistableInquiry(inquiry),
-      offer,
-      deliveries: confirmation ? [confirmation, ...deliveries] : deliveries,
+    const proposals = "proposals" in result
+      ? result.proposals
+      : [{ inquiry, draft: result.draft }];
+    const bundles = proposals.map(({ inquiry: roomInquiry, draft }) => {
+      const rawToken = createPublicToken();
+      const proposalUrl = `${this.publicBaseUrl}/proposal/${rawToken}`;
+      const offer = {
+        id: randomUUID(),
+        hotelId: hotel.id,
+        inquiryId: roomInquiry.id,
+        version: 1,
+        state: "active" as const,
+        publicTokenHash: hashPublicToken(rawToken),
+        proposalUrlCiphertext: sealPrivateValue(proposalUrl, this.authSecret),
+        snapshot: { schemaVersion: 2, ...draft, proposalValidityHours: result.proposalDeadlineHours },
+        expiresAt: proposalExpiresAt(now, result.proposalDeadlineHours),
+        acceptedAt: null,
+        selectedOptionIndex: null,
+        revokedAt: null,
+      };
+      return {
+        proposalUrl,
+        bundle: {
+          inquiry: this.persistableInquiry(roomInquiry),
+          offer,
+          deliveries: sendOffer ? scheduledOfferDeliveries(roomInquiry, offer, now) : [],
+        } satisfies InquiryBundleCreate,
+      };
     });
+    const [primary, ...relatedRooms] = bundles;
+    const bundle = await this.repository.createInquiryBundle({
+      ...primary!.bundle,
+      deliveries: confirmation ? [confirmation, ...primary!.bundle.deliveries] : primary!.bundle.deliveries,
+    }, relatedRooms.map(({ bundle }) => bundle));
     if (!bundle.replayed) {
       await this.safeNotify({
         type: "inquiry",
@@ -266,7 +256,7 @@ export class AutomationService {
         attentionReason: bundle.inquiry.attentionReason,
       });
     }
-    return { ...this.intakeResponse(bundle), ...(bundle.replayed ? {} : { proposalUrl }) };
+    return { ...this.intakeResponse(bundle), ...(bundle.replayed ? {} : { proposalUrl: primary!.proposalUrl }) };
   }
 
   async offerSettings(userId: string): Promise<OfferSettings> {
@@ -335,6 +325,93 @@ export class AutomationService {
     return quoteReservationOffer(facts.hotel, inquiry, { ...choice, pricingMode: "automatic" }, catalog, settings);
   }
 
+  private async buildMultiRoomOffers(
+    hotel: HotelProfile,
+    inquiry: Omit<InquiryRecord, "reservationNumber">,
+    details: ReceivedEnquiryDetails,
+    additionalRooms: NonNullable<ReceivedEnquiryDetails["additionalRooms"]>,
+  ) {
+    const { checkIn, checkOut } = inquiry;
+    const nights = (Date.parse(checkOut) - Date.parse(checkIn)) / 86_400_000;
+    if (nights > MAX_OFFER_STAY_NIGHTS) {
+      return { ok: false as const, attentionReason: "manual_review" as const, issues: [{ type: "stay_too_long" as const }] };
+    }
+    if (!inquiry.mealPlan || additionalRooms.some(({ mealPlan }) => !mealPlan)) {
+      return { ok: false as const, attentionReason: "manual_review" as const, issues: [{ type: "meal_plan_needed" as const }] };
+    }
+    const [catalog, settings, paymentRule, availability] = await Promise.all([
+      this.repository.listCatalogForHotel(hotel.id), this.settingsForHotel(hotel),
+      this.repository.findPaymentAvailabilityForHotel(hotel.id),
+      this.roomAvailability.list(hotel.id, { start: checkIn, endExclusive: checkOut }, "automatic-offer"),
+    ]);
+    if (settings.weeklyStaysOnly && !isWholeWeekStay(checkIn, checkOut)) {
+      return { ok: false as const, attentionReason: "manual_review" as const, issues: [{ type: "weekly_stay_required" as const }] };
+    }
+
+    const { additionalRooms: _otherRooms, requestedMealPlan, ...sharedDetails } = details;
+    const requestedRooms = [{ occupancy: inquiry.occupancy, mealPlan: inquiry.mealPlan, requestedMealPlan }, ...additionalRooms];
+    const domainHotel = toDomainHotel(hotel);
+    const domainRooms = catalog.rooms.map(toDomainRoom);
+    const preferences = new Map(domainRooms.map(({ id, bookingPreference }) => [id, bookingPreference]));
+    const ratePeriods = catalog.ratePeriods.map(toDomainRatePeriod);
+    const slots = availability.flatMap(({ roomId, nights: inventory }) => {
+      const count = inventory.length === nights ? Math.min(...inventory.map(({ available }) => available)) : 0;
+      return Array.from({ length: Math.min(requestedRooms.length, count) }, () => roomId);
+    }).sort((left, right) => (preferences.get(right) ?? 0) - (preferences.get(left) ?? 0));
+    const candidates = requestedRooms.map((requested) => {
+      const roomInquiry = { ...inquiry, occupancy: requested.occupancy, mealPlan: requested.mealPlan };
+      return new Map(domainRooms.flatMap((room) => {
+        const result = buildOfferDraft({
+          hotel: domainHotel, rooms: [room], ratePeriods, inquiry: toDomainInquiry(roomInquiry), maxOptions: 1,
+        });
+        const option = result.ok && result.draft.options[0];
+        return option ? [[room.id, option] as const] : [];
+      }));
+    });
+
+    // Match requested rooms to available inventory slots. A flexible room can
+    // move to another slot to free the only match for a more constrained room.
+    const assignments = new Map<number, number>();
+    function assign(index: number, visited: Set<number>): boolean {
+      const options = candidates[index]!;
+      for (const [slot, roomId] of slots.entries()) {
+        if (visited.has(slot) || !options.has(roomId)) continue;
+        visited.add(slot);
+        const occupant = assignments.get(slot);
+        if (occupant === undefined || assign(occupant, visited)) {
+          assignments.set(slot, index);
+          return true;
+        }
+      }
+      return false;
+    }
+    if (!requestedRooms.every((_, index) => assign(index, new Set()))) {
+      return { ok: false as const, attentionReason: "no_matching_room" as const, issues: [{ type: "multi_room_offer_unavailable" as const }] };
+    }
+
+    const roomByIndex = new Map([...assignments].map(([slot, index]) => [index, slots[slot]!]));
+    const automaticPayment = paymentRule.enabled && checkIn >= hotelDate(inquiry.createdAt, hotel.timezone);
+    const proposals = requestedRooms.map((requested, index) => {
+      const id = index ? randomUUID() : inquiry.id;
+      const roomInquiry = {
+        ...inquiry, id, idempotencyKey: index ? id : inquiry.idempotencyKey,
+        occupancy: requested.occupancy, mealPlan: requested.mealPlan,
+        source: { ...inquiry.source, roomEnquiryId: inquiry.id, roomEnquiryCount: requestedRooms.length, enquiryDetails: {
+          ...sharedDetails, ...(requested.requestedMealPlan ? { requestedMealPlan: requested.requestedMealPlan } : {}),
+        } },
+      };
+      const { roomId, planCode, mealPlan } = candidates[index]!.get(roomByIndex.get(index)!)!;
+      const option = quoteReservationOffer(hotel, roomInquiry, {
+        roomId, planCode, checkIn, checkOut, pricingMode: "automatic", note: "",
+      }, catalog, settings);
+      return { inquiry: roomInquiry, draft: {
+        ...inquiryOfferSnapshot(hotel, roomInquiry, mealPlan),
+        options: [automaticPayment && option.depositCents > 0 ? { ...option, attachPayment: true } : option],
+      } };
+    });
+    return { ok: true as const, proposalDeadlineHours: settings.proposalDeadlineHours, proposals };
+  }
+
   private async buildInquiryOffer(hotel: HotelProfile, inquiry: Omit<InquiryRecord, "reservationNumber">) {
     const [catalog, settings, paymentRule] = await Promise.all([
       this.repository.listCatalogForHotel(hotel.id), this.settingsForHotel(hotel),
@@ -350,6 +427,7 @@ export class AutomationService {
     const draftInput = {
       hotel: toDomainHotel(hotel), rooms: catalog.rooms.map(toDomainRoom),
       ratePeriods: catalog.ratePeriods.map(toDomainRatePeriod), inquiry: toDomainInquiry(inquiry),
+      selectPreferredRoom: true,
       weeklyStaysOnly: settings.weeklyStaysOnly,
     };
     const quote = (roomId: string, planCode: string, arrival = checkIn, departure = checkOut) => {
@@ -686,6 +764,19 @@ export class AutomationService {
     if (!await this.repository.deleteInquiryForUser(userId, inquiryId)) throw errors.inquiryNotFound();
   }
 
+  previewRequestDeletion(userId: string, filters: RequestDeletionFilters) {
+    return this.repository.previewInquiryDeletionForUser(userId, filters);
+  }
+
+  async deleteRequests(userId: string, input: BulkRequestDeletion) {
+    return { deleted: await this.repository.deleteInquiriesForUser(userId, input) };
+  }
+
+  async confirmRequestPhone(userId: string, inquiryId: string, phone: string) {
+    if (!await this.repository.confirmInquiryPhoneForUser(userId, inquiryId, phone, new Date())) throw errors.inquiryNotFound();
+    return this.request(userId, inquiryId);
+  }
+
   private reservationProposal(offer: OfferRecord, facts: DashboardFacts, offerDeadlineHours: number): ReservationProposal {
     const validityHours = offerValidityHours(offer, facts.offers);
     const reactivation = offer.state === "revoked" || offer.revokedAt
@@ -817,6 +908,7 @@ export class AutomationService {
           email: emailDelivery ? deliverySummary(emailDelivery) : null,
           whatsapp: whatsappDelivery ? deliverySummary(whatsappDelivery) : null,
         },
+        canDelete: inquiryDeletionBlock(inquiry, offers, facts) === null,
         workflowState,
         attentionReason: inquiry.attentionReason ?? (sendingTimedOut ? AUTOMATIC_SENDING_TIMEOUT_REASON : null),
         ...(workflowState === "needs_attention" && inquiry.attentionReason ? { automaticOfferIssues: storedOfferIssues(inquiry, details) } : {}),
@@ -948,6 +1040,7 @@ export class AutomationService {
       mealPlan: bundle.inquiry.mealPlan,
       automated: bundle.inquiry.currentOfferId !== null || bundle.offer !== null,
       attentionReason: bundle.inquiry.attentionReason,
+      ...(typeof bundle.inquiry.source.roomEnquiryCount === "number" ? { roomProposalCount: bundle.inquiry.source.roomEnquiryCount } : {}),
       deliveriesScheduled: bundle.deliveries.filter(({ kind }) => kind === "offer").length,
       replayed: bundle.replayed,
     };
@@ -1001,7 +1094,7 @@ function offerReactivationResend(inquiry: InquiryRecord, offer: OfferRecord, rev
   };
 }
 
-function scheduledOfferDeliveries(inquiry: InquiryRecord, offer: { id: string; proposalUrlCiphertext: string }, now: Date) {
+function scheduledOfferDeliveries(inquiry: Pick<InquiryRecord, "id" | "hotelId" | "guestEmail" | "guestPhone">, offer: { id: string; proposalUrlCiphertext: string }, now: Date) {
   const recipients = [
     ...(inquiry.guestEmail ? [{ channel: "email" as const, recipient: inquiry.guestEmail }] : []),
     ...(inquiry.guestPhone ? [{ channel: "whatsapp" as const, recipient: inquiry.guestPhone }] : []),

@@ -1,9 +1,10 @@
+import { assertInquiryDeletable, inquiryDeletionBlock, requestDeletionPlan } from "../../src/lib/request-deletion.js";
 import { memoryReservationSchedule, memoryRoomAvailability } from "./calendar-repositories.js";
 import { isMailConnection, selectMailConnection } from "../../src/repositories/mail-selection.js";
 import { randomUUID } from "node:crypto";
 import { sentMessagesForDelivery } from "../../src/lib/offer-message-history.js";
 import { dashboardIncludesRequest, defaultMigrationTestingSettings, requestStatusLabels, type MigrationTestingSettings } from "@hotel/contracts";
-import type { DashboardQuery, OfferSettings, RequestStatus, RoomNameTranslationUpdate } from "@hotel/contracts";
+import type { BulkRequestDeletion, RequestDeletionFilters, DashboardQuery, OfferSettings, RequestStatus, RoomNameTranslationUpdate } from "@hotel/contracts";
 import { AUTOMATIC_SENDING_TIMEOUT_MS, proposalExpiresAt } from "@hotel/contracts";
 import { translate } from "@hotel/i18n";
 import { BANK_TRANSFER_CONFIRMATION_KIND, CONFIRMATION_SUPPRESSED_BY_PROPOSAL_STATES, HOTEL_PAYMENT_NOTICE_KIND, INQUIRY_CONFIRMATION_KIND, PAYMENT_LINK_KIND, PAYMENT_REMINDER_KIND, PENDING_PROPOSAL_DELIVERY_STATES } from "../../src/repositories/types.js";
@@ -366,13 +367,15 @@ class MemoryAutomationRepository implements AutomationRepository {
     ) ?? null;
   }
 
-  async createInquiryBundle(input: InquiryBundleCreate): Promise<InquiryBundle> {
-    const existing = await this.findInquiryByIdempotency(input.inquiry.hotelId, input.inquiry.idempotencyKey);
+  async createInquiryBundle(input: InquiryBundleCreate, relatedRooms: InquiryBundleCreate[] = []): Promise<InquiryBundle> {
+    const existing = [...this.inquiries.values()].find(({ hotelId, idempotencyKey }) =>
+      hotelId === input.inquiry.hotelId && idempotencyKey === input.inquiry.idempotencyKey);
     if (existing) {
       return {
         inquiry: existing,
         offer: existing.currentOfferId ? (this.offers.get(existing.currentOfferId) ?? null) : null,
-        deliveries: [...this.deliveries.values()].filter(({ inquiryId }) => inquiryId === existing.id),
+        deliveries: [...this.deliveries.values()].filter(({ inquiryId }) =>
+          inquiryId === existing.id || this.inquiries.get(inquiryId ?? "")?.source.roomEnquiryId === existing.id),
         replayed: true,
       };
     }
@@ -397,6 +400,10 @@ class MemoryAutomationRepository implements AutomationRepository {
       updatedAt: now,
     }));
     for (const delivery of createdDeliveries) this.deliveries.set(delivery.id, delivery);
+    for (const room of relatedRooms) {
+      const related = await this.createInquiryBundle(room);
+      createdDeliveries.push(...related.deliveries);
+    }
     return { inquiry, offer, deliveries: createdDeliveries, replayed: false };
   }
 
@@ -433,17 +440,61 @@ class MemoryAutomationRepository implements AutomationRepository {
     const hotel = await this.hotels.findForUser(userId);
     const inquiry = this.inquiries.get(inquiryId);
     if (!hotel || !inquiry || inquiry.hotelId !== hotel.id) return false;
-    const offers = [...this.offers.values()].filter((offer) => offer.inquiryId === inquiryId);
-    if (inquiry.closedAt || inquiry.bookingFinalisedAt || inquiry.bookingCancelledAt ||
-      offers.some((offer) => offer.state === "accepted" || offer.acceptedAt || offer.selectedOptionIndex !== null)) {
-      throw errors.reservationAccepted();
+    const facts = await this.dashboardFactsForUser(userId);
+    assertInquiryDeletable(this.deletionBlock(inquiry, facts!));
+    return this.deleteInquiry(inquiryId);
+  }
+
+  private deletionBlock(inquiry: InquiryRecord, facts: DashboardFacts) {
+    return inquiryDeletionBlock(inquiry, facts.offers.filter(({ inquiryId }) => inquiryId === inquiry.id), facts);
+  }
+
+  private deleteInquiry(id: string) {
+    for (const offer of this.offers.values()) if (offer.inquiryId === id) this.offers.delete(offer.id);
+    for (const delivery of this.deliveries.values()) if (delivery.inquiryId === id) this.deliveries.delete(delivery.id);
+    return this.inquiries.delete(id);
+  }
+
+  private filteredDeletionPlan(facts: DashboardFacts, filters: RequestDeletionFilters) {
+    const day = new Intl.DateTimeFormat("en-CA", { timeZone: facts.hotel.timezone });
+    return requestDeletionPlan(this.dashboardRequestItems(facts, new Date()).flatMap(({ inquiry, status }) => {
+      const received = day.format(inquiry.createdAt);
+      if (filters.status !== "all" && status !== filters.status ||
+        filters.receivedFrom && received < filters.receivedFrom ||
+        filters.receivedTo && received > filters.receivedTo) return [];
+      return [{ id: inquiry.id, block: this.deletionBlock(inquiry, facts) }];
+    }));
+  }
+
+  async previewInquiryDeletionForUser(userId: string, filters: RequestDeletionFilters) {
+    const facts = await this.dashboardFactsForUser(userId);
+    if (!facts) throw errors.hotelNotFound();
+    return this.filteredDeletionPlan(facts, filters).preview;
+  }
+
+  async deleteInquiriesForUser(userId: string, input: BulkRequestDeletion): Promise<number> {
+    const facts = await this.dashboardFactsForUser(userId);
+    if (!facts) throw errors.hotelNotFound();
+    if ("filters" in input) {
+      const { ids, preview } = this.filteredDeletionPlan(facts, input.filters);
+      if (preview.revision !== input.revision) throw errors.requestDeletionChanged();
+      return ids.filter((id) => this.deleteInquiry(id)).length;
     }
-    if ([...this.payments.values()].some((payment) => payment.inquiryId === inquiryId)) throw errors.paymentStarted();
-    const deliveries = [...this.deliveries.values()].filter((delivery) => delivery.inquiryId === inquiryId);
-    if (deliveries.some(({ state }) => state === "processing")) throw errors.inquiryDeliveryInProgress();
-    for (const offer of offers) this.offers.delete(offer.id);
-    for (const delivery of deliveries) this.deliveries.delete(delivery.id);
-    return this.inquiries.delete(inquiryId);
+    const ids = new Set(input.ids);
+    const inquiries = facts.inquiries.filter(({ id }) => ids.has(id));
+    if (inquiries.length !== ids.size) throw errors.requestDeletionChanged();
+    for (const inquiry of inquiries) assertInquiryDeletable(this.deletionBlock(inquiry, facts));
+    return inquiries.filter(({ id }) => this.deleteInquiry(id)).length;
+  }
+
+  async confirmInquiryPhoneForUser(userId: string, inquiryId: string, phone: string, now: Date): Promise<boolean> {
+    const hotel = await this.hotels.findForUser(userId);
+    const inquiry = this.inquiries.get(inquiryId);
+    if (!hotel || !inquiry || inquiry.hotelId !== hotel.id) return false;
+    if (inquiry.guestPhone === phone) return true;
+    if (inquiry.guestPhone) throw errors.inquiryPhoneAlreadyConfirmed();
+    this.inquiries.set(inquiryId, { ...inquiry, guestPhone: phone, updatedAt: now });
+    return true;
   }
 
   async saveReservationOffers(input: ReservationOffersCreate): Promise<{ replayed: boolean } | null> {
@@ -839,13 +890,8 @@ class MemoryAutomationRepository implements AutomationRepository {
     return head?.deliveryVersionId === id ? head : offer;
   }
 
-  async dashboardPageForUser(userId: string, query: DashboardQuery): Promise<DashboardPageFacts | null> {
-    const facts = await this.dashboardFactsForUser(userId);
-    if (!facts) return null;
-    const now = new Date();
-    const day = new Intl.DateTimeFormat("en-CA", { timeZone: facts.hotel.timezone });
-    const receivedToday = (inquiry: InquiryRecord) => day.format(inquiry.createdAt) === day.format(now);
-    const items = facts.inquiries.map((inquiry) => {
+  private dashboardRequestItems(facts: DashboardFacts, now: Date) {
+    return facts.inquiries.map((inquiry) => {
       const latest = primaryProposal(proposalHeads(facts.offers.filter((offer) => offer.inquiryId === inquiry.id)), now);
       const deliveryVersion = latest?.deliveryVersionId ? this.offers.get(latest.deliveryVersionId) : latest;
       const currentDeliveries = facts.deliveries.filter((delivery) => delivery.inquiryId === inquiry.id && delivery.kind === "offer"
@@ -861,9 +907,19 @@ class MemoryAutomationRepository implements AutomationRepository {
       const option = Array.isArray(options) ? options[latest?.selectedOptionIndex ?? 0] as Record<string, unknown> | undefined : undefined;
       return { inquiry, status, option, processingDeadlineAt };
     });
+  }
+
+  async dashboardPageForUser(userId: string, query: DashboardQuery): Promise<DashboardPageFacts | null> {
+    const facts = await this.dashboardFactsForUser(userId);
+    if (!facts) return null;
+    const now = new Date();
+    const day = new Intl.DateTimeFormat("en-CA", { timeZone: facts.hotel.timezone });
+    const receivedToday = (inquiry: InquiryRecord) => day.format(inquiry.createdAt) === day.format(now);
+    const items = this.dashboardRequestItems(facts, now);
     const reservationNumber = /^#?\s*0*(\d+)$/.exec(query.search)?.[1];
+    const matchingRequest = items.find(({ inquiry }) => inquiry.reservationNumber === reservationNumber)?.inquiry;
     const filtered = items.filter(({ inquiry, status, option }) => dashboardIncludesRequest(query, status, receivedToday(inquiry)) && (query.status === "all" || query.status === status) && (!query.search ||
-      (reservationNumber !== undefined ? inquiry.reservationNumber === reservationNumber :
+      (reservationNumber !== undefined ? inquiry.id === matchingRequest?.id || (!!matchingRequest && inquiry.source.roomEnquiryId === matchingRequest.id) :
         [inquiry.guestName, inquiry.guestEmail, inquiry.guestPhone, inquiry.mealPlan, option?.roomName, inquiry.checkIn, inquiry.checkOut,
           requestStatusLabels[status], translate("it", requestStatusLabels[status]), status === "attention" ? "Not delivered" : ""]
           .some((value) => typeof value === "string" && value.toLocaleLowerCase().includes(query.search.toLocaleLowerCase())))));

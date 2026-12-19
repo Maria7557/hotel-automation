@@ -1,4 +1,4 @@
-import { DEFAULT_ROOM_COUNT, bedTypeSchema, isoDateSchema, mealPlanSchema, occupancySchema, packagePricingSchema, roomCountSchema, roomDiscountsSchema, roomNameTranslationsSchema, roomNumbersSchema, weeklyPricesSchema } from "@hotel/contracts";
+import { DEFAULT_BOOKING_PREFERENCE, DEFAULT_ROOM_COUNT, bedTypeSchema, bookingPreferenceSchema, isoDateSchema, mealPlanSchema, occupancySchema, packagePricingSchema, roomCountSchema, roomDiscountsSchema, roomNameTranslationsSchema, roomNumbersSchema, weeklyPricesSchema } from "@hotel/contracts";
 import { dateToEpochDay, epochDayToDate } from "@hotel/domain";
 import { z } from "zod";
 
@@ -14,6 +14,7 @@ const roomFields = {
   nameTranslations: roomNameTranslationsSchema,
   description: z.string().trim().max(3_000).nullable(),
   roomCount: roomCountSchema,
+  bookingPreference: bookingPreferenceSchema,
   roomNumbers: roomNumbersSchema,
   rateDiscounts: roomDiscountsSchema,
   maxAdults: z.number().int().positive().max(20),
@@ -31,6 +32,7 @@ export const createRoomSchema = z
     nameTranslations: roomFields.nameTranslations.default({}),
     description: roomFields.description.default(null),
     roomCount: roomFields.roomCount.default(DEFAULT_ROOM_COUNT),
+    bookingPreference: roomFields.bookingPreference.default(DEFAULT_BOOKING_PREFERENCE),
     roomNumbers: roomFields.roomNumbers.default([]),
     rateDiscounts: roomFields.rateDiscounts.default([]),
     maxAdults: roomFields.maxAdults,

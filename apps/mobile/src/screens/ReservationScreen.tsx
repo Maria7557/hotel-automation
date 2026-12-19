@@ -144,7 +144,7 @@ export function ReservationScreen({ id, hotel, demo, onBack, onOpenClient, onOpe
     {error ? <InlineState tone="danger">{translateLabel(error)}</InlineState> : null}
     {paymentMessage ? <InlineState tone="success">{paymentMessage}</InlineState> : null}
     {!loading && !request ? <><EmptyState title={t("Request unavailable")} description={t("Try again or go back to the request list.")} /><Button signalAction="ui.ReservationScreen.setReload.press" signalPlacement="ReservationScreen.setReload" onPress={reload}>{t("Try again")}</Button></> : null}
-    {request ? <RequestCard request={request} hotel={hotel} demo={demo} onOpenClient={onOpenClient} variant="page" onManualSent={(updated) => { setRequest(updated); onChanged(); }}>
+    {request ? <RequestCard request={request} hotel={hotel} demo={demo} onOpenClient={onOpenClient} variant="page" onChanged={(updated) => { setRequest(updated); onChanged(); }}>
       {paymentLinkExpired ? <View>
         <InlineState tone="warning">{t("The payment link has expired.")}</InlineState>
         <Button signalAction="ui.ReservationScreen.renewPaymentLink.press" signalPlacement="ReservationScreen.updatePaymentLink"

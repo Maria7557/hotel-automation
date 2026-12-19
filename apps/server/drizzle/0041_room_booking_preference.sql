@@ -1,0 +1,1 @@
+ALTER TABLE "rooms" ADD COLUMN "booking_preference" integer DEFAULT 0 NOT NULL;

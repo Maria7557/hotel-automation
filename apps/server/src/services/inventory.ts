@@ -1,4 +1,4 @@
-import type { MealPlan, Occupancy, RoomChartImport, RoomNameTranslationUpdate } from "@hotel/contracts";
+import { DEFAULT_BOOKING_PREFERENCE, type MealPlan, type Occupancy, type RoomChartImport, type RoomNameTranslationUpdate } from "@hotel/contracts";
 import { calculateStayPrice, dateToEpochDay, epochDayToDate, ratePackageNights, ratePackagePrice, roomFitsOccupancy } from "@hotel/domain";
 
 import { toDomainRatePeriod, toDomainRoom } from "../adapters/domain.js";
@@ -46,6 +46,7 @@ export class InventoryService {
       groups.set(maxGuests, {
         source: {
           name, roomNumbers, roomCount: roomNumbers.length,
+          bookingPreference: DEFAULT_BOOKING_PREFERENCE,
           maxAdults: maxGuests, maxChildren: maxGuests - 1, maxGuests,
           description: null, photoUrls: [], beds: [], amenities: [], active: true,
         },

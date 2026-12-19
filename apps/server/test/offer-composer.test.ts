@@ -61,6 +61,51 @@ describe("automatic offer composer and extras", () => {
     expect(editor.json().data.suggestions[0]).toMatchObject({ checkIn: "2027-01-10", checkOut: "2027-01-12", occupancy: { adults: 2, childAges: [] }, mealPlan: "BB", totalCents: 22800 });
   });
 
+  it("automatically offers one room based on booking preference, valid rates and availability", async () => {
+    const { roomId, hotelId, headers, intake } = await setup();
+    const createRoom = async (name: string, bookingPreference: number) => {
+      const response = await app.inject({ method: "POST", url: "/v1/rooms", headers, payload: {
+        name, bookingPreference, maxAdults: 3, maxGuests: 3,
+      } });
+      expect(response.statusCode, response.body).toBe(201);
+      expect(response.json().data.room.bookingPreference).toBe(bookingPreference);
+      return response.json().data.room.id as string;
+    };
+    const preferred = await createRoom("Preferred room", 10);
+    await createRoom("Room without rates", 20);
+    for (const planCode of ["standard", "refundable"]) {
+      const rate = await app.inject({ method: "POST", url: `/v1/rooms/${preferred}/rates`, headers, payload: {
+        planCode, planName: planCode, mealPlan: "BB", start: "2027-01-01", endInclusive: "2027-12-31", nightlyBaseCents: 15_000,
+      } });
+      expect(rate.statusCode, rate.body).toBe(201);
+    }
+    const offeredRooms = async () => {
+      const response = (await intake()).json().data;
+      expect(response.automated).toBe(true);
+      const offer = [...repositories.automation.offers.values()].find(({ inquiryId }) => inquiryId === response.inquiryId)!;
+      return (offer.snapshot.options as { roomId: string }[]).map((option) => option.roomId);
+    };
+    expect(await offeredRooms()).toEqual([preferred]);
+
+    const tie = await app.inject({ method: "PATCH", url: `/v1/rooms/${roomId}`, headers, payload: { bookingPreference: 10 } });
+    expect(tie.json().data.room.bookingPreference).toBe(10);
+    const tiedRooms = await offeredRooms();
+    expect(tiedRooms).toHaveLength(1);
+    expect([roomId, preferred]).toContain(tiedRooms[0]);
+
+    await repositories.roomAvailability.update(hotelId, {
+      roomId: preferred, start: "2027-01-10", endExclusive: "2027-01-12", availableCount: 0,
+    });
+    const lowered = await app.inject({ method: "PATCH", url: `/v1/rooms/${roomId}`, headers, payload: { bookingPreference: 0 } });
+    expect(lowered.statusCode, lowered.body).toBe(200);
+    expect(await offeredRooms()).toEqual([roomId]);
+
+    await repositories.roomAvailability.update(hotelId, {
+      roomId, start: "2027-01-10", endExclusive: "2027-01-12", availableCount: 0,
+    });
+    expect(await offeredRooms()).toEqual([preferred, preferred]);
+  });
+
   it("holds notes in the authenticated website test form and allows whitespace-only notes to automate", async () => {
     const owner = await setup();
     const payload = { guest: { name: "Test", email: "guest@example.com" }, checkIn: "2027-01-10", checkOut: "2027-01-12", occupancy: { adults: 2 }, mealPlan: "BB", note: "Late arrival" };
