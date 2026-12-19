@@ -135,7 +135,7 @@ describe("website multipart enquiries", () => {
       expect.objectContaining({ kind: "inquiry_confirmation", inquiryId, recipient: capturedFields.email }),
     ]);
     const automaticOfferIssues = [
-      { type: "guest_note" }, { type: "additional_rooms" }, { type: "missing_phone_country_code" }, { type: "meal_plan_needed" },
+      { type: "guest_note" }, { type: "additional_rooms" }, { type: "meal_plan_needed" },
     ];
     expect(repositories.automation.inquiries.get(inquiryId)?.source).toEqual({
       adapter: "multipart", type: "existing_form", origin, heldForGuestNote: true,
@@ -256,15 +256,76 @@ describe("website multipart enquiries", () => {
     expect((await submit(fields, { "idempotency-key": "new-submission" })).statusCode).toBe(202);
   });
 
-  it.each([
-    { board: "All Inclusive", phone: "+442079460958", code: null },
-    { board: "Half Board", phone: "02079460958", code: "HB" },
-  ])("routes a single $board room with phone $phone to review when pricing or WhatsApp cannot be resolved", async ({ board, phone, code }) => {
+  it("routes a single room with an unsupported board to review", async () => {
     const response = await submit({
-      ...capturedFields, TipoSoggiorno_1: board, TipoSoggiorno_3: "", NumAdulti_3: "", telefono: phone, messaggio: "",
+      ...capturedFields, TipoSoggiorno_1: "All Inclusive", TipoSoggiorno_3: "", NumAdulti_3: "", messaggio: "",
     });
     expect(response.statusCode, response.body).toBe(202);
-    expect(response.json().data).toMatchObject({ mealPlan: code, attentionReason: "manual_review", automated: false, deliveriesScheduled: 0 });
+    expect(response.json().data).toMatchObject({ mealPlan: null, attentionReason: "manual_review", automated: false, deliveriesScheduled: 0 });
+  });
+
+  it.each([
+    { phone: "02079460958", whatsappRecipient: null },
+    { phone: "0044 20 7946 0958", whatsappRecipient: "+442079460958" },
+  ])("queues an email offer and uses phone $phone for WhatsApp only when international", async ({ phone, whatsappRecipient }) => {
+    const room = await app.inject({
+      method: "POST", url: "/v1/rooms", headers: { authorization },
+      payload: { name: "Family room", maxAdults: 2, maxChildren: 1, maxGuests: 3 },
+    });
+    expect(room.statusCode, room.body).toBe(201);
+    const rate = await app.inject({
+      method: "POST", url: `/v1/rooms/${room.json().data.room.id}/rates`, headers: { authorization },
+      payload: { planCode: "HB", planName: "Half Board", mealPlan: "HB", start: "2027-06-01", endInclusive: "2027-06-30",
+        nightlyBaseCents: 15000, includedAdults: 2, includedChildren: 1 },
+    });
+    expect(rate.statusCode, rate.body).toBe(201);
+
+    const fields = {
+      ...capturedFields, TipoSoggiorno_1: "Half Board", TipoSoggiorno_3: "", NumAdulti_3: "", telefono: phone, messaggio: "",
+    };
+    const response = await submit(fields);
+    expect(response.statusCode, response.body).toBe(202);
+    expect(response.json().data).toMatchObject({
+      mealPlan: "HB", attentionReason: null, automated: true, deliveriesScheduled: whatsappRecipient ? 2 : 1,
+    });
+    expect([...repositories.automation.deliveries.values()]).toEqual([
+      expect.objectContaining({ kind: "inquiry_confirmation", channel: "email", recipient: fields.email }),
+      expect.objectContaining({ kind: "offer", channel: "email", recipient: fields.email }),
+      ...(whatsappRecipient ? [expect.objectContaining({ kind: "offer", channel: "whatsapp", recipient: whatsappRecipient })] : []),
+    ]);
+  });
+
+  it("uses a staff-confirmed international number when sending the offer and saves it on the request", async () => {
+    const room = await app.inject({
+      method: "POST", url: "/v1/rooms", headers: { authorization },
+      payload: { name: "Family room", maxAdults: 2, maxChildren: 1, maxGuests: 3 },
+    });
+    expect(room.statusCode, room.body).toBe(201);
+    const response = await submit({
+      ...capturedFields, TipoSoggiorno_1: "Half Board", TipoSoggiorno_3: "", NumAdulti_3: "",
+    });
+    expect(response.statusCode, response.body).toBe(202);
+    const { inquiryId } = response.json().data;
+    const send = (whatsappPhone: string, idempotencyKey: string) => app.inject({
+      method: "POST", url: `/v1/inquiries/${inquiryId}/offers`,
+      headers: { authorization, "idempotency-key": idempotencyKey },
+      payload: { baseOfferId: null, whatsappPhone, offers: [{ roomId: room.json().data.room.id, pricingMode: "manual", totalCents: 20_000 }] },
+    });
+    expect((await send(capturedFields.telefono, "offer-invalid-phone")).statusCode).toBe(400);
+    expect(repositories.automation.offers.size).toBe(0);
+    expect(repositories.automation.inquiries.get(inquiryId)?.guestPhone).toBeNull();
+
+    const result = await send("0044 20 7946 0958", "offer-confirmed-phone");
+    expect(result.statusCode, result.body).toBe(201);
+    expect(result.json().data.inquiry).toMatchObject({
+      guestPhone: "+442079460958", details: { phoneWithoutCountryCode: capturedFields.telefono },
+    });
+    expect((await send("0044 20 7946 0958", "offer-confirmed-phone")).statusCode).toBe(200);
+    expect((await send("+442079460999", "offer-conflicting-phone")).statusCode).toBe(409);
+    expect([...repositories.automation.deliveries.values()].filter(({ kind }) => kind === "offer")).toEqual([
+      expect.objectContaining({ channel: "email", recipient: capturedFields.email }),
+      expect.objectContaining({ channel: "whatsapp", recipient: "+442079460958" }),
+    ]);
   });
 
   it("accepts the configured website and rejects submissions from other origins", async () => {

@@ -435,6 +435,7 @@ class MemoryAutomationRepository implements AutomationRepository {
     if (!hotel || !inquiry || hotel.id !== inquiry.hotelId || input.offers[0]!.hotelId !== hotel.id) return null;
     const existing = [...this.offers.values()].filter(({ inquiryId }) => inquiryId === inquiry.id);
     if (existing.some(({ id }) => id === input.offers[0]!.id)) return { replayed: true };
+    if (input.whatsappPhone && inquiry.guestPhone && inquiry.guestPhone !== input.whatsappPhone) throw errors.offersChanged();
     if (existing.some(({ state, selectedOptionIndex }) => state === "active" && selectedOptionIndex !== null)) throw errors.paymentStarted();
     if (inquiry.closedAt || existing.some(({ state }) => state === "accepted")) throw errors.reservationAccepted();
     const base = validateOfferWrite(existing, input);
@@ -456,6 +457,7 @@ class MemoryAutomationRepository implements AutomationRepository {
     }));
     for (const delivery of input.deliveries) this.deliveries.set(delivery.id, { ...delivery, createdAt: input.now, updatedAt: input.now });
     this.inquiries.set(inquiry.id, { ...inquiry, currentOfferId: input.offers.at(-1)!.id, locale: input.locale,
+      ...(input.whatsappPhone ? { guestPhone: input.whatsappPhone } : {}),
       attentionReason: input.sendNotifications ? null : inquiry.attentionReason, updatedAt: input.now });
     return { replayed: false };
   }

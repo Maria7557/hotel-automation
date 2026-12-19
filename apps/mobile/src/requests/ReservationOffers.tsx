@@ -12,7 +12,7 @@ import * as Clipboard from "expo-clipboard";
 import { Pressable } from "@/monitoring/Pressable";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ban, Check, ChevronDown, ChevronUp, Copy, Eye, Pencil, Plus, RotateCcw, X } from "lucide-react-native";
-import { DEFAULT_GUEST_LANGUAGE, MAX_RESERVATION_OFFERS, reservationOfferInputSchema, type OfferEditorData, type OfferQuote, type ReactivateReservationOfferInput, type ReservationOffer, type ReservationProposal, type SendReservationOffersInput } from "@hotel/contracts";
+import { DEFAULT_GUEST_LANGUAGE, MAX_RESERVATION_OFFERS, offerWhatsAppPhoneSchema, reservationOfferInputSchema, type OfferEditorData, type OfferQuote, type ReactivateReservationOfferInput, type ReservationOffer, type ReservationProposal, type SendReservationOffersInput } from "@hotel/contracts";
 import { theme } from "@hotel/design";
 import { apiClient } from "../api/client";
 import type { HotelRequest, MealPlan } from "../api/types";
@@ -274,6 +274,7 @@ function OfferEditor({ request, demo, baseOfferId, onClose, onSaved }: { request
   const limit = editing ? editedOffers.length : MAX_RESERVATION_OFFERS - existing.length;
   const [data, setData] = useState<OfferEditorData | null>(null);
   const [language, setLanguage] = useState(request.locale ?? DEFAULT_GUEST_LANGUAGE);
+  const [whatsappPhone, setWhatsAppPhone] = useState("");
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [draftWithActions, setDraftWithActions] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -308,10 +309,13 @@ function OfferEditor({ request, demo, baseOfferId, onClose, onSaved }: { request
     const preview = previews[draft.key];
     return !!preview?.quote && !preview.busy && preview.input === JSON.stringify(draftInput(draft));
   });
+  const submittedLocalPhone = !demo && !request.whatsapp.recipient ? request.details?.phoneWithoutCountryCode : undefined;
+  const confirmedPhone = submittedLocalPhone && whatsappPhone.trim() ? offerWhatsAppPhoneSchema.safeParse(whatsappPhone) : undefined;
   const submit = monitoredAction("action.OfferEditor.submit", "OfferEditor.submit", async (signalScope, action: "save" | "send") => {
     const apiClient = scopedApiClient(signalScope);
-    if (submitting.current || !ready) return;
+    if (submitting.current || !ready || (action === "send" && confirmedPhone?.success === false)) return;
     const input: SendReservationOffersInput = { baseOfferId, language, sendNotifications: action === "send",
+      ...(action === "send" && confirmedPhone?.success ? { whatsappPhone: confirmedPhone.data } : {}),
       offers: drafts.map((draft) => ({ ...draftInput(draft), quotedTotalCents: previews[draft.key]!.quote!.totalCents })) };
     const body = JSON.stringify(input);
     if (submission.current?.body !== body) submission.current = { body, key: newOfferKey() };
@@ -324,13 +328,21 @@ function OfferEditor({ request, demo, baseOfferId, onClose, onSaved }: { request
   });
   const busy = saving !== null;
   const canSave = editing && editedOffers.every(({ status }) => status !== "revoked");
-  const canSend = demo || !!request.email.recipient || !!request.whatsapp.recipient;
+  const hasRecipient = demo || !!request.email.recipient || !!request.whatsapp.recipient || confirmedPhone?.success === true;
+  const canSend = hasRecipient && confirmedPhone?.success !== false;
   return <Modal visible={!roomOpen} transparent animationType="fade" onRequestClose={closeModal}>
     <View style={styles.backdrop}><SafeAreaView style={[styles.sheet, wideLayout && styles.wideSheet]}>
     <KeyboardAvoidingView style={styles.keyboard} behavior={Platform.OS === "ios" ? "padding" : undefined} aria-hidden={draftWithActions !== null} importantForAccessibility={draftWithActions ? "no-hide-descendants" : "auto"}>
       <View style={styles.header}><View style={styles.grow}><Text accessibilityRole="header" style={styles.title}>{editing ? t("Edit offer") : t("Create offer")}</Text><Text style={styles.hint}>{t("Request #")}{request.reservationNumber} · {drafts.length}/{limit}</Text></View><Button signalAction="ui.OfferEditor.close.press" signalPlacement="OfferEditor.close" variant="tertiary" icon={X} disabled={busy} onPress={close}>{t("Close")}</Button></View>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <View style={styles.note}><Text style={styles.offerTitle}>{request.guestName}</Text><Text selectable style={styles.body}>{[request.email.recipient, request.whatsapp.recipient].filter(Boolean).join(" · ") || t("No guest contact details")}</Text><Text style={styles.hint}>{request.checkIn} — {request.checkOut} · {formatOccupancy(request)} · {request.mealPlan ?? t("Choose board")}</Text>{request.note ? <Text selectable style={styles.body}>{t("Request note:")}{" "}{request.note}</Text> : null}</View>
+        {submittedLocalPhone ? <View style={styles.section}>
+          <Text selectable style={styles.hint}>{t("Phone")} · {submittedLocalPhone}</Text>
+          <Field label={`${t("Phone / WhatsApp")} (${t("Optional")})`} value={whatsappPhone} onChangeText={setWhatsAppPhone}
+            keyboardType="phone-pad" inputMode="tel" maxLength={50} editable={!busy}
+            helper={confirmedPhone?.success === false ? undefined : t("Include the country code, e.g. +39.")}
+            error={confirmedPhone?.success === false ? t("Include the country code, e.g. +39.") : undefined} />
+        </View> : null}
         <GuestLanguageField value={language} onChange={setLanguage} disabled={busy} />
         <Text style={styles.hint}>{t("Guest details and stay settings are prefilled. Prices update automatically from your room rates. Each offer can use alternative dates, guests, board and extras.")}</Text>
         {!editing ? <Text style={styles.hint}>{t("Each offer has its own link and deadline. Accepting one expires all other offers on this reservation.")}</Text> : null}
@@ -345,7 +357,7 @@ function OfferEditor({ request, demo, baseOfferId, onClose, onSaved }: { request
           }}>{t("Add offer")}</Button> : null}
         </View> : null}
       </ScrollView>
-      <View style={styles.footer}>{duplicateChoices ? <InlineState tone="danger">{t("Change at least one detail to make each offer distinct.")}</InlineState> : null}{error ? <InlineState tone="danger">{translateLabel(error)}</InlineState> : null}{!request.email.recipient && !request.whatsapp.recipient ? <InlineState tone="warning">{t("This request needs an email or WhatsApp number before offers can be sent.")}</InlineState> : null}
+      <View style={styles.footer}>{duplicateChoices ? <InlineState tone="danger">{t("Change at least one detail to make each offer distinct.")}</InlineState> : null}{error ? <InlineState tone="danger">{translateLabel(error)}</InlineState> : null}{!hasRecipient ? <InlineState tone="warning">{t("This request needs an email or WhatsApp number before offers can be sent.")}</InlineState> : null}
         {canSave ? <>
           <Text style={styles.hint}>{t("Both options keep the same guest link.")}</Text>
           <Button signalAction="ui.OfferEditor.save.press" signalPlacement="OfferEditor.save" loading={saving === "save"} disabled={busy || loading || !ready} onPress={() => void submit("save")}>{t("Save without resending")}</Button>

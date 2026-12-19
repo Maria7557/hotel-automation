@@ -25,7 +25,7 @@ The public key in the company URL selects the Ospio company. The `hotel`, `id_si
 | `nome` | `ClientFirstName` | The guest’s required first name. |
 | `cognome` | `ClientLastName` | The guest’s required last name. |
 | `email` | `client@example.test` | The guest’s required email address. |
-| `telefono` | `02079460958` | The guest’s required phone number. Include the country code for WhatsApp. Ospio retains a local number for staff review. |
+| `telefono` | `02079460958` | The guest’s required phone number. Include the country code for WhatsApp. Ospio retains local numbers on the request and can still email the offer. |
 | `data_arrivo` | `2030-07-14` | The guest’s required check-in date in `YYYY-MM-DD` format. |
 | `data_partenza` | `2030-07-19` | The guest’s required check-out date in `YYYY-MM-DD` format, later than check-in. The capitalised `DataArrivo` and `DataPartenza` fields can stay blank when the lowercase fields are populated. |
 | `consenso` | `on` | The guest’s consent checkbox. Send `on` when the guest gives consent. |
@@ -52,7 +52,7 @@ The guest chooses the meal plan, adult count, child count, and children’s ages
 - For each room `N`, send `TipoSoggiorno_N` and `NumAdulti_N`. The adult count must be between 1 and 50.
 - Use `NumBambini_N` for the child count. It accepts 0 to 20, and a blank count means zero. For each child, supply an age from 0 to 17 in `EtaB1_N`, `EtaB2_N` and subsequent fields. Number the ages in order, starting at 1.
 - For a single room, remove each complete multipart part for fields ending in `_3`. For the first room shown here, set the legacy totals to `adulti=2` and `bambini=1`. Ospio reads the occupancy from the room fields.
-- Ospio recognises `BB`, `HB` and `FB` for pricing. It saves enquiries with multiple rooms, a guest note, a local phone number or a meal plan such as All Inclusive for staff review.
+- Ospio recognises `BB`, `HB` and `FB` for pricing. It saves enquiries with multiple rooms, a guest note or an unsupported meal plan for staff review.
 
 ## Prepare and send the cURL
 

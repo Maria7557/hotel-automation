@@ -830,6 +830,7 @@ class PostgresAutomationRepository implements AutomationRepository {
       if (!row) return null;
       const existing = await transaction.select().from(offerVersions).where(eq(offerVersions.inquiryId, input.inquiryId));
       if (existing.some(({ id }) => id === input.offers[0]!.id)) return { replayed: true };
+      if (input.whatsappPhone && row.inquiry.guestPhone && row.inquiry.guestPhone !== input.whatsappPhone) throw errors.offersChanged();
       if (existing.some(({ state, selectedOptionIndex }) => state === "active" && selectedOptionIndex !== null)) throw errors.paymentStarted();
       if (row.inquiry.closedAt || existing.some(({ state }) => state === "accepted")) throw errors.reservationAccepted();
       const base = validateOfferWrite(existing, input);
@@ -849,6 +850,7 @@ class PostgresAutomationRepository implements AutomationRepository {
       })));
       if (input.deliveries.length) await transaction.insert(deliveries).values(input.deliveries);
       await transaction.update(inquiries).set({ currentOfferId: input.offers.at(-1)!.id, locale: input.locale,
+        ...(input.whatsappPhone ? { guestPhone: input.whatsappPhone } : {}),
         attentionReason: input.sendNotifications ? null : row.inquiry.attentionReason, updatedAt: input.now })
         .where(eq(inquiries.id, input.inquiryId));
       return { replayed: false };
