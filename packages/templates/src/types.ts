@@ -6,6 +6,7 @@ type SnapshotNight = Omit<OfferNight, "boardCents"> & { boardCents?: number };
 
 export type OfferSnapshot = Readonly<{
   kind?: "alternative_stays";
+  alternativeForDateRules?: boolean;
   requestedStayOptions?: boolean;
   inquiryId: string;
   hotelSnapshot: Readonly<{

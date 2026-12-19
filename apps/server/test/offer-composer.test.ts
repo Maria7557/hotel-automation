@@ -170,16 +170,25 @@ describe("automatic offer composer and extras", () => {
       planCode: "standard", planName: "Standard", mealPlan: "BB", start: "2027-01-01", endInclusive: "2027-12-31", nightlyBaseCents: 20_000,
     } });
     expect(rate.statusCode, rate.body).toBe(201);
+    const occupancy = { adults: 2, childAges: [5] };
+    const automatic = await intake("", "2027-01-12", { occupancy });
+    const automaticOffer = [...repositories.automation.offers.values()].find(
+      ({ inquiryId }) => inquiryId === automatic.json().data.inquiryId,
+    );
+    expect(automaticOffer?.snapshot.options).toMatchObject([{ roomId: exactRoomId }]);
+
     const roomCapacity = { enabled: true, maxEmptyPlaces: 1, minDaysBeforeCheckIn: 7 };
-    const saveRules = (rule = roomCapacity) => app.inject({ method: "PUT", url: "/v1/offer-settings/rules", headers, payload: { roomCapacity: rule } });
+    const saveRules = (rule: typeof roomCapacity & { allowLowerPriorityRooms?: boolean } = roomCapacity) =>
+      app.inject({ method: "PUT", url: "/v1/offer-settings/rules", headers, payload: { roomCapacity: rule } });
     expect((await saveRules({ ...roomCapacity, maxEmptyPlaces: -1 })).statusCode).toBe(400);
     const saved = await saveRules();
     expect(saved.statusCode, saved.body).toBe(200);
     expect((await app.inject({ url: "/v1/offer-settings", headers })).json().data.settings)
       .toMatchObject({ ...settings, automaticRules: { roomCapacity } });
-    expect((await save()).json().data.settings.automaticRules).toEqual({ roomCapacity });
+    expect((await save()).json().data.settings.automaticRules).toEqual({
+      roomCapacity: { ...roomCapacity, allowLowerPriorityRooms: true },
+    });
 
-    const occupancy = { adults: 2, childAges: [5] };
     const submit = async (overrides: Record<string, unknown>) => {
       const response = await intake("", "2027-01-12", overrides);
       expect(response.statusCode, response.body).toBe(202);
@@ -212,8 +221,15 @@ describe("automatic offer composer and extras", () => {
       .toMatchObject({ automated: false, deliveriesScheduled: 0 });
     expect((await saveRules({ ...roomCapacity, maxEmptyPlaces: 0 })).statusCode).toBe(200);
     expect((await submit(fallback)).data).toMatchObject({ automated: false, deliveriesScheduled: 0 });
+    const exactOnly = { ...roomCapacity, allowLowerPriorityRooms: false };
+    expect((await saveRules(exactOnly)).json().data.rules).toEqual({ roomCapacity: exactOnly });
+    expect((await submit(fallback)).data).toMatchObject({ automated: false, deliveriesScheduled: 0 });
+    expect((await submit({ occupancy })).options).toMatchObject([{ roomId: exactRoomId }]);
+    expect((await saveRules({ ...roomCapacity, allowLowerPriorityRooms: true, maxEmptyPlaces: 2 })).statusCode).toBe(200);
+    expect((await submit({ mealPlan: "HB" })).options).toMatchObject([{ roomId }]);
     expect((await saveRules({ ...roomCapacity, enabled: false })).statusCode).toBe(200);
-    expect((await submit({ occupancy })).options).toMatchObject([{ roomId }]);
+    expect((await submit({ occupancy })).options).toMatchObject([{ roomId: exactRoomId }]);
+    expect((await submit(fallback)).options).toMatchObject([{ roomId }]);
   });
 
   it("enforces whole weeks for previews, automatic offers, manual offers and pending acceptances", async () => {
@@ -235,7 +251,20 @@ describe("automatic offer composer and extras", () => {
       ["2027-01-24", true], ["2027-01-25", false], ["2027-01-31", true],
     ] as const) {
       const request = await owner.intake("", checkOut);
-      expect(request.json().data).toMatchObject({ automated: allowed, attentionReason: allowed ? null : "manual_review" });
+      expect(request.json().data).toMatchObject({ automated: true, attentionReason: null });
+      const offer = [...repositories.automation.offers.values()].find(({ inquiryId }) => inquiryId === request.json().data.inquiryId)!;
+      if (allowed) {
+        expect(offer.snapshot.options).toMatchObject([{ checkIn: "2027-01-10", checkOut }]);
+      } else {
+        const checkOutOptions: Record<string, string[]> = {
+          "2027-01-16": ["2027-01-17"],
+          "2027-01-18": ["2027-01-17", "2027-01-24"],
+          "2027-01-25": ["2027-01-24", "2027-01-31"],
+        };
+        expect(offer.snapshot).toMatchObject({ kind: "alternative_stays", alternativeForDateRules: true,
+          options: checkOutOptions[checkOut]!.map((departure) => ({ checkIn: "2027-01-10", checkOut: departure })),
+        });
+      }
       const preview = await app.inject({
         method: "POST", url: `/v1/rooms/${owner.roomId}/rates/preview`, headers: owner.headers,
         payload: { planCode: "flexible", mealPlan: "BB", checkIn: "2027-01-10", checkOut, occupancy: { adults: 2 } },
@@ -355,21 +384,96 @@ describe("automatic offer composer and extras", () => {
     expect(staff).toMatchObject({ checkIn: choice === 0 ? "2027-01-06" : "2027-01-13", proposals: [{ kind: "alternative_stays" }] });
   });
 
-  it("sends a sold-out message without an acceptance action when no alternative can be priced", async () => {
+  it("moves both dates to allowed weekdays and sends one localized alternative", async () => {
+    const owner = await setup();
+    const saved = await app.inject({ method: "PATCH", url: "/v1/hotel", headers: owner.headers,
+      payload: { allowedCheckInDays: [1, 3] } });
+    expect(saved.statusCode, saved.body).toBe(200);
+    const result = (await owner.intake()).json().data;
+    expect(result).toMatchObject({ automated: true, attentionReason: null });
+    const offer = [...repositories.automation.offers.values()][0]!;
+    expect(offer.snapshot).toMatchObject({
+      kind: "alternative_stays", alternativeForDateRules: true,
+      options: [{ checkIn: "2027-01-11", checkOut: "2027-01-13" }],
+    });
+    const message = renderOfferDelivery({ snapshot: offer.snapshot, proposalUrl: result.proposalUrl, channel: "email",
+      hotel: { name: "Composer Hotel" }, settings: null });
+    expect(message.text).toContain("We’ve prepared alternative dates for your stay.");
+    expect(message.text).toContain(result.proposalUrl);
+    const page = await app.inject(new URL(result.proposalUrl).pathname);
+    expect(page.body).toContain("We’ve prepared alternative dates for your stay.");
+    expect([...page.body.matchAll(/name="option" value="(\d+)"/g)]).toHaveLength(1);
+  });
+
+  it("keeps arrival fixed and offers both a shorter and a longer stay around a rate minimum", async () => {
+    const owner = await setup();
+    for (const [start, endInclusive, minNights] of [
+      ["2027-01-01", "2027-01-11", 1],
+      ["2027-01-12", "2027-01-31", 5],
+    ] as const) {
+      const rate = await app.inject({ method: "POST", url: `/v1/rooms/${owner.roomId}/rates`, headers: owner.headers,
+        payload: { planCode: "standard", planName: "Standard", mealPlan: "FB", start, endInclusive, minNights, nightlyBaseCents: 12_000 },
+      });
+      expect(rate.statusCode, rate.body).toBe(201);
+    }
+    const result = (await owner.intake("", "2027-01-13", { mealPlan: "FB" })).json().data;
+    expect(result).toMatchObject({ automated: true });
+    const offer = [...repositories.automation.offers.values()][0]!;
+    expect(offer.snapshot).toMatchObject({ kind: "alternative_stays", options: [
+      { checkIn: "2027-01-10", checkOut: "2027-01-12", mealPlan: "FB" },
+      { checkIn: "2027-01-10", checkOut: "2027-01-15", mealPlan: "FB" },
+    ] });
+  });
+
+  it("offers alternate dates for a group only where both rooms are available", async () => {
+    const owner = await setup();
+    const room = await app.inject({ method: "POST", url: "/v1/rooms", headers: owner.headers,
+      payload: { name: "Second category", maxAdults: 2, maxChildren: 0, maxGuests: 2 },
+    });
+    expect(room.statusCode, room.body).toBe(201);
+    const secondRoomId = room.json().data.room.id;
+    const rate = await app.inject({ method: "POST", url: `/v1/rooms/${secondRoomId}/rates`, headers: owner.headers,
+      payload: { planCode: "standard", planName: "Standard", mealPlan: "BB", start: "2027-01-01",
+        endInclusive: "2027-12-31", nightlyBaseCents: 12_000 },
+    });
+    expect(rate.statusCode, rate.body).toBe(201);
+    await repositories.roomAvailability.update(owner.hotelId, {
+      roomId: secondRoomId, start: "2027-01-08", endExclusive: "2027-01-14", availableCount: 0,
+    });
+    const result = (await owner.intake("", "2027-01-12", {
+      details: { additionalRooms: [{ occupancy: { adults: 2 }, mealPlan: "BB" }] },
+    })).json().data;
+    expect(result).toMatchObject({ automated: true, roomProposalCount: 2 });
+    const offers = [...repositories.automation.offers.values()];
+    expect(offers).toHaveLength(2);
+    for (const offer of offers) {
+      expect(offer.snapshot).toMatchObject({ kind: "alternative_stays", options: [
+        { checkIn: "2027-01-06", checkOut: "2027-01-08" },
+        { checkIn: "2027-01-14", checkOut: "2027-01-16" },
+      ] });
+    }
+  });
+
+  it("flags a failed alternative search for staff review without creating an empty proposal", async () => {
     const owner = await setup();
     await repositories.roomAvailability.update(owner.hotelId, {
       roomId: owner.roomId, start: "2027-01-01", endExclusive: "2028-01-01", availableCount: 0,
     });
-    const result = (await owner.intake()).json().data;
-    const offer = [...repositories.automation.offers.values()][0]!;
-    expect(offer.snapshot).toMatchObject({ kind: "alternative_stays", options: [] });
-    const message = renderOfferDelivery({ snapshot: offer.snapshot, proposalUrl: result.proposalUrl, channel: "email",
-      hotel: { name: "Composer Hotel" }, settings: null });
-    expect(message.text).toContain("no rooms are available for your requested dates");
-    expect(message.text).not.toContain(result.proposalUrl);
-    const page = await app.inject(new URL(result.proposalUrl).pathname);
-    expect(page.body).toContain("no rooms are available for your requested dates");
-    expect(page.body).not.toContain('name="option"');
+    for (const [allowedCheckInDays, issue] of [
+      [[0, 1, 2, 3, 4, 5, 6], "rooms_unavailable"],
+      [[1], "stay_weekdays"],
+    ] as const) {
+      const saved = await app.inject({ method: "PATCH", url: "/v1/hotel", headers: owner.headers, payload: { allowedCheckInDays } });
+      expect(saved.statusCode, saved.body).toBe(200);
+      const result = (await owner.intake()).json().data;
+      expect(result).toMatchObject({ automated: false });
+      expect(result.proposalUrl).toBeUndefined();
+      const staff = await app.inject({ url: `/v1/inquiries/${result.inquiryId}`, headers: owner.headers });
+      expect(staff.json().data.inquiry).toMatchObject({ workflowState: "needs_attention",
+        automaticOfferIssues: [{ type: "alternative_proposition_failed" }, { type: issue }],
+      });
+    }
+    expect(repositories.automation.offers.size).toBe(0);
   });
 
   it("returns the guest link and a read-only preview of the current proposal", async () => {

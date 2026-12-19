@@ -1,7 +1,11 @@
 import type { BankTransferSettings, BulkRequestDeletion, BulkRequestDeletionResult, RequestDeletionFilters, RequestDeletionPreview, DashboardCounts, DashboardPagination, DashboardQuery, ExpirationSettings, HotelLocationLink, MealPlan, MessageTemplateSettings, OfferSettings, OfferSettingsUpdate, PackagePricing, PaymentAvailabilitySettings, RoomNameTranslationUpdate, RoomNameTranslations, TemplateLanguage, WeeklyPrices } from "@hotel/contracts";
-import type { HotelWeekday, MigrationTestingSettings } from "@hotel/contracts";
+import type { HotelWeekday, MigrationTestingSettings, RoomCapacityRuleUpdate } from "@hotel/contracts";
 
-export type StoredOfferSettings = Partial<OfferSettingsUpdate> & { expirations?: ExpirationSettings; paymentAvailability?: PaymentAvailabilitySettings };
+export type StoredOfferSettings = Omit<Partial<OfferSettingsUpdate>, "automaticRules"> & {
+  expirations?: ExpirationSettings;
+  paymentAvailability?: PaymentAvailabilitySettings;
+  automaticRules?: { roomCapacity: RoomCapacityRuleUpdate } | undefined;
+};
 export type { MessageTemplates } from "@hotel/contracts";
 
 export type UserRecord = {

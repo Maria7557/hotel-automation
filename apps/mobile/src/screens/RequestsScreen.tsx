@@ -10,7 +10,8 @@ import { actionStyles } from "@/components/actionStyles";
 import { PAYMENT_LINK_POLL_INTERVAL_MS, PaymentLinkActions, paymentLinkQueued } from "@/components/PaymentLinkActions";
 import { Tooltip } from "@/components/Tooltip";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, FlatList, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { ActivityIndicator, FlatList, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { useCalendarDropdown } from "../calendar/CalendarMenu";
 import { NavigationLink } from "../components/NavigationLink";
 import { href, type Navigate, type MainPage } from "../navigation/routes";
 import { Pressable } from "@/monitoring/Pressable";
@@ -243,39 +244,8 @@ export function RequestsScreen({ page: route, navigate, onBack, profile, demo, r
     />{createForm}</>;
   }
 
-  return <><FlatList
-    ref={listRef}
-    style={uiStyles.screen}
-    contentContainerStyle={styles.content}
-    data={visibleRequests}
-    keyExtractor={(item) => item.id}
-    renderItem={({ item }) => {
-      if (selected) {
-        const checked = selected.has(item.id);
-        const disabled = !checked && !item.canArchiveFromRequests && !canBulkDeleteRequest(item);
-        return <View style={styles.selectionRow}>
-          <Pressable signalPlacement="RequestsScreen.selectRequest" accessibilityRole="checkbox"
-            accessibilityLabel={disabled
-              ? t("Request #{{v0}} cannot be deleted", { v0: item.reservationNumber })
-              : t("Select request #{{v0}}", { v0: item.reservationNumber })}
-            accessibilityState={{ checked, disabled }} disabled={disabled} onPress={() => toggleRequest(item)}
-            style={styles.checkboxTarget}>
-            <View style={[styles.checkbox, checked && styles.checkboxChecked, disabled && styles.checkboxDisabled]}>
-              {checked ? <Check size={15} color={theme.colors.onAction} /> : null}
-            </View>
-          </Pressable>
-          <View style={styles.selectionCard}>
-            <RequestCard variant="list" request={item} hotel={profile} demo={demo} onOpenClient={onOpenClient} />
-            {item.canArchiveFromRequests ? <Text style={styles.shownCount}>{t("Removed room · Can be archived from Requests")}</Text> : null}
-          </View>
-        </View>;
-      }
-      return <RequestCard variant="list" request={item} hotel={profile} demo={demo} onOpen={() => onOpenRequest(item.id)} onOpenClient={onOpenClient} onChanged={() => { void latestLoad.current(true); }}>
-        {item.status === "payment" ? <PaymentLinkActions request={item} busy={busyRequestId !== null} onMarkSent={() => void updatePaymentLink(item, false)} onSend={() => void updatePaymentLink(item, true)} /> : null}
-      </RequestCard>;
-    }}
-    ItemSeparatorComponent={() => <View style={{ height: theme.spacing[3] }} />}
-    ListHeaderComponent={<>
+  return <><View style={[uiStyles.screen, styles.requestsScreen]}>
+    <View style={styles.listHeader}>
       <DashboardHeader
         hotelName={profile.name}
         dashboard={dashboard}
@@ -300,18 +270,50 @@ export function RequestsScreen({ page: route, navigate, onBack, profile, demo, r
       </View> : null}
       {createdMessage ? <View style={styles.requestAlert}><InlineState tone="success">{createdMessage}</InlineState></View> : null}
       {actionError ? <View style={styles.requestAlert}><InlineState tone="danger">{actionError}</InlineState></View> : null}
-    </>}
-    ListEmptyComponent={listLoading ? <View style={styles.listState}><ActivityIndicator accessibilityLabel={t("Loading requests")} color={theme.colors.action} /></View>
-      : error ? <View style={styles.listState}><InlineState tone="danger">{translateLabel(error)}</InlineState><Button signalAction="ui.RequestsScreen.load.press" signalPlacement="RequestsScreen.load" variant="secondary" onPress={() => void load()}>{t("Try again")}</Button></View>
-      : <EmptyState title={t("No matching requests")} description={t("Try another filter or search.")} />}
-    ListFooterComponent={!error && dashboard.pagination.total > 0 ? <RequestPagination shownCount={visibleRequests.length} total={dashboard.pagination.total} page={dashboard.pagination.page} limit={dashboard.pagination.limit} loading={listLoading} onPage={setPage} /> : undefined}
-    refreshControl={<RefreshControl signalPlacement="RequestsScreen" refreshing={refreshing} onRefresh={() => void load(true)} tintColor={theme.colors.action} />}
-    initialNumToRender={14}
-    maxToRenderPerBatch={20}
-    windowSize={8}
-    removeClippedSubviews
-    showsVerticalScrollIndicator={false}
-  />{createForm}
+    </View>
+    <FlatList
+      ref={listRef}
+      style={styles.list}
+      contentContainerStyle={styles.content}
+      data={visibleRequests}
+      keyExtractor={(item) => item.id}
+      renderItem={({ item }) => {
+        if (selected) {
+          const checked = selected.has(item.id);
+          const disabled = !checked && !item.canArchiveFromRequests && !canBulkDeleteRequest(item);
+          return <View style={styles.selectionRow}>
+            <Pressable signalPlacement="RequestsScreen.selectRequest" accessibilityRole="checkbox"
+              accessibilityLabel={disabled
+                ? t("Request #{{v0}} cannot be deleted", { v0: item.reservationNumber })
+                : t("Select request #{{v0}}", { v0: item.reservationNumber })}
+              accessibilityState={{ checked, disabled }} disabled={disabled} onPress={() => toggleRequest(item)}
+              style={styles.checkboxTarget}>
+              <View style={[styles.checkbox, checked && styles.checkboxChecked, disabled && styles.checkboxDisabled]}>
+                {checked ? <Check size={15} color={theme.colors.onAction} /> : null}
+              </View>
+            </Pressable>
+            <View style={styles.selectionCard}>
+              <RequestCard variant="list" request={item} hotel={profile} demo={demo} onOpenClient={onOpenClient} />
+              {item.canArchiveFromRequests ? <Text style={styles.shownCount}>{t("Removed room · Can be archived from Requests")}</Text> : null}
+            </View>
+          </View>;
+        }
+        return <RequestCard variant="list" request={item} hotel={profile} demo={demo} onOpen={() => onOpenRequest(item.id)} onOpenClient={onOpenClient} onChanged={() => { void latestLoad.current(true); }}>
+          {item.status === "payment" ? <PaymentLinkActions request={item} busy={busyRequestId !== null} onMarkSent={() => void updatePaymentLink(item, false)} onSend={() => void updatePaymentLink(item, true)} /> : null}
+        </RequestCard>;
+      }}
+      ItemSeparatorComponent={() => <View style={{ height: theme.spacing[3] }} />}
+      ListEmptyComponent={listLoading ? <View style={styles.listState}><ActivityIndicator accessibilityLabel={t("Loading requests")} color={theme.colors.action} /></View>
+        : error ? <View style={styles.listState}><InlineState tone="danger">{translateLabel(error)}</InlineState><Button signalAction="ui.RequestsScreen.load.press" signalPlacement="RequestsScreen.load" variant="secondary" onPress={() => void load()}>{t("Try again")}</Button></View>
+        : <EmptyState title={t("No matching requests")} description={t("Try another filter or search.")} />}
+      ListFooterComponent={!error && dashboard.pagination.total > 0 ? <RequestPagination shownCount={visibleRequests.length} total={dashboard.pagination.total} page={dashboard.pagination.page} limit={dashboard.pagination.limit} loading={listLoading} onPage={setPage} /> : undefined}
+      refreshControl={<RefreshControl signalPlacement="RequestsScreen" refreshing={refreshing} onRefresh={() => void load(true)} tintColor={theme.colors.action} />}
+      initialNumToRender={14}
+      maxToRenderPerBatch={20}
+      windowSize={8}
+      removeClippedSubviews
+    />
+  </View>{createForm}
     {deleteTarget ? <RequestBulkDeleteModal target={deleteTarget} statusLabels={filterLabels} demo={demo}
       onClose={() => setDeleteTarget(null)} onDeleted={requestsDeleted} /> : null}
   </>;
@@ -385,7 +387,7 @@ function DashboardHeader(props: {
 }) {
   const { hotelName, dashboard, connectionIssues, status, onFilter, searchQuery, setSearchQuery, sort, setSort, onBulkDelete, bulkDeleteDisabled, onCreateRequest } = props;
   const [searchFocused, setSearchFocused] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const settings = useCalendarDropdown({ menuWidth: 164 });
   const { width } = useWindowDimensions();
   const inlineSearch = width >= 768;
   const { statusCounts } = dashboard;
@@ -412,28 +414,28 @@ function DashboardHeader(props: {
             <View style={styles.filterOptions}>{chips}</View>
           </View>;
         })}
+        <Pressable ref={settings.trigger} signalPlacement="RequestsScreen.settings" accessibilityRole="button" accessibilityLabel={t("Settings")}
+          accessibilityState={{ expanded: settings.open }} onPress={settings.toggle}
+          style={({ pressed }) => [styles.settingsButton, inlineSearch && showTitles && styles.belowFilterTitles, settings.open && styles.sortSelected, pressed && styles.pressed]}>
+          <Settings size={theme.controls.helperIconSize} color={theme.colors.action} />
+          <Text style={styles.settingsLabel}>{t("Settings")}</Text>
+        </Pressable>
       </View>
     </View>
-    <View style={styles.listToolbar}>
-      <Pressable signalPlacement="RequestsScreen.settings" accessibilityRole="button" accessibilityLabel={t("Settings")}
-        accessibilityState={{ expanded: settingsOpen }} onPress={() => setSettingsOpen((open) => !open)}
-        style={({ pressed }) => [styles.settingsButton, settingsOpen && styles.sortSelected, pressed && styles.pressed]}>
-        <Settings size={theme.controls.helperIconSize} color={theme.colors.action} />
-        <Text style={styles.settingsLabel}>{t("Settings")}</Text>
-      </Pressable>
-    </View>
-    {settingsOpen ? <View style={styles.settingsPanel}>
+    {settings.popup((position, close) => <ScrollView pointerEvents="auto" keyboardShouldPersistTaps="handled"
+      accessibilityLabel={t("Settings")} onAccessibilityEscape={close} style={[styles.settingsPanel, position]}
+      contentContainerStyle={styles.settingsOptions}>
         {(["desc", "asc"] as const).map((value) => {
           const Icon = value === "asc" ? ArrowUp : ArrowDown;
           const label = value === "asc" ? t("Oldest first") : t("Newest first");
-          return <Pressable signalAction="ui.DashboardHeader.setSort.press" signalPlacement="DashboardHeader.setSort" key={value} accessibilityRole="button" accessibilityLabel={t("Time received: {{v0}}", { v0: label.toLowerCase() })} accessibilityState={{ selected: sort === value }} onPress={() => { setSort(value); setSettingsOpen(false); }} style={({ pressed }) => [styles.sortButton, sort === value && styles.sortSelected, pressed && styles.pressed]}>
+          return <Pressable signalAction="ui.DashboardHeader.setSort.press" signalPlacement="DashboardHeader.setSort" key={value} accessibilityRole="button" accessibilityLabel={t("Time received: {{v0}}", { v0: label.toLowerCase() })} accessibilityState={{ selected: sort === value }} onPress={() => { close(); setSort(value); }} style={({ pressed }) => [styles.sortButton, sort === value && styles.sortSelected, pressed && styles.pressed]}>
             <Icon size={theme.controls.helperIconSize} color={sort === value ? theme.colors.action : theme.colors.textMuted} />
             <Text style={[styles.shownCount, sort === value && styles.sortSelectedText]}>{translateLabel(label)}</Text>
           </Pressable>;
         })}
         {onBulkDelete ? <Button signalPlacement="RequestsScreen.startBulkDelete" size="compact" variant="tertiary" icon={Trash2}
-          disabled={bulkDeleteDisabled} onPress={() => { setSettingsOpen(false); onBulkDelete(); }}>{t("Bulk delete")}</Button> : null}
-    </View> : null}
+          disabled={bulkDeleteDisabled} onPress={() => { close(); onBulkDelete(); }}>{t("Bulk delete")}</Button> : null}
+    </ScrollView>)}
     {connectionNames.length > 0 && (status === "all" || status === "attention") && statusCounts.attention > 0
       ? <View style={styles.requestAlert}><InlineState tone="danger">{t("Check sending channels:")}{" "}{connectionNames.join(" and ")}.</InlineState></View> : null}
   </View>;
@@ -489,6 +491,9 @@ function FilterChip({ selected, label, count, description, onPress, countTone }:
 }
 
 const styles = StyleSheet.create({
+  requestsScreen: { minHeight: 0 },
+  listHeader: { paddingHorizontal: theme.controls.contentInset },
+  list: { flex: 1, minHeight: 0 },
   content: { paddingHorizontal: theme.controls.contentInset, paddingBottom: theme.spacing[8] },
   requestAlert: { marginBottom: theme.spacing[3] },
   setupContent: { paddingHorizontal: theme.controls.contentInset, paddingBottom: theme.spacing[8] },
@@ -518,10 +523,11 @@ const styles = StyleSheet.create({
   setupFooter: { ...theme.typography.caption, color: theme.colors.textMuted, textAlign: "center", marginTop: theme.spacing[5], paddingHorizontal: theme.spacing[4] },
   countBadge: { minWidth: 22, minHeight: 22, borderRadius: theme.radii.pill, paddingHorizontal: theme.spacing[1], alignItems: "center", justifyContent: "center" },
   countText: { ...theme.typography.captionMedium, fontVariant: ["tabular-nums"] },
-  listToolbar: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: theme.spacing[2], marginVertical: theme.spacing[3] },
-  settingsButton: { ...actionStyles.control, marginLeft: "auto", minHeight: theme.controls.helperSize, paddingVertical: theme.spacing[2], backgroundColor: theme.colors.surface, borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.radii.md },
+  settingsButton: { ...actionStyles.control, marginLeft: "auto", flexShrink: 0, paddingVertical: theme.spacing[2], backgroundColor: theme.colors.surface, borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.radii.md },
   settingsLabel: { ...actionStyles.label, color: theme.colors.action },
-  settingsPanel: { alignSelf: "flex-end", padding: theme.spacing[1], marginBottom: theme.spacing[3], gap: theme.spacing[1], backgroundColor: theme.colors.surface, borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.radii.md },
+  settingsPanel: { position: "absolute", flexGrow: 0, backgroundColor: theme.colors.surface, borderWidth: 1, borderColor: theme.colors.border,
+    borderRadius: theme.radii.md, boxShadow: "0px 4px 12px rgba(20, 33, 50, 0.15)", elevation: 5 },
+  settingsOptions: { padding: theme.spacing[1], gap: theme.spacing[1] },
   shownCount: { ...theme.typography.captionMedium, color: theme.colors.textMuted },
   sortButton: { ...actionStyles.control, gap: theme.controls.helperGap, paddingHorizontal: theme.spacing[2], borderRadius: theme.radii.md },
   sortSelected: { backgroundColor: theme.colors.actionTint }, sortSelectedText: { color: theme.colors.action },
@@ -536,7 +542,7 @@ const styles = StyleSheet.create({
   pagination: { alignItems: "center", gap: theme.spacing[3], marginTop: theme.spacing[5] },
   paginationControls: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "center", gap: theme.spacing[3] },
   paginationButton: { width: 112 },
-  searchFilters: { marginTop: theme.spacing[5], gap: theme.spacing[3] },
+  searchFilters: { marginTop: theme.spacing[5], marginBottom: theme.spacing[3], gap: theme.spacing[3] },
   searchFiltersInline: { flexDirection: "row", alignItems: "flex-start" },
   searchField: { minHeight: searchHeight, flexDirection: "row", alignItems: "center", gap: theme.spacing[2], paddingHorizontal: theme.spacing[3], borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.radii.md, backgroundColor: theme.colors.surface },
   searchFieldInline: { width: "20%" },

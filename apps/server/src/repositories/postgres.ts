@@ -541,10 +541,17 @@ class PostgresAuthRepository implements AuthRepository {
 }
 
 function saveHotelOfferSettings(db: Pick<Database, "insert">, hotelId: string, settings: StoredOfferSettings) {
+  const merged = sql`${hotelOfferSettings.settings} || excluded.settings`;
+  const updatedSettings = settings.automaticRules ? sql`jsonb_set(
+    ${merged},
+    '{automaticRules,roomCapacity}',
+    coalesce(${hotelOfferSettings.settings} #> '{automaticRules,roomCapacity}', '{}'::jsonb)
+      || (excluded.settings #> '{automaticRules,roomCapacity}')
+  )` : merged;
   return db.insert(hotelOfferSettings).values({ hotelId, settings })
     .onConflictDoUpdate({
       target: hotelOfferSettings.hotelId,
-      set: { settings: sql`${hotelOfferSettings.settings} || excluded.settings`, updatedAt: new Date() },
+      set: { settings: updatedSettings, updatedAt: new Date() },
     }).returning();
 }
 

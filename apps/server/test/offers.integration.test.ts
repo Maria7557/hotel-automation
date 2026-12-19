@@ -577,6 +577,20 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
     expect(count!.total).toBe(0);
   });
 
+  it("saves capacity limits and priorities independently when both settings pages save at once", async () => {
+    const { headers } = await setup();
+    const patchRules = (payload: Record<string, unknown>) =>
+      app.inject({ method: "PATCH", url: "/v1/offer-settings/rules", headers, payload });
+    for (const response of await Promise.all([
+      patchRules({ enabled: true, allowLowerPriorityRooms: true }),
+      patchRules({ maxEmptyPlaces: 0, minDaysBeforeCheckIn: 7 }),
+    ])) expect(response.statusCode, response.body).toBe(200);
+    const saved = await app.inject({ method: "GET", url: "/v1/offer-settings", headers });
+    expect(saved.json().data.settings.automaticRules.roomCapacity)
+      .toEqual({ enabled: true, allowLowerPriorityRooms: true, maxEmptyPlaces: 0, minDaysBeforeCheckIn: 7 });
+    expect((await patchRules({ maxEmptyPlaces: -1 })).statusCode).toBe(400);
+  });
+
   it("persists extras and defaults and freezes a calculated alternative stay on the same reservation", async () => {
     const context = await setup();
     const extraId = randomUUID();

@@ -32,7 +32,7 @@ import { WebReleaseNotice } from "@/components/WebReleaseNotice";
 import { href, isAuthPage, isInventoryPage } from "@/navigation/routes";
 import { messageTemplateFromId } from "@/navigation/detail-href";
 import { RequestsScreen } from "@/screens/RequestsScreen";
-import { DeclineRulesScreen } from "@/screens/DeclineRulesScreen";
+import { OfferRuleGuideScreen } from "@/screens/OfferRuleGuideScreen";
 import { AutomaticOfferRulesScreen } from "@/screens/AutomaticOfferRulesScreen";
 import { RoomAvailabilityScreen } from "@/screens/RoomAvailabilityScreen";
 import { ReservationScheduleScreen } from "@/screens/ReservationScheduleScreen";
@@ -145,6 +145,7 @@ function HotelApp() {
     : base === "settings/profile" ? "HotelProfile" : isInventoryPage(base) ? "Inventory" : base === "settings/offers" ? "OfferSettings"
     : base === "settings/messages/connections" ? "Connections" : base === "settings/messages/rules" ? "MessageRules"
     : base === "settings/messages/rules/decline-rules" ? "DeclineRules"
+    : base === "settings/messages/rules/alternative-rules" ? "AlternativePropositionRules"
     : base === "settings/messages/rules/offer-rules" ? "AutomaticOfferRules"
     : base === "settings/messages/rules/expirations" ? "ExpirationSettings" : base.startsWith("settings/messages") ? "MessageSettings"
     : base === "settings/payment/connections" ? "PaymentConnections" : base === "settings/payment/connections/paypal" ? "PayPalSettings"
@@ -298,10 +299,22 @@ function HotelApp() {
                   }}
                 />
               ) : isInventoryPage(base) ? (
-                !roomPage && <InventoryScreen page={base} navigate={navigate} onBack={back} />
+                !roomPage && <InventoryScreen
+                  page={base}
+                  navigate={navigate}
+                  onBack={back}
+                  checkInSettings={{
+                    days: profile.allowedCheckInDays,
+                    demo: appState.status === "demo",
+                    onSaved: (allowedCheckInDays) => {
+                      setAppState((current) => (current.status === "authenticated" || current.status === "demo") && current.profile
+                        ? { ...current, profile: { ...current.profile, allowedCheckInDays } }
+                        : current);
+                    },
+                  }}
+                />
               ) : base === "settings/offers" ? (
-                <OfferSettingsScreen demo={appState.status === "demo"} currency={profile.currency} onBack={back}
-                  onOpenOfferRules={() => navigate("settings/messages/rules/offer-rules")} />
+                <OfferSettingsScreen demo={appState.status === "demo"} currency={profile.currency} onBack={back} />
               ) : base === "settings/messages/rules" || base === "settings/payment/connections" ? (
                 <AutomationSettingsMenu page={base} navigate={navigate} onBack={back} />
               ) : base === "settings/payment/rules" || base === "settings/payment/connections/paypal" || base === "settings/payment/connections/bank-transfer" ? (
@@ -311,8 +324,8 @@ function HotelApp() {
                 <ExpirationSettingsScreen demo={appState.status === "demo"} onBack={back} />
               ) : base === "settings/migration-testing" ? (
                 <MigrationTestingScreen demo={appState.status === "demo"} onBack={back} />
-              ) : base === "settings/messages/rules/decline-rules" ? (
-                <DeclineRulesScreen onBack={back} />
+              ) : base === "settings/messages/rules/decline-rules" || base === "settings/messages/rules/alternative-rules" ? (
+                <OfferRuleGuideScreen alternative={base === "settings/messages/rules/alternative-rules"} demo={appState.status === "demo"} onBack={back} />
               ) : base === "settings/messages/rules/offer-rules" ? (
                 <AutomaticOfferRulesScreen demo={appState.status === "demo"} onBack={back} />
               ) : base === "settings/messages/connections" ? (
@@ -359,11 +372,6 @@ function HotelApp() {
               ) : (
                 <SettingsScreen
                   profile={profile}
-                  onCheckInDaysSaved={(allowedCheckInDays) => {
-                    setAppState((current) => (current.status === "authenticated" || current.status === "demo") && current.profile
-                      ? { ...current, profile: { ...current.profile, allowedCheckInDays } }
-                      : current);
-                  }}
                   demo={appState.status === "demo"}
                   onLogout={handleLogout}
                   logoutLoading={logoutLoading}

@@ -585,11 +585,17 @@ describe("deposit payment links", () => {
       expect(page.body).toContain("Autres dates de séjour");
       expect(page.body).toContain("aucune chambre");
     }
+    const minimumStay = await generated({ mealPlan: "HB" });
+    expect(minimumStay.statusCode, minimumStay.body).toBe(201);
+    const { inquiryId: minimumStayId } = minimumStay.json().data;
+    const minimumStayOffer = [...repositories.automation.offers.values()].find(({ inquiryId }) => inquiryId === minimumStayId);
+    expect(minimumStayOffer?.snapshot).toMatchObject({
+      kind: "alternative_stays", alternativeForDateRules: true,
+      options: [{ checkIn: "2027-01-12", checkOut: "2027-01-14", mealPlan: "HB", attachPayment: true }],
+    });
     for (const { overrides, attentionReason, automaticOfferIssues } of [
       { overrides: { occupancy: { adults: 3, childAges: [] } }, attentionReason: "no_matching_room",
         automaticOfferIssues: [{ type: "room_capacity" }] },
-      { overrides: { mealPlan: "HB" }, attentionReason: "missing_rate",
-        automaticOfferIssues: [{ type: "min_stay", requiredNights: 2 }] },
       { overrides: { checkIn: "2027-01-31", checkOut: "2027-02-03" }, attentionReason: "missing_rate",
         automaticOfferIssues: [{ type: "gap", date: "2027-02-02" }] },
     ]) {

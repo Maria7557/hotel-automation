@@ -12,7 +12,7 @@ export const automaticOfferIssueSchema = z.union([
   z.object({ type: z.enum([
     "guest_note", "alternative_dates", "additional_rooms", "multi_room_offer_unavailable", "missing_phone_country_code", "missing_guest_contact",
     "meal_plan_needed", "staff_review_selected", "no_active_rooms", "room_capacity", "room_capacity_rule", "rooms_unavailable",
-    "weekly_stay_required", "stay_too_long", "rate_plan_conflict",
+    "weekly_stay_required", "stay_too_long", "rate_plan_conflict", "stay_weekdays", "alternative_proposition_failed",
   ]) }),
   z.object({ type: z.enum(["gap", "overlap", "calendar_blocked", "calendar_reserved"]), date: isoDateSchema }),
   z.object({ type: z.literal("min_stay"), requiredNights: z.number().int().positive() }),

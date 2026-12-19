@@ -14,7 +14,8 @@ import { stayPricingForRequest } from "../calendar/stay-pricing";
 import { AUTOMATIC_SENDING_TIMEOUT_MS, AUTOMATIC_SENDING_TIMEOUT_REASON, DEFAULT_PROPOSAL_DEADLINE_HOURS, guestEmailLanguageFor, proposalExpiresAt, type HotelEmailTemplate, type HotelWhatsAppTemplate, type ReactivateReservationOfferInput, type TemplateLanguage } from "@hotel/contracts";
 import { DASHBOARD_PAGE_SIZE, MAX_RESERVATION_OFFERS, internationalGuestPhoneSchema, offerProposalId, dashboardQuerySchema, dashboardIncludesRequest, type BulkRequestDeletion, type BulkRequestDeletionResult, type RequestDeletionFilters, type RequestDeletionPreview, type DashboardCounts, type DashboardQuery, type ExpirationSettings, type OfferEditorData, type OfferQuote, type OfferSettings, type OfferSettingsUpdate, type PaymentAvailabilityData, type PaymentAvailabilitySettings, type ReservationOffer, type ReservationProposal, type SendReservationOffersInput } from "@hotel/contracts";
 import { demoOfferEditor, demoRooms, findDemoRoom, getDemoExpirationSettings, getDemoOfferSettings, getDemoPaymentAvailability, newDemoProposalExpiry, prefillDemoOffers, quoteDemoOffer, quoteDemoRoomStays, saveDemoExpirationSettings, saveDemoOfferSettings, saveDemoPaymentAvailability } from "./demo-offers";
-import type { AutomaticOfferRules, ClientDeletionPreview, ClientDeletionQuery } from "@hotel/contracts";
+import type { AutomaticOfferRules, ClientDeletionPreview, ClientDeletionQuery, RoomCapacityRuleUpdate } from "@hotel/contracts";
+import { automaticOfferRulesSchema } from "@hotel/contracts";
 import { PUBLIC_OFFER_PREVIEW_PATH, demoOfferSnapshot, type PublicOfferPreviewSelection } from "@hotel/templates";
 import { demoMessageSettings, renderDemoMessagePreview } from "./demo-message-preview";
 import type { ClientFilters, ClientFilterOptions, ClientPage, ClientHistory, ClientInput, ClientProfile, OfferShareMessage, RequestClientStatus } from "./types";
@@ -1228,9 +1229,13 @@ return {
     const response = await apiRequest<{ data: { settings: OfferSettings } }>("/v1/offer-settings", { method: "PUT", body: JSON.stringify(settings) }, await requireToken());
     return response.data.settings;
   },
-  async saveAutomaticOfferRules(rules: AutomaticOfferRules, options: { demo?: boolean } = {}): Promise<AutomaticOfferRules> {
-    if (options.demo) return saveDemoOfferSettings({ automaticRules: rules }).automaticRules;
-    const response = await apiRequest<{ data: { rules: AutomaticOfferRules } }>("/v1/offer-settings/rules", { method: "PUT", body: JSON.stringify(rules) }, await requireToken());
+  async saveRoomCapacityRule(update: RoomCapacityRuleUpdate, options: { demo?: boolean } = {}): Promise<AutomaticOfferRules> {
+    if (options.demo) {
+      const { automaticRules } = getDemoOfferSettings();
+      const rules = automaticOfferRulesSchema.parse({ roomCapacity: { ...automaticRules.roomCapacity, ...update } });
+      return saveDemoOfferSettings({ automaticRules: rules }).automaticRules;
+    }
+    const response = await apiRequest<{ data: { rules: AutomaticOfferRules } }>("/v1/offer-settings/rules", { method: "PATCH", body: JSON.stringify(update) }, await requireToken());
     return response.data.rules;
   },
   async getOfferEditor(id: string, options: { demo?: boolean } = {}): Promise<OfferEditorData> {

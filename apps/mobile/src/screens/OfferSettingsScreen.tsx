@@ -5,7 +5,7 @@ import { t, translateLabel } from "../i18n";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Pressable } from "@/monitoring/Pressable";
-import { ArrowLeft, Plus, SlidersHorizontal } from "lucide-react-native";
+import { ArrowLeft, Plus } from "lucide-react-native";
 import { offerSettingsUpdateSchema, type ExtraChargeMode, type OfferExtra, type OfferSettings } from "@hotel/contracts";
 import { theme } from "@hotel/design";
 import { apiClient } from "../api/client";
@@ -13,12 +13,9 @@ import { Button, Field, InlineState, uiStyles } from "../components/ui";
 import { actionStyles } from "../components/actionStyles";
 import { extraChargeLabels, newOfferKey, offerMoney } from "../requests/offer-format";
 import { priceCents } from "../requests/offer-input";
-import { href } from "../navigation/routes";
 
 type ExtraDraft = OfferExtra & { price: string };
-export function OfferSettingsScreen({ demo, currency, onBack, onOpenOfferRules }: {
-  demo: boolean; currency: string; onBack: () => void; onOpenOfferRules: () => void;
-}) {
+export function OfferSettingsScreen({ demo, currency, onBack }: { demo: boolean; currency: string; onBack: () => void }) {
   const [extras, setExtras] = useState<ExtraDraft[]>([]);
   const [deposit, setDeposit] = useState("30");
   const [policy, setPolicy] = useState("");
@@ -61,11 +58,7 @@ export function OfferSettingsScreen({ demo, currency, onBack, onOpenOfferRules }
     finally { setSaving(false); }
   });
   return <ScrollView style={uiStyles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-    <View style={styles.heading}><Pressable signalAction="ui.OfferSettingsScreen.onBack.press" signalPlacement="OfferSettingsScreen.onBack" accessibilityRole="button" accessibilityLabel={t("Back")} onPress={onBack} style={actionStyles.iconButton}><ArrowLeft size={20} color={theme.colors.text} /></Pressable><Text accessibilityRole="header" style={styles.title}>{t("Extras & defaults")}</Text></View>
-    <Text style={styles.hint}>{t("Create services once and select them in any offer. Their charges are added automatically; sent offers keep their original prices and terms.")}</Text>
-    <Button href={href("settings/messages/rules/offer-rules")} signalAction="ui.OfferSettingsScreen.onOpenOfferRules.press"
-      signalPlacement="OfferSettingsScreen.onOpenOfferRules" variant="secondary" icon={SlidersHorizontal}
-      onPress={onOpenOfferRules}>{t("Global Offer Rules")}</Button>
+    <View style={styles.heading}><Pressable signalAction="ui.OfferSettingsScreen.onBack.press" signalPlacement="OfferSettingsScreen.onBack" accessibilityRole="button" accessibilityLabel={t("Back")} onPress={onBack} style={actionStyles.iconButton}><ArrowLeft size={20} color={theme.colors.text} /></Pressable><Text accessibilityRole="header" style={styles.title}>{t("Extras & Deposit")}</Text></View>
     {loading ? <ActivityIndicator color={theme.colors.action} /> : <View pointerEvents={saving ? "none" : "auto"} style={styles.section}>
       <View style={styles.card}>
         <Text style={styles.subTitle}>{t("Offer defaults")}</Text>
@@ -97,7 +90,7 @@ export function OfferSettingsScreen({ demo, currency, onBack, onOpenOfferRules }
     {error ? <><InlineState tone="danger">{translateLabel(error)}</InlineState>{!extras.length && !loading ? <Button signalAction="ui.OfferSettingsScreen.setReload.press" signalPlacement="OfferSettingsScreen.setReload" variant="tertiary" onPress={() => setReload((value) => value + 1)}>{t("Reload settings")}</Button> : null}</> : null}
     {saved ? <InlineState tone="success">{demo ? t("Offer settings saved in this demo.") : t("Offer settings saved. New offers will use these prices and defaults.")}</InlineState> : null}
     {demo ? <Text style={styles.hint}>{t("Demo mode · changes stay in this preview.")}</Text> : null}
-    <Button signalAction="ui.OfferSettingsScreen.save.press" signalPlacement="OfferSettingsScreen.save" loading={saving} disabled={loading || !loaded} onPress={() => void save()}>{t("Save extras & defaults")}</Button>
+    <Button signalAction="ui.OfferSettingsScreen.save.press" signalPlacement="OfferSettingsScreen.save" loading={saving} disabled={loading || !loaded} onPress={() => void save()}>{t("Save extras & deposit")}</Button>
   </ScrollView>;
 }
 const styles = StyleSheet.create({

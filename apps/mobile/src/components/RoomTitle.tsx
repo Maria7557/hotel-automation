@@ -13,13 +13,15 @@ import { Tooltip } from "./Tooltip";
 
 type TitleRoom = Pick<Room, "id" | "name" | "nameTranslations" | "active" | "amenities" | "bookingPreference" | "bookingPreferenceNote">;
 type PreferenceLevel = "high" | "medium" | "low";
-type RoomPreference = { level: PreferenceLevel; note: string | undefined };
+type RoomPreference = { level: PreferenceLevel; score: number; backgroundColor: string; note: string | undefined };
 
-const preferenceAppearance = {
-  high: { label: "High preference for booking", backgroundColor: theme.colors.success, color: theme.colors.onStrong },
-  medium: { label: "Medium preference for booking", backgroundColor: theme.colors.successTint, color: theme.colors.success },
-  low: { label: "Low preference for booking", backgroundColor: theme.colors.surfaceMuted, color: theme.colors.textSecondary },
+const preferenceLabels = {
+  high: "High preference for booking",
+  medium: "Medium preference for booking",
+  low: "Low preference for booking",
 } as const;
+const preferenceGray = [241, 241, 241];
+const preferenceGreen = [108, 184, 144];
 
 const RoomTitleContext = createContext<{
   features: ReadonlyMap<string, readonly string[]>;
@@ -56,9 +58,10 @@ export function RoomTitleProvider({ demo, children }: { demo: boolean; children:
     const maximum = Math.max(...scores);
     const preferences = new Map<string, RoomPreference>(rooms.map((room) => {
       const score = room.bookingPreference ?? DEFAULT_BOOKING_PREFERENCE;
-      const position = minimum === maximum ? 0.5 : (score - minimum) / (maximum - minimum);
+      const position = minimum === maximum ? 0.5 : Math.max(0, Math.min(1, (score - minimum) / (maximum - minimum)));
       const level = position < 1 / 3 ? "low" : position > 2 / 3 ? "high" : "medium";
-      return [room.id, { level, note: room.bookingPreferenceNote?.trim() || undefined }];
+      const channels = preferenceGray.map((channel, index) => Math.round(channel + (preferenceGreen[index]! - channel) * position));
+      return [room.id, { level, score, backgroundColor: `rgb(${channels.join(", ")})`, note: room.bookingPreferenceNote?.trim() || undefined }];
     }));
     return { features: roomTitleFeaturesByRoom(activeRooms), preferences, roomIdByName, refresh };
   }, [rooms, refresh]);
@@ -79,7 +82,7 @@ export function useRoomTitle(roomId: string | null | undefined, name: string, fe
   };
 }
 
-export function RoomTitle({ roomId, name, features, style, lines, iconsOnly, children, grid, matchName, selectable, hideDecorations }: {
+export function RoomTitle({ roomId, name, features, style, lines, iconsOnly, children, grid, matchName, selectable, hideDecorations, alignedDecorations }: {
   roomId?: string | null | undefined;
   name: string;
   features?: readonly string[] | undefined;
@@ -87,6 +90,7 @@ export function RoomTitle({ roomId, name, features, style, lines, iconsOnly, chi
   lines?: number | undefined;
   iconsOnly?: boolean | undefined;
   hideDecorations?: boolean | undefined;
+  alignedDecorations?: boolean | undefined;
   grid?: boolean | undefined;
   matchName?: boolean;
   selectable?: boolean | undefined;
@@ -101,27 +105,29 @@ export function RoomTitle({ roomId, name, features, style, lines, iconsOnly, chi
   </>;
   const preference = title.preference ? <BookingPreferenceIcon {...title.preference} /> : null;
   const iconCount = title.features.length + (iconsOnly && preference ? 1 : 0);
-  const icons = iconCount > 0 && <View style={[styles.icons, grid && styles.grid, grid && iconCount === 1 && styles.single]}>
+  const icons = iconCount > 0 && <View style={[styles.icons, (grid || alignedDecorations) && styles.grid, (grid || alignedDecorations) && iconCount === 1 && styles.single]}>
     {iconsOnly ? preference : null}
     {title.features.map((feature) => <RoomFeatureIcon key={feature} feature={feature} />)}
   </View>;
-  if (hideDecorations || (!iconCount && !preference)) return details;
+  if (hideDecorations || (!alignedDecorations && !iconCount && !preference)) return details;
   return iconsOnly ? icons : <View style={styles.row}>
-    {icons}
-    {preference}
+    {alignedDecorations ? <View style={styles.alignedDecorations}>
+      <View style={styles.decorationIcons}>{icons}</View>
+      {preference}
+    </View> : <>{icons}{preference}</>}
     <View style={styles.details}>{details}</View>
   </View>;
 }
 
-function BookingPreferenceIcon({ level, note }: RoomPreference) {
-  const { label, backgroundColor, color } = preferenceAppearance[level];
-  return <Tooltip content={note ?? t(label)} verbatim>{({ triggerProps, visible, toggle }) =>
+function BookingPreferenceIcon({ level, score, backgroundColor, note }: RoomPreference) {
+  const label = `${t(preferenceLabels[level])} (${score})`;
+  return <Tooltip content={note ?? label} verbatim>{({ triggerProps, visible, toggle }) =>
     <Pressable
       signalAction="ui.RoomTitle.bookingPreference.press"
       signalPlacement="RoomTitle.bookingPreference"
       {...triggerProps}
       accessibilityRole="button"
-      accessibilityLabel={t(note ? label : "Preference for booking")}
+      accessibilityLabel={note ? label : t("Preference for booking")}
       accessibilityState={{ expanded: visible }}
       hitSlop={4}
       onFocus={(event) => { event.stopPropagation(); triggerProps.onFocus?.(event); }}
@@ -133,7 +139,7 @@ function BookingPreferenceIcon({ level, note }: RoomPreference) {
       }}
       style={[styles.preference, { backgroundColor }]}
     >
-      <Text style={[styles.preferenceLetter, { color }]}>P</Text>
+      <Text style={styles.preferenceLetter}>P</Text>
     </Pressable>}
   </Tooltip>;
 }
@@ -142,8 +148,10 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1, minWidth: 0 },
   icons: { flexDirection: "row", gap: 2, flexShrink: 0, alignItems: "center" },
   grid: { width: 34, flexWrap: "wrap" },
+  alignedDecorations: { width: 56, flexShrink: 0, flexDirection: "row", alignItems: "center", gap: 6 },
+  decorationIcons: { width: 34 },
   single: { justifyContent: "center" },
   details: { flexShrink: 1, minWidth: 0 },
   preference: { width: 16, height: 16, borderRadius: 5, alignItems: "center", justifyContent: "center" },
-  preferenceLetter: { ...theme.typography.captionMedium, fontSize: 11, lineHeight: 14 },
+  preferenceLetter: { ...theme.typography.captionMedium, fontSize: 11, lineHeight: 14, color: theme.colors.text },
 });
