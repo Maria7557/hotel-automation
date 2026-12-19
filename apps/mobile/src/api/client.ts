@@ -1,4 +1,4 @@
-import { defaultMigrationTestingSettings, type BankTransferSettings, type MigrationTestingSettings, type PayPalSetupInput, type PaymentMethodsSettings } from "@hotel/contracts";
+import { hotelWeekdays, defaultMigrationTestingSettings, type BankTransferSettings, type MigrationTestingSettings, type PayPalSetupInput, type PaymentMethodsSettings } from "@hotel/contracts";
 import type { ActionScope } from "@hotel/monitoring/actions";
 import { cancelBookingSchema, finaliseBookingSchema, type AvailabilityRoom, type AvailabilityUpdate, type CalendarRange, type ReservationSchedule } from "@hotel/contracts";
 import { demoCategoryRoomNumbers, demoRoomAvailability, demoStayRoomId, updateDemoRoomAvailability } from "./demo-availability";
@@ -12,11 +12,13 @@ import { locale as uiLocale, getLanguage, t } from "../i18n";
 import { canBulkDeleteRequest, hasAcceptedOffer, requestLabel } from "../requests/status";
 import { stayPricingForRequest } from "../calendar/stay-pricing";
 import { AUTOMATIC_SENDING_TIMEOUT_MS, AUTOMATIC_SENDING_TIMEOUT_REASON, DEFAULT_PROPOSAL_DEADLINE_HOURS, guestEmailLanguageFor, proposalExpiresAt, type HotelEmailTemplate, type HotelWhatsAppTemplate, type ReactivateReservationOfferInput, type TemplateLanguage } from "@hotel/contracts";
-import { DASHBOARD_PAGE_SIZE, MAX_RESERVATION_OFFERS, dashboardQuerySchema, dashboardIncludesRequest, type BulkRequestDeletion, type RequestDeletionFilters, type RequestDeletionPreview, type DashboardCounts, type DashboardQuery, type ExpirationSettings, type OfferEditorData, type OfferQuote, type OfferSettings, type OfferSettingsUpdate, type PaymentAvailabilityData, type PaymentAvailabilitySettings, type ReservationOffer, type ReservationProposal, type SendReservationOffersInput } from "@hotel/contracts";
-import { demoOfferEditor, demoRooms, findDemoRoom, getDemoExpirationSettings, getDemoOfferSettings, getDemoPaymentAvailability, newDemoProposalExpiry, prefillDemoOffers, quoteDemoOffer, saveDemoExpirationSettings, saveDemoOfferSettings, saveDemoPaymentAvailability } from "./demo-offers";
+import { DASHBOARD_PAGE_SIZE, MAX_RESERVATION_OFFERS, internationalGuestPhoneSchema, offerProposalId, dashboardQuerySchema, dashboardIncludesRequest, type BulkRequestDeletion, type BulkRequestDeletionResult, type RequestDeletionFilters, type RequestDeletionPreview, type DashboardCounts, type DashboardQuery, type ExpirationSettings, type OfferEditorData, type OfferQuote, type OfferSettings, type OfferSettingsUpdate, type PaymentAvailabilityData, type PaymentAvailabilitySettings, type ReservationOffer, type ReservationProposal, type SendReservationOffersInput } from "@hotel/contracts";
+import { demoOfferEditor, demoRooms, findDemoRoom, getDemoExpirationSettings, getDemoOfferSettings, getDemoPaymentAvailability, newDemoProposalExpiry, prefillDemoOffers, quoteDemoOffer, quoteDemoRoomStays, saveDemoExpirationSettings, saveDemoOfferSettings, saveDemoPaymentAvailability } from "./demo-offers";
+import type { AutomaticOfferRules, ClientDeletionPreview, ClientDeletionQuery } from "@hotel/contracts";
 import { PUBLIC_OFFER_PREVIEW_PATH, demoOfferSnapshot, type PublicOfferPreviewSelection } from "@hotel/templates";
 import { demoMessageSettings, renderDemoMessagePreview } from "./demo-message-preview";
 import type { ClientFilters, ClientFilterOptions, ClientPage, ClientHistory, ClientInput, ClientProfile, OfferShareMessage, RequestClientStatus } from "./types";
+import type { ClientListGroup } from "@hotel/contracts/clients";
 import { Platform } from "react-native";
 import * as SecureStore from "expo-secure-store";
 import { mockDashboard, mockProfile, refreshDemoSendingStatuses } from "./mock";
@@ -78,6 +80,7 @@ type ApiHotel = {
   termsText?: string | null;
   bookingMethod?: string | null;
   cancellationPolicy?: string;
+  allowedCheckInDays?: HotelProfile["allowedCheckInDays"];
   publicKey?: string;
   allowedOrigins?: string[];
   widgetCss?: string;
@@ -130,6 +133,7 @@ type ApiDashboard = {
       whatsapp: { state: ApiDeliveryState; attemptCount?: number; recipient: string; lastErrorCode: string | null; processedAt: string | null } | null;
     };
     canDelete?: boolean;
+    canArchiveFromRequests?: boolean;
     workflowState: "new" | "offer_sent" | "requires_confirmation" | "payment_link_sent" | "booking_finalised" | "booking_cancelled" | "needs_attention";
     attentionReason: string | null;
     automaticOfferIssues?: HotelRequest["automaticOfferIssues"];
@@ -265,6 +269,7 @@ function mapHotel(hotel: ApiHotel): HotelProfile {
     termsText: hotel.termsText ?? "",
     bookingMethod: hotel.bookingMethod ?? "",
     cancellationPolicy: hotel.cancellationPolicy ?? "",
+    allowedCheckInDays: hotel.allowedCheckInDays ?? [...hotelWeekdays],
     publicKey: hotel.publicKey ?? "",
     allowedOrigins: hotel.allowedOrigins ?? [],
     widgetCss: hotel.widgetCss ?? "",
@@ -305,12 +310,22 @@ async function clientRequest<T>(path: string, options: RequestInit = {}): Promis
 }
 
 return {
-  async listClients(search = "", cursor?: string, filters: ClientFilters = {}): Promise<ClientPage> {
-    const query = new URLSearchParams({ search, ...(cursor ? { cursor } : {}) });
+  async listClients(search = "", cursor?: string, filters: ClientFilters = {}, group: ClientListGroup = "clients"): Promise<ClientPage> {
+    const query = new URLSearchParams({ search, group, ...(cursor ? { cursor } : {}) });
     for (const [key, value] of Object.entries(filters)) {
       if (value !== undefined) query.set(key, String(value));
     }
     return (await clientRequest<{ data: ClientPage }>(`/v1/clients?${query}`)).data;
+  },
+  async previewClientDeletion(query: ClientDeletionQuery): Promise<ClientDeletionPreview> {
+    return (await clientRequest<{ data: ClientDeletionPreview }>("/v1/clients/bulk-delete/preview", {
+      method: "POST", body: JSON.stringify(query),
+    })).data;
+  },
+  async deleteClients(query: ClientDeletionQuery, revision: string): Promise<{ deleted: number }> {
+    return (await clientRequest<{ data: { deleted: number } }>("/v1/clients/bulk-delete", {
+      method: "POST", body: JSON.stringify({ query, revision }),
+    })).data;
   },
   async getClientFilterOptions(): Promise<ClientFilterOptions> {
     return (await clientRequest<{ data: ClientFilterOptions }>("/v1/clients/filter-options")).data;
@@ -320,6 +335,9 @@ return {
   },
   async getClient(id: string): Promise<ClientProfile> {
     return (await clientRequest<{ data: { client: ClientProfile } }>(`/v1/clients/${encodeURIComponent(id)}`)).data.client;
+  },
+  async changeClientMembership(id: string, action: "add" | "remove"): Promise<void> {
+    await clientRequest<void>(`/v1/clients/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ action }) });
   },
   async getClientHistory(id: string, cursor?: string): Promise<ClientHistory> {
     const page = (await clientRequest<{ data: { requests: Array<{ id: string }>; nextCursor: string | null } }>(`/v1/clients/${encodeURIComponent(id)}/requests${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`)).data;
@@ -444,7 +462,7 @@ return {
     return mapHotel(response.data.hotel);
   },
 
-  async updateHotel(input: HotelProfileInput): Promise<HotelProfile> {
+  async updateHotel(input: Partial<HotelProfileInput & Pick<HotelProfile, "allowedCheckInDays">>): Promise<HotelProfile> {
     const monitoringIdentity = captureMonitoringIdentity();
     const token = await requireToken();
     const response = await apiRequest<{ data: { hotel: ApiHotel } }>(
@@ -453,14 +471,14 @@ return {
         method: "PATCH",
         body: JSON.stringify({
           ...input,
-          address: input.address || null,
+          address: input.address === "" ? null : input.address,
           locationDescription: input.locationDescription === "" ? null : input.locationDescription,
-          email: input.email || null,
-          phone: input.phone || null,
-          website: input.website || null,
-          description: input.description || null,
-          logoUrl: input.logoUrl || null,
-          termsText: input.termsText || null,
+          email: input.email === "" ? null : input.email,
+          phone: input.phone === "" ? null : input.phone,
+          website: input.website === "" ? null : input.website,
+          description: input.description === "" ? null : input.description,
+          logoUrl: input.logoUrl === "" ? null : input.logoUrl,
+          termsText: input.termsText === "" ? null : input.termsText,
           bookingMethod: input.bookingMethod === "" ? null : input.bookingMethod,
         }),
       },
@@ -791,35 +809,55 @@ return {
     if (options.demo) {
       const id = `manual:${idempotencyKey}`;
       const existing = mockDashboard.requests.find((request) => request.id === id);
-      if (existing) return { inquiryId: id, reservationNumber: existing.reservationNumber, automated: false, attentionReason: "manual_review", deliveriesScheduled: 0, replayed: true };
-      const reservationNumber = String(Math.max(0, ...mockDashboard.requests.map((request) => Number(request.reservationNumber))) + 1);
+      if (existing) {
+        return { inquiryId: id, reservationNumber: existing.reservationNumber, automated: !!existing.offers?.length,
+          attentionReason: existing.attentionReason ?? null, deliveriesScheduled: 0, replayed: true };
+      }
+      const firstNumber = Math.max(0, ...mockDashboard.requests.map((request) => Number(request.reservationNumber))) + 1;
       const nights = nightsBetween(input.checkIn, input.checkOut);
-      const offerContext = { id, guestName: input.guest.name, checkIn: input.checkIn, checkOut: input.checkOut, occupancy: input.occupancy, mealPlan: input.mealPlan };
-      const needsReview = !!(input.details?.additionalRooms?.length || input.details?.alternativeDates?.length);
-      const choices = needsReview ? [] : input.offers ?? (input.sendOffer ? demoOfferEditor(offerContext, true).suggestions.map(({ roomId, planCode }) => ({ roomId, planCode, note: "" })) : []);
-      const currentOfferId = choices.length ? `00000000-0000-4000-8000-${reservationNumber.padStart(12, "0")}` : null;
-      const expiresAt = newDemoProposalExpiry();
-      const offers: ReservationOffer[] = choices.map((offer, index) => ({
-        ...quoteDemoOffer(offerContext, offer), id: `${currentOfferId}:${index}`, status: "available", expiresAt,
-      }));
-      const first = offers[0];
-      mockDashboard.requests.unshift({
-        id, reservationNumber, guestName: input.guest.name, mealPlan: input.mealPlan,
-        checkIn: input.checkIn, checkOut: input.checkOut, occupancy: input.occupancy,
-        details: input.details ?? null,
-        stayLabel: `${input.checkIn} — ${input.checkOut} · ${countLabel(nights, "night", "nights")}`,
-        guestLabel: `${countLabel(input.occupancy.adults, "adult", "adults")}${input.occupancy.childAges.length ? ` · ${countLabel(input.occupancy.childAges.length, "child", "children")}` : ""}`,
-        roomLabel: first?.roomName ?? "No offer created",
-        totalLabel: first ? new Intl.NumberFormat(uiLocale(), { style: "currency", currency: "EUR" }).format(first.totalCents / 100) : "—",
-        totalCents: first?.totalCents ?? 0, currency: "EUR", currentOfferId, offers,
-        offerExpiresAt: offers.length ? expiresAt : null,
-        receivedAt: new Date().toISOString(), receivedVia: input.receivedVia,
-        status: input.sendOffer && offers.length ? "new" : "attention", statusLabel: requestLabel(input.sendOffer && offers.length ? "new" : "attention"), attentionReason: input.sendOffer && offers.length ? null : "manual_review",
-        note: input.note, locale: input.guest.language,
-        email: { status: "unused", ...(input.guest.email ? { recipient: input.guest.email } : {}) },
-        whatsapp: { status: "unused", ...(input.guest.phone ? { recipient: input.guest.phone } : {}) },
+      const phone = internationalGuestPhoneSchema.safeParse(input.guest.phone);
+      const details = !phone.success && input.guest.phone
+        ? { ...input.details, phoneWithoutCountryCode: input.guest.phone } : input.details ?? null;
+      const offerContext = { id, guestName: input.guest.name, checkIn: input.checkIn, checkOut: input.checkOut,
+        occupancy: input.occupancy, mealPlan: input.mealPlan, details };
+      const multipleRooms = !!details?.additionalRooms?.length;
+      const roomQuotes = multipleRooms
+        ? input.sendOffer ? quoteDemoRoomStays(offerContext, demoRoomAvailability) : []
+        : [input.offers?.map((offer) => quoteDemoOffer(offerContext, offer)) ??
+          (input.sendOffer ? demoOfferEditor(offerContext, true).suggestions : [])];
+      const requests = (roomQuotes.length ? roomQuotes : [[]]).map((quotes, index): HotelRequest => {
+        const reservationNumber = String(firstNumber + index);
+        const currentOfferId = quotes.length ? `00000000-0000-4000-8000-${reservationNumber.padStart(12, "0")}` : null;
+        const expiresAt = newDemoProposalExpiry();
+        const offers: ReservationOffer[] = quotes.map((quote, option) => ({
+          ...quote, id: `${currentOfferId}:${option}`, status: "available", expiresAt,
+        }));
+        const first = offers[0];
+        const occupancy = first?.occupancy ?? input.occupancy;
+        const status = input.sendOffer && first ? "new" : "attention";
+        return {
+          id: index ? `${id}:room:${index + 1}` : id, reservationNumber, guestName: input.guest.name,
+          mealPlan: first?.mealPlan ?? input.mealPlan, checkIn: input.checkIn, checkOut: input.checkOut, occupancy,
+          details: multipleRooms && first ? { ...details, additionalRooms: [] } : details,
+          stayLabel: `${input.checkIn} — ${input.checkOut} · ${countLabel(nights, "night", "nights")}`,
+          guestLabel: `${countLabel(occupancy.adults, "adult", "adults")}${occupancy.childAges.length ? ` · ${countLabel(occupancy.childAges.length, "child", "children")}` : ""}`,
+          roomLabel: first?.roomName ?? "No offer created",
+          totalLabel: first ? new Intl.NumberFormat(uiLocale(), { style: "currency", currency: "EUR" }).format(first.totalCents / 100) : "—",
+          totalCents: first?.totalCents ?? 0, currency: "EUR", currentOfferId, offers,
+          offerExpiresAt: first ? expiresAt : null,
+          receivedAt: new Date().toISOString(), receivedVia: input.receivedVia,
+          status, statusLabel: requestLabel(status), attentionReason: status === "new" ? null : "manual_review",
+          ...(multipleRooms && input.sendOffer && !first ? { automaticOfferIssues: [{ type: "multi_room_offer_unavailable" }] } : {}),
+          note: input.note, locale: input.guest.language,
+          email: { status: "unused", ...(input.guest.email ? { recipient: input.guest.email } : {}) },
+          whatsapp: { status: "unused", ...(phone.success ? { recipient: phone.data } : {}) },
+        };
       });
-      return { inquiryId: id, reservationNumber, automated: offers.length > 0, attentionReason: input.sendOffer && offers.length ? null : "manual_review", deliveriesScheduled: 0, replayed: false };
+      mockDashboard.requests.unshift(...requests);
+      const primary = requests[0]!;
+      return { inquiryId: id, reservationNumber: primary.reservationNumber, automated: !!primary.offers?.length,
+        attentionReason: primary.attentionReason ?? null, ...(requests.length > 1 ? { roomProposalCount: requests.length } : {}),
+        deliveriesScheduled: 0, replayed: false };
     }
     const token = await requireToken();
     const response = await apiRequest<{ data: ManualInquiryResult }>("/v1/inquiries", {
@@ -891,7 +929,7 @@ return {
       method: "POST", body: JSON.stringify(filters),
     }, token)).data;
   },
-  async deleteRequests(input: BulkRequestDeletion, options: { demo?: boolean } = {}): Promise<number> {
+  async deleteRequests(input: BulkRequestDeletion, options: { demo?: boolean } = {}): Promise<BulkRequestDeletionResult> {
     if (options.demo) {
       refreshDemoSendingStatuses();
       const changed = () => new ApiError("REQUEST_DELETION_CHANGED", "The matching requests changed. Review the matches again.");
@@ -903,16 +941,16 @@ return {
       } else {
         ids = new Set(input.ids);
         const requests = mockDashboard.requests.filter(({ id }) => ids.has(id));
-        if (requests.length !== ids.size || requests.some((request) => !canBulkDeleteRequest(request))) throw changed();
+        if (input.archiveIds?.length || requests.length !== ids.size || requests.some((request) => !canBulkDeleteRequest(request))) throw changed();
       }
       mockDashboard.requests = mockDashboard.requests.filter(({ id }) => !ids.has(id));
-      return ids.size;
+      return { deleted: ids.size, archived: 0 };
     }
     const token = await requireToken();
-    const response = await apiRequest<{ data: { deleted: number } }>("/v1/inquiries/bulk-delete", {
+    const response = await apiRequest<{ data: BulkRequestDeletionResult }>("/v1/inquiries/bulk-delete", {
       method: "POST", body: JSON.stringify(input),
     }, token);
-    return response.data.deleted;
+    return { deleted: response.data.deleted, archived: response.data.archived ?? 0 };
   },
   async confirmRequestPhone(id: string, phone: string): Promise<HotelRequest> {
     const token = await requireToken();
@@ -927,7 +965,7 @@ return {
       if (!source) throw new ApiError("INQUIRY_NOT_FOUND", "Request was not found.");
       if (source.status === "cancelled") throw new ApiError("OFFER_REVOKED", "This offer has been revoked.");
       const request = prefillDemoOffers(source);
-      const offers = (request.offers ?? []).filter((offer) => demoProposalId(offer) === request.currentOfferId);
+      const offers = (request.offers ?? []).filter((offer) => offerProposalId(offer) === request.currentOfferId);
       if (offers.some(({ status }) => status === "revoked")) throw new ApiError("OFFER_REVOKED", "This offer has been revoked.");
       const snapshot = { ...demoOfferSnapshot, inquiryId: request.id,
         hotelSnapshot: { ...demoOfferSnapshot.hotelSnapshot, name: mockProfile.name },
@@ -987,32 +1025,33 @@ return {
       if (demoOfferSends.has(sendKey)) return request;
       if (hasAcceptedOffer(request) || request.paymentLinkSentAt) throw new ApiError("RESERVATION_ACCEPTED", "An offer has already been accepted.");
       const previous = prefillDemoOffers(request).offers ?? [];
-      const base = previous.filter((offer) => demoProposalId(offer) === input.baseOfferId);
+      const base = previous.filter((offer) => offerProposalId(offer) === input.baseOfferId);
       const sendNotifications = input.sendNotifications !== false;
       if (input.baseOfferId && !base.length) throw new ApiError("OFFERS_CHANGED", "Refresh the reservation before editing.");
       if (base.some(({ status }) => status === "revoked")) throw new ApiError("OFFER_REVOKED", "This offer has been revoked.");
-      if (previous.length - base.length + input.offers.length > MAX_RESERVATION_OFFERS) {
+      const currentProposals = demoProposals(request);
+      const grouped = Boolean(input.baseOfferId || input.groupOptions);
+      if (!input.baseOfferId && currentProposals.length + (grouped ? 1 : input.offers.length) > MAX_RESERVATION_OFFERS) {
         throw new ApiError("OFFER_LIMIT", "A reservation can have up to 10 offers.");
       }
-      const currentProposals = demoProposals(request);
       const proposals = currentProposals.filter(({ id }) => id !== input.baseOfferId);
       const baseProposal = currentProposals.find(({ id }) => id === input.baseOfferId);
       const baseValidity = baseProposal?.validityHours;
       const defaultValidity = getDemoOfferSettings().proposalDeadlineHours;
       const now = new Date();
       const offers: ReservationOffer[] = input.offers.map((offer, index) => {
-        const proposalVersionId = input.baseOfferId || index === 0 ? idempotencyKey : `${idempotencyKey}-${index}`;
+        const proposalVersionId = grouped || index === 0 ? idempotencyKey : `${idempotencyKey}-${index}`;
         const validityHours = !sendNotifications ? baseValidity ?? defaultValidity : defaultValidity;
         const expiresAt = !sendNotifications && base[0] ? base[0].expiresAt : proposalExpiresAt(now, validityHours).toISOString();
         if (!proposals.some(({ id }) => id === proposalVersionId)) {
-          proposals.push({ id: proposalVersionId, validityHours, reactivation: null, links: null, messageHistory: baseProposal?.messageHistory ?? [] });
+          proposals.push({ id: proposalVersionId, validityHours, reactivation: null, links: baseProposal?.links ?? null, messageHistory: baseProposal?.messageHistory ?? [] });
         }
-        return { ...quoteDemoOffer(request, offer), id: `${proposalVersionId}:${index}`, proposalVersionId,
+        return { ...quoteDemoOffer(request, offer), id: `${proposalVersionId}:${grouped ? index : 0}`, proposalVersionId,
           status: Date.parse(expiresAt) > now.getTime() ? "available" : "expired", expiresAt };
       });
       if (sendNotifications) queueDemoOfferDelivery(request);
       Object.assign(request, {
-        offers: [...previous.filter((offer) => demoProposalId(offer) !== input.baseOfferId), ...offers],
+        offers: [...previous.filter((offer) => offerProposalId(offer) !== input.baseOfferId), ...offers],
         proposals, locale: input.language ?? request.locale,
       });
       updateDemoPrimaryProposal(request);
@@ -1033,12 +1072,12 @@ return {
       const proposal = demoProposals(request).find(({ id }) => id === offerId);
       if (!proposal) throw new ApiError("OFFERS_CHANGED", "These offers have changed. Refresh the reservation before editing.");
       if (proposal.reactivation) return request;
-      if (!offers.some((offer) => demoProposalId(offer) === offerId && demoOfferIsActive(offer))) {
+      if (!offers.some((offer) => offerProposalId(offer) === offerId && demoOfferIsActive(offer))) {
         throw new ApiError("OFFER_EXPIRED", "This offer has expired.");
       }
       request.proposals = demoProposals(request).map((item) => item.id === offerId
         ? { ...item, links: null, reactivation: { revokedAt: new Date().toISOString(), validityHours: getDemoExpirationSettings().offerLinkHours } } : item);
-      request.offers = offers.map((offer) => demoProposalId(offer) === offerId ? { ...offer, status: "revoked" } : offer);
+      request.offers = offers.map((offer) => offerProposalId(offer) === offerId ? { ...offer, status: "revoked" } : offer);
       updateDemoPrimaryProposal(request);
       if (!request.offers.some(demoOfferIsActive)) {
         request.processingDeadlineAt = null;
@@ -1065,7 +1104,7 @@ return {
       if (!demoProposals(request).some(({ id }) => id === offerId)) return request;
       if (hasAcceptedOffer(request)) throw new ApiError("RESERVATION_ACCEPTED", "An offer has already been accepted for this reservation.");
       request.proposals = demoProposals(request).filter(({ id }) => id !== offerId);
-      request.offers = (request.offers ?? []).filter((offer) => demoProposalId(offer) !== offerId);
+      request.offers = (request.offers ?? []).filter((offer) => offerProposalId(offer) !== offerId);
       if (request.offers.length) {
         updateDemoPrimaryProposal(request);
       } else {
@@ -1094,7 +1133,7 @@ return {
     if (options.demo) {
       const request = await this.getRequest(id, options);
       if (hasAcceptedOffer(request)) throw new ApiError("RESERVATION_ACCEPTED", "An offer has already been accepted for this reservation.");
-      const choice = request.offers?.find((offer) => demoProposalId(offer) === input.offerId);
+      const choice = request.offers?.find((offer) => offerProposalId(offer) === input.offerId);
       const proposal = demoProposals(request).find(({ id }) => id === input.offerId);
       if (!choice || !proposal) throw new ApiError("OFFERS_CHANGED", "These offers have changed. Refresh the reservation before editing.");
       const reactivation = proposal.reactivation;
@@ -1110,7 +1149,7 @@ return {
       }
       const validityHours = keepDeadline ? proposal.validityHours : getDemoExpirationSettings().offerLinkHours;
       const expiresAt = keepDeadline ? choice.expiresAt : proposalExpiresAt(now, validityHours).toISOString();
-      request.offers = (request.offers ?? []).map((offer) => demoProposalId(offer) === input.offerId ? { ...offer, status: "available", expiresAt } : offer);
+      request.offers = (request.offers ?? []).map((offer) => offerProposalId(offer) === input.offerId ? { ...offer, status: "available", expiresAt } : offer);
       request.proposals = demoProposals(request).map((item) => item.id === input.offerId ? { ...item, validityHours, reactivation: null } : item);
       updateDemoPrimaryProposal(request);
       if (input.sendNotifications) {
@@ -1188,6 +1227,11 @@ return {
     if (options.demo) return saveDemoOfferSettings(settings);
     const response = await apiRequest<{ data: { settings: OfferSettings } }>("/v1/offer-settings", { method: "PUT", body: JSON.stringify(settings) }, await requireToken());
     return response.data.settings;
+  },
+  async saveAutomaticOfferRules(rules: AutomaticOfferRules, options: { demo?: boolean } = {}): Promise<AutomaticOfferRules> {
+    if (options.demo) return saveDemoOfferSettings({ automaticRules: rules }).automaticRules;
+    const response = await apiRequest<{ data: { rules: AutomaticOfferRules } }>("/v1/offer-settings/rules", { method: "PUT", body: JSON.stringify(rules) }, await requireToken());
+    return response.data.rules;
   },
   async getOfferEditor(id: string, options: { demo?: boolean } = {}): Promise<OfferEditorData> {
     if (options.demo) return demoOfferEditor(await this.getRequest(id, options));
@@ -1288,17 +1332,13 @@ function demoRequestDeletionPlan(filters: RequestDeletionFilters) {
   const day = new Intl.DateTimeFormat("en-CA", { timeZone: mockProfile.timezone });
   const matches = mockDashboard.requests.filter((request) => {
     const received = day.format(new Date(request.receivedAt));
-    return (filters.status === "all" || request.status === filters.status)
+    return (!filters.statuses.length || filters.statuses.includes(request.status))
       && (!filters.receivedFrom || received >= filters.receivedFrom)
       && (!filters.receivedTo || received <= filters.receivedTo);
   });
   const ids = matches.filter(canBulkDeleteRequest).map(({ id }) => id).sort();
   const skipped = matches.length - ids.length;
-  return { ids, preview: { count: ids.length, skipped, revision: JSON.stringify([ids, skipped]) } };
-}
-
-function demoProposalId(offer: ReservationOffer) {
-  return offer.proposalVersionId ?? offer.id.split(":")[0]!;
+  return { ids, preview: { count: ids.length, archived: 0, skipped, revision: JSON.stringify([ids, skipped]) } };
 }
 
 function demoProposals(request: HotelRequest): ReservationProposal[] {
@@ -1316,9 +1356,9 @@ function updateDemoPrimaryProposal(request: HotelRequest) {
   const offers = request.offers ?? [];
   const primary = offers.findLast(demoOfferIsActive) ?? offers.at(-1);
   if (!primary) return;
-  const proposal = demoProposals(request).find(({ id }) => id === demoProposalId(primary));
+  const proposal = demoProposals(request).find(({ id }) => id === offerProposalId(primary));
   Object.assign(request, {
-    currentOfferId: demoProposalId(primary), offerExpiresAt: primary.expiresAt, offerReactivation: proposal?.reactivation ?? null,
+    currentOfferId: offerProposalId(primary), offerExpiresAt: primary.expiresAt, offerReactivation: proposal?.reactivation ?? null,
     proposalLinks: proposal?.links ?? null, roomLabel: primary.roomName, totalCents: primary.totalCents,
     totalLabel: new Intl.NumberFormat(uiLocale(), { style: "currency", currency: primary.currency }).format(primary.totalCents / 100),
   });
@@ -1428,6 +1468,7 @@ function mapRequest(inquiry: ApiDashboard["inquiries"][number]): HotelRequest {
       : "—",
     receivedAt: inquiry.createdAt,
     canDelete: inquiry.canDelete,
+    canArchiveFromRequests: inquiry.canArchiveFromRequests,
     status,
     statusLabel,
     ...(nextAction ? { nextAction } : {}),
@@ -1476,7 +1517,7 @@ export function authErrorMessage(error: unknown): string {
     RATE_PERIOD_OVERLAP: "This room already has a rate for part of this period.",
     INVALID_RATE_RANGE: "Check the rate period dates.",
     INVALID_RATE_OCCUPANCY: "Included guests cannot exceed this room's capacity.",
-    ROOM_CAPACITY_EXCEEDED: "The number of guests exceeds the room capacity.",
+    ROOM_CAPACITY_EXCEEDED: "The guest counts or children’s ages fall outside this room’s limits.",
     CONFIG_REQUIRED: "This connection is temporarily unavailable. Please try again later.",
     SOCIAL_AUTH_NOT_CONFIGURED: error.message,
     SOCIAL_AUTH_UNAVAILABLE: error.message,

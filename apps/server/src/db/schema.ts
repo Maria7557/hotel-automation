@@ -15,6 +15,7 @@ import {
   varchar,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
+import { hotelWeekdays, type HotelWeekday } from "@hotel/contracts";
 import type { BankTransferSettings, HotelLocationLink, MessageTemplates, MigrationTestingSettings, RoomDiscount, RoomNameTranslations, TemplateLanguage } from "@hotel/contracts";
 import type { StoredOfferSettings } from "../repositories/types.js";
 
@@ -94,6 +95,7 @@ export const hotels = pgTable("hotels", {
   publicKey: uuid("public_key").notNull().defaultRandom().unique(),
   allowedOrigins: jsonb("allowed_origins").$type<string[]>().notNull().default([]),
   widgetCss: text("widget_css").notNull().default(""),
+  allowedCheckInDays: jsonb("allowed_check_in_days").$type<HotelWeekday[]>().notNull().default([...hotelWeekdays]),
   name: varchar("name", { length: 120 }).notNull(),
   city: varchar("city", { length: 120 }).notNull(),
   address: varchar("address", { length: 300 }),
@@ -194,13 +196,16 @@ export const rooms = pgTable(
       .references(() => hotels.id, { onDelete: "cascade" }),
     name: varchar("name", { length: 120 }).notNull(),
     description: text("description"),
+    internalDescriptionNote: text("internal_description_note"),
     roomCount: integer("room_count").notNull().default(1),
     bookingPreference: integer("booking_preference").notNull().default(0),
+    bookingPreferenceNote: text("booking_preference_note"),
     nameTranslations: jsonb("name_translations").$type<RoomNameTranslations>().notNull().default({}),
     roomNumbers: jsonb("room_numbers").$type<string[]>().notNull().default([]),
     rateDiscounts: jsonb("rate_discounts").$type<RoomDiscount[]>().notNull().default([]),
     maxAdults: integer("max_adults").notNull(),
     maxChildren: integer("max_children").notNull().default(0),
+    maxChildAge: integer("max_child_age"),
     maxGuests: integer("max_guests").notNull(),
     beds: jsonb("beds").$type<Array<{ type: string; count: number }>>().notNull().default([]),
     amenities: jsonb("amenities").$type<string[]>().notNull().default([]),
@@ -213,6 +218,7 @@ export const rooms = pgTable(
     index("rooms_hotel_idx").on(table.hotelId),
     check("rooms_room_count_positive", sql`${table.roomCount} > 0`),
     check("rooms_numbers_match_count", sql`jsonb_array_length(${table.roomNumbers}) IN (0, ${table.roomCount})`),
+    check("rooms_max_child_age_range", sql`${table.maxChildAge} between 0 and 17`),
   ],
 );
 
@@ -318,6 +324,7 @@ export const inquiries = pgTable(
     note: text("note").notNull().default(""),
     attentionReason: varchar("attention_reason", { length: 40 }),
     currentOfferId: uuid("current_offer_id"),
+    requestsArchivedAt: timestamp("requests_archived_at", { withTimezone: true }),
     closedAt: timestamp("closed_at", { withTimezone: true }),
     bookingFinalisedAt: timestamp("booking_finalised_at", { withTimezone: true }),
     bookingConfirmationNote: text("booking_confirmation_note"),
@@ -367,6 +374,7 @@ export const offerVersions = pgTable(
     uniqueIndex("offer_versions_inquiry_version_unique").on(table.inquiryId, table.version),
     uniqueIndex("offer_versions_public_token_unique").on(table.publicTokenHash),
     index("offer_versions_inquiry_idx").on(table.inquiryId),
+    index("offer_versions_client_acceptance_idx").on(table.hotelId, table.inquiryId).where(sql`${table.acceptedAt} is not null`),
   ],
 );
 
@@ -452,6 +460,8 @@ export const clients = pgTable("clients", {
   normalizedPhone: varchar("normalized_phone", { length: 16 }),
   locale: varchar("locale", { length: 16 }).notNull(),
   source: varchar("source", { length: 16 }).notNull(),
+  hiddenFromEnquiries: boolean("hidden_from_enquiries").notNull().default(false),
+  acceptedProposal: boolean("accepted_proposal").notNull().default(false),
   notes: text("notes").notNull().default(""),
   firstInquiryAt: timestamp("first_inquiry_at", { withTimezone: true }),
   lastInquiryAt: timestamp("last_inquiry_at", { withTimezone: true }),
@@ -466,6 +476,7 @@ export const clientRequestSync = pgTable("client_request_sync", {
   inquiryId: uuid("inquiry_id").primaryKey().references(() => inquiries.id, { onDelete: "cascade" }),
   hotelId: uuid("hotel_id").notNull().references(() => hotels.id, { onDelete: "cascade" }),
   clientId: uuid("client_id").references(() => clients.id, { onDelete: "cascade" }),
+  acceptanceSynced: boolean("acceptance_synced").notNull().default(false),
   attemptCount: integer("attempt_count").notNull().default(0),
   nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).notNull().defaultNow(),
   lastError: varchar("last_error", { length: 80 }),

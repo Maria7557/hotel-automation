@@ -4,6 +4,7 @@ import { isoDateSchema } from "./common.js";
 import { mealPlanSchema, occupancySchema, type OfferNight, type RateDiscountLine, type Room, type RoomNameTranslations } from "./entities.js";
 
 export const MAX_RESERVATION_OFFERS = 10;
+export const MAX_OFFER_OPTIONS = 10;
 const HOUR_MS = 60 * 60 * 1_000;
 export const DEFAULT_PROPOSAL_DEADLINE_HOURS = 7 * 24;
 export const OFFER_VALIDITY_MS = DEFAULT_PROPOSAL_DEADLINE_HOURS * HOUR_MS;
@@ -74,12 +75,21 @@ export const expirationSettingsSchema = z.object({
   .refine(({ paymentReminderHours, paymentLinkHours }) => paymentReminderHours === null || paymentReminderHours < paymentLinkHours,
     { path: ["paymentReminderHours"], message: "The payment reminder must come before the payment link expires." });
 export type ExpirationSettings = z.infer<typeof expirationSettingsSchema>;
+export const automaticOfferRulesSchema = z.object({
+  roomCapacity: z.object({
+    enabled: z.boolean().default(false),
+    maxEmptyPlaces: z.number().int().min(0).max(50).default(1),
+    minDaysBeforeCheckIn: z.number().int().min(0).max(3650).default(0),
+  }).strict().prefault({}),
+}).strict();
+export type AutomaticOfferRules = z.infer<typeof automaticOfferRulesSchema>;
 export const offerSettingsUpdateSchema = z.object({
   extras: z.array(offerExtraSchema).max(50).default([]),
   defaultDepositPercent: z.number().min(0).max(100).default(30),
   cancellationPolicy: cancellationPolicySchema.default(""),
   weeklyStaysOnly: z.boolean().optional(),
   proposalDeadlineHours: proposalDeadlineHoursSchema.optional(),
+  automaticRules: automaticOfferRulesSchema.optional(),
 }).strict().refine(({ extras }) => new Set(extras.map(({ id }) => id)).size === extras.length, {
   message: "Each extra must have a unique ID.", path: ["extras"],
 });
@@ -87,6 +97,7 @@ export type OfferSettingsUpdate = z.infer<typeof offerSettingsUpdateSchema>;
 export const offerSettingsSchema = offerSettingsUpdateSchema.safeExtend({
   proposalDeadlineHours: proposalDeadlineHoursSchema.default(DEFAULT_PROPOSAL_DEADLINE_HOURS),
   weeklyStaysOnly: z.boolean().default(false),
+  automaticRules: automaticOfferRulesSchema.prefault({}),
 });
 export type OfferSettings = z.infer<typeof offerSettingsSchema>;
 export const offerExtraLineSchema = z.object({
@@ -123,11 +134,13 @@ export const internationalGuestPhoneSchema = z.string().trim().max(50)
 export const sendReservationOffersSchema = z.object({
   // Null creates new proposals. A revision ID edits only the proposal it belongs to.
   baseOfferId: z.uuid().nullable(),
+  // New offers can share one guest link. Older clients send each choice separately.
+  groupOptions: z.boolean().optional(),
   sendNotifications: z.boolean().optional(),
   whatsappPhone: internationalGuestPhoneSchema.optional(),
   language: z.string().trim().min(2).max(16).optional(),
   offers: z.array(offerChoiceSchema.safeExtend({ validityHours: proposalDeadlineHoursSchema.optional() })
-    .transform(({ cancellationPolicy: _legacyPolicy, ...offer }) => offer)).min(1).max(MAX_RESERVATION_OFFERS),
+    .transform(({ cancellationPolicy: _legacyPolicy, ...offer }) => offer)).min(1).max(MAX_OFFER_OPTIONS),
 }).strict().refine(({ baseOfferId, sendNotifications }) => baseOfferId !== null || sendNotifications !== false, {
   message: "Create and send an offer before saving without resending.", path: ["sendNotifications"],
 }).refine(({ whatsappPhone, sendNotifications }) => !whatsappPhone || sendNotifications !== false, {
@@ -158,3 +171,7 @@ export type ReservationOffer = Partial<Omit<OfferQuote, "mealPlan">> & {
   status: ReservationOfferStatus;
   expiresAt: string;
 };
+
+export function offerProposalId(offer: ReservationOffer) {
+  return offer.proposalVersionId ?? offer.id.split(":")[0]!;
+}

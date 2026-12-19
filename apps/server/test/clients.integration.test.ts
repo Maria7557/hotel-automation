@@ -60,24 +60,76 @@ describe.skipIf(!databaseUrl)("contacts PostgreSQL and HTTP integration", () => 
   };
   const statuses = async (token: string, ids: string[]) => app.inject({ method: "POST", url: "/v1/clients/request-statuses", headers: auth(token), payload: { inquiryIds: ids } });
   const manual = (token: string, email = "guest@example.com", phone: string | null = null) => app.inject({ method: "POST", url: "/v1/clients", headers: auth(token), payload: { name: "Manual name", email, phone, locale: "it", notes: "VIP" } });
+  const membership = (token: string, clientId: string, action: "add" | "remove") => app.inject({
+    method: "PATCH", url: `/v1/clients/${clientId}`, headers: auth(token), payload: { action },
+  });
+  const acceptProposal = (hotel: Awaited<ReturnType<typeof owner>>, id: string) => core.client`
+    insert into offer_versions (hotel_id, inquiry_id, version, state, public_token_hash, snapshot, expires_at, accepted_at)
+    values (${hotel.id}, ${id}, 1, 'accepted', ${randomUUID()}, '{}', now() + interval '1 day', now())`;
 
   const seedStay = async (hotel: Awaited<ReturnType<typeof owner>>, input: {
     email?: string; checkIn?: string; checkOut?: string; adults?: number; children?: number[];
-    occupancies?: Array<{ adults: number; childrenAges: number[] }>; mealPlan?: string;
+    occupancies?: Array<{ adults: number; childrenAges: number[] }>; mealPlan?: string; enquiryOnly?: boolean;
   } = {}) => {
     const id = randomUUID();
     await core.client`insert into inquiries (id, hotel_id, idempotency_key, guest_name, guest_email, locale, check_in, check_out, occupancies, meal_plan)
       values (${id}, ${hotel.id}, ${id}, 'Filter Guest', ${input.email ?? `${id}@example.com`}, 'en',
         ${input.checkIn ?? "2027-01-10"}, ${input.checkOut ?? "2027-01-12"},
         ${JSON.stringify(input.occupancies ?? [{ adults: input.adults ?? 2, childrenAges: input.children ?? [] }])}::jsonb, ${input.mealPlan ?? "BB"})`;
-    const result = await repository.syncInquiry(hotel.id, id);
-    return { id, clientId: result.client.id };
+    const result = input.enquiryOnly ? await repository.syncInquiry(hotel.id, id) : await repository.addFromInquiry(hotel.userId, id);
+    return { id, clientId: result!.client.id };
   };
   const filtered = async (hotel: Awaited<ReturnType<typeof owner>>, query: Record<string, string>) => {
     const response = await app.inject({ method: "GET", url: `/v1/clients?${new URLSearchParams(query)}`, headers: auth(hotel.token) });
     expect(response.statusCode, response.body).toBe(200);
     return response.json().data as { clients: Array<{ id: string; requestCount: number }>; nextCursor: string | null };
   };
+
+  it("reviews and deletes all matching contacts in one hotel without deleting or resyncing requests", async () => {
+    const hotel = await owner();
+    const other = await owner();
+    const stay = await seedStay(hotel, { email: "bulk-linked@example.com" });
+    await acceptProposal(hotel, stay.id);
+    const enquiry = await seedStay(hotel, { email: "bulk-enquiry@example.com", enquiryOnly: true });
+    await manual(hotel.token, "different@example.com");
+    await manual(other.token, "bulk-other@example.com");
+    await core.client`insert into clients (hotel_id, name, email, locale, source)
+      select ${hotel.id}, 'Bulk contact', 'bulk-' || n || '@example.com', 'en', 'manual' from generate_series(1, 50) n`;
+
+    const preview = (token: string, query: object) => app.inject({
+      method: "POST", url: "/v1/clients/bulk-delete/preview", headers: auth(token), payload: query,
+    });
+    const remove = (token: string, query: object, revision: string) => app.inject({
+      method: "POST", url: "/v1/clients/bulk-delete", headers: auth(token), payload: { query, revision },
+    });
+
+    expect((await preview(hotel.token, { search: " ", group: "clients" })).statusCode).toBe(400);
+    const query = { search: "bulk-", contact: "email", group: "clients" };
+    const first = await preview(hotel.token, query);
+    expect(first.statusCode, first.body).toBe(200);
+    expect(first.json().data.count).toBe(51);
+    expect((await remove(other.token, query, first.json().data.revision)).statusCode).toBe(409);
+    await manual(hotel.token, "bulk-new@example.com");
+    const stale = await remove(hotel.token, query, first.json().data.revision);
+    expect(stale.statusCode, stale.body).toBe(409);
+
+    const current = (await preview(hotel.token, query)).json().data;
+    const deleted = await remove(hotel.token, query, current.revision);
+    expect(deleted.statusCode, deleted.body).toBe(200);
+    expect(deleted.json().data.deleted).toBe(52);
+    expect((await preview(hotel.token, query)).json().data.count).toBe(0);
+    expect((await preview(other.token, query)).json().data.count).toBe(1);
+    expect((await repository.list(hotel.userId, "", undefined, {}, "enquiries")).clients.map(({ id }) => id)).toContain(enquiry.clientId);
+    expect((await repository.list(hotel.userId, "")).clients.map(({ email }) => email)).toEqual(["different@example.com"]);
+    expect(await core.client`select id from inquiries where id = ${stay.id}`).toHaveLength(1);
+    expect(await core.client`select id from offer_versions where inquiry_id = ${stay.id}`).toHaveLength(1);
+    expect(await repository.pending(hotel.id, new Date(), 25)).not.toContain(stay.id);
+    expect(await repository.syncInquiry(hotel.id, stay.id)).toBeNull();
+    expect((await statuses(hotel.token, [stay.id])).json().data.statuses[0].inContacts).toBe(false);
+    const restored = await repository.addFromInquiry(hotel.userId, stay.id);
+    expect(restored.client.id).not.toBe(stay.clientId);
+    expect(restored.client.acceptedProposal).toBe(true);
+  });
 
   it("filters overlapping stays, counts all guests, and keeps combined conditions on the same reservation", async () => {
     const a = await owner(), b = await owner();
@@ -160,7 +212,7 @@ describe.skipIf(!databaseUrl)("contacts PostgreSQL and HTTP integration", () => 
     for (let index = 0; index < 53; index++) {
       await repository.create(hotel.userId, { name: `Filtered ${index}`, email: `filter-${index}@example.com`, phone: null, locale: "it", notes: "VIP" });
     }
-    const linked = await seedStay(hotel);
+    const linked = await seedStay(hotel, { enquiryOnly: true });
     const both = await repository.create(hotel.userId, { name: "Phone contact", email: "phone@example.com", phone: "+393331234567", locale: "de", notes: "" });
     const query = { source: "manual", locale: "it", notes: "with", reservations: "without", contact: "email", search: "Filtered" };
     const first = await filtered(hotel, query);
@@ -169,7 +221,7 @@ describe.skipIf(!databaseUrl)("contacts PostgreSQL and HTTP integration", () => 
     expect(second.clients).toHaveLength(3);
     expect(second.nextCursor).toBeNull();
     expect(new Set([...first.clients, ...second.clients].map((client) => client.id)).size).toBe(53);
-    expect((await filtered(hotel, { source: "inquiry", reservations: "with" })).clients.map((client) => client.id)).toEqual([linked.clientId]);
+    expect((await filtered(hotel, { group: "enquiries", source: "inquiry", reservations: "with" })).clients.map((client) => client.id)).toEqual([linked.clientId]);
     expect((await filtered(hotel, { contact: "both", notes: "without", locale: "de" })).clients.map((client) => client.id)).toEqual([both.client.id]);
     const [created] = await core.client`select created_at::date::text as date from clients where id = ${both.client.id}`;
     expect((await filtered(hotel, { locale: "de", addedFrom: created!.date, addedTo: created!.date })).clients).toHaveLength(1);
@@ -197,21 +249,48 @@ describe.skipIf(!databaseUrl)("contacts PostgreSQL and HTTP integration", () => 
     expect((await app.inject({ method: "GET", url: `/v1/clients/${second.json().data.client.id}/requests`, headers: auth(a.token) })).statusCode).toBe(404);
   });
 
-  it("creates no contact in intake; background processing links repeat enquiries once and preserves snapshots", async () => {
-    const hotel = await owner();
+  it("lists accepted and manually added guests, and lets staff remove unaccepted contacts while keeping requests", async () => {
+    const hotel = await owner(), other = await owner();
     const first = await request(hotel), second = await request(hotel);
-    expect((await repository.list((owners[0]!).userId, "")).clients).toHaveLength(0);
+    const kept = await request(hotel, "kept@example.com", null);
+    const removed = await request(hotel, "removed@example.com", null);
+    expect((await repository.list(hotel.userId, "")).clients).toHaveLength(0);
     expect((await statuses(hotel.token, [first, second])).json().data.statuses.every((s: any) => !s.inContacts)).toBe(true);
+    expect(await worker.processBatch()).toBe(4);
+    expect((await filtered(hotel, {})).clients).toEqual([]);
+    const { clients: enquiries } = await filtered(hotel, { group: "enquiries" });
+    expect(enquiries).toHaveLength(3);
+    const [repeat] = (await filtered(hotel, { group: "enquiries", search: "guest@example.com" })).clients;
+    const [keptContact] = (await filtered(hotel, { group: "enquiries", search: "kept@example.com" })).clients;
+    const [removedContact] = (await filtered(hotel, { group: "enquiries", search: "removed@example.com" })).clients;
+    expect(repeat?.requestCount).toBe(2);
+    expect((await statuses(hotel.token, [first, second])).json().data.statuses.every((s: any) => !s.inContacts)).toBe(true);
+
+    expect((await membership(other.token, removedContact!.id, "remove")).statusCode).toBe(404);
+    expect((await membership(hotel.token, removedContact!.id, "remove")).statusCode).toBe(204);
+    expect((await app.inject({ url: `/v1/inquiries/${removed}`, headers: auth(hotel.token) })).statusCode).toBe(200);
+    expect((await membership(hotel.token, keptContact!.id, "add")).statusCode).toBe(204);
+    expect((await membership(hotel.token, keptContact!.id, "remove")).statusCode).toBe(409);
+    expect((await filtered(hotel, { group: "enquiries" })).clients).toEqual([repeat]);
+    await acceptProposal(hotel, first);
+    await acceptProposal(hotel, removed);
     expect(await worker.processBatch()).toBe(2);
-    const page = (await app.inject({ method: "GET", url: "/v1/clients", headers: auth(hotel.token) })).json().data;
-    expect(page.clients).toHaveLength(1); expect(page.clients[0].requestCount).toBe(2);
+    expect((await membership(hotel.token, repeat!.id, "remove")).statusCode).toBe(409);
+    expect((await filtered(hotel, {})).clients).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: repeat!.id, acceptedProposal: true, source: "inquiry", requestCount: 2 }),
+      expect.objectContaining({ id: keptContact!.id, acceptedProposal: false, source: "manual" }),
+      expect.objectContaining({ id: removedContact!.id, acceptedProposal: true, source: "inquiry" }),
+    ]));
     expect((await statuses(hotel.token, [first, second])).json().data.statuses.every((s: any) => s.inContacts)).toBe(true);
-    const replay = await app.inject({ method: "POST", url: `/v1/inquiries/${first}/client`, headers: auth(hotel.token) });
-    expect(replay.statusCode).toBe(200);
-    const history = await app.inject({ method: "GET", url: `/v1/clients/${page.clients[0].id}/requests`, headers: auth(hotel.token) });
+    expect((await statuses(hotel.token, [kept])).json().data.statuses[0].inContacts).toBe(true);
+    const history = await app.inject({ method: "GET", url: `/v1/clients/${repeat!.id}/requests`, headers: auth(hotel.token) });
     expect(history.json().data.requests).toHaveLength(2);
     const [original] = await core.client`select guest_name, client_sync_pending from inquiries where id = ${first}`;
     expect(original).toEqual({ guest_name: "Anna Rossi", client_sync_pending: false });
+    await core.client`delete from inquiries where id = ${first}`;
+    expect((await filtered(hotel, { search: "guest@example.com" })).clients).toEqual([
+      expect.objectContaining({ id: repeat!.id, acceptedProposal: true, requestCount: 1 }),
+    ]);
   });
 
   it("shows the latest submitted request phone when the client profile has no phone", async () => {
@@ -227,6 +306,9 @@ describe.skipIf(!databaseUrl)("contacts PostgreSQL and HTTP integration", () => 
       where id in (${first}, ${latest})`;
     await core.client`update inquiries set created_at = '2026-10-03'::timestamptz where id = ${withoutPhone}`;
     expect(await worker.processBatch()).toBe(3);
+    const added = await app.inject({ method: "POST", url: `/v1/inquiries/${first}/client`, headers: auth(hotel.token) });
+    expect(added.statusCode).toBe(200);
+    expect(added.json().data.client.source).toBe("manual");
     const [{ clientId }] = (await statuses(hotel.token, [first])).json().data.statuses;
     const url = `/v1/clients/${clientId}`;
     const getClient = () => app.inject({ method: "GET", url, headers: auth(hotel.token) });
@@ -263,7 +345,8 @@ describe.skipIf(!databaseUrl)("contacts PostgreSQL and HTTP integration", () => 
     expect(failure).toMatchObject({ attempt_count: 1, last_error: "CLIENT_IDENTITY_CONFLICT", client_id: null });
     const pending = await new PostgresClientRepository(workerConnection).pending(hotel.id, new Date(), 25);
     expect(pending).not.toContain(conflict);
-    expect((await statuses(hotel.token, [good, conflict])).json().data.statuses).toEqual(expect.arrayContaining([expect.objectContaining({ inquiryId: conflict, inContacts: false, clientId: null }), expect.objectContaining({ inquiryId: good, inContacts: true, clientId: expect.any(String) })]));
+    expect((await statuses(hotel.token, [good, conflict])).json().data.statuses).toEqual(expect.arrayContaining([expect.objectContaining({ inquiryId: conflict, inContacts: false, clientId: null }), expect.objectContaining({ inquiryId: good, inContacts: false, clientId: null })]));
+    expect((await filtered(hotel, { group: "enquiries", search: "good@example.com" })).clients).toHaveLength(1);
     expect((await app.inject({ method: "POST", url: `/v1/inquiries/${conflict}/client`, headers: auth(hotel.token) })).statusCode).toBe(409);
   });
 
@@ -280,11 +363,11 @@ describe.skipIf(!databaseUrl)("contacts PostgreSQL and HTTP integration", () => 
     expect((await app.inject({ method: "GET", url: "/v1/dashboard", headers: auth(a.token) })).json().data.counts.total).toBe(0);
     const remaining = new ClientWorker(new PostgresClientRepository(workerConnection), logger);
     for (let i = 0; i < 11; i++) await remaining.processBatch();
-    const page1 = await repository.list(a.userId, "");
+    const page1 = await repository.list(a.userId, "", undefined, {}, "enquiries");
     expect(page1.clients).toHaveLength(50); expect(page1.nextCursor).not.toBeNull();
-    const page2 = await repository.list(a.userId, "", page1.nextCursor!);
+    const page2 = await repository.list(a.userId, "", page1.nextCursor!, {}, "enquiries");
     expect(page2.clients).toHaveLength(50); expect(page2.clients.some((c) => page1.clients.some((p) => p.id === c.id))).toBe(false);
-    const historicalClient = (await repository.list(a.userId, "Historical guest 299")).clients[0]!;
+    const historicalClient = (await repository.list(a.userId, "Historical guest 299", undefined, {}, "enquiries")).clients[0]!;
     const history = await repository.history(a.userId, historicalClient.id);
     const detail = await app.inject({ method: "GET", url: `/v1/inquiries/${history.requests[0]!.id}`, headers: auth(a.token) });
     expect(detail.statusCode).toBe(200); expect(detail.json().data.inquiry.guestName).toBe("Historical guest 299");
@@ -299,7 +382,7 @@ describe.skipIf(!databaseUrl)("contacts PostgreSQL and HTTP integration", () => 
     const unrelated = await request(a, "unrelated@example.com", null);
     const foreign = await request(b, "history@example.com", null);
     for (let i = 0; i < 3; i++) await worker.processBatch();
-    const client = (await repository.list(a.userId, "history@example.com")).clients[0]!;
+    const client = (await repository.list(a.userId, "history@example.com", undefined, {}, "enquiries")).clients[0]!;
     expect(client.requestCount).toBe(26);
     const first = await app.inject({ method: "GET", url: `/v1/clients/${client.id}/requests`, headers: auth(a.token) });
     expect(first.statusCode).toBe(200);
@@ -347,5 +430,10 @@ describe.skipIf(!databaseUrl)("contacts PostgreSQL and HTTP integration", () => 
       expect(accepted.statusCode, accepted.body).toBe(200);
       expect((await app.inject({ method: "POST", url: `/v1/inquiries/${second.json().data.inquiryId}/payment-link-sent`, headers: auth(hotel.token) })).statusCode).toBe(200);
     } finally { unlock(); await lock; }
+    expect(await worker.processBatch(new Date(Date.now() + 61_000))).toBe(2);
+    expect((await filtered(hotel, {})).clients).toEqual([
+      expect.objectContaining({ acceptedProposal: true, source: "inquiry", requestCount: 1 }),
+    ]);
+    expect((await filtered(hotel, { group: "enquiries" })).clients).toHaveLength(1);
   });
 });

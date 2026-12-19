@@ -1,4 +1,4 @@
-import { DEFAULT_BOOKING_PREFERENCE, DEFAULT_ROOM_COUNT, bedTypeSchema, bookingPreferenceSchema, isoDateSchema, mealPlanSchema, occupancySchema, packagePricingSchema, roomCountSchema, roomDiscountsSchema, roomNameTranslationsSchema, roomNumbersSchema, weeklyPricesSchema } from "@hotel/contracts";
+import { DEFAULT_BOOKING_PREFERENCE, DEFAULT_ROOM_COUNT, MAX_BOOKING_PREFERENCE_NOTE_LENGTH, bedTypeSchema, bookingPreferenceSchema, childAgeSchema, isoDateSchema, mealPlanSchema, occupancySchema, packagePricingSchema, roomCountSchema, roomDiscountsSchema, roomNameTranslationsSchema, roomNumbersSchema, weeklyPricesSchema } from "@hotel/contracts";
 import { dateToEpochDay, epochDayToDate } from "@hotel/domain";
 import { z } from "zod";
 
@@ -13,12 +13,16 @@ const roomFields = {
   name: z.string().trim().min(1).max(120),
   nameTranslations: roomNameTranslationsSchema,
   description: z.string().trim().max(3_000).nullable(),
+  internalDescriptionNote: z.string().trim().max(3_000).nullable(),
   roomCount: roomCountSchema,
   bookingPreference: bookingPreferenceSchema,
+  bookingPreferenceNote: z.string().trim().max(MAX_BOOKING_PREFERENCE_NOTE_LENGTH).nullable()
+    .transform((note) => note || null),
   roomNumbers: roomNumbersSchema,
   rateDiscounts: roomDiscountsSchema,
   maxAdults: z.number().int().positive().max(20),
   maxChildren: z.number().int().nonnegative().max(20),
+  maxChildAge: childAgeSchema.nullable(),
   maxGuests: z.number().int().positive().max(40),
   beds: z.array(bedSchema).max(20),
   amenities: z.array(z.string().trim().min(1).max(100)).max(100),
@@ -31,12 +35,15 @@ export const createRoomSchema = z
     name: roomFields.name,
     nameTranslations: roomFields.nameTranslations.default({}),
     description: roomFields.description.default(null),
+    internalDescriptionNote: roomFields.internalDescriptionNote.default(null),
     roomCount: roomFields.roomCount.default(DEFAULT_ROOM_COUNT),
     bookingPreference: roomFields.bookingPreference.default(DEFAULT_BOOKING_PREFERENCE),
+    bookingPreferenceNote: roomFields.bookingPreferenceNote.default(null),
     roomNumbers: roomFields.roomNumbers.default([]),
     rateDiscounts: roomFields.rateDiscounts.default([]),
     maxAdults: roomFields.maxAdults,
     maxChildren: roomFields.maxChildren.default(0),
+    maxChildAge: roomFields.maxChildAge.default(null),
     maxGuests: roomFields.maxGuests,
     beds: roomFields.beds.default([]),
     amenities: roomFields.amenities.default([]),

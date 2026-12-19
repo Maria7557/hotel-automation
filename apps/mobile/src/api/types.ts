@@ -37,6 +37,7 @@ export type HotelRequest = {
   currency: string;
   receivedAt: string;
   canDelete?: boolean | undefined;
+  canArchiveFromRequests?: boolean | undefined;
   status: RequestStatus;
   statusLabel: string;
   nextAction?: string;
@@ -101,11 +102,12 @@ export type HotelProfile = {
   publicKey: string;
   allowedOrigins: string[];
   widgetCss: string;
+  allowedCheckInDays: import("@hotel/contracts").HotelWeekday[];
 };
 
 export type HotelProfileInput = Omit<
   HotelProfile,
-  "id" | "senderEmail" | "currency" | "timezone" | "publicKey" | "allowedOrigins" | "widgetCss" | "locationDescription" | "locationLink" | "bookingMethod" | "cancellationPolicy"
+  "id" | "senderEmail" | "currency" | "timezone" | "publicKey" | "allowedOrigins" | "widgetCss" | "locationDescription" | "locationLink" | "bookingMethod" | "cancellationPolicy" | "allowedCheckInDays"
 > & Partial<Pick<HotelProfile, "locationDescription" | "locationLink" | "bookingMethod" | "cancellationPolicy">>;
 
 export type HotelIntakeSettings = Pick<HotelProfile, "publicKey" | "allowedOrigins" | "widgetCss">;
@@ -132,12 +134,15 @@ export type Room = {
   id: string;
   name: string;
   description: string | null;
+  internalDescriptionNote?: string | null;
   roomCount: number;
   bookingPreference: number;
+  bookingPreferenceNote?: string | null;
   roomNumbers?: string[] | undefined;
   nameTranslations?: RoomNameTranslations | undefined;
   maxAdults: number;
   maxChildren: number;
+  maxChildAge?: number | null;
   maxGuests: number;
   beds: RoomBed[];
   amenities: string[];
@@ -268,6 +273,7 @@ export type ClientProfile = {
   locale: string;
   notes: string;
   source: "manual" | "inquiry";
+  acceptedProposal: boolean;
   firstInquiryAt: string | null;
   lastInquiryAt: string | null;
   createdAt: string;

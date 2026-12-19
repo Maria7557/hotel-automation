@@ -2,6 +2,7 @@ import { MicrosoftProvider } from "../src/providers/microsoft.js";
 import { SmtpProvider } from "../src/providers/smtp.js";
 import { randomUUID } from "node:crypto";
 import { createMonitor } from "@hotel/monitoring";
+import { hotelWeekdays } from "@hotel/contracts";
 
 import { describe, expect, it, vi } from "vitest";
 
@@ -176,9 +177,10 @@ describe("DeliveryWorker", () => {
     });
     const request = (fetchMock.mock.calls as unknown as Array<[string | URL, RequestInit?]>)[0];
     const requestBody = JSON.parse(String(request?.[1]?.body)) as { raw: string };
-    const { headers, html, text } = decodeGmailMessage(requestBody.raw);
+    const { headers, subject: sentSubject, html, text } = decodeGmailMessage(requestBody.raw);
+    expect(headers).toContain("From: sender@example.com");
     expect(headers).toContain("To: anna@example.com");
-    expect(headers).toContain(`Subject: =?UTF-8?B?${Buffer.from(subject).toString("base64")}?=\r\n`);
+    expect(sentSubject).toBe(subject);
     const action = 'href="https://offers.example/proposal/opaque-token"';
     expect(text).toContain(greeting);
     expect(text).toContain("https://offers.example/proposal/opaque-token");
@@ -187,9 +189,9 @@ describe("DeliveryWorker", () => {
     expect(html).toContain(action);
     expect(html).not.toContain('class="price-breakdown"');
     expect(html.indexOf(greeting)).toBeLessThan(html.indexOf(action));
-    expect(text.replaceAll("\u200B", "")).toContain("sender@example.com");
-    expect(html.replaceAll("\u200B", "")).toContain("sender@example.com");
-    expect(text.replaceAll("\u200B", "")).not.toContain("hotel@example.com");
+    expect(text).toContain("sender@example.com");
+    expect(html).toContain("sender@example.com");
+    expect(text).not.toContain("hotel@example.com");
     expect(html).toContain("Hotel Sole");
   });
 
@@ -364,6 +366,7 @@ function hotelRecord(): HotelProfile {
     publicKey: randomUUID(),
     allowedOrigins: [],
     widgetCss: "",
+    allowedCheckInDays: [...hotelWeekdays],
     name: "Hotel Sole",
     city: "Roma",
     address: null,

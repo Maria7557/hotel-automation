@@ -47,8 +47,9 @@ export class InventoryService {
         source: {
           name, roomNumbers, roomCount: roomNumbers.length,
           bookingPreference: DEFAULT_BOOKING_PREFERENCE,
-          maxAdults: maxGuests, maxChildren: maxGuests - 1, maxGuests,
-          description: null, photoUrls: [], beds: [], amenities: [], active: true,
+          bookingPreferenceNote: null,
+          maxAdults: maxGuests, maxChildren: maxGuests - 1, maxChildAge: null, maxGuests,
+          description: null, internalDescriptionNote: null, photoUrls: [], beds: [], amenities: [], active: true,
         },
         copies: [],
         rates: weeklyRateInputs(input, maxGuests),

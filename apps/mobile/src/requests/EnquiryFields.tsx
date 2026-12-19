@@ -105,7 +105,6 @@ export function EnquiryFields({ value, onChange, errors = {}, disabled = false, 
     <Pressable signalAction="ui.EnquiryFields.control.press" signalPlacement="EnquiryFields.control" accessibilityRole="link" onPress={() => { void Linking.openURL(`${process.env.EXPO_PUBLIC_API_URL ? new URL(process.env.EXPO_PUBLIC_API_URL).origin : "https://ospio.online"}/privacy.html`); }}><Text style={styles.link}>{t("Privacy Policy")}</Text></Pressable>
     {enquiryFieldError(errors, "details.consents") ? <Text accessibilityRole="alert" style={styles.error}>{enquiryFieldError(errors, "details.consents")}</Text> : null}
     {staff ? <Text style={styles.hint}>{t("Record only consent the guest actually provided.")}</Text> : null}
-    {value.rooms.length > 1 || value.alternativeDates.length ? <Text style={styles.hint}>{t("Requests with multiple rooms or alternative dates are saved for staff review before an offer is sent.")}</Text> : null}
   </View>;
 }
 

@@ -7,10 +7,11 @@ import { DEMO_OFFER_PATH } from "@hotel/templates";
 describe("Ospio web navigation", () => {
   const pages: Page[] = [
     "welcome", "register", "login", "forgot-password", "setup",
-    "requests", "requests/all", "requests/new", "requests/decline-rules", "schedule", "availability", "clients", "clients/new", "settings",
+    "requests", "requests/new", "schedule", "availability", "clients", "clients/new", "settings",
     "settings/rooms", "settings/rooms/import", "settings/rooms/new",
     "settings/profile", "settings/messages", "settings/messages/whatsapp", "settings/messages/public-offers",
     "settings/messages/connections", "settings/messages/rules", "settings/messages/rules/expirations",
+    "settings/messages/rules/decline-rules", "settings/messages/rules/offer-rules",
     "settings/payment/connections", "settings/payment/connections/paypal", "settings/payment/connections/bank-transfer", "settings/payment/rules",
     "settings/website", "settings/offers", "settings/notifications", "settings/support",
     { kind: "client", id: "client-id" }, { kind: "reservation", id: "reservation-id" },
@@ -40,11 +41,15 @@ describe("Ospio web navigation", () => {
   it("opens moved automation settings from old bookmarks", () => {
     expect(fromHash("#/settings/connections")).toBe("settings/messages/connections");
     expect(fromHash("#/settings/expirations")).toBe("settings/messages/rules/expirations");
+    expect(fromHash("#/requests/all")).toBe("requests");
+    expect(fromHash("#/requests/decline-rules")).toBe("settings/messages/rules/decline-rules");
+    expect(fromHash("#/requests/offer-rules")).toBe("settings/messages/rules/offer-rules");
     expect(fromHash("#/settings/payment")).toBe("settings/payment/connections");
   });
 
   it("returns pasted links to their hotel section", () => {
-    expect(parentPage("requests/decline-rules")).toBe("requests");
+    expect(parentPage("settings/messages/rules/decline-rules")).toBe("settings/messages/rules");
+    expect(parentPage("settings/messages/rules/offer-rules")).toBe("settings/messages/rules");
     expect(parentPage("settings/profile")).toBe("settings");
     expect(parentPage("settings/messages/connections")).toBe("settings");
     expect(parentPage("settings/messages/rules/expirations")).toBe("settings/messages/rules");

@@ -1,6 +1,6 @@
 import { guestEmailLanguageFor, type PaymentLinkTemplates } from "@hotel/contracts";
 import type { HotelEmailProfile } from "./hotel-email-footer.js";
-import { safeHeaderText } from "./security.js";
+import { standaloneEmailSubject } from "./security.js";
 import { copyFor, formatDate } from "./content.js";
 import { emailParagraphHtml, guestMessageSubject, renderGuestEmailLayout, renderGuestEmailText, splitTemplatedEmailBody } from "./guest-email-layout.js";
 import { guestIntroduction, guestPaymentDetails, paymentDetailsText, paymentOptionsUrl, type GuestPaymentDetails } from "./guest-payment-details.js";
@@ -45,7 +45,7 @@ export function renderPaymentLinkMessage(input: PaymentMessage & {
     check_in: input.checkIn ? formatDate(input.checkIn, language) : "",
     check_out: input.checkOut ? formatDate(input.checkOut, language) : "",
   };
-  const subject = templates?.emailSubjectTemplate && safeHeaderText(
+  const subject = templates?.emailSubjectTemplate && standaloneEmailSubject(
     renderMessageTemplate(stripReservationReference(templates.emailSubjectTemplate, false), values),
   ) || guestMessageSubject(title, hotel.name);
   const action = { label: copy.action, url };

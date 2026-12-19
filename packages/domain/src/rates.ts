@@ -38,7 +38,10 @@ export function roomFitsGuestCounts(
 }
 
 export function roomFitsOccupancy(room: Room, occupancy: Occupancy): boolean {
-  return room.active && roomFitsGuestCounts(room, occupancy.adults, occupancy.childAges.length);
+  const { maxChildAge } = room;
+  return room.active &&
+    roomFitsGuestCounts(room, occupancy.adults, occupancy.childAges.length) &&
+    (maxChildAge == null || occupancy.childAges.every((age) => age <= maxChildAge));
 }
 
 export function selectRoomsByCapacity(

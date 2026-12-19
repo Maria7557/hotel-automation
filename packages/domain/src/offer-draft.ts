@@ -1,4 +1,5 @@
 import type {
+  AutomaticOfferRules,
   Hotel,
   Inquiry,
   RateDiscountLine,
@@ -7,8 +8,8 @@ import type {
   RoomDiscountLine,
 } from "@hotel/contracts";
 import { calculateStayPrice, roomFitsOccupancy, type CalculatedNight, type RateIssue } from "./rates.js";
-import { MAX_RESERVATION_OFFERS } from "@hotel/contracts";
-import { isWholeWeekStay } from "./dates.js";
+import { MAX_OFFER_OPTIONS } from "@hotel/contracts";
+import { dateToEpochDay, isWholeWeekStay } from "./dates.js";
 
 const DEFAULT_AUTOMATIC_OFFER_OPTIONS = 6;
 
@@ -27,7 +28,7 @@ export type OfferDraftAttentionReason =
   | "ambiguous_rate"
   | "manual_review";
 
-type OfferDraftIssue = RateIssue | { type: "rate_plan_conflict" };
+type OfferDraftIssue = RateIssue | { type: "rate_plan_conflict" | "room_capacity_rule" };
 
 export type OfferDraftOption = {
   roomId: string;
@@ -93,6 +94,7 @@ export type BuildOfferDraftInput = {
   readonly maxOptions?: number;
   readonly selectPreferredRoom?: boolean;
   readonly weeklyStaysOnly?: boolean;
+  readonly capacityRule?: { rule: AutomaticOfferRules["roomCapacity"]; requestDate: string } | undefined;
 };
 
 type Candidate = {
@@ -123,39 +125,38 @@ function candidateOrder(left: Candidate, right: Candidate): number {
   );
 }
 
-function planMetadataIsStable(periods: readonly RatePeriod[]): boolean {
-  const first = periods[0];
-  return (
-    first !== undefined &&
-    periods.every(
-      (period) =>
-        period.currency === first.currency &&
-        period.planName === first.planName &&
-        period.mealPlan === first.mealPlan,
-    )
-  );
-}
-
 export function buildOfferDraft(input: BuildOfferDraftInput): BuildOfferDraftResult {
   if (input.weeklyStaysOnly && !isWholeWeekStay(input.inquiry.checkIn, input.inquiry.checkOut)) {
     return deepFreeze({ ok: false as const, attentionReason: "manual_review" as const, issues: [{ type: "weekly_stay_required" as const }] });
   }
   const optionLimit = input.selectPreferredRoom ? 1
-    : Math.max(1, Math.min(MAX_RESERVATION_OFFERS, input.maxOptions ?? DEFAULT_AUTOMATIC_OFFER_OPTIONS));
+    : Math.max(1, Math.min(MAX_OFFER_OPTIONS, input.maxOptions ?? DEFAULT_AUTOMATIC_OFFER_OPTIONS));
   const guestCount =
     input.inquiry.occupancy.adults + input.inquiry.occupancy.childAges.length;
-  const suitableRooms = input.rooms.filter(
+  const fittingRooms = input.rooms.filter(
     (room) =>
       room.hotelId === input.hotel.id &&
       input.inquiry.hotelId === input.hotel.id &&
       roomFitsOccupancy(room, input.inquiry.occupancy),
   );
 
-  if (suitableRooms.length === 0) {
+  if (fittingRooms.length === 0) {
     return deepFreeze({
       ok: false as const,
       attentionReason: "no_matching_room" as const,
       issues: [],
+    });
+  }
+
+  const capacityRule = input.capacityRule?.rule.enabled ? input.capacityRule : undefined;
+  const suitableRooms = capacityRule ? fittingRooms.filter((room) => {
+    const emptyPlaces = room.maxGuests - guestCount;
+    return emptyPlaces === 0 || (emptyPlaces <= capacityRule.rule.maxEmptyPlaces &&
+      dateToEpochDay(input.inquiry.checkIn) - dateToEpochDay(capacityRule.requestDate) >= capacityRule.rule.minDaysBeforeCheckIn);
+  }) : fittingRooms;
+  if (!suitableRooms.length) {
+    return deepFreeze({
+      ok: false as const, attentionReason: "no_matching_room" as const, issues: [{ type: "room_capacity_rule" as const }],
     });
   }
 
@@ -172,33 +173,25 @@ export function buildOfferDraft(input: BuildOfferDraftInput): BuildOfferDraftRes
       (period) =>
         period.active &&
         period.hotelId === input.hotel.id &&
-        period.roomId === room.id,
+        period.roomId === room.id &&
+        period.mealPlan === input.inquiry.mealPlan &&
+        period.start < input.inquiry.checkOut &&
+        input.inquiry.checkIn < period.endExclusive,
     );
     const planCodes = [...new Set(roomRates.map(({ planCode }) => planCode))].sort(
       compareText,
     );
 
     for (const planCode of planCodes) {
-      const planRates = roomRates
-        .filter((period) => period.planCode === planCode && period.mealPlan === input.inquiry.mealPlan)
+      const stayRates = roomRates
+        .filter((period) => period.planCode === planCode)
         .sort(
           (left, right) =>
             compareText(left.start, right.start) || compareText(left.id, right.id),
         );
-      const stayRates = planRates.filter(
-        (period) =>
-          period.start < input.inquiry.checkOut &&
-          input.inquiry.checkIn < period.endExclusive,
-      );
-
-      const metadataStable = planMetadataIsStable(stayRates);
-      const currencyMismatch =
-        stayRates[0] !== undefined && stayRates[0].currency !== input.hotel.currency;
-      if (!metadataStable || currencyMismatch) {
-        if (stayRates.length > 1 || currencyMismatch) failedIssues.push({ type: "rate_plan_conflict" });
-        if (stayRates.length === 0) {
-          failedIssues.push({ type: "gap", date: input.inquiry.checkIn });
-        }
+      // The inventory API saves rates in EUR. Protect quotes against legacy currency mismatches.
+      if (stayRates.some(({ currency }) => currency !== input.hotel.currency)) {
+        failedIssues.push({ type: "rate_plan_conflict" });
         continue;
       }
 
@@ -209,7 +202,7 @@ export function buildOfferDraft(input: BuildOfferDraftInput): BuildOfferDraftRes
         checkIn: input.inquiry.checkIn,
         checkOut: input.inquiry.checkOut,
         occupancy: input.inquiry.occupancy,
-        periods: planRates,
+        periods: stayRates,
         roomDiscounts: room.rateDiscounts ?? [],
       });
       if (!calculation.ok) {
@@ -263,6 +256,7 @@ export function buildOfferDraft(input: BuildOfferDraftInput): BuildOfferDraftRes
 
   const options = candidates
     .sort((left, right) =>
+      (capacityRule ? Number(left.spareCapacity > 0) - Number(right.spareCapacity > 0) : 0) ||
       (input.selectPreferredRoom ? right.bookingPreference - left.bookingPreference : 0) || candidateOrder(left, right),
     )
     .slice(0, optionLimit)

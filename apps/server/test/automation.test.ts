@@ -611,7 +611,7 @@ describe("public intake and proposal automation", () => {
     ]);
     const dashboard = await app.inject({ method: "GET", url: "/v1/dashboard", headers: auth(owner.token) });
     expect(dashboard.json().data.inquiries).toEqual([expect.objectContaining({
-      id: result.inquiryId, receivedVia: "phone", workflowState: "needs_attention", automaticOfferIssues: [{ type: "staff_review_selected" }],
+      id: result.inquiryId, receivedVia: "phone", workflowState: "needs_attention", automaticOfferIssues: [],
     })]);
   });
 
@@ -697,27 +697,18 @@ describe("public intake and proposal automation", () => {
     expect(repositories.automation.inquiries.size).toBe(2);
   });
 
-  it.each([false, true])("requires email and an international phone number even when sendOffer is %s", async (sendOffer) => {
-    const owner = await setupHotel(app, "manual-required-contacts@example.com", true);
-    const guests = [
-      { name: "Guest" },
-      { name: "Guest", email: "guest@example.com" },
-      { name: "Guest", phone: "+393331234567" },
-      { name: "Guest", email: null, phone: "+393331234567" },
-      { name: "Guest", email: "guest@example.com", phone: null },
-      { name: "Guest", email: "", phone: "+393331234567" },
-      { name: "Guest", email: "guest@example.com", phone: "" },
-      { name: "Guest", email: "guest@example.com", phone: "3331234567" },
-      { name: "Guest", email: "invalid", phone: "+393331234567" },
-    ];
-    for (const [index, guest] of guests.entries()) {
-      const response = await app.inject({ method: "POST", url: "/v1/inquiries", headers: { ...auth(owner.token), "idempotency-key": `missing-contact-${index}` }, payload: { ...manualPayload(), guest, sendOffer } });
-      expect(response.statusCode, JSON.stringify(guest)).toBe(400);
-      expect(response.json().error.details).toEqual(expect.arrayContaining([expect.objectContaining({ path: expect.stringMatching(/^guest\.(email|phone)$/) })]));
-    }
-    expect(repositories.automation.inquiries.size).toBe(0);
-    expect(repositories.automation.offers.size).toBe(0);
-    expect(repositories.automation.deliveries.size).toBe(0);
+  it.each([
+    { email: "guest@example.com", phone: null, channel: "email", recipient: "guest@example.com" },
+    { email: "", phone: "0039 333 1234567", channel: "whatsapp", recipient: "+393331234567" },
+    { email: "guest@example.com", phone: "3331234567", channel: "email", recipient: "guest@example.com" },
+  ])("sends a manual offer using the available $channel contact", async ({ email, phone, channel, recipient }) => {
+    const owner = await setupHotel(app, "manual-one-contact@example.com", true);
+    const response = await manualIntake(app, owner.token, "one-contact", { guest: { email, phone }, sendOffer: true });
+    expect(response.statusCode, response.body).toBe(201);
+    expect(response.json().data).toMatchObject({ automated: true, deliveriesScheduled: 1 });
+    expect([...repositories.automation.deliveries.values()].filter(({ kind }) => kind === "offer")).toMatchObject([
+      { channel, recipient },
+    ]);
   });
 
   it("validates manual request dates, board, occupancy, contacts and trusted metadata before saving", async () => {
@@ -725,7 +716,7 @@ describe("public intake and proposal automation", () => {
     const invalidInputs = [
       { guest: { name: " " } }, { guest: { name: "Guest", email: "invalid" } },
       { guest: { name: "Guest", phone: "123" } }, { guest: { name: "Guest", createdByUserId: "forged" } },
-      { sendOffer: true, guest: { name: "Guest", email: null, phone: null } }, { sendOffer: true, guest: { name: "Guest", phone: "12345" } },
+      { sendOffer: true, guest: { name: "Guest", email: null, phone: null } }, { sendOffer: true, guest: { name: "Guest", email: null, phone: "12345" } },
       { checkIn: "2026-02-30" }, { checkOut: "2026-06-10" },
       { checkOut: "2026-06-09" }, { mealPlan: undefined }, { mealPlan: "bb" }, { mealPlan: "RO" },
       { occupancy: { adults: 0 } }, { occupancy: { adults: 1.5 } },
@@ -1085,6 +1076,13 @@ describe("public intake and proposal automation", () => {
 
   it("creates one immutable offer and fake deliveries without persisting the raw token", async () => {
     const owner = await setupHotel(app, "owner@example.com", true);
+    const staffNote = "Ask maintenance about the lock.";
+    const preferenceNote = "Prioritize the garden wing.";
+    const room = await app.inject({
+      method: "PATCH", url: `/v1/rooms/${owner.roomId}`, headers: auth(owner.token),
+      payload: { internalDescriptionNote: staffNote, bookingPreferenceNote: preferenceNote },
+    });
+    expect(room.json().data.room).toMatchObject({ internalDescriptionNote: staffNote, bookingPreferenceNote: preferenceNote });
     const first = await intake(app, owner.publicKey, "same-request");
     expect(first.statusCode).toBe(202);
     expect(first.headers["access-control-allow-origin"]).toBe(origin);
@@ -1101,6 +1099,10 @@ describe("public intake and proposal automation", () => {
     expect(repositories.automation.deliveries).toHaveLength(3);
     expect(JSON.stringify([...repositories.automation.offers.values()])).not.toContain(rawToken);
     expect(JSON.stringify([...repositories.automation.deliveries.values()])).not.toContain(rawToken);
+    expect(JSON.stringify([...repositories.automation.offers.values()])).not.toContain(staffNote);
+    expect(JSON.stringify([...repositories.automation.deliveries.values()])).not.toContain(staffNote);
+    expect(JSON.stringify([...repositories.automation.offers.values()])).not.toContain(preferenceNote);
+    expect(JSON.stringify([...repositories.automation.deliveries.values()])).not.toContain(preferenceNote);
     expect([...repositories.automation.offers.values()][0]?.publicTokenHash).toBe(
       createHash("sha256").update(rawToken).digest("hex"),
     );
@@ -1157,10 +1159,12 @@ describe("public intake and proposal automation", () => {
 
     const read = await app.inject({ method: "GET", url: `/v1/public/offers/${rawToken}` });
     expect(read.statusCode).toBe(200);
+    expect(read.body).not.toContain(staffNote);
     expect(read.json().data.offer).toMatchObject({ state: "active", acceptedAt: null });
 
     const page = await app.inject({ method: "GET", url: `/proposal/${rawToken}` });
     expect(page.statusCode).toBe(200);
+    expect(page.body).not.toContain(staffNote);
     expect(page.headers["content-type"]).toContain("text/html");
     expect(page.headers["cache-control"]).toBe("private, no-store");
     expect(page.headers["x-robots-tag"]).toContain("noindex");

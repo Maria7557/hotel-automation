@@ -8,7 +8,7 @@ import { useRef, useState } from "react";
 import { KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Pressable } from "@/monitoring/Pressable";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Ban, ClipboardPlus, X } from "lucide-react-native";
+import { ClipboardPlus, Trash2, X } from "lucide-react-native";
 import { DEFAULT_GUEST_LANGUAGE, manualInquiryInputSchema, type ManualRequestSource, type MealPlan } from "@hotel/contracts";
 import { theme } from "@hotel/design";
 import { ApiError, apiClient } from "../api/client";
@@ -43,7 +43,7 @@ export function ManualRequestModal({ demo, initialRequest, onClose, onCreated }:
   const [saving, setSaving] = useState(false);
   const submitting = useRef(false);
   const submission = useRef<{ body: string; key: string } | null>(null);
-  const needsReview = draft.alternativeDates.length > 0 || (draft.rooms.length > 1 && (demo || offers.length > 0));
+  const multipleRooms = draft.rooms.length > 1;
   const close = () => { if (!submitting.current) onClose(); };
   const closeModal = () => offerWithActions !== null ? setOfferWithActions(null) : close();
   const selectClient = (client: ClientProfile) => {
@@ -64,8 +64,8 @@ export function ManualRequestModal({ demo, initialRequest, onClose, onCreated }:
     const input = enquiryInput(draft);
     const result = manualInquiryInputSchema.safeParse({
       ...input, guest: { ...input.guest, email: draft.email.trim(), phone: draft.phone.trim() },
-      receivedVia, sendOffer: sendOffer && !needsReview,
-      ...(offers.length ? { offers } : {}),
+      receivedVia, sendOffer,
+      ...(!multipleRooms && offers.length ? { offers } : {}),
     });
     setError(null);
     if (!result.success) {
@@ -91,7 +91,12 @@ export function ManualRequestModal({ demo, initialRequest, onClose, onCreated }:
     }
     try {
       const created = await apiClient.createManualRequest(result.data, submission.current.key, { demo });
-      if (demo && guestMode === "existing" && selectedClient) demoLinkRequestClient(created.inquiryId, selectedClient.id);
+      if (demo && guestMode === "existing" && selectedClient) {
+        demoLinkRequestClient(created.inquiryId, selectedClient.id);
+        for (let room = 2; room <= (created.roomProposalCount ?? 1); room++) {
+          demoLinkRequestClient(`${created.inquiryId}:room:${room}`, selectedClient.id);
+        }
+      }
       onCreated(created);
     } catch (cause) { signalScope.fail(cause);
       if (cause instanceof ApiError && cause.code === "VALIDATION_ERROR" && Array.isArray(cause.details)) {
@@ -121,14 +126,14 @@ export function ManualRequestModal({ demo, initialRequest, onClose, onCreated }:
             <Choices label={t("Guest")} value={guestMode} onChange={(value) => { setGuestMode(value); setErrors({}); if (value === "existing" && selectedClient) selectClient(selectedClient); }} options={[{ value: "manual", label: t("Enter details") }, { value: "existing", label: t("Choose existing client") }]} />
             {guestMode === "existing" ? <ExistingClientPicker demo={demo} selected={selectedClient} disabled={saving} onSelect={selectClient} error={errors.client} /> : null}
             <EnquiryFields value={draft} onChange={setDraft} errors={errors} disabled={saving} staff contactsVisible={guestMode === "manual" || !!selectedClient} noteHelper={t("Record offers, prices or arrangements discussed by phone. Use the reservation to review and send up to ten offers.")} />
-            {offers.length ? <View style={styles.fields}>
-              <Text accessibilityRole="header" style={styles.sectionTitle}>{t("Copied offers")}</Text>
+            {!multipleRooms && offers.length ? <View style={styles.fields}>
+              <Text accessibilityRole="header" style={styles.sectionTitle}>{t("Copied offer options")}</Text>
               {offers.map((offer, index) => {
                 const initialOffer = initialRequest?.offers?.find(({ roomId }) => roomId === offer.roomId);
                 return <View key={index} style={styles.delivery}>
                   <View style={styles.deliveryHeading}>
                     <RoomLink roomId={offer.roomId} name={initialOffer?.roomName ?? t("Room")} nameTranslations={initialOffer?.roomNameTranslations} style={styles.label} />
-                    <Button signalAction="ui.ManualRequestModal.deactivateOffer.press" signalPlacement="ManualRequestModal.deactivateOffer" variant="secondary" icon={Ban} disabled={saving} onPress={() => setOfferWithActions(index)}>{t("Deactivate")}</Button>
+                    <Button signalAction="ui.ManualRequestModal.removeOption.press" signalPlacement="ManualRequestModal.removeOption" variant="secondary" icon={Trash2} disabled={saving} onPress={() => setOfferWithActions(index)}>{t("Remove option")}</Button>
                   </View>
                   <Field label={t("Name")} value={offer.planName ?? t("Stay offer")} onChangeText={(planName) => setOffers((current) => current.map((item, i) => i === index ? { ...item, planName } : item))} error={errors[`offers.${index}.planName`]} maxLength={160} editable={!saving} />
                   <View style={styles.deliveryHeading}>
@@ -143,8 +148,8 @@ export function ManualRequestModal({ demo, initialRequest, onClose, onCreated }:
               })}
             </View> : null}
             <View style={styles.delivery}>
-              <View style={styles.deliveryHeading}><Text style={styles.label}>{t("Send offer now")}</Text><Switch signalPlacement="ManualRequestModal" accessibilityLabel={t("Send offer now")} value={sendOffer && !needsReview} onValueChange={setSendOffer} disabled={saving || needsReview} /></View>
-              <Text style={styles.hint}>{sendOffer && !needsReview ? t("Send by email and WhatsApp.") : t("Save only. Send later.")}</Text>
+              <View style={styles.deliveryHeading}><Text style={styles.label}>{t("Send offer now")}</Text><Switch signalPlacement="ManualRequestModal" accessibilityLabel={t("Send offer now")} value={sendOffer} onValueChange={setSendOffer} disabled={saving} /></View>
+              <Text style={styles.hint}>{sendOffer ? t(multipleRooms ? "Send a separate offer for each room." : "Send by email or WhatsApp.") : t("Save only. Send later.")}</Text>
             </View>
           </View>
         </ScrollView>
@@ -152,7 +157,7 @@ export function ManualRequestModal({ demo, initialRequest, onClose, onCreated }:
           {demo ? <Text style={styles.hint}>{t("Demo mode: requests stay in this preview and no messages are sent.")}</Text> : null}
           {Object.keys(errors).length ? <Text accessibilityRole="alert" style={styles.error}>{manualRequestErrorSummary(errors)}</Text> : null}
           {error ? <InlineState tone="danger">{translateLabel(error)}</InlineState> : null}
-          <View style={styles.row}><View style={styles.column}><Button signalAction="ui.ManualRequestModal.close.press" signalPlacement="ManualRequestModal.close" variant="tertiary" onPress={close} disabled={saving}>{t("Cancel")}</Button></View><View style={styles.column}><Button signalAction="ui.ManualRequestModal.submit.press" signalPlacement="ManualRequestModal.submit" onPress={() => void submit()} loading={saving}>{sendOffer && !needsReview ? t("Create & send offer") : t("Create request")}</Button></View></View>
+          <View style={styles.row}><View style={styles.column}><Button signalAction="ui.ManualRequestModal.close.press" signalPlacement="ManualRequestModal.close" variant="tertiary" onPress={close} disabled={saving}>{t("Cancel")}</Button></View><View style={styles.column}><Button signalAction="ui.ManualRequestModal.submit.press" signalPlacement="ManualRequestModal.submit" onPress={() => void submit()} loading={saving}>{sendOffer ? t("Create & send offer") : t("Create request")}</Button></View></View>
         </View>
       </KeyboardAvoidingView>
       {offerWithActions !== null ? <DraftOfferActionDialog onClose={() => setOfferWithActions(null)} onDelete={() => {

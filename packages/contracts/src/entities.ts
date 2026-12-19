@@ -59,10 +59,13 @@ export const DEFAULT_ROOM_COUNT = 1;
 export const roomCountSchema = z.int32().positive();
 export const DEFAULT_BOOKING_PREFERENCE = 0;
 export const bookingPreferenceSchema = z.int32();
+export const MAX_BOOKING_PREFERENCE_NOTE_LENGTH = 240;
 export const MAX_ROOM_NUMBERS = 500;
 export const roomNumberSchema = z.string().regex(/^[A-Za-z0-9]{1,24}$/, "Use 1–24 letters or digits per room number.");
 export const roomNumbersSchema = z.array(roomNumberSchema).max(MAX_ROOM_NUMBERS)
   .refine((numbers) => new Set(numbers.map((number) => number.toLowerCase())).size === numbers.length, "Each room number must be unique.");
+
+export const childAgeSchema = z.number().int().min(0).max(17);
 
 export const roomSchema = z
   .object({
@@ -77,6 +80,7 @@ export const roomSchema = z
     rateDiscounts: roomDiscountsSchema.optional(),
     maxAdults: z.number().int().positive(),
     maxChildren: z.number().int().nonnegative(),
+    maxChildAge: childAgeSchema.nullish(),
     maxGuests: z.number().int().positive(),
     beds: z
       .array(
@@ -219,7 +223,7 @@ export type RatePeriod = z.infer<typeof ratePeriodSchema>;
 
 export const occupancySchema = z.object({
   adults: z.number().int().positive(),
-  childAges: z.array(z.number().int().min(0).max(17)).default([]),
+  childAges: z.array(childAgeSchema).default([]),
 });
 export type Occupancy = z.infer<typeof occupancySchema>;
 

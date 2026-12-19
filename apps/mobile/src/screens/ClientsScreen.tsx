@@ -8,18 +8,20 @@ import { CreateActionLink } from "@/components/CreateActionLink";
 import { actionStyles } from "@/components/actionStyles";
 import { RequestCard, ContactDetail, CopyValue } from "@/components/RequestCard";
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, FlatList, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, FlatList, Keyboard, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 import { href, type Navigate } from "../navigation/routes";
 import { Pressable } from "@/monitoring/Pressable";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { ArrowLeft, Mail, Phone, Plus, Search, SlidersHorizontal, Users, X } from "lucide-react-native";
+import { ArrowLeft, ChevronDown, ChevronUp, Mail, Phone, Plus, Search, SlidersHorizontal, Users, X } from "lucide-react-native";
 import { theme } from "@hotel/design";
 import { DEFAULT_GUEST_LANGUAGE } from "@hotel/contracts";
+import type { ClientListGroup } from "@hotel/contracts/clients";
 import { apiClient } from "@/api/client";
 import type { ClientFilterOptions, ClientFilters, ClientHistory, ClientInput, ClientPage, ClientProfile, HotelProfile } from "@/api/types";
 import { Button, EmptyState, Field, InlineState, uiStyles } from "@/components/ui";
-import { demoClientHistory, demoCreateClient, demoListClients, demoGetClient, demoClientFilterOptions } from "../clients/demo";
-import { ClientFiltersModal } from "../clients/ClientFiltersModal";
+import { demoChangeClientMembership, demoClientHistory, demoCreateClient, demoListClients, demoGetClient, demoClientFilterOptions } from "../clients/demo";
+import { ClientBulkDelete } from "../clients/ClientBulkDelete";
+import { ClientFilterPanel } from "../clients/ClientFilterPanel";
 import { clientFilterSummary } from "../clients/filter-summary";
 import { contactUrl } from "../requests/presentation";
 
@@ -28,7 +30,10 @@ type NavigationProps = { onOpenRequest: (id: string) => void; onOpenClient: (id:
 export function ClientsScreen({ demo, onOpenClient, reloadVersion, creating, navigate, onBack }: {
   creating: boolean; navigate: Navigate; onBack: () => void;
   demo: boolean; reloadVersion: number; onOpenClient: (id: string) => void }) {
+  const list = useRef<FlatList<ClientProfile>>(null);
   const [page, setPage] = useState<ClientPage>({ clients: [], nextCursor: null });
+  const [group, setGroup] = useState<ClientListGroup>("clients");
+  const [updatingClient, setUpdatingClient] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [moreLoading, setMoreLoading] = useState(false);
@@ -42,7 +47,7 @@ export function ClientsScreen({ demo, onOpenClient, reloadVersion, creating, nav
   const [optionsRetry, setOptionsRetry] = useState(0);
   const [reload, setReload] = useState(0);
   const [loadedQuery, setLoadedQuery] = useState("");
-  const queryKey = JSON.stringify([demo, search, filters, reload, reloadVersion]);
+  const queryKey = JSON.stringify([demo, group, search, filters, reload, reloadVersion]);
   const currentQuery = useRef(queryKey);
   currentQuery.current = queryKey;
   const morePending = useRef(false);
@@ -53,7 +58,7 @@ export function ClientsScreen({ demo, onOpenClient, reloadVersion, creating, nav
     let active = true;
     setLoading(true); setError(null);
     const timer = setTimeout(() => {
-      void (demo ? Promise.resolve(demoListClients(search, filters)) : apiClient.listClients(search, undefined, filters)).then((data) => {
+      void (demo ? Promise.resolve(demoListClients(search, filters, group)) : apiClient.listClients(search, undefined, filters, group)).then((data) => {
         if (active && currentQuery.current === queryKey) setPage(data);
       }).catch(() => { if (active && currentQuery.current === queryKey) { setPage({ clients: [], nextCursor: null }); setError("Could not load clients. Please try again."); } })
         .finally(() => { if (active && currentQuery.current === queryKey) { setLoading(false); setLoadedQuery(queryKey); } });
@@ -77,17 +82,38 @@ export function ClientsScreen({ demo, onOpenClient, reloadVersion, creating, nav
     morePending.current = true;
     setMoreLoading(true); setError(null);
     try {
-      const next = await apiClient.listClients(search, page.nextCursor, filters);
+      const next = await apiClient.listClients(search, page.nextCursor, filters, group);
       if (query === currentQuery.current) setPage((old) => ({ clients: [...old.clients, ...next.clients.filter((c) => !old.clients.some((o) => o.id === c.id))], nextCursor: next.nextCursor }));
     } catch { signalScope.fail(undefined); if (query === currentQuery.current) setError("Could not load more clients. Please try again."); }
     finally { morePending.current = false; setMoreLoading(false); }
   });
+  const changeMembership = monitoredAction("action.ClientsScreen.changeMembership", "ClientsScreen.changeMembership", async (signalScope, id: string, action: "add" | "remove") => {
+    if (updatingClient) return;
+    setUpdatingClient(id);
+    setError(null);
+    setSuccess(null);
+    try {
+      if (demo) demoChangeClientMembership(id, action);
+      else await scopedApiClient(signalScope).changeClientMembership(id, action);
+      setSuccess(action === "add" ? "Client added to contacts." : "Contact removed from enquiries.");
+      setReload((value) => value + 1);
+    } catch (error) {
+      signalScope.fail(error);
+      setError(error instanceof Error ? error.message : "Could not update client. Try again.");
+    } finally {
+      setUpdatingClient(null);
+    }
+  });
   return <View style={uiStyles.screen}>
     <FlatList
+      ref={list}
       contentContainerStyle={styles.content}
       data={waiting ? [] : page.clients}
       keyExtractor={(item) => item.id}
-      renderItem={({ item }) => <ClientCard client={item} onOpenClient={onOpenClient} />}
+      extraData={updatingClient}
+      renderItem={({ item }) => <ClientCard client={item} onOpenClient={onOpenClient}
+        updating={updatingClient === item.id} actionsDisabled={updatingClient !== null}
+        onAction={group === "enquiries" ? (action) => void changeMembership(item.id, action) : undefined} />}
       ItemSeparatorComponent={() => <View style={{ height: 12 }} />}
       refreshControl={<RefreshControl signalPlacement="ClientsScreen" refreshing={waiting && page.clients.length > 0} onRefresh={() => setReload((v) => v + 1)} tintColor={theme.colors.action} />}
       keyboardShouldPersistTaps="handled"
@@ -95,33 +121,69 @@ export function ClientsScreen({ demo, onOpenClient, reloadVersion, creating, nav
         <View style={styles.heading}><View style={{ flex: 1 }}><Text style={styles.title}>{t("Clients")}</Text><Text style={styles.subtitle}>{t("Contacts and requests")}</Text></View>
           <CreateActionLink href={href("clients/new")} signalAction="ui.ClientsScreen.setSuccess.press" signalPlacement="ClientsScreen.setSuccess" accessibilityLabel={t("Create client")} label={t("Add client")} onPress={() => { setSuccess(null); navigate("clients/new"); }} />
         </View>
+        <View style={styles.groups}>
+          {(["clients", "enquiries"] as const).map((item) => <Pressable key={item} signalAction="ui.ClientsScreen.group.press" signalPlacement="ClientsScreen.group"
+            accessibilityRole="tab" accessibilityState={{ selected: group === item }} style={[styles.filterButton, group === item && styles.filterButtonActive]}
+            onPress={() => { setGroup(item); setSuccess(null); }}>
+            <Text style={styles.filterButtonText}>{item === "clients" ? t("Clients") : t("Unaccepted enquiries")}</Text>
+          </Pressable>)}
+        </View>
         <View style={styles.search}><Search size={theme.controls.actionIconSize} color={theme.colors.textMuted} /><TextInput signalPlacement="ClientsScreen" accessibilityLabel={t("Search clients")} placeholder={t("Search name, email or phone")} placeholderTextColor={theme.colors.textMuted} value={search} onChangeText={setSearch} maxLength={160} style={styles.searchInput} />{search ? <Pressable signalAction="ui.ClientsScreen.setSearch.press" signalPlacement="ClientsScreen.setSearch" accessibilityRole="button" accessibilityLabel={t("Clear client search")} onPress={() => setSearch("")} style={actionStyles.iconButton}><X size={theme.controls.actionIconSize} color={theme.colors.textMuted} /></Pressable> : null}</View>
         <View style={styles.filterToolbar}>
-          <Pressable signalAction="ui.ClientsScreen.setFiltersOpen.press" signalPlacement="ClientsScreen.setFiltersOpen" accessibilityRole="button" accessibilityLabel={t("Filter clients{{v0}}", { v0: filterSummary.length ? `, ${filterSummary.length} active` : "" })} onPress={() => setFiltersOpen(true)} style={[styles.filterButton, filterSummary.length > 0 && styles.filterButtonActive]}>
+          <Pressable signalAction="ui.ClientsScreen.setFiltersOpen.press" signalPlacement="ClientsScreen.setFiltersOpen" accessibilityRole="button" accessibilityLabel={t("Filter clients{{v0}}", { v0: filterSummary.length ? `, ${filterSummary.length} active` : "" })} accessibilityState={{ expanded: filtersOpen }} onPress={() => { Keyboard.dismiss(); setFiltersOpen((open) => !open); }} style={[styles.filterButton, (filtersOpen || filterSummary.length > 0) && styles.filterButtonActive]}>
             <SlidersHorizontal size={18} color={theme.colors.action} /><Text style={styles.filterButtonText}>{t("Filters")}</Text>{filterSummary.length ? <View style={styles.filterCount}><Text style={styles.filterCountText}>{filterSummary.length}</Text></View> : null}
+            {filtersOpen ? <ChevronUp size={16} color={theme.colors.action} /> : <ChevronDown size={16} color={theme.colors.action} />}
           </Pressable>
           {filterSummary.length ? <Pressable signalAction="ui.ClientsScreen.setFilters.press" signalPlacement="ClientsScreen.setFilters" accessibilityRole="button" onPress={() => setFilters({})} accessibilityLabel={t("Clear all client filters")} style={actionStyles.control}><Text style={styles.clearText}>{t("Clear all")}</Text></Pressable> : null}
-          <Text accessibilityLiveRegion="polite" style={styles.results}>{waiting ? t("Loading…") : `${page.clients.length}${page.nextCursor ? "+" : ""} ${page.clients.length === 1 && !page.nextCursor ? t("client") : t("clients")}${hasQuery ? t(" found") : ""}`}</Text>
+          {hasQuery && !filtersOpen ? <ClientBulkDelete query={{ ...filters, search: search.trim(), group }} demo={demo}
+            disabled={waiting || Boolean(error) || !page.clients.length || updatingClient !== null}
+            onDeleted={(count) => {
+              setSuccess(count === 1 ? t("Deleted 1 contact.") : t("Deleted {{v0}} contacts.", { v0: count }));
+              setReload((value) => value + 1);
+            }} /> : null}
+          <Text accessibilityLiveRegion="polite" style={styles.results}>{waiting ? t("Loading…") : `${page.clients.length}${page.nextCursor ? "+" : ""} ${group === "enquiries" ? t("contacts") : page.clients.length === 1 && !page.nextCursor ? t("client") : t("clients")}${hasQuery ? t(" found") : ""}`}</Text>
         </View>
         {filterSummary.length ? <View style={styles.activeFilters}>{filterSummary.map((item) => <Pressable signalAction="ui.ClientsScreen.setFilters.press" signalPlacement="ClientsScreen.setFilters" key={item.keys[0]} accessibilityRole="button" accessibilityLabel={t("Remove filter: {{v0}}", { v0: item.label })} onPress={() => setFilters((current) => { const next = { ...current }; for (const key of item.keys) delete next[key]; return next; })} style={styles.filterChip}><RoomTitle roomId={item.roomId} name={translateLabel(item.label)} style={styles.filterChipText} /><X size={14} color={theme.colors.action} /></Pressable>)}</View> : null}
-        <Text style={styles.helper}>{t("Contacts from new requests appear automatically, usually within a minute.")}</Text>
+        {filtersOpen ? <ClientFilterPanel key={JSON.stringify(filters)} filters={filters} options={options}
+          optionsLoading={optionsLoading} optionsError={optionsError} onRetryOptions={() => setOptionsRetry((value) => value + 1)}
+          onApply={(value) => {
+            Keyboard.dismiss();
+            list.current?.scrollToOffset({ offset: 0, animated: false });
+            setFilters(value);
+            setFiltersOpen(false);
+          }} /> : null}
+        <Text style={styles.helper}>{group === "clients" ? t("Guests who accepted a proposal or were added manually.") : t("Add guests to Clients or remove them from this view. Their requests stay available.")}</Text>
         {success ? <View style={styles.feedback}><InlineState tone="success">{translateLabel(success)}</InlineState></View> : null}
         {error ? <View style={styles.feedback}><InlineState tone="danger">{translateLabel(error)}</InlineState><Button signalAction="ui.ClientsScreen.setReload.press" signalPlacement="ClientsScreen.setReload" variant="tertiary" onPress={() => setReload((v) => v + 1)}>{t("Try again")}</Button></View> : null}
       </>}
-      ListEmptyComponent={waiting ? <ActivityIndicator style={{ marginTop: 35 }} color={theme.colors.action} /> : error ? <View /> : <View style={{ gap: 8 }}><EmptyState title={hasQuery ? t("No matching clients") : t("No clients")} description={hasQuery ? t("Change filters or search.") : t("Clients appear after a request.")} />{hasQuery ? <Button signalAction="ui.ClientsScreen.setFilters.press" signalPlacement="ClientsScreen.setFilters" variant="tertiary" onPress={() => { setFilters({}); setSearch(""); }}>{t("Clear all")}</Button> : null}</View>}
+      ListEmptyComponent={waiting ? <ActivityIndicator style={{ marginTop: 35 }} color={theme.colors.action} /> : error ? <View /> : <View style={{ gap: 8 }}><EmptyState title={group === "enquiries" ? t("No matching enquiries") : hasQuery ? t("No matching clients") : t("No clients")} description={hasQuery ? t("Change filters or search.") : group === "enquiries" ? t("New enquiry contacts appear here.") : t("Add a client or wait for a guest to accept a proposal.")} />{hasQuery ? <Button signalAction="ui.ClientsScreen.setFilters.press" signalPlacement="ClientsScreen.setFilters" variant="tertiary" onPress={() => { setFilters({}); setSearch(""); }}>{t("Clear all")}</Button> : null}</View>}
       ListFooterComponent={page.nextCursor && !waiting ? <View style={{ marginTop: 16 }}><Button signalAction="ui.ClientsScreen.loadMore.press" signalPlacement="ClientsScreen.loadMore" variant="secondary" loading={moreLoading} onPress={() => void loadMore()}>{t("Load more")}</Button></View> : undefined}
       initialNumToRender={12} maxToRenderPerBatch={15} windowSize={7}
     />
-    {filtersOpen ? <ClientFiltersModal filters={filters} options={options} optionsLoading={optionsLoading} optionsError={optionsError} onRetryOptions={() => setOptionsRetry((value) => value + 1)} onClose={() => setFiltersOpen(false)} onApply={(value) => { setFilters(value); setFiltersOpen(false); }} /> : null}
-    {creating ? <CreateClientModal demo={demo} onClose={onBack} onCreated={(created) => { onBack(); setSearch(""); setFilters({}); setSuccess(created ? t("Client added to contacts.") : t("This client is already in your contacts.")); setReload((v) => v + 1); }} /> : null}
+    {creating ? <CreateClientModal demo={demo} onClose={onBack} onCreated={() => { onBack(); setGroup("clients"); setSearch(""); setFilters({}); setSuccess("Client saved."); setReload((v) => v + 1); }} /> : null}
   </View>;
 }
 
-function ClientCard({ client, onOpenClient }: { client: ClientProfile; onOpenClient: (id: string) => void }) {
+function ClientCard({ client, onOpenClient, onAction, updating, actionsDisabled }: {
+  client: ClientProfile; onOpenClient: (id: string) => void; onAction: ((action: "add" | "remove") => void) | undefined;
+  updating: boolean; actionsDisabled: boolean;
+}) {
+  const labels = [
+    ...(client.acceptedProposal ? [t("Proposal accepted")] : []),
+    ...(client.source === "manual" ? [t("Added manually")] : []),
+  ];
+  if (!labels.length) labels.push(t("No accepted proposal"));
   return <View style={styles.card}>
     <DetailLink kind="client" id={client.id} label={t("Open client {{v0}}", { v0: client.name })} onOpen={() => onOpenClient(client.id)} style={styles.cardHeader}>
-      <View style={styles.clientIdentity}><View style={styles.avatar}><Users size={theme.controls.actionIconSize} color={theme.colors.action} /></View><View style={{ flex: 1 }}><Text style={styles.name}>{client.name}</Text><Text style={styles.meta}>{client.source === "manual" ? t("Added manually") : t("From request")} · {client.requestCount} {client.requestCount === 1 ? t("request") : t("requests")}</Text></View></View>
+      <View style={styles.clientIdentity}><View style={styles.avatar}><Users size={theme.controls.actionIconSize} color={theme.colors.action} /></View><View style={{ flex: 1 }}><Text style={styles.name}>{client.name}</Text><Text style={styles.meta}>{labels.join(" · ")} · {client.requestCount} {client.requestCount === 1 ? t("request") : t("requests")}</Text></View></View>
     </DetailLink>
+    {onAction ? <View style={styles.cardActions}>
+      <Button variant="secondary" size="compact" disabled={actionsDisabled} onPress={() => onAction("add")}
+        signalAction="ui.ClientsScreen.addClient.press" signalPlacement="ClientsScreen.changeMembership">{t("Add to clients")}</Button>
+      <Button variant="tertiary" size="compact" disabled={actionsDisabled} onPress={() => onAction("remove")}
+        signalAction="ui.ClientsScreen.removeEnquiry.press" signalPlacement="ClientsScreen.changeMembership">{t("Remove from enquiries")}</Button>
+      {updating ? <ActivityIndicator color={theme.colors.action} /> : null}
+    </View> : null}
     {client.email ? <View style={styles.contactLine}><Mail size={theme.controls.actionIconSize} color={theme.colors.textMuted} /><Text selectable style={styles.contactText}>{client.email}</Text></View> : null}
     {client.phone ? <View style={styles.contactLine}><Phone size={theme.controls.actionIconSize} color={theme.colors.textMuted} /><Text selectable style={styles.contactText}>{client.phone}</Text></View> : null}
     <DetailLink kind="client" id={client.id} label={t("View requests for {{v0}}", { v0: client.name })} onOpen={() => onOpenClient(client.id)} style={styles.reservationLink}>
@@ -196,7 +258,7 @@ export function ClientScreen({ id, hotel, demo, onBack, onOpenRequest, onOpenCli
   </ScrollView>;
 }
 
-function CreateClientModal({ demo, onClose, onCreated }: { demo: boolean; onClose: () => void; onCreated: (created: boolean) => void }) {
+function CreateClientModal({ demo, onClose, onCreated }: { demo: boolean; onClose: () => void; onCreated: () => void }) {
   const [name, setName] = useState(""); const [email, setEmail] = useState(""); const [phone, setPhone] = useState("");
   const [language, setLanguage] = useState<string>(DEFAULT_GUEST_LANGUAGE); const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false); const [error, setError] = useState<string | null>(null);
@@ -207,7 +269,7 @@ function CreateClientModal({ demo, onClose, onCreated }: { demo: boolean; onClos
     if (phone.trim() && !/^\+[1-9]\d{6,14}$/.test(phone.trim().replace(/[\s().-]/g, "").replace(/^00/, "+"))) { setError("Include the phone country code, for example +39 333 1234567."); return; }
     const input: ClientInput = { name: name.trim(), email: email.trim() || null, phone: phone.trim() || null, locale: language.trim() || DEFAULT_GUEST_LANGUAGE, notes: notes.trim() };
     setSaving(true); setError(null);
-    try { const result = demo ? demoCreateClient(input) : await apiClient.createClient(input); onCreated(result.created); }
+    try { if (demo) demoCreateClient(input); else await apiClient.createClient(input); onCreated(); }
     catch (e) { signalScope.fail(e); setError(e instanceof Error ? e.message : t("Could not create client. Try again.")); }
     finally { setSaving(false); }
   });
@@ -230,6 +292,8 @@ function CreateClientModal({ demo, onClose, onCreated }: { demo: boolean; onClos
   </Modal>;
 }
 const styles = StyleSheet.create({
+  groups: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 12 },
+  cardActions: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 },
   content: { paddingHorizontal: theme.controls.contentInset, paddingBottom: theme.spacing[8] },
   heading: { flexDirection: "row", alignItems: "center", gap: 12, marginTop: 24, marginBottom: 22 }, title: { ...theme.typography.h2, color: theme.colors.text }, subtitle: { ...theme.typography.bodySmall, color: theme.colors.textSecondary, marginTop: 4 },
   search: { minHeight: 50, flexDirection: "row", alignItems: "center", gap: theme.controls.actionGap, paddingHorizontal: 12, borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.radii.md, backgroundColor: theme.colors.surface }, searchInput: { flex: 1, ...theme.typography.bodySmall, color: theme.colors.text, paddingVertical: 12 },

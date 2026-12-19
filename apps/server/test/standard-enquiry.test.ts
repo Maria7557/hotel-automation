@@ -29,7 +29,7 @@ describe("standard enquiry fields", () => {
   });
   afterEach(async () => { await app.close(); });
 
-  it("requires separate names, contacts and privacy consent on the standard guest form", () => {
+  it("requires separate names, one usable contact and privacy consent on the standard guest form", () => {
     expect(inquiryFormInputSchema.safeParse(standard()).success).toBe(true);
     for (const missing of ["firstName", "lastName"] as const) {
       const input = standard(); input.details[missing] = "";
@@ -37,8 +37,9 @@ describe("standard enquiry fields", () => {
     }
     const noConsent = standard(); noConsent.details.consents.privacy = false;
     expect(inquiryFormInputSchema.safeParse(noConsent).success).toBe(false);
-    expect(inquiryFormInputSchema.safeParse({ ...standard(), guest: { ...standard().guest, email: null } }).success).toBe(false);
-    expect(inquiryFormInputSchema.safeParse({ ...standard(), guest: { ...standard().guest, phone: null } }).success).toBe(false);
+    expect(inquiryFormInputSchema.safeParse({ ...standard(), guest: { ...standard().guest, email: null } }).success).toBe(true);
+    expect(inquiryFormInputSchema.safeParse({ ...standard(), guest: { ...standard().guest, phone: null } }).success).toBe(true);
+    expect(inquiryFormInputSchema.safeParse({ ...standard(), guest: { ...standard().guest, email: null, phone: null } }).success).toBe(false);
     expect(manualInquiryInputSchema.safeParse({ ...noConsent, sendOffer: false }).success).toBe(true);
   });
 
@@ -63,14 +64,14 @@ describe("standard enquiry fields", () => {
     expect(formatOccupancyParts({ ...stay, acceptedAt: new Date().toISOString() }).people).toBe(4);
   });
 
-  it.each(["website", "form", "manual"] as const)("persists all %s room and date details, withholds automatic offers, and returns them to staff", async (channel) => {
+  it.each(["website", "form", "manual"] as const)("keeps all %s room and date details for staff when no rooms can be quoted", async (channel) => {
     const input = standard();
     input.details.additionalRooms = [{ mealPlan: "HB", occupancy: { adults: 3, childAges: [4, 9] } }];
     input.details.alternativeDates = [{ checkIn: "2027-06-10", checkOut: "2027-06-15" }];
     const url = channel === "website" ? `/v1/public/hotels/${publicKey}/inquiries` : channel === "form" ? "/v1/inquiries/form" : "/v1/inquiries";
     const response = await app.inject({ method: "POST", url, headers: { ...(channel === "website" ? { origin: "https://hotel.example" } : headers), "idempotency-key": randomUUID() }, payload: { ...input, ...(channel === "manual" ? { sendOffer: true } : {}) } });
     expect(response.statusCode, response.body).toBe(channel === "manual" ? 201 : 202);
-    expect(response.json().data).toMatchObject({ automated: false, attentionReason: "manual_review", deliveriesScheduled: 0 });
+    expect(response.json().data).toMatchObject({ automated: false, attentionReason: "no_matching_room", deliveriesScheduled: 0 });
     expect(repositories.automation.offers.size).toBe(0);
     const inquiryId = response.json().data.inquiryId;
     expect([...repositories.automation.deliveries.values()]).toEqual([

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { Ban, Trash2 } from "lucide-react-native";
 import { theme } from "@hotel/design";
@@ -32,12 +32,14 @@ export function OfferActionDialog({ step, onChooseDelete, onDelete, onDeactivate
 }
 
 export function DraftOfferActionDialog({ onDelete, onClose }: { onDelete: () => void; onClose: () => void }) {
-  const [step, setStep] = useState<"actions" | "delete">("actions");
-  return <OfferActionDialog inline step={step} onClose={onClose} onChooseDelete={() => setStep("delete")} onDelete={onDelete} />;
+  return <OfferDialog inline title={t("Remove option?")} actions={<>
+    <Button variant="secondary" signalAction="ui.DraftOfferActionDialog.cancel.press" signalPlacement="DraftOfferActionDialog.cancel" onPress={onClose}>{t("Cancel")}</Button>
+    <Button variant="danger" icon={Trash2} signalAction="ui.DraftOfferActionDialog.remove.press" signalPlacement="DraftOfferActionDialog.remove" onPress={onDelete}>{t("Remove option")}</Button>
+  </>} />;
 }
 
 export function OfferDialog({ title, children, actions, inline }: {
-  title: string; children: ReactNode; actions: ReactNode; inline?: boolean | undefined;
+  title: string; children?: ReactNode; actions: ReactNode; inline?: boolean | undefined;
 }) {
   return <View style={[styles.backdrop, inline && styles.overlay]}>
     <View role="dialog" accessibilityLabel={title} accessibilityViewIsModal style={styles.sheet}>

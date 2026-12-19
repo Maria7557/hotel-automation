@@ -19,6 +19,10 @@ export function safeHeaderText(value: string): string {
   return value.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim();
 }
 
+export function standaloneEmailSubject(value: string): string {
+  return safeHeaderText(value).replace(/^(?:(?:re|fw|fwd)\s*:\s*)+/i, "");
+}
+
 export function requirePublicOfferUrl(value: string): string {
   let url: URL;
   try {

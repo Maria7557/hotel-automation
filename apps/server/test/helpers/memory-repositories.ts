@@ -1,10 +1,11 @@
-import { assertInquiryDeletable, inquiryDeletionBlock, requestDeletionPlan } from "../../src/lib/request-deletion.js";
+import { hotelWeekdays } from "@hotel/contracts";
+import { assertInquiryDeletable, canArchiveRequest, inquiryDeletionBlock, requestDeletionPlan, selectedRequestDeletionPlan } from "../../src/lib/request-deletion.js";
 import { memoryReservationSchedule, memoryRoomAvailability } from "./calendar-repositories.js";
 import { isMailConnection, selectMailConnection } from "../../src/repositories/mail-selection.js";
 import { randomUUID } from "node:crypto";
 import { sentMessagesForDelivery } from "../../src/lib/offer-message-history.js";
 import { dashboardIncludesRequest, defaultMigrationTestingSettings, requestStatusLabels, type MigrationTestingSettings } from "@hotel/contracts";
-import type { BulkRequestDeletion, RequestDeletionFilters, DashboardQuery, OfferSettings, RequestStatus, RoomNameTranslationUpdate } from "@hotel/contracts";
+import type { BulkRequestDeletion, BulkRequestDeletionResult, RequestDeletionFilters, DashboardQuery, OfferSettings, RequestStatus, RoomNameTranslationUpdate } from "@hotel/contracts";
 import { AUTOMATIC_SENDING_TIMEOUT_MS, proposalExpiresAt } from "@hotel/contracts";
 import { translate } from "@hotel/i18n";
 import { BANK_TRANSFER_CONFIRMATION_KIND, CONFIRMATION_SUPPRESSED_BY_PROPOSAL_STATES, HOTEL_PAYMENT_NOTICE_KIND, INQUIRY_CONFIRMATION_KIND, PAYMENT_LINK_KIND, PAYMENT_REMINDER_KIND, PENDING_PROPOSAL_DELIVERY_STATES } from "../../src/repositories/types.js";
@@ -257,6 +258,7 @@ class MemoryHotelRepository implements HotelRepository {
       locationDescription: input.locationDescription ?? null,
       locationLink: input.locationLink ?? null,
       bookingMethod: input.bookingMethod ?? null,
+      allowedCheckInDays: input.allowedCheckInDays ?? [...hotelWeekdays],
       createdAt: now,
       updatedAt: now,
     };
@@ -449,6 +451,13 @@ class MemoryAutomationRepository implements AutomationRepository {
     return inquiryDeletionBlock(inquiry, facts.offers.filter(({ inquiryId }) => inquiryId === inquiry.id), facts);
   }
 
+  private removalCandidate(inquiry: InquiryRecord, facts: DashboardFacts) {
+    const offer = facts.offers.find(({ id }) => id === inquiry.currentOfferId);
+    const option = Array.isArray(offer?.snapshot.options) ? offer.snapshot.options[offer.selectedOptionIndex ?? 0] : null;
+    return { id: inquiry.id, block: this.deletionBlock(inquiry, facts),
+      roomRemoved: typeof option?.roomId === "string" && this.inventory.isArchivedRoom(inquiry.hotelId, option.roomId) };
+  }
+
   private deleteInquiry(id: string) {
     for (const offer of this.offers.values()) if (offer.inquiryId === id) this.offers.delete(offer.id);
     for (const delivery of this.deliveries.values()) if (delivery.inquiryId === id) this.deliveries.delete(delivery.id);
@@ -459,10 +468,10 @@ class MemoryAutomationRepository implements AutomationRepository {
     const day = new Intl.DateTimeFormat("en-CA", { timeZone: facts.hotel.timezone });
     return requestDeletionPlan(this.dashboardRequestItems(facts, new Date()).flatMap(({ inquiry, status }) => {
       const received = day.format(inquiry.createdAt);
-      if (filters.status !== "all" && status !== filters.status ||
+      if (filters.statuses.length && !filters.statuses.includes(status) ||
         filters.receivedFrom && received < filters.receivedFrom ||
         filters.receivedTo && received > filters.receivedTo) return [];
-      return [{ id: inquiry.id, block: this.deletionBlock(inquiry, facts) }];
+      return [this.removalCandidate(inquiry, facts)];
     }));
   }
 
@@ -472,19 +481,22 @@ class MemoryAutomationRepository implements AutomationRepository {
     return this.filteredDeletionPlan(facts, filters).preview;
   }
 
-  async deleteInquiriesForUser(userId: string, input: BulkRequestDeletion): Promise<number> {
+  async deleteInquiriesForUser(userId: string, input: BulkRequestDeletion): Promise<BulkRequestDeletionResult> {
     const facts = await this.dashboardFactsForUser(userId);
     if (!facts) throw errors.hotelNotFound();
+    let plan: ReturnType<typeof requestDeletionPlan>;
     if ("filters" in input) {
-      const { ids, preview } = this.filteredDeletionPlan(facts, input.filters);
-      if (preview.revision !== input.revision) throw errors.requestDeletionChanged();
-      return ids.filter((id) => this.deleteInquiry(id)).length;
+      plan = this.filteredDeletionPlan(facts, input.filters);
+      if (plan.preview.revision !== input.revision) throw errors.requestDeletionChanged();
+    } else {
+      const ids = new Set(input.ids);
+      const candidates = facts.inquiries.filter(({ id, requestsArchivedAt }) => ids.has(id) && !requestsArchivedAt)
+        .map((inquiry) => this.removalCandidate(inquiry, facts));
+      plan = selectedRequestDeletionPlan(candidates, input.ids, input.archiveIds ?? []);
     }
-    const ids = new Set(input.ids);
-    const inquiries = facts.inquiries.filter(({ id }) => ids.has(id));
-    if (inquiries.length !== ids.size) throw errors.requestDeletionChanged();
-    for (const inquiry of inquiries) assertInquiryDeletable(this.deletionBlock(inquiry, facts));
-    return inquiries.filter(({ id }) => this.deleteInquiry(id)).length;
+    for (const id of plan.archiveIds) this.inquiries.set(id, { ...this.inquiries.get(id)!, requestsArchivedAt: new Date() });
+    const deleted = plan.ids.filter((id) => this.deleteInquiry(id)).length;
+    return { deleted, archived: plan.archiveIds.length };
   }
 
   async confirmInquiryPhoneForUser(userId: string, inquiryId: string, phone: string, now: Date): Promise<boolean> {
@@ -891,7 +903,7 @@ class MemoryAutomationRepository implements AutomationRepository {
   }
 
   private dashboardRequestItems(facts: DashboardFacts, now: Date) {
-    return facts.inquiries.map((inquiry) => {
+    return facts.inquiries.filter(({ requestsArchivedAt }) => !requestsArchivedAt).map((inquiry) => {
       const latest = primaryProposal(proposalHeads(facts.offers.filter((offer) => offer.inquiryId === inquiry.id)), now);
       const deliveryVersion = latest?.deliveryVersionId ? this.offers.get(latest.deliveryVersionId) : latest;
       const currentDeliveries = facts.deliveries.filter((delivery) => delivery.inquiryId === inquiry.id && delivery.kind === "offer"
@@ -926,7 +938,9 @@ class MemoryAutomationRepository implements AutomationRepository {
     const direction = query.sort === "asc" ? 1 : -1;
     filtered.sort((a, b) => direction * (a.inquiry.createdAt.getTime() - b.inquiry.createdAt.getTime() || a.inquiry.id.localeCompare(b.inquiry.id)));
     const page = Math.min(query.page, Math.max(1, Math.ceil(filtered.length / query.limit)));
-    return { ...facts, hasRequests: items.length > 0, inquiries: filtered.slice((page - 1) * query.limit, page * query.limit).map(({ inquiry }) => inquiry),
+    const inquiries = filtered.slice((page - 1) * query.limit, page * query.limit).map(({ inquiry }) => inquiry);
+    return { ...facts, hasRequests: items.length > 0, inquiries,
+      bulkArchiveIds: new Set(inquiries.map((inquiry) => this.removalCandidate(inquiry, facts)).filter(canArchiveRequest).map(({ id }) => id)),
       counts: { total: items.filter(({ inquiry }) => receivedToday(inquiry)).length, new: items.filter(({ status }) => status === "new").length,
         offerSent: items.filter(({ inquiry, status }) => receivedToday(inquiry) && status === "waiting").length,
         requiresConfirmation: items.filter(({ status }) => status === "payment").length,
@@ -1050,6 +1064,10 @@ class MemoryInventoryRepository implements InventoryRepository {
     const room = { ...current, ...input, updatedAt: new Date() };
     this.rooms.set(roomId, room);
     return room;
+  }
+
+  isArchivedRoom(hotelId: string, id: string) {
+    return this.archivedRooms.get(id)?.hotelId === hotelId;
   }
 
   async softDeleteRoomForUser(userId: string, roomId: string): Promise<boolean> {

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.js";
 import { unsealPrivateValue } from "../src/lib/public-token.js";
 import { renderOfferDelivery } from "../src/services/offer-delivery-renderer.js";
@@ -16,7 +16,7 @@ describe("automatic offer composer and extras", () => {
   let app: FastifyInstance;
   let repositories: MemoryRepositories;
   beforeEach(async () => { repositories = createMemoryRepositories(); app = await createApp({ env, repositories, logger: false }); });
-  afterEach(async () => { await app.close(); });
+  afterEach(async () => { await app.close(); vi.useRealTimers(); });
   async function setup(email = `owner-${randomUUID()}@example.com`) {
     const registered = await app.inject({ method: "POST", url: "/v1/auth/register", payload: { email, password: "a-strong-password", displayName: "Owner" } });
     const headers = { authorization: `Bearer ${registered.json().data.accessToken}` };
@@ -34,9 +34,9 @@ describe("automatic offer composer and extras", () => {
     }
     const save = (value = settings) => app.inject({ method: "PUT", url: "/v1/offer-settings", headers, payload: value });
     expect((await save()).statusCode).toBe(200);
-    const intake = (note = "", checkOut = "2027-01-12") => app.inject({ method: "POST", url: `/v1/public/hotels/${publicKey}/inquiries`, headers: { origin, "idempotency-key": randomUUID() }, payload: {
+    const intake = (note = "", checkOut = "2027-01-12", overrides: Record<string, unknown> = {}) => app.inject({ method: "POST", url: `/v1/public/hotels/${publicKey}/inquiries`, headers: { origin, "idempotency-key": randomUUID() }, payload: {
       guest: { name: "Anna", email: "anna@example.com", phone: "+393331234567", language: "en-GB" },
-      checkIn: "2027-01-10", checkOut, occupancy: { adults: 2, childAges: [] }, mealPlan: "BB", note,
+      checkIn: "2027-01-10", checkOut, occupancy: { adults: 2, childAges: [] }, mealPlan: "BB", note, ...overrides,
     } });
     return { headers, hotelId, roomId, save, intake };
   }
@@ -59,6 +59,47 @@ describe("automatic offer composer and extras", () => {
     expect(detail.json().data.inquiry).toMatchObject({ note: "Please check if our dog can stay.", offers: [], workflowState: "needs_attention" });
     const editor = await app.inject({ method: "GET", url: `/v1/inquiries/${id}/offer-editor`, headers: owner.headers });
     expect(editor.json().data.suggestions[0]).toMatchObject({ checkIn: "2027-01-10", checkOut: "2027-01-12", occupancy: { adults: 2, childAges: [] }, mealPlan: "BB", totalCents: 22800 });
+  });
+
+  it("adds two consecutive weekly prices even when their rate plan labels differ", async () => {
+    vi.setSystemTime(new Date("2027-01-02T12:00:00Z"));
+    const { roomId, headers, intake, save } = await setup();
+    const rateUrl = `/v1/rooms/${roomId}/rates`;
+    const rates = await app.inject({ url: rateUrl, headers });
+    const firstRate = rates.json().data.ratePeriods.find(({ mealPlan }: { mealPlan: string }) => mealPlan === "BB");
+    const weeklyPricing = {
+      period: { type: "weekly" }, guestsIncluded: 2, freeChildrenUnder: 0,
+      extraAdults: [], extraChildren: [], discounts: [],
+    };
+    const first = await app.inject({
+      method: "PATCH", url: `${rateUrl}/${firstRate.id}`, headers, payload: {
+        start: "2027-01-10", endInclusive: "2027-01-16", minNights: 7,
+        packagePricing: { ...weeklyPricing, roomPriceCents: 70_001 },
+      },
+    });
+    expect(first.statusCode, first.body).toBe(200);
+    const second = await app.inject({
+      method: "POST", url: rateUrl, headers, payload: {
+        planCode: "flexible", planName: "Flexible rate, second week", mealPlan: "BB",
+        start: "2027-01-17", endInclusive: "2027-01-23", minNights: 7, nightlyBaseCents: 15_000,
+        packagePricing: { ...weeklyPricing, roomPriceCents: 105_003 },
+      },
+    });
+    expect(second.statusCode, second.body).toBe(201);
+    expect((await save({ ...settings, extras: [] })).statusCode).toBe(200);
+
+    const request = await intake("", "2027-01-24");
+    const result = request.json().data;
+    expect(result).toMatchObject({ automated: true, attentionReason: null });
+    const offer = [...repositories.automation.offers.values()].find(({ inquiryId }) => inquiryId === result.inquiryId)!;
+    expect(offer.snapshot.options).toMatchObject([{
+      checkIn: "2027-01-10", checkOut: "2027-01-24", totalCents: 175_004,
+      planName: "Flexible rate", currency: "EUR",
+    }]);
+    const [option] = offer.snapshot.options as { nights: { totalCents: number }[] }[];
+    expect(option!.nights).toHaveLength(14);
+    expect(option!.nights.slice(0, 7).reduce((sum, night) => sum + night.totalCents, 0)).toBe(70_001);
+    expect(option!.nights.slice(7).reduce((sum, night) => sum + night.totalCents, 0)).toBe(105_003);
   });
 
   it("automatically offers one room based on booking preference, valid rates and availability", async () => {
@@ -114,6 +155,67 @@ describe("automatic offer composer and extras", () => {
     expect((await owner.intake("   ")).json().data).toMatchObject({ automated: true, deliveriesScheduled: 2 });
   });
 
+  it("prefers exact capacity and applies the configured lead time to each automatic stay and room", async () => {
+    // It is January 3 in Italy, seven calendar days before the requested arrival.
+    vi.setSystemTime(new Date("2027-01-02T23:30:00Z"));
+    const { roomId, headers, intake, save } = await setup();
+    const roomUpdate = await app.inject({ method: "PATCH", url: `/v1/rooms/${roomId}`, headers,
+      payload: { maxAdults: 3, maxChildren: 1, maxGuests: 4, bookingPreference: 20 } });
+    expect(roomUpdate.statusCode, roomUpdate.body).toBe(200);
+    const room = await app.inject({ method: "POST", url: "/v1/rooms", headers,
+      payload: { name: "Exact capacity", maxAdults: 2, maxChildren: 1, maxGuests: 3 } });
+    expect(room.statusCode, room.body).toBe(201);
+    const exactRoomId = room.json().data.room.id;
+    const rate = await app.inject({ method: "POST", url: `/v1/rooms/${exactRoomId}/rates`, headers, payload: {
+      planCode: "standard", planName: "Standard", mealPlan: "BB", start: "2027-01-01", endInclusive: "2027-12-31", nightlyBaseCents: 20_000,
+    } });
+    expect(rate.statusCode, rate.body).toBe(201);
+    const roomCapacity = { enabled: true, maxEmptyPlaces: 1, minDaysBeforeCheckIn: 7 };
+    const saveRules = (rule = roomCapacity) => app.inject({ method: "PUT", url: "/v1/offer-settings/rules", headers, payload: { roomCapacity: rule } });
+    expect((await saveRules({ ...roomCapacity, maxEmptyPlaces: -1 })).statusCode).toBe(400);
+    const saved = await saveRules();
+    expect(saved.statusCode, saved.body).toBe(200);
+    expect((await app.inject({ url: "/v1/offer-settings", headers })).json().data.settings)
+      .toMatchObject({ ...settings, automaticRules: { roomCapacity } });
+    expect((await save()).json().data.settings.automaticRules).toEqual({ roomCapacity });
+
+    const occupancy = { adults: 2, childAges: [5] };
+    const submit = async (overrides: Record<string, unknown>) => {
+      const response = await intake("", "2027-01-12", overrides);
+      expect(response.statusCode, response.body).toBe(202);
+      const data = response.json().data;
+      const inquiry = repositories.automation.inquiries.get(data.inquiryId)!;
+      const offer = repositories.automation.offers.get(inquiry.currentOfferId!);
+      return { data, inquiry, options: offer?.snapshot.options };
+    };
+    expect((await submit({ occupancy })).options).toMatchObject([{ roomId: exactRoomId }]);
+    expect((await submit({ occupancy, checkIn: "2027-01-09" })).options).toMatchObject([{ roomId: exactRoomId }]);
+    const fallback = { occupancy, mealPlan: "HB" };
+    expect((await submit(fallback)).options).toMatchObject([{ roomId }]);
+    expect((await submit({ ...fallback, checkIn: "2027-01-09" })).data)
+      .toMatchObject({ automated: false, deliveriesScheduled: 0 });
+    const tooEarly = await submit({ ...fallback, checkIn: "2027-01-09", details: {
+      alternativeDates: [{ checkIn: "2027-01-10", checkOut: "2027-01-12" }],
+    } });
+    expect(tooEarly.options).toMatchObject([{ roomId, checkIn: "2027-01-10" }]);
+    expect(tooEarly.options).toHaveLength(1);
+    const oversized = await submit({ occupancy: { adults: 1, childAges: [] } });
+    expect(oversized.data).toMatchObject({ automated: false, deliveriesScheduled: 0 });
+    expect(oversized.inquiry.source.automationIssues).toEqual([{ type: "room_capacity_rule" }]);
+    const manualPreview = await app.inject({ method: "POST", url: `/v1/inquiries/${oversized.inquiry.id}/offers/preview`, headers,
+      payload: { roomId: exactRoomId, planCode: "standard" } });
+    expect(manualPreview.statusCode, manualPreview.body).toBe(200);
+    const additionalRoom = { ...fallback };
+    expect((await submit({ occupancy, details: { additionalRooms: [additionalRoom] } })).data)
+      .toMatchObject({ automated: true, roomProposalCount: 2 });
+    expect((await submit({ occupancy, checkIn: "2027-01-09", details: { additionalRooms: [additionalRoom] } })).data)
+      .toMatchObject({ automated: false, deliveriesScheduled: 0 });
+    expect((await saveRules({ ...roomCapacity, maxEmptyPlaces: 0 })).statusCode).toBe(200);
+    expect((await submit(fallback)).data).toMatchObject({ automated: false, deliveriesScheduled: 0 });
+    expect((await saveRules({ ...roomCapacity, enabled: false })).statusCode).toBe(200);
+    expect((await submit({ occupancy })).options).toMatchObject([{ roomId }]);
+  });
+
   it("enforces whole weeks for previews, automatic offers, manual offers and pending acceptances", async () => {
     const owner = await setup();
     const legacy = (await owner.intake()).json().data;
@@ -141,6 +243,83 @@ describe("automatic offer composer and extras", () => {
       expect(preview.json().data.preview.ok).toBe(allowed);
       if (!allowed) expect(preview.json().data.preview.issues).toEqual([{ type: "weekly_stay_required" }]);
     }
+  });
+
+  it("offers the primary dates and all available guest alternatives through one link", async () => {
+    const owner = await setup();
+    const primary = { checkIn: "2027-01-10", checkOut: "2027-01-12" };
+    const available = { checkIn: "2027-01-20", checkOut: "2027-01-23" };
+    const blocked = { checkIn: "2027-01-25", checkOut: "2027-01-27" };
+    await repositories.roomAvailability.update(owner.hotelId, {
+      roomId: owner.roomId, start: blocked.checkIn, endExclusive: blocked.checkOut, availableCount: 0,
+    });
+    const payload = {
+      ...primary, guest: { name: "Anna", email: "anna@example.com", phone: "+393331234567", language: "en-GB" },
+      occupancy: { adults: 2 }, mealPlan: "BB",
+      details: { alternativeDates: [available, blocked, primary] },
+    };
+    const created = await app.inject({
+      method: "POST", url: "/v1/inquiries/form",
+      headers: { ...owner.headers, "idempotency-key": randomUUID() }, payload,
+    });
+    expect(created.statusCode, created.body).toBe(202);
+    const result = created.json().data;
+    expect(result).toMatchObject({ automated: true, deliveriesScheduled: 2, attentionReason: null });
+    const offers = [...repositories.automation.offers.values()];
+    expect(offers).toHaveLength(1);
+    const [offer] = offers;
+    expect(offer!.snapshot).toMatchObject({ requestedStayOptions: true, options: [
+      { ...primary, totalCents: 22_800 }, { ...available, totalCents: 34_200 },
+    ] });
+    const message = renderOfferDelivery({ snapshot: offer!.snapshot, proposalUrl: result.proposalUrl, channel: "email",
+      hotel: { name: "Composer Hotel" }, settings: null });
+    expect(message.text.match(/Bed & Breakfast/g)).toHaveLength(2);
+    expect(message.text).not.toContain("no rooms are available for your requested dates");
+
+    const path = new URL(result.proposalUrl).pathname;
+    const page = await app.inject(path);
+    expect([...page.body.matchAll(/name="option" value="(\d+)"/g)].map((match) => match[1])).toEqual(["0", "1"]);
+    await repositories.roomAvailability.update(owner.hotelId, {
+      roomId: owner.roomId, start: primary.checkIn, endExclusive: primary.checkOut, availableCount: 0,
+    });
+    const updatedPage = await app.inject(path);
+    expect(updatedPage.body).not.toContain('name="option" value="0"');
+    expect(updatedPage.body).toContain('name="option" value="1"');
+    const accept = (option: number) => app.inject({
+      method: "POST", url: `/v1/public/offers/${path.split("/").at(-1)}/accept`, payload: { option, offerId: offer!.id },
+    });
+    expect((await accept(0)).statusCode).toBe(409);
+    expect((await accept(1)).statusCode).toBe(200);
+    expect(repositories.automation.inquiries.get(result.inquiryId)).toMatchObject(available);
+  });
+
+  it("offers available alternatives when the primary dates are blocked and preloads them for staff review", async () => {
+    const owner = await setup();
+    const primary = { checkIn: "2027-01-10", checkOut: "2027-01-12" };
+    const alternatives = [
+      { checkIn: "2027-01-15", checkOut: "2027-01-17" },
+      { checkIn: "2027-01-20", checkOut: "2027-01-23" },
+      { checkIn: "2027-01-28", checkOut: "2027-01-31" },
+    ];
+    await repositories.roomAvailability.update(owner.hotelId, {
+      roomId: owner.roomId, start: primary.checkIn, endExclusive: primary.checkOut, availableCount: 0,
+    });
+    const payload = {
+      ...primary, guest: { name: "Anna", email: "anna@example.com", phone: "+393331234567", language: "en" },
+      occupancy: { adults: 2 }, mealPlan: "BB", details: { alternativeDates: alternatives },
+    };
+    const create = (sendOffer: boolean) => app.inject({
+      method: "POST", url: "/v1/inquiries",
+      headers: { ...owner.headers, "idempotency-key": randomUUID() }, payload: { ...payload, sendOffer },
+    });
+    const sent = await create(true);
+    expect(sent.statusCode, sent.body).toBe(201);
+    expect(sent.json().data).toMatchObject({ automated: true, deliveriesScheduled: 2 });
+    expect([...repositories.automation.offers.values()][0]?.snapshot.options).toMatchObject(alternatives);
+    const saved = (await create(false)).json().data;
+    expect(saved).toMatchObject({ automated: false, attentionReason: "manual_review" });
+    const editor = await app.inject({ url: `/v1/inquiries/${saved.inquiryId}/offer-editor`, headers: owner.headers });
+    expect(editor.json().data.suggestions).toMatchObject(alternatives);
   });
 
   it("sends one localized alternative proposal and accepts only one of its stays", async () => {
@@ -301,6 +480,57 @@ describe("automatic offer composer and extras", () => {
     }
     expect(repositories.automation.inquiries.get(inquiryId)!.locale).toBe("fr-FR");
     expect(repositories.automation.offers.size).toBe(3);
+  });
+
+  it("sends date options in one email and edits only the selected offer", async () => {
+    const owner = await setup();
+    const { inquiryId } = (await owner.intake("My dates are flexible")).json().data;
+    const send = (payload: object) => app.inject({ method: "POST", url: `/v1/inquiries/${inquiryId}/offers`,
+      headers: { ...owner.headers, "idempotency-key": randomUUID() }, payload });
+    const choice = { roomId: owner.roomId, planCode: "flexible", pricingMode: "automatic" };
+    const dateOption = { ...choice, checkIn: "2027-01-13", checkOut: "2027-01-15" };
+    const grouped = await send({ baseOfferId: null, groupOptions: true, offers: [choice, dateOption] });
+    expect(grouped.statusCode, grouped.body).toBe(201);
+    const first = grouped.json().data.inquiry;
+    expect(first.proposals).toHaveLength(1);
+    const original = first.proposals[0];
+    expect(first.offers).toMatchObject([
+      { proposalVersionId: original.id, checkIn: "2027-01-10" },
+      { proposalVersionId: original.id, checkIn: "2027-01-13" },
+    ]);
+
+    const separate = await send({ baseOfferId: null, groupOptions: true, offers: [{ ...choice, planName: "Separate offer" }] });
+    expect(separate.statusCode, separate.body).toBe(201);
+    expect(separate.json().data.inquiry.proposals).toHaveLength(2);
+    const other = separate.json().data.inquiry.proposals.find(({ id }: { id: string }) => id !== original.id);
+    expect(other.links.guestUrl).not.toBe(original.links.guestUrl);
+    const emailJobs = () => [...repositories.automation.deliveries.values()]
+      .filter(({ kind, channel }) => kind === "offer" && channel === "email").map(({ offerVersionId }) => offerVersionId);
+    expect(emailJobs()).toEqual([original.id, other.id]);
+
+    const saved = await send({ baseOfferId: original.id, sendNotifications: false, offers: [
+      choice, { ...dateOption, note: "Updated date option" }, { ...choice, checkIn: "2027-01-16", checkOut: "2027-01-18" },
+    ] });
+    expect(saved.statusCode, saved.body).toBe(201);
+    const updated = saved.json().data.inquiry;
+    const edited = updated.proposals.find(({ id }: { id: string }) => id !== other.id);
+    expect(updated.proposals).toContainEqual(other);
+    expect(edited.links).toEqual(original.links);
+    expect(updated.offers).toMatchObject([
+      { proposalVersionId: edited.id, expiresAt: first.offers[0].expiresAt },
+      { proposalVersionId: edited.id, note: "Updated date option" },
+      { proposalVersionId: edited.id, checkIn: "2027-01-16" },
+      { proposalVersionId: other.id, planName: "Separate offer" },
+    ]);
+    expect(emailJobs()).toEqual([original.id, other.id]);
+
+    const resent = await send({ baseOfferId: edited.id, offers: [choice, dateOption] });
+    expect(resent.statusCode, resent.body).toBe(201);
+    const resentOffer = resent.json().data.inquiry.proposals.find(({ id }: { id: string }) => id !== other.id);
+    expect(resentOffer.links).toEqual(original.links);
+    expect(emailJobs()).toEqual([original.id, other.id, resentOffer.id]);
+    expect([...repositories.automation.deliveries.values()].find(({ offerVersionId, channel }) =>
+      offerVersionId === other.id && channel === "email")?.state).toBe("scheduled");
   });
 
   it("keeps successfully sent messages with their own offer through a revision", async () => {

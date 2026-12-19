@@ -1,5 +1,5 @@
-import type { BankTransferSettings, BulkRequestDeletion, RequestDeletionFilters, RequestDeletionPreview, DashboardCounts, DashboardPagination, DashboardQuery, ExpirationSettings, HotelLocationLink, MealPlan, MessageTemplateSettings, OfferSettings, OfferSettingsUpdate, PackagePricing, PaymentAvailabilitySettings, RoomNameTranslationUpdate, RoomNameTranslations, TemplateLanguage, WeeklyPrices } from "@hotel/contracts";
-import type { MigrationTestingSettings } from "@hotel/contracts";
+import type { BankTransferSettings, BulkRequestDeletion, BulkRequestDeletionResult, RequestDeletionFilters, RequestDeletionPreview, DashboardCounts, DashboardPagination, DashboardQuery, ExpirationSettings, HotelLocationLink, MealPlan, MessageTemplateSettings, OfferSettings, OfferSettingsUpdate, PackagePricing, PaymentAvailabilitySettings, RoomNameTranslationUpdate, RoomNameTranslations, TemplateLanguage, WeeklyPrices } from "@hotel/contracts";
+import type { HotelWeekday, MigrationTestingSettings } from "@hotel/contracts";
 
 export type StoredOfferSettings = Partial<OfferSettingsUpdate> & { expirations?: ExpirationSettings; paymentAvailability?: PaymentAvailabilitySettings };
 export type { MessageTemplates } from "@hotel/contracts";
@@ -23,6 +23,7 @@ export type HotelProfile = {
   publicKey: string;
   allowedOrigins: string[];
   widgetCss: string;
+  allowedCheckInDays: HotelWeekday[];
   name: string;
   city: string;
   address: string | null;
@@ -48,8 +49,8 @@ export type HotelProfile = {
 export type HotelProfileWithOfferSettings = HotelProfile & Pick<OfferSettings, "cancellationPolicy">;
 export type HotelCreate = Omit<
   HotelProfile,
-  "id" | "publicKey" | "allowedOrigins" | "widgetCss" | "createdAt" | "updatedAt" | "address" | "locationDescription" | "locationLink" | "bookingMethod"
-> & Partial<Pick<HotelProfileWithOfferSettings, "address" | "locationDescription" | "locationLink" | "bookingMethod" | "cancellationPolicy">>;
+  "id" | "publicKey" | "allowedOrigins" | "widgetCss" | "createdAt" | "updatedAt" | "address" | "locationDescription" | "locationLink" | "bookingMethod" | "allowedCheckInDays"
+> & Partial<Pick<HotelProfileWithOfferSettings, "address" | "locationDescription" | "locationLink" | "bookingMethod" | "cancellationPolicy" | "allowedCheckInDays">>;
 export type HotelUpdate = Partial<HotelCreate>;
 export type HotelIntakeUpdate = Partial<Pick<HotelProfile, "allowedOrigins" | "widgetCss">>;
 
@@ -64,12 +65,15 @@ export type RoomProfile = {
   hotelId: string;
   name: string;
   description: string | null;
+  internalDescriptionNote: string | null;
   roomCount: number;
   bookingPreference: number;
+  bookingPreferenceNote: string | null;
   roomNumbers: string[];
   nameTranslations?: RoomNameTranslations;
   maxAdults: number;
   maxChildren: number;
+  maxChildAge: number | null;
   maxGuests: number;
   beds: Bed[];
   amenities: string[];
@@ -203,6 +207,7 @@ export type InquiryRecord = {
   note: string;
   attentionReason: InquiryAttentionReason | null;
   currentOfferId: string | null;
+  requestsArchivedAt?: Date | null;
   closedAt: Date | null;
   bookingFinalisedAt: Date | null;
   bookingConfirmationNote: string | null;
@@ -337,6 +342,7 @@ export type DashboardFacts = {
 };
 
 export type DashboardPageFacts = DashboardFacts & {
+  bulkArchiveIds?: ReadonlySet<string>;
   hasRequests: boolean;
   counts: DashboardCounts;
   pagination: DashboardPagination;
@@ -390,7 +396,7 @@ export interface AutomationRepository extends PaymentRepository {
   createInquiryBundle(input: InquiryBundleCreate, relatedRooms?: InquiryBundleCreate[]): Promise<InquiryBundle>;
   deleteInquiryForUser(userId: string, inquiryId: string): Promise<boolean>;
   previewInquiryDeletionForUser(userId: string, filters: RequestDeletionFilters): Promise<RequestDeletionPreview>;
-  deleteInquiriesForUser(userId: string, input: BulkRequestDeletion): Promise<number>;
+  deleteInquiriesForUser(userId: string, input: BulkRequestDeletion): Promise<BulkRequestDeletionResult>;
   confirmInquiryPhoneForUser(userId: string, inquiryId: string, phone: string, now: Date): Promise<boolean>;
   saveReservationOffers(input: ReservationOffersCreate): Promise<{ replayed: boolean } | null>;
   changeReservationOffer(

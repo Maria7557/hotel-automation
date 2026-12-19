@@ -1,6 +1,18 @@
 import { z } from "zod";
 import { isoDateSchema } from "./common.js";
 import { mealPlanSchema, occupancySchema } from "./entities.js";
+import { internationalGuestPhoneSchema } from "./offers.js";
+
+export const enquiryEmailSchema = z.union([z.email("Enter a valid email address.").max(320), z.literal("").transform(() => null)]).nullable().default(null);
+export const enquiryPhoneSchema = z.string().trim().max(50)
+  .refine((phone) => !phone || /^\+?(?=(?:\D*\d){5})[\d ().-]+$/.test(phone), "Enter a valid phone number.")
+  .refine((phone) => !/^(?:\+|00)/.test(phone) || internationalGuestPhoneSchema.safeParse(phone).success,
+    "Enter a valid phone number with country code.")
+  .transform((phone) => phone || null).nullable().default(null);
+
+export function enquiryHasContact({ email, phone }: { email: string | null; phone: string | null }): boolean {
+  return !!email || internationalGuestPhoneSchema.safeParse(phone).success;
+}
 
 export const enquiryDateRangeSchema = z.object({ checkIn: isoDateSchema, checkOut: isoDateSchema })
   .refine(({ checkIn, checkOut }) => checkIn < checkOut, { message: "Check-out must be after check-in.", path: ["checkOut"] });
@@ -28,6 +40,7 @@ export const receivedEnquiryDetailsSchema = enquiryDetailsSchema.extend({
 });
 export type ReceivedEnquiryDetails = z.infer<typeof receivedEnquiryDetailsSchema>;
 
-export function enquiryNeedsReview(details?: ReceivedEnquiryDetails | null, guestEmail?: string | null): boolean {
-  return !!(details?.alternativeDates?.length || (details?.phoneWithoutCountryCode && !guestEmail));
+export function requestedDateRanges(primary: { checkIn: string; checkOut: string }, details?: Pick<ReceivedEnquiryDetails, "alternativeDates"> | null) {
+  const ranges = [{ checkIn: primary.checkIn, checkOut: primary.checkOut }, ...(details?.alternativeDates ?? [])];
+  return [...new Map(ranges.map((range) => [`${range.checkIn}:${range.checkOut}`, range])).values()];
 }

@@ -1,5 +1,4 @@
 import type { TemplateLanguage } from "@hotel/contracts";
-import { emailDisplayHtml, emailDisplayText } from "./email-display-text.js";
 import { renderHotelEmailFooter, type HotelEmailProfile } from "./hotel-email-footer.js";
 import { emailLink, escapeHtml, safeHeaderText, safeImageUrl, safeWebsiteUrl } from "./security.js";
 
@@ -51,7 +50,7 @@ export function renderGuestEmailText({ language, hotel, introduction, actions, d
     const destination = "email" in action ? action.email : action.url;
     return destination ? `${action.label}: ${destination}` : action.label;
   });
-  return [emailDisplayText(introduction), ...actionText, emailDisplayText(details), renderHotelEmailFooter(hotel, language).text]
+  return [introduction, ...actionText, details, renderHotelEmailFooter(hotel, language).text]
     .filter(Boolean).join("\n\n");
 }
 
@@ -74,9 +73,9 @@ export function renderGuestEmailLayout({ language, title, heading = title, hotel
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background:#ffffff;border-radius:20px;overflow:hidden">
       <tr><td style="padding:32px 24px">
         ${logoUrl ? `<img src="${escapeHtml(logoUrl)}" alt="${escapeHtml(hotel.name)}" width="64" style="display:block;max-width:64px;height:auto;margin-bottom:24px">` : ""}
-        <h1 style="margin:0 0 16px;font-size:24px;line-height:32px">${escapeHtml(emailDisplayText(heading))}</h1>
-        <p style="margin:0 0 24px;font-size:16px;line-height:24px">${emailDisplayHtml(introductionHtml)}</p>
-${buttons.map((button) => `        ${button}\n`).join("")}${emailDisplayHtml(detailsHtml)}
+        <h1 style="margin:0 0 16px;font-size:24px;line-height:32px">${escapeHtml(heading)}</h1>
+        <p style="margin:0 0 24px;font-size:16px;line-height:24px">${introductionHtml}</p>
+${buttons.map((button) => `        ${button}\n`).join("")}${detailsHtml}
         ${renderHotelEmailFooter(hotel, language).html}
       </td></tr>
     </table>

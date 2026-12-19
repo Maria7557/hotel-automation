@@ -16,9 +16,10 @@ export function DeclineRulesScreen({ onBack }: { onBack: () => void }) {
       </Pressable>
       <Text accessibilityRole="header" style={uiStyles.h1}>{t("Rules for Decline")}</Text>
     </View>
-    <Text style={uiStyles.body}>{t("Ospio flags these requests for staff review when automatic processing or delivery cannot finish.")}</Text>
-    {declineRuleSections.map(({ title, reasons }) => <View key={title} style={[uiStyles.card, styles.section]}>
+    <Text style={uiStyles.body}>{t("Ospio flags a request for staff review when it cannot prepare an offer or confirm that it was sent automatically.")}</Text>
+    {declineRuleSections.map(({ title, description, reasons }) => <View key={title} style={[uiStyles.card, styles.section]}>
       <Text accessibilityRole="header" style={uiStyles.h3}>{t(title)}</Text>
+      {description ? <Text style={uiStyles.body}>{t(description)}</Text> : null}
       <View accessibilityRole="list" style={styles.reasons}>
         {reasons.map((reason) => <View key={reason} accessibilityRole="listitem" style={styles.reason}>
           <Text aria-hidden style={uiStyles.body}>•</Text>

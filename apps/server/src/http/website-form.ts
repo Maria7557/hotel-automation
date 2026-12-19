@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { DEFAULT_GUEST_LANGUAGE, enquiryDateRangeSchema, enquiryDetailsSchema, enquiryRoomSchema, requestedMealPlanSchema, templateLanguageFor, type MealPlan } from "@hotel/contracts";
+import { DEFAULT_GUEST_LANGUAGE, enquiryDateRangeSchema, enquiryDetailsSchema, enquiryEmailSchema, enquiryHasContact, enquiryPhoneSchema, enquiryRoomSchema, requestedMealPlanSchema, templateLanguageFor, type MealPlan } from "@hotel/contracts";
 import { resolveLanguage, translate } from "@hotel/i18n";
 import { escapeHtml } from "@hotel/templates";
 import { z } from "zod";
@@ -31,13 +31,13 @@ const roomSchema = z.object({
 const formSchema = z.object({
   firstName: enquiryDetailsSchema.shape.firstName.unwrap(),
   lastName: enquiryDetailsSchema.shape.lastName.unwrap(),
-  email: z.email("Enter a valid email address.").max(320),
-  phone: z.string().max(50).regex(/^\+?(?=(?:\D*\d){5})[\d ().-]+$/, "Enter a valid phone number."),
+  email: enquiryEmailSchema,
+  phone: enquiryPhoneSchema,
   dates: enquiryDateRangeSchema,
   rooms: z.array(roomSchema).min(1).max(6),
   note: z.string().max(2_000),
   privacy: z.string().refine((value) => ["on", "1", "true"].includes(value.toLowerCase()), "Confirm consent to data processing."),
-});
+}).refine(enquiryHasContact, { message: "Add an email or WhatsApp number.", path: ["email"] });
 
 function invalidForm(message: string) {
   return new AppError(400, "INVALID_MULTIPART_FORM", message);
@@ -84,7 +84,6 @@ export async function readWebsiteForm(body: Buffer, contentType: string) {
     occupancy: { adults, childAges },
   }));
   const phone = clientIdentity({ email: null, phone: input.phone }).normalizedPhone;
-  if (!phone && /^(?:\+|00)/.test(input.phone)) throw invalidForm("Enter a valid phone number with country code.");
 
   const inquiry: PublicInquiryInput = {
     guest: { name: `${input.firstName} ${input.lastName}`, email: input.email, phone,
@@ -96,7 +95,7 @@ export async function readWebsiteForm(body: Buffer, contentType: string) {
     details: {
       firstName: input.firstName, lastName: input.lastName, requestedMealPlan: primary!.requestedMealPlan,
       additionalRooms, consents: { privacy: true, marketing: false },
-      ...(!phone ? { phoneWithoutCountryCode: input.phone } : {}),
+      ...(!phone && input.phone ? { phoneWithoutCountryCode: input.phone } : {}),
     },
     source: { type: "existing_form", adapter: "multipart" },
   };

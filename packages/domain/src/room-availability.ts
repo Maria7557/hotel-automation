@@ -56,3 +56,49 @@ export function roomAvailabilityForRange(
     }),
   }));
 }
+
+export function roomInventorySlots(
+  availability: ReadonlyArray<{ roomId: string; nights: ReadonlyArray<{ available: number }> }>,
+  nightCount: number,
+  limit: number,
+): string[] {
+  return availability.flatMap(({ roomId, nights }) => {
+    const count = nights.length === nightCount ? Math.min(...nights.map(({ available }) => available)) : 0;
+    return Array.from({ length: Math.min(limit, count) }, () => roomId);
+  });
+}
+
+export function matchRequestedRooms(
+  slots: readonly string[],
+  candidates: ReadonlyArray<{ has(roomId: string): boolean }>,
+  partySizes: readonly number[],
+  capacities?: ReadonlyMap<string, number>,
+): string[] | null {
+  const exactFit = (index: number, slot: number) => capacities?.get(slots[slot]!) === partySizes[index];
+  const slotOrder = partySizes.map((_, index) => slots.map((_, slot) => slot).sort((left, right) =>
+    Number(exactFit(index, right)) - Number(exactFit(index, left)),
+  ));
+  const assignments = new Map<number, number>();
+
+  // Move flexible requests to another slot to free a constrained room's match.
+  function assign(index: number, visited: Set<number>, preserveExact: boolean, exactOnly = false): boolean {
+    for (const slot of slotOrder[index]!) {
+      if (visited.has(slot) || !candidates[index]!.has(slots[slot]!) || (exactOnly && !exactFit(index, slot))) continue;
+      visited.add(slot);
+      const occupant = assignments.get(slot);
+      if (occupant === undefined || assign(occupant, visited, preserveExact, preserveExact && exactFit(occupant, slot))) {
+        assignments.set(slot, index);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  const order = partySizes.map((_, index) => index);
+  if (capacities) order.sort((left, right) => partySizes[right]! - partySizes[left]!);
+  if (!order.every((index) => assign(index, new Set(), !!capacities) ||
+    (!!capacities && assign(index, new Set(), false)))) return null;
+  const roomIds: string[] = [];
+  for (const [slot, index] of assignments) roomIds[index] = slots[slot]!;
+  return roomIds;
+}

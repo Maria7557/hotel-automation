@@ -45,6 +45,8 @@ const routes = [
   "/v1/auth/session",
   "/v1/auth/social",
   "/v1/clients/filter-options",
+  "/v1/clients/bulk-delete/preview",
+  "/v1/clients/bulk-delete",
   "/v1/clients/request-statuses",
   "/v1/connections/mail",
   "/v1/connections/waha",

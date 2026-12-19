@@ -16,24 +16,40 @@ export const dashboardQuerySchema = z.object({
 }).strict();
 
 export type DashboardQuery = z.infer<typeof dashboardQuerySchema>;
-export const requestDeletionFiltersSchema = z.object({
-  status: requestStatusFilterSchema,
+const deletionStatusSchema = requestStatusFilterSchema.exclude(["all"]);
+const requestDeletionDates = {
   receivedFrom: isoDateSchema.optional(),
   receivedTo: isoDateSchema.optional(),
-}).strict().refine(({ status, receivedFrom, receivedTo }) => status !== "all" || receivedFrom || receivedTo, {
+};
+export const requestDeletionFiltersSchema = z.union([
+  z.object({
+    ...requestDeletionDates,
+    statuses: z.array(deletionStatusSchema).max(deletionStatusSchema.options.length).default([])
+      .transform((statuses) => [...new Set(statuses)]),
+  }).strict(),
+  z.object({ ...requestDeletionDates, status: requestStatusFilterSchema }).strict()
+    .transform(({ status, ...dates }) => ({ ...dates, statuses: status === "all" ? [] : [status] })),
+]).refine(({ statuses, receivedFrom, receivedTo }) => statuses.length > 0 || receivedFrom || receivedTo, {
   message: "Choose a received date or status.",
+}).refine(({ statuses, receivedFrom, receivedTo }) => statuses.length < deletionStatusSchema.options.length || receivedFrom || receivedTo, {
+  message: "Choose a received date when filtering by all statuses.",
 }).refine(({ receivedFrom, receivedTo }) => !receivedFrom || !receivedTo || receivedFrom <= receivedTo, {
   message: "The end date must be on or after the start date.",
 });
 
 export const bulkRequestDeletionSchema = z.union([
-  z.object({ ids: z.array(z.uuid()).min(1) }).strict(),
+  z.object({ ids: z.array(z.uuid()).min(1), archiveIds: z.array(z.uuid()).optional() }).strict()
+    .refine(({ ids, archiveIds }) => {
+      const selected = new Set(ids);
+      return !archiveIds || archiveIds.every((id) => selected.has(id));
+    }),
   z.object({ filters: requestDeletionFiltersSchema, revision: z.string().regex(/^[0-9a-f]{64}$/) }).strict(),
 ]);
 
 export type RequestDeletionFilters = z.infer<typeof requestDeletionFiltersSchema>;
 export type BulkRequestDeletion = z.infer<typeof bulkRequestDeletionSchema>;
-export type RequestDeletionPreview = { count: number; skipped: number; revision: string };
+export type RequestDeletionPreview = { count: number; archived: number; skipped: number; revision: string };
+export type BulkRequestDeletionResult = { deleted: number; archived: number };
 
 export const MAX_BOOKING_CONFIRMATION_NOTE_LENGTH = 1000;
 export const finaliseBookingSchema = z.object({

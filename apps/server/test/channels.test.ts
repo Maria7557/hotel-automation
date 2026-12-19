@@ -440,6 +440,9 @@ describe("Google OAuth state architecture", () => {
           headers: { "Content-Type": "application/json" },
         });
       }
+      if (url === "https://openidconnect.googleapis.com/v1/userinfo") {
+        return Response.json({ email: "booking@casablu.example", email_verified: true });
+      }
       throw new Error("Unexpected provider URL");
     });
     providerFetch = providerFetchMock as ProviderFetch;
@@ -462,7 +465,7 @@ describe("Google OAuth state architecture", () => {
     );
     expect(authorizationUrl.searchParams.get("client_id")).toBe(googleEnv.GOOGLE_CLIENT_ID);
     expect(authorizationUrl.searchParams.get("redirect_uri")).toBe(googleEnv.GOOGLE_REDIRECT_URI);
-    expect(authorizationUrl.searchParams.get("scope")).toBe("https://www.googleapis.com/auth/gmail.send");
+    expect(authorizationUrl.searchParams.get("scope")).toBe("openid email https://www.googleapis.com/auth/gmail.send");
     expect(start.body).not.toContain(googleEnv.GOOGLE_CLIENT_SECRET);
     const state = authorizationUrl.searchParams.get("state");
     expect(state).toBeTruthy();
@@ -477,6 +480,7 @@ describe("Google OAuth state architecture", () => {
     expect(callback.body).toContain("Back to Hotel");
     const stored = repositories.channels.connections.get(`${owner.hotelId}:google`);
     expect(stored?.metadata.oauthNonceHash).toBeUndefined();
+    expect(stored?.metadata.senderEmail).toBe("booking@casablu.example");
     expect(JSON.stringify(stored)).not.toContain("one-time-code");
     expect(stored?.encryptedCredentials).toMatch(/^v1\./);
     expect(callback.body).not.toContain("google-access-token");
@@ -505,10 +509,11 @@ describe("Google OAuth state architecture", () => {
     });
     expect(start.statusCode).toBe(200);
     const authorizationUrl = new URL(start.json().data.authorizationUrl);
+    expect(authorizationUrl.searchParams.get("login_hint")).toBe("booking@casablu.example");
     const state = authorizationUrl.searchParams.get("state");
     const callback = await app.inject({
       method: "GET",
-      url: `/v1/connections/google/oauth/callback?state=${encodeURIComponent(state!)}&code=one-time-code`,
+      url: `/v1/connections/mail/google/oauth/callback?state=${encodeURIComponent(state!)}&code=one-time-code`,
     });
     expect(callback.statusCode).toBe(200);
 
@@ -521,6 +526,26 @@ describe("Google OAuth state architecture", () => {
     expect(disconnected.json().data.connection).toMatchObject({ configured: false, state: "disconnected", senderEmail: null });
     expect(repositories.channels.connections.get(`${owner.hotelId}:google`)?.encryptedCredentials).toBeNull();
   });
+
+  it.each(["/v1/connections/google/oauth/callback", "/v1/connections/mail/google/oauth/callback"])(
+    "rejects a different Google sender at %s",
+    async (callbackPath) => {
+      const owner = await onboard(app, "owner@example.com", "Casa Blu");
+      const start = await app.inject({
+        method: "POST", url: "/v1/connections/mail/google/oauth/start",
+        headers: auth(owner.token), payload: { email: "different@example.com" },
+      });
+      const state = new URL(start.json().data.authorizationUrl).searchParams.get("state")!;
+      const callback = await app.inject({
+        method: "GET", url: `${callbackPath}?state=${encodeURIComponent(state)}&code=one-time-code`,
+      });
+      expect(callback.statusCode).toBe(502);
+      expect(providerFetchMock.mock.calls.map(([url]) => String(url))).toEqual([
+        "https://oauth2.googleapis.com/token", "https://openidconnect.googleapis.com/v1/userinfo",
+      ]);
+      expect(repositories.channels.connections.get(`${owner.hotelId}:google`)?.encryptedCredentials).toBeNull();
+    },
+  );
 
   it("rejects a tampered signed state", async () => {
     const owner = await onboard(app, "owner@example.com", "Casa Blu");

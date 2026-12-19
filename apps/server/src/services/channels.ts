@@ -14,7 +14,7 @@ import {
 } from "../lib/oauth-state.js";
 import { sealPrivateValue } from "../lib/public-token.js";
 import { unsealPrivateValue } from "../lib/public-token.js";
-import { GoogleProvider } from "../providers/google.js";
+import { GoogleProvider, googleMailScope } from "../providers/google.js";
 import { isMailConnection, selectMailConnection } from "../repositories/mail-selection.js";
 import { ProviderError } from "../providers/http.js";
 import { WahaProvider, type WahaConfig } from "../providers/waha.js";
@@ -205,7 +205,7 @@ export class ChannelService {
     url.searchParams.set("client_id", config.clientId);
     url.searchParams.set("redirect_uri", config.redirectUri);
     url.searchParams.set("response_type", "code");
-    url.searchParams.set("scope", "https://www.googleapis.com/auth/gmail.send");
+    url.searchParams.set("scope", googleMailScope);
     url.searchParams.set("access_type", "offline");
     url.searchParams.set("include_granted_scopes", "true");
     url.searchParams.set("prompt", "consent");
@@ -226,6 +226,11 @@ export class ChannelService {
     if (!connection) throw errors.oauthStateInvalid();
     try {
       const credentials = await this.googleProvider.exchangeAuthorizationCode(authorizationCode, config);
+      const senderEmail = await this.googleProvider.verifiedEmail(credentials);
+      const requestedEmail = connection.metadata.senderEmail;
+      if (typeof requestedEmail === "string" && requestedEmail !== senderEmail) {
+        throw new ProviderError("GOOGLE_MAIL_IDENTITY_MISMATCH", false);
+      }
       const completed = await this.repository.activateMailConnectionForHotel({
         hotelId: connection.hotelId,
         kind: "google",
@@ -238,6 +243,7 @@ export class ChannelService {
           authorizationReceivedAt: undefined,
           connectedAt: now.toISOString(),
           scope: credentials.scope,
+          senderEmail,
         },
         lastCheckedAt: now,
         lastErrorCode: null,
