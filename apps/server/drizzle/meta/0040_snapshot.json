@@ -1,5 +1,5 @@
 {
-  "id": "81fe0367-b610-499c-9596-821448dc9f60",
+  "id": "9362ce3c-9c6a-4e93-941e-ac5f5dcd72e4",
   "prevId": "9f981e0d-dbf2-4c0f-a17f-b7bc6bb770e9",
   "version": "7",
   "dialect": "postgresql",
@@ -60,9 +60,9 @@
             }
           ],
           "isUnique": true,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "auth_sessions_user_idx": {
           "name": "auth_sessions_user_idx",
@@ -75,9 +75,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "auth_sessions_expiry_idx": {
           "name": "auth_sessions_expiry_idx",
@@ -90,24 +90,24 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "auth_sessions_user_id_users_id_fk": {
           "name": "auth_sessions_user_id_users_id_fk",
           "tableFrom": "auth_sessions",
+          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
-          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -197,50 +197,50 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "client_request_sync_inquiry_id_inquiries_id_fk": {
           "name": "client_request_sync_inquiry_id_inquiries_id_fk",
           "tableFrom": "client_request_sync",
+          "tableTo": "inquiries",
           "columnsFrom": [
             "inquiry_id"
           ],
-          "tableTo": "inquiries",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         },
         "client_request_sync_hotel_id_hotels_id_fk": {
           "name": "client_request_sync_hotel_id_hotels_id_fk",
           "tableFrom": "client_request_sync",
+          "tableTo": "hotels",
           "columnsFrom": [
             "hotel_id"
           ],
-          "tableTo": "hotels",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         },
         "client_request_sync_client_id_clients_id_fk": {
           "name": "client_request_sync_client_id_clients_id_fk",
           "tableFrom": "client_request_sync",
+          "tableTo": "clients",
           "columnsFrom": [
             "client_id"
           ],
-          "tableTo": "clients",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -272,15 +272,15 @@
         "client_worker_hotels_hotel_id_hotels_id_fk": {
           "name": "client_worker_hotels_hotel_id_hotels_id_fk",
           "tableFrom": "client_worker_hotels",
+          "tableTo": "hotels",
           "columnsFrom": [
             "hotel_id"
           ],
-          "tableTo": "hotels",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -400,9 +400,9 @@
             }
           ],
           "isUnique": true,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "clients_hotel_phone_unique": {
           "name": "clients_hotel_phone_unique",
@@ -421,9 +421,9 @@
             }
           ],
           "isUnique": true,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "clients_hotel_created_idx": {
           "name": "clients_hotel_created_idx",
@@ -448,24 +448,24 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "clients_hotel_id_hotels_id_fk": {
           "name": "clients_hotel_id_hotels_id_fk",
           "tableFrom": "clients",
+          "tableTo": "hotels",
           "columnsFrom": [
             "hotel_id"
           ],
-          "tableTo": "hotels",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -564,24 +564,24 @@
             }
           ],
           "isUnique": true,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "connections_hotel_id_hotels_id_fk": {
           "name": "connections_hotel_id_hotels_id_fk",
           "tableFrom": "connections",
+          "tableTo": "hotels",
           "columnsFrom": [
             "hotel_id"
           ],
-          "tableTo": "hotels",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -729,9 +729,9 @@
             }
           ],
           "isUnique": true,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "deliveries_worker_idx": {
           "name": "deliveries_worker_idx",
@@ -750,9 +750,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "deliveries_inquiry_idx": {
           "name": "deliveries_inquiry_idx",
@@ -765,50 +765,50 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "deliveries_hotel_id_hotels_id_fk": {
           "name": "deliveries_hotel_id_hotels_id_fk",
           "tableFrom": "deliveries",
+          "tableTo": "hotels",
           "columnsFrom": [
             "hotel_id"
           ],
-          "tableTo": "hotels",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         },
         "deliveries_inquiry_id_inquiries_id_fk": {
           "name": "deliveries_inquiry_id_inquiries_id_fk",
           "tableFrom": "deliveries",
+          "tableTo": "inquiries",
           "columnsFrom": [
             "inquiry_id"
           ],
-          "tableTo": "inquiries",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         },
         "deliveries_offer_version_id_offer_versions_id_fk": {
           "name": "deliveries_offer_version_id_offer_versions_id_fk",
           "tableFrom": "deliveries",
+          "tableTo": "offer_versions",
           "columnsFrom": [
             "offer_version_id"
           ],
-          "tableTo": "offer_versions",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -932,59 +932,59 @@
         "deposit_payments_inquiry_id_inquiries_id_fk": {
           "name": "deposit_payments_inquiry_id_inquiries_id_fk",
           "tableFrom": "deposit_payments",
+          "tableTo": "inquiries",
           "columnsFrom": [
             "inquiry_id"
           ],
-          "tableTo": "inquiries",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         },
         "deposit_payments_offer_version_id_offer_versions_id_fk": {
           "name": "deposit_payments_offer_version_id_offer_versions_id_fk",
           "tableFrom": "deposit_payments",
+          "tableTo": "offer_versions",
           "columnsFrom": [
             "offer_version_id"
           ],
-          "tableTo": "offer_versions",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "deposit_payments_inquiry_id_unique": {
           "name": "deposit_payments_inquiry_id_unique",
+          "nullsNotDistinct": false,
           "columns": [
             "inquiry_id"
-          ],
-          "nullsNotDistinct": false
+          ]
         },
         "deposit_payments_token_hash_unique": {
           "name": "deposit_payments_token_hash_unique",
+          "nullsNotDistinct": false,
           "columns": [
             "token_hash"
-          ],
-          "nullsNotDistinct": false
+          ]
         },
         "deposit_payments_paypal_order_id_unique": {
           "name": "deposit_payments_paypal_order_id_unique",
+          "nullsNotDistinct": false,
           "columns": [
             "paypal_order_id"
-          ],
-          "nullsNotDistinct": false
+          ]
         },
         "deposit_payments_paypal_capture_id_unique": {
           "name": "deposit_payments_paypal_capture_id_unique",
+          "nullsNotDistinct": false,
           "columns": [
             "paypal_capture_id"
-          ],
-          "nullsNotDistinct": false
+          ]
         }
       },
       "policies": {},
@@ -1053,9 +1053,9 @@
             }
           ],
           "isUnique": true,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "hotel_members_user_idx": {
           "name": "hotel_members_user_idx",
@@ -1068,37 +1068,37 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "hotel_members_hotel_id_hotels_id_fk": {
           "name": "hotel_members_hotel_id_hotels_id_fk",
           "tableFrom": "hotel_members",
+          "tableTo": "hotels",
           "columnsFrom": [
             "hotel_id"
           ],
-          "tableTo": "hotels",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         },
         "hotel_members_user_id_users_id_fk": {
           "name": "hotel_members_user_id_users_id_fk",
           "tableFrom": "hotel_members",
+          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
-          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -1169,15 +1169,15 @@
         "hotel_message_settings_hotel_id_hotels_id_fk": {
           "name": "hotel_message_settings_hotel_id_hotels_id_fk",
           "tableFrom": "hotel_message_settings",
+          "tableTo": "hotels",
           "columnsFrom": [
             "hotel_id"
           ],
-          "tableTo": "hotels",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -1222,15 +1222,15 @@
         "hotel_offer_settings_hotel_id_hotels_id_fk": {
           "name": "hotel_offer_settings_hotel_id_hotels_id_fk",
           "tableFrom": "hotel_offer_settings",
+          "tableTo": "hotels",
           "columnsFrom": [
             "hotel_id"
           ],
-          "tableTo": "hotels",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -1423,10 +1423,10 @@
       "uniqueConstraints": {
         "hotels_public_key_unique": {
           "name": "hotels_public_key_unique",
+          "nullsNotDistinct": false,
           "columns": [
             "public_key"
-          ],
-          "nullsNotDistinct": false
+          ]
         }
       },
       "policies": {},
@@ -1450,15 +1450,15 @@
           "primaryKey": false,
           "notNull": true,
           "identity": {
+            "type": "always",
             "name": "inquiries_reservation_number_seq",
+            "schema": "public",
             "increment": "1",
+            "startWith": "1",
             "minValue": "1",
             "maxValue": "9223372036854775807",
-            "startWith": "1",
             "cache": "1",
-            "cycle": false,
-            "schema": "public",
-            "type": "always"
+            "cycle": false
           }
         },
         "hotel_id": {
@@ -1522,6 +1522,16 @@
           "type": "varchar(2)",
           "primaryKey": false,
           "notNull": false
+        },
+        "website_meal_plan": {
+          "name": "website_meal_plan",
+          "type": "varchar(2)",
+          "primaryKey": false,
+          "notNull": false,
+          "generated": {
+            "as": "\n      case when meal_plan is null and source @> '{\"type\":\"existing_form\",\"adapter\":\"multipart\"}'\n        and lower(btrim(regexp_replace(source #>> '{enquiryDetails,requestedMealPlan}', '[[:space:]]+', ' ', 'g'))) = 'all inclusive'\n      then 'FB' end\n    ",
+            "type": "stored"
+          }
         },
         "occupancies": {
           "name": "occupancies",
@@ -1618,9 +1628,9 @@
             }
           ],
           "isUnique": true,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "inquiries_hotel_idempotency_unique": {
           "name": "inquiries_hotel_idempotency_unique",
@@ -1639,9 +1649,9 @@
             }
           ],
           "isUnique": true,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "inquiries_hotel_created_idx": {
           "name": "inquiries_hotel_created_idx",
@@ -1660,9 +1670,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "inquiries_client_pending_idx": {
           "name": "inquiries_client_pending_idx",
@@ -1687,38 +1697,38 @@
             }
           ],
           "isUnique": false,
-          "with": {},
-          "method": "btree",
           "where": "\"inquiries\".\"client_sync_pending\" = true",
-          "concurrently": false
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
         "inquiries_hotel_id_hotels_id_fk": {
           "name": "inquiries_hotel_id_hotels_id_fk",
           "tableFrom": "inquiries",
+          "tableTo": "hotels",
           "columnsFrom": [
             "hotel_id"
           ],
-          "tableTo": "hotels",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         },
         "inquiries_booking_cancelled_by_users_id_fk": {
           "name": "inquiries_booking_cancelled_by_users_id_fk",
           "tableFrom": "inquiries",
+          "tableTo": "users",
           "columnsFrom": [
             "booking_cancelled_by"
           ],
-          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "set null"
+          "onDelete": "set null",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -1786,15 +1796,15 @@
         "notification_preferences_user_id_users_id_fk": {
           "name": "notification_preferences_user_id_users_id_fk",
           "tableFrom": "notification_preferences",
+          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
-          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -1920,9 +1930,9 @@
             }
           ],
           "isUnique": true,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "offer_versions_public_token_unique": {
           "name": "offer_versions_public_token_unique",
@@ -1935,9 +1945,9 @@
             }
           ],
           "isUnique": true,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "offer_versions_inquiry_idx": {
           "name": "offer_versions_inquiry_idx",
@@ -1950,37 +1960,37 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "offer_versions_hotel_id_hotels_id_fk": {
           "name": "offer_versions_hotel_id_hotels_id_fk",
           "tableFrom": "offer_versions",
+          "tableTo": "hotels",
           "columnsFrom": [
             "hotel_id"
           ],
-          "tableTo": "hotels",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         },
         "offer_versions_inquiry_id_inquiries_id_fk": {
           "name": "offer_versions_inquiry_id_inquiries_id_fk",
           "tableFrom": "offer_versions",
+          "tableTo": "inquiries",
           "columnsFrom": [
             "inquiry_id"
           ],
-          "tableTo": "inquiries",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -2029,25 +2039,25 @@
         "password_reset_tokens_user_id_users_id_fk": {
           "name": "password_reset_tokens_user_id_users_id_fk",
           "tableFrom": "password_reset_tokens",
+          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
-          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "password_reset_tokens_token_hash_unique": {
           "name": "password_reset_tokens_token_hash_unique",
+          "nullsNotDistinct": false,
           "columns": [
             "token_hash"
-          ],
-          "nullsNotDistinct": false
+          ]
         }
       },
       "policies": {},
@@ -2130,9 +2140,9 @@
             }
           ],
           "isUnique": true,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "push_devices_user_idx": {
           "name": "push_devices_user_idx",
@@ -2145,24 +2155,24 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "push_devices_user_id_users_id_fk": {
           "name": "push_devices_user_id_users_id_fk",
           "tableFrom": "push_devices",
+          "tableTo": "users",
           "columnsFrom": [
             "user_id"
           ],
-          "tableTo": "users",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -2339,24 +2349,24 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "rate_periods_room_id_rooms_id_fk": {
           "name": "rate_periods_room_id_rooms_id_fk",
           "tableFrom": "rate_periods",
+          "tableTo": "rooms",
           "columnsFrom": [
             "room_id"
           ],
-          "tableTo": "rooms",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -2438,9 +2448,9 @@
             }
           ],
           "isUnique": true,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "room_availability_unit_night": {
           "name": "room_availability_unit_night",
@@ -2459,37 +2469,37 @@
             }
           ],
           "isUnique": true,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "room_availability_room_id_rooms_id_fk": {
           "name": "room_availability_room_id_rooms_id_fk",
           "tableFrom": "room_availability",
+          "tableTo": "rooms",
           "columnsFrom": [
             "room_id"
           ],
-          "tableTo": "rooms",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         },
         "room_availability_room_unit_id_room_units_id_fk": {
           "name": "room_availability_room_unit_id_room_units_id_fk",
           "tableFrom": "room_availability",
+          "tableTo": "room_units",
           "columnsFrom": [
             "room_unit_id"
           ],
-          "tableTo": "room_units",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -2545,15 +2555,15 @@
             },
             {
               "expression": "lower(\"number\" COLLATE \"C\")",
-              "isExpression": true,
               "asc": true,
+              "isExpression": true,
               "nulls": "last"
             }
           ],
           "isUnique": true,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "room_units_room_idx": {
           "name": "room_units_room_idx",
@@ -2566,37 +2576,37 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "room_units_hotel_id_hotels_id_fk": {
           "name": "room_units_hotel_id_hotels_id_fk",
           "tableFrom": "room_units",
+          "tableTo": "hotels",
           "columnsFrom": [
             "hotel_id"
           ],
-          "tableTo": "hotels",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         },
         "room_units_room_id_rooms_id_fk": {
           "name": "room_units_room_id_rooms_id_fk",
           "tableFrom": "room_units",
+          "tableTo": "rooms",
           "columnsFrom": [
             "room_id"
           ],
-          "tableTo": "rooms",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "set null"
+          "onDelete": "set null",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -2747,24 +2757,24 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "rooms_hotel_id_hotels_id_fk": {
           "name": "rooms_hotel_id_hotels_id_fk",
           "tableFrom": "rooms",
+          "tableTo": "hotels",
           "columnsFrom": [
             "hotel_id"
           ],
-          "tableTo": "hotels",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -2856,9 +2866,9 @@
             }
           ],
           "isUnique": true,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "users_google_subject_unique": {
           "name": "users_google_subject_unique",
@@ -2871,9 +2881,9 @@
             }
           ],
           "isUnique": true,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "users_apple_subject_unique": {
           "name": "users_apple_subject_unique",
@@ -2886,9 +2896,9 @@
             }
           ],
           "isUnique": true,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {},
@@ -2962,10 +2972,10 @@
     }
   },
   "schemas": {},
-  "views": {},
   "sequences": {},
   "roles": {},
   "policies": {},
+  "views": {},
   "_meta": {
     "columns": {},
     "schemas": {},

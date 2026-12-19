@@ -148,7 +148,7 @@ function mapInquiry(row: typeof inquiries.$inferSelect): InquiryRecord {
     checkIn: row.checkIn,
     checkOut: row.checkOut,
     occupancy: { adults: occupancy.adults, childAges: occupancy.childrenAges },
-    mealPlan: row.mealPlan as MealPlan | null,
+    mealPlan: (row.mealPlan ?? row.websiteMealPlan) as MealPlan | null,
     source: row.source,
     note: row.note,
     attentionReason: row.attentionReason as InquiryRecord["attentionReason"],
@@ -1375,7 +1375,7 @@ class PostgresAutomationRepository implements AutomationRepository {
         totalCents: sql<number>`case when jsonb_typeof(${option}->'totalCents') = 'number'
           then (${option}->>'totalCents')::numeric else 0 end`.as("total_cents"),
         searchText: sql<string>`concat_ws(' ', ${inquiries.guestName}, ${inquiries.guestEmail}, ${inquiries.guestPhone},
-          ${inquiries.mealPlan}, ${option}->>'roomName', ${inquiries.checkIn}, ${inquiries.checkOut},
+          coalesce(${inquiries.mealPlan}, ${inquiries.websiteMealPlan}), ${option}->>'roomName', ${inquiries.checkIn}, ${inquiries.checkOut},
           concat(${inquiries.checkOut} - ${inquiries.checkIn}, case when ${inquiries.checkOut} - ${inquiries.checkIn} = 1 then ' night' else ' nights' end),
           concat(coalesce((${inquiries.occupancies}->0->>'adults')::int, 1),
             case when coalesce((${inquiries.occupancies}->0->>'adults')::int, 1) = 1 then ' adult' else ' adults' end),

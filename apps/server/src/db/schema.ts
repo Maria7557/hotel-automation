@@ -305,6 +305,11 @@ export const inquiries = pgTable(
     checkIn: date("check_in").notNull(),
     checkOut: date("check_out").notNull(),
     mealPlan: varchar("meal_plan", { length: 2 }),
+    websiteMealPlan: varchar("website_meal_plan", { length: 2 }).generatedAlwaysAs(sql`
+      case when meal_plan is null and source @> '{"type":"existing_form","adapter":"multipart"}'
+        and lower(btrim(regexp_replace(source #>> '{enquiryDetails,requestedMealPlan}', '[[:space:]]+', ' ', 'g'))) = 'all inclusive'
+      then 'FB' end
+    `),
     occupancies: jsonb("occupancies")
       .$type<Array<{ adults: number; childrenAges: number[] }>>()
       .notNull(),

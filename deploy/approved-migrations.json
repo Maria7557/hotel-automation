@@ -120,6 +120,11 @@
       "created_at": 1797621250268,
       "sha256": "b6d9d1a96643c330c17510beb6b9a57352bf5764e0c39a5b565829aa805594ef",
       "kind": "additive"
+    },
+    "0040_website_all_inclusive": {
+      "created_at": 1797680581851,
+      "sha256": "8d0d0c9a9647a1ca497fe4719f5131c472f8893e29a73cd64ae94731de7c760b",
+      "kind": "additive"
     }
   }
 }

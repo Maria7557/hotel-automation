@@ -69,7 +69,8 @@ function storedOfferIssues(inquiry: InquiryRecord, details: ReceivedEnquiryDetai
   const stored = inquiry.source.automationIssues;
   const issues = Array.isArray(stored) ? stored.flatMap((issue) => {
     const parsed = automaticOfferIssueSchema.safeParse(issue);
-    return parsed.success ? [parsed.data] : [];
+    if (!parsed.success || (parsed.data.type === "meal_plan_needed" && inquiry.mealPlan)) return [];
+    return [parsed.data];
   }) : [];
   if (issues.length || inquiry.attentionReason !== "manual_review") return issues;
   return intakeReviewIssues(inquiry, details);

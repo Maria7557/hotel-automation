@@ -60,6 +60,25 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
       headers: { ...context.headers, "idempotency-key": key }, payload: { offerId, channel: "email", language: "en", ...overrides } });
   }
 
+  it("resolves the original All Inclusive selection on a legacy website request", async () => {
+    const owner = await setup();
+    await core.client`update inquiries set meal_plan = null, source = ${JSON.stringify({
+      type: "existing_form", adapter: "multipart", heldForGuestNote: true,
+      enquiryDetails: { requestedMealPlan: "All Inclusive" },
+      automationIssues: [{ type: "guest_note" }, { type: "meal_plan_needed" }],
+    })}::jsonb where id = ${owner.inquiryId}`;
+
+    const detail = await app.inject({ url: `/v1/inquiries/${owner.inquiryId}`, headers: owner.headers });
+    expect(detail.json().data.inquiry).toMatchObject({
+      mealPlan: "FB", details: { requestedMealPlan: "All Inclusive" }, automaticOfferIssues: [{ type: "guest_note" }],
+    });
+    const sent = await owner.send(null);
+    expect(sent.statusCode, sent.body).toBe(201);
+    expect(sent.json().data.inquiry.offers).toMatchObject([{ mealPlan: "FB" }]);
+    const [row] = await core.client`select meal_plan, website_meal_plan from inquiries where id = ${owner.inquiryId}`;
+    expect(row).toEqual({ meal_plan: null, website_meal_plan: "FB" });
+  });
+
   it("deletes an unaccepted request and invalidates its offers and queued deliveries", async () => {
     const owner = await setup();
     const otherHotel = await setup();
