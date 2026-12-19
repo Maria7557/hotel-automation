@@ -148,7 +148,7 @@ function mapInquiry(row: typeof inquiries.$inferSelect): InquiryRecord {
     checkIn: row.checkIn,
     checkOut: row.checkOut,
     occupancy: { adults: occupancy.adults, childAges: occupancy.childrenAges },
-    mealPlan: row.mealPlan as MealPlan | null,
+    mealPlan: (row.mealPlan ?? row.websiteMealPlan) as MealPlan | null,
     source: row.source,
     note: row.note,
     attentionReason: row.attentionReason as InquiryRecord["attentionReason"],
@@ -820,6 +820,30 @@ class PostgresAutomationRepository implements AutomationRepository {
     };
   }
 
+  async deleteInquiryForUser(userId: string, inquiryId: string): Promise<boolean> {
+    return this.db.transaction(async (transaction) => {
+      const [row] = await transaction.select({ inquiry: inquiries }).from(inquiries)
+        .innerJoin(hotelMembers, and(eq(hotelMembers.hotelId, inquiries.hotelId), eq(hotelMembers.userId, userId)))
+        .innerJoin(hotels, and(eq(hotels.id, inquiries.hotelId), isNull(hotels.deletedAt)))
+        .where(eq(inquiries.id, inquiryId)).for("update", { of: inquiries });
+      if (!row) return false;
+      if (row.inquiry.closedAt || row.inquiry.bookingFinalisedAt || row.inquiry.bookingCancelledAt) throw errors.reservationAccepted();
+      const [selectedOffer] = await transaction.select({ id: offerVersions.id }).from(offerVersions)
+        .where(and(eq(offerVersions.inquiryId, inquiryId), or(eq(offerVersions.state, "accepted"),
+          isNotNull(offerVersions.acceptedAt), isNotNull(offerVersions.selectedOptionIndex)))).limit(1);
+      if (selectedOffer) throw errors.reservationAccepted();
+      const [payment] = await transaction.select({ id: depositPayments.id }).from(depositPayments)
+        .where(eq(depositPayments.inquiryId, inquiryId)).limit(1);
+      if (payment) throw errors.paymentStarted();
+      // The delivery worker takes the same row locks before claiming messages.
+      const deliveryRows = await transaction.select({ state: deliveries.state }).from(deliveries)
+        .where(eq(deliveries.inquiryId, inquiryId)).for("update");
+      if (deliveryRows.some(({ state }) => state === "processing")) throw errors.inquiryDeliveryInProgress();
+      await transaction.delete(inquiries).where(eq(inquiries.id, inquiryId));
+      return true;
+    });
+  }
+
   async saveReservationOffers(input: ReservationOffersCreate): Promise<{ replayed: boolean } | null> {
     return this.db.transaction(async (transaction) => {
       // Editing and accepting take this same reservation lock. No new inquiry is inserted.
@@ -1351,7 +1375,7 @@ class PostgresAutomationRepository implements AutomationRepository {
         totalCents: sql<number>`case when jsonb_typeof(${option}->'totalCents') = 'number'
           then (${option}->>'totalCents')::numeric else 0 end`.as("total_cents"),
         searchText: sql<string>`concat_ws(' ', ${inquiries.guestName}, ${inquiries.guestEmail}, ${inquiries.guestPhone},
-          ${inquiries.mealPlan}, ${option}->>'roomName', ${inquiries.checkIn}, ${inquiries.checkOut},
+          coalesce(${inquiries.mealPlan}, ${inquiries.websiteMealPlan}), ${option}->>'roomName', ${inquiries.checkIn}, ${inquiries.checkOut},
           concat(${inquiries.checkOut} - ${inquiries.checkIn}, case when ${inquiries.checkOut} - ${inquiries.checkIn} = 1 then ' night' else ' nights' end),
           concat(coalesce((${inquiries.occupancies}->0->>'adults')::int, 1),
             case when coalesce((${inquiries.occupancies}->0->>'adults')::int, 1) = 1 then ' adult' else ' adults' end),

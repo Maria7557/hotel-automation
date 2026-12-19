@@ -60,6 +60,61 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
       headers: { ...context.headers, "idempotency-key": key }, payload: { offerId, channel: "email", language: "en", ...overrides } });
   }
 
+  it("resolves the original All Inclusive selection on a legacy website request", async () => {
+    const owner = await setup();
+    await core.client`update inquiries set meal_plan = null, source = ${JSON.stringify({
+      type: "existing_form", adapter: "multipart", heldForGuestNote: true,
+      enquiryDetails: { requestedMealPlan: "All Inclusive" },
+      automationIssues: [{ type: "guest_note" }, { type: "meal_plan_needed" }],
+    })}::jsonb where id = ${owner.inquiryId}`;
+
+    const detail = await app.inject({ url: `/v1/inquiries/${owner.inquiryId}`, headers: owner.headers });
+    expect(detail.json().data.inquiry).toMatchObject({
+      mealPlan: "FB", details: { requestedMealPlan: "All Inclusive" }, automaticOfferIssues: [{ type: "guest_note" }],
+    });
+    const sent = await owner.send(null);
+    expect(sent.statusCode, sent.body).toBe(201);
+    expect(sent.json().data.inquiry.offers).toMatchObject([{ mealPlan: "FB" }]);
+    const [row] = await core.client`select meal_plan, website_meal_plan from inquiries where id = ${owner.inquiryId}`;
+    expect(row).toEqual({ meal_plan: null, website_meal_plan: "FB" });
+  });
+
+  it("deletes an unaccepted request and invalidates its offers and queued deliveries", async () => {
+    const owner = await setup();
+    const otherHotel = await setup();
+    const sent = await owner.send(null);
+    expect(sent.statusCode, sent.body).toBe(201);
+    const token = await owner.tokenFor(sent.json().data.inquiry.currentOfferId);
+    const url = `/v1/inquiries/${owner.inquiryId}`;
+    const remove = (headers?: typeof owner.headers) => app.inject({ method: "DELETE", url, ...(headers ? { headers } : {}) });
+    expect((await remove()).statusCode).toBe(401);
+    expect((await remove(otherHotel.headers)).statusCode).toBe(404);
+
+    await core.client`update deliveries set state = 'processing' where inquiry_id = ${owner.inquiryId} and channel = 'whatsapp'`;
+    expect((await remove(owner.headers)).json().error.code).toBe("INQUIRY_DELIVERY_IN_PROGRESS");
+    await core.client`update deliveries set state = 'scheduled' where inquiry_id = ${owner.inquiryId} and state = 'processing'`;
+
+    expect((await remove(owner.headers)).statusCode).toBe(204);
+    expect((await remove(owner.headers)).statusCode).toBe(404);
+    expect((await app.inject({ url, headers: owner.headers })).statusCode).toBe(404);
+    expect((await app.inject(`/proposal/${token}`)).statusCode).toBe(404);
+    expect(await core.client`select id from deliveries where inquiry_id = ${owner.inquiryId}`).toHaveLength(0);
+    expect((await app.inject({ url: `/v1/inquiries/${otherHotel.inquiryId}`, headers: otherHotel.headers })).statusCode).toBe(200);
+  });
+
+  it("preserves accepted requests when deletion is attempted", async () => {
+    const owner = await setup();
+    const sent = await owner.send(null);
+    expect(sent.statusCode, sent.body).toBe(201);
+    const token = await owner.tokenFor(sent.json().data.inquiry.currentOfferId);
+    expect((await app.inject({ method: "POST", url: `/v1/public/offers/${token}/accept`, payload: { option: 0 } })).statusCode).toBe(200);
+    const url = `/v1/inquiries/${owner.inquiryId}`;
+    const deleted = await app.inject({ method: "DELETE", url, headers: owner.headers });
+    expect(deleted.statusCode).toBe(409);
+    expect(deleted.json().error.code).toBe("RESERVATION_ACCEPTED");
+    expect((await app.inject({ url, headers: owner.headers })).statusCode).toBe(200);
+  });
+
   it("stores and claims migration redirects per hotel", async () => {
     const hotel = await setup();
     const url = "/v1/hotel/migration-testing";

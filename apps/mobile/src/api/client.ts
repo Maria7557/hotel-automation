@@ -869,6 +869,20 @@ return {
     const response = await apiRequest<{ data: { inquiry: ApiDashboard["inquiries"][number] } }>(`/v1/inquiries/${encodeURIComponent(id)}`, {}, token);
     return mapRequest(response.data.inquiry);
   },
+  async deleteRequest(id: string, options: { demo?: boolean } = {}): Promise<void> {
+    if (options.demo) {
+      const request = mockDashboard.requests.find((item) => item.id === id);
+      if (request && hasAcceptedOffer(request)) throw new ApiError("RESERVATION_ACCEPTED", "An offer has already been accepted for this reservation.");
+      mockDashboard.requests = mockDashboard.requests.filter((item) => item.id !== id);
+      return;
+    }
+    const token = await requireToken();
+    try {
+      await apiRequest<void>(`/v1/inquiries/${encodeURIComponent(id)}`, { method: "DELETE" }, token);
+    } catch (error) {
+      if (!(error instanceof ApiError && error.code === "INQUIRY_NOT_FOUND")) throw error;
+    }
+  },
   async getOfferShareMessage(id: string, channel: "email" | "whatsapp", options: { demo?: boolean; language?: "en" | "it" } = {}): Promise<OfferShareMessage> {
     if (options.demo) {
       const source = mockDashboard.requests.find((item) => item.id === id);

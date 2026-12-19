@@ -281,6 +281,13 @@
       "when": 1797621250268,
       "tag": "0039_migration_testing",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1797680581851,
+      "tag": "0040_website_all_inclusive",
+      "breakpoints": true
     }
   ]
 }

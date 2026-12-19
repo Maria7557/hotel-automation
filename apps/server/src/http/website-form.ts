@@ -10,7 +10,7 @@ import type { PublicInquiryInput } from "../services/automation.js";
 const boardCodes: ReadonlyMap<string, MealPlan> = new Map([
   ["bb", "BB"], ["bed and breakfast", "BB"], ["bed & breakfast", "BB"], ["pernottamento e prima colazione", "BB"],
   ["hb", "HB"], ["half board", "HB"], ["mezza pensione", "HB"],
-  ["fb", "FB"], ["full board", "FB"], ["pensione completa", "FB"],
+  ["fb", "FB"], ["full board", "FB"], ["pensione completa", "FB"], ["all inclusive", "FB"],
 ]);
 
 const textFields = new Set([

@@ -429,6 +429,23 @@ class MemoryAutomationRepository implements AutomationRepository {
     };
   }
 
+  async deleteInquiryForUser(userId: string, inquiryId: string): Promise<boolean> {
+    const hotel = await this.hotels.findForUser(userId);
+    const inquiry = this.inquiries.get(inquiryId);
+    if (!hotel || !inquiry || inquiry.hotelId !== hotel.id) return false;
+    const offers = [...this.offers.values()].filter((offer) => offer.inquiryId === inquiryId);
+    if (inquiry.closedAt || inquiry.bookingFinalisedAt || inquiry.bookingCancelledAt ||
+      offers.some((offer) => offer.state === "accepted" || offer.acceptedAt || offer.selectedOptionIndex !== null)) {
+      throw errors.reservationAccepted();
+    }
+    if ([...this.payments.values()].some((payment) => payment.inquiryId === inquiryId)) throw errors.paymentStarted();
+    const deliveries = [...this.deliveries.values()].filter((delivery) => delivery.inquiryId === inquiryId);
+    if (deliveries.some(({ state }) => state === "processing")) throw errors.inquiryDeliveryInProgress();
+    for (const offer of offers) this.offers.delete(offer.id);
+    for (const delivery of deliveries) this.deliveries.delete(delivery.id);
+    return this.inquiries.delete(inquiryId);
+  }
+
   async saveReservationOffers(input: ReservationOffersCreate): Promise<{ replayed: boolean } | null> {
     const hotel = await this.hotels.findForUser(input.userId);
     const inquiry = this.inquiries.get(input.inquiryId);

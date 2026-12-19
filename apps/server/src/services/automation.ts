@@ -69,7 +69,8 @@ function storedOfferIssues(inquiry: InquiryRecord, details: ReceivedEnquiryDetai
   const stored = inquiry.source.automationIssues;
   const issues = Array.isArray(stored) ? stored.flatMap((issue) => {
     const parsed = automaticOfferIssueSchema.safeParse(issue);
-    return parsed.success ? [parsed.data] : [];
+    if (!parsed.success || (parsed.data.type === "meal_plan_needed" && inquiry.mealPlan)) return [];
+    return [parsed.data];
   }) : [];
   if (issues.length || inquiry.attentionReason !== "manual_review") return issues;
   return intakeReviewIssues(inquiry, details);
@@ -679,6 +680,10 @@ export class AutomationService {
       ...(record.bookingConfirmationNote ? { bookingConfirmationNote: record.bookingConfirmationNote } : {}),
       ...(record.bookingCancelledAt ? { bookingCancellationNote: record.bookingCancellationNote } : {}),
       proposals, proposalLinks: primary?.links ?? null, offerReactivation: primary?.reactivation ?? null };
+  }
+
+  async deleteRequest(userId: string, inquiryId: string): Promise<void> {
+    if (!await this.repository.deleteInquiryForUser(userId, inquiryId)) throw errors.inquiryNotFound();
   }
 
   private reservationProposal(offer: OfferRecord, facts: DashboardFacts, offerDeadlineHours: number): ReservationProposal {
