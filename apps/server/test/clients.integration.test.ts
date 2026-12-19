@@ -214,6 +214,36 @@ describe.skipIf(!databaseUrl)("contacts PostgreSQL and HTTP integration", () => 
     expect(original).toEqual({ guest_name: "Anna Rossi", client_sync_pending: false });
   });
 
+  it("shows the latest submitted request phone when the client profile has no phone", async () => {
+    const hotel = await owner();
+    const email = "submitted-phone@example.com";
+    const first = await request(hotel, email, null);
+    const latest = await request(hotel, email, null);
+    const withoutPhone = await request(hotel, email, null);
+    await core.client`update inquiries
+      set source = jsonb_build_object('enquiryDetails', jsonb_build_object('phoneWithoutCountryCode',
+        case when id = ${first} then '02079460957' else '02079460958' end)),
+        created_at = case when id = ${first} then '2026-10-01'::timestamptz else '2026-10-02'::timestamptz end
+      where id in (${first}, ${latest})`;
+    await core.client`update inquiries set created_at = '2026-10-03'::timestamptz where id = ${withoutPhone}`;
+    expect(await worker.processBatch()).toBe(3);
+    const [{ clientId }] = (await statuses(hotel.token, [first])).json().data.statuses;
+    const url = `/v1/clients/${clientId}`;
+    const getClient = () => app.inject({ method: "GET", url, headers: auth(hotel.token) });
+
+    const details = await getClient();
+    expect(details.statusCode, details.body).toBe(200);
+    expect(details.json().data.client).toMatchObject({ phone: null, requestPhone: "02079460958" });
+    const [profile] = await core.client`select phone, normalized_phone from clients where id = ${clientId}`;
+    expect(profile).toEqual({ phone: null, normalized_phone: null });
+
+    await request(hotel, email, "+442079460999");
+    expect(await worker.processBatch()).toBe(1);
+    const updated = (await getClient()).json().data.client;
+    expect(updated.phone).toBe("+442079460999");
+    expect(updated).not.toHaveProperty("requestPhone");
+  });
+
   it("recognises a manually created contact before linking and supports concurrent manual/background additions", async () => {
     const hotel = await owner(); const id = await request(hotel);
     const created = await manual(hotel.token, "GUEST@example.com"); expect(created.statusCode).toBe(201);
