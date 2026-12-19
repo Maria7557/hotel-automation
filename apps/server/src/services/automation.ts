@@ -54,12 +54,12 @@ export type PublicInquiryInput = {
   details?: ReceivedEnquiryDetails | undefined;
 };
 
-function intakeReviewIssues(inquiry: Pick<InquiryRecord, "source" | "mealPlan">, details?: ReceivedEnquiryDetails | null) {
+function intakeReviewIssues(inquiry: Pick<InquiryRecord, "source" | "mealPlan" | "guestEmail">, details?: ReceivedEnquiryDetails | null) {
   const issues: AutomaticOfferIssue[] = [];
   if (inquiry.source.heldForGuestNote === true) issues.push({ type: "guest_note" });
   if (details?.alternativeDates?.length) issues.push({ type: "alternative_dates" });
   if (details?.additionalRooms?.length) issues.push({ type: "additional_rooms" });
-  if (details?.phoneWithoutCountryCode) issues.push({ type: "missing_phone_country_code" });
+  if (details?.phoneWithoutCountryCode && !inquiry.guestEmail) issues.push({ type: "missing_phone_country_code" });
   if (!inquiry.mealPlan) issues.push({ type: "meal_plan_needed" });
   if (inquiry.source.staffReviewSelected === true) issues.push({ type: "staff_review_selected" });
   return issues;
@@ -102,7 +102,7 @@ export class AutomationService {
 
     const heldForGuestNote = !!input.note.trim();
     const { staffReviewSelected: _untrustedSelection, ...source } = input.source;
-    return this.createInquiry(hotel, idempotencyKey, { ...input, source: { ...source, origin, heldForGuestNote } }, !heldForGuestNote && !!input.mealPlan && !enquiryNeedsReview(input.details));
+    return this.createInquiry(hotel, idempotencyKey, { ...input, source: { ...source, origin, heldForGuestNote } }, !heldForGuestNote && !!input.mealPlan && !enquiryNeedsReview(input.details, input.guest.email));
   }
 
   async createFormInquiry(userId: string, idempotencyKey: string, input: InquiryFormInput) {
@@ -111,17 +111,18 @@ export class AutomationService {
     return this.createInquiry(facts.hotel, `form:${idempotencyKey}`, {
       ...input,
       source: { type: "embed", widgetVersion: "v1", heldForGuestNote: !!input.note.trim() },
-    }, !input.note.trim() && !enquiryNeedsReview(input.details));
+    }, !input.note.trim() && !enquiryNeedsReview(input.details, input.guest.email));
   }
 
   async createManualInquiry(userId: string, idempotencyKey: string, input: ManualInquiryInput) {
     const facts = await this.repository.dashboardFactsForUser(userId, []);
     if (!facts) throw errors.hotelNotFound();
+    const needsReview = enquiryNeedsReview(input.details, input.guest.email);
     return this.createInquiry(facts.hotel, `manual:${idempotencyKey}`, {
       ...input,
       source: { type: "manual", receivedVia: input.receivedVia, createdByUserId: userId,
         staffReviewSelected: !input.sendOffer && !input.offers?.length },
-    }, input.sendOffer && !enquiryNeedsReview(input.details), enquiryNeedsReview(input.details) ? undefined : input.offers);
+    }, input.sendOffer && !needsReview, needsReview ? undefined : input.offers);
   }
 
   private async createInquiry(hotel: HotelProfile, idempotencyKey: string, input: PublicInquiryInput, sendOffer = true, choices?: ManualInquiryInput["offers"]) {
@@ -413,16 +414,18 @@ export class AutomationService {
     };
     if (facts.offers.some(({ id }) => id === revisionId(0))) return { inquiry: await this.request(userId, inquiryId), replayed: true };
     const sendNotifications = input.sendNotifications !== false;
-    if (sendNotifications && !inquiry.guestEmail && !inquiry.guestPhone) throw errors.offerContactRequired();
+    const guestPhone = input.whatsappPhone ?? inquiry.guestPhone;
+    if (sendNotifications && !inquiry.guestEmail && !guestPhone) throw errors.offerContactRequired();
     const base = facts.offers.find(({ id }) => id === input.baseOfferId);
     const locale = input.language ?? inquiry.locale;
+    const offerInquiry = { ...inquiry, guestPhone, locale };
     const previousOptions = Array.isArray(base?.snapshot.options) ? base.snapshot.options : [];
     const choices = input.offers.map((choice, index) => {
       const previous: unknown = previousOptions[index];
       return choice.attachPayment === undefined && isRecord(previous) && previous.attachPayment === true
         ? { ...choice, attachPayment: true } : choice;
     });
-    const { draft, proposalDeadlineHours } = await this.buildStaffInquiryOffer(facts.hotel, { ...inquiry, locale }, choices);
+    const { draft, proposalDeadlineHours } = await this.buildStaffInquiryOffer(facts.hotel, offerInquiry, choices);
     const now = new Date();
     const optionGroups = input.baseOfferId ? [draft.options] : draft.options.map((option) => [option]);
     const offers = optionGroups.map((options, index) => {
@@ -440,7 +443,8 @@ export class AutomationService {
     });
     const result = await this.repository.saveReservationOffers({
       userId, inquiryId, baseOfferId: input.baseOfferId, sendNotifications, locale, offers, now,
-      deliveries: sendNotifications ? offers.flatMap((offer) => scheduledOfferDeliveries(inquiry, offer, now)) : [],
+      ...(input.whatsappPhone ? { whatsappPhone: input.whatsappPhone } : {}),
+      deliveries: sendNotifications ? offers.flatMap((offer) => scheduledOfferDeliveries(offerInquiry, offer, now)) : [],
     });
     if (!result) throw errors.inquiryNotFound();
     return { inquiry: await this.request(userId, inquiryId), replayed: result.replayed };

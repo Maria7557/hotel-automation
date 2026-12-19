@@ -116,15 +116,22 @@ export type OfferEditorData = {
   suggestions: OfferQuote[];
 };
 
+export const offerWhatsAppPhoneSchema = z.string().trim().max(50)
+  .transform((phone) => phone.replace(/[\s().-]/g, "").replace(/^00/, "+"))
+  .pipe(z.e164({ message: "Include the country code, e.g. +39." }));
+
 export const sendReservationOffersSchema = z.object({
   // Null creates new proposals. A revision ID edits only the proposal it belongs to.
   baseOfferId: z.uuid().nullable(),
   sendNotifications: z.boolean().optional(),
+  whatsappPhone: offerWhatsAppPhoneSchema.optional(),
   language: z.string().trim().min(2).max(16).optional(),
   offers: z.array(offerChoiceSchema.safeExtend({ validityHours: proposalDeadlineHoursSchema.optional() })
     .transform(({ cancellationPolicy: _legacyPolicy, ...offer }) => offer)).min(1).max(MAX_RESERVATION_OFFERS),
 }).strict().refine(({ baseOfferId, sendNotifications }) => baseOfferId !== null || sendNotifications !== false, {
   message: "Create and send an offer before saving without resending.", path: ["sendNotifications"],
+}).refine(({ whatsappPhone, sendNotifications }) => !whatsappPhone || sendNotifications !== false, {
+  message: "Send the offer to add the WhatsApp number.", path: ["whatsappPhone"],
 });
 export type SendReservationOffersInput = z.infer<typeof sendReservationOffersSchema>;
 export type ProposalLinks = { guestUrl: string; previewUrl: string };

@@ -348,6 +348,7 @@ export type ReservationOffersCreate = {
   inquiryId: string;
   baseOfferId: string | null;
   sendNotifications: boolean;
+  whatsappPhone?: string;
   locale: string;
   offers: Array<Omit<OfferRecord, "createdAt" | "version">>;
   deliveries: Array<Omit<DeliveryRecord, "createdAt" | "updatedAt">>;
