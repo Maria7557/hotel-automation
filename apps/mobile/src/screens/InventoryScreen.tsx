@@ -10,7 +10,7 @@ import { RoomFeatureIcon } from "@/components/RoomFeatureIcon";
 import { BoardBadge, BoardFilter, BoardSelector } from "@/components/BoardBadge";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { ActivityIndicator, Image, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { ActivityIndicator, Image, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { Pressable } from "@/monitoring/Pressable";
 import {
   ArrowLeft,
@@ -59,6 +59,7 @@ import type {
 import { Button, EmptyState, Field, InlineState, SectionTitle, uiStyles } from "@/components/ui";
 import { RateCalendar } from "@/components/RateCalendar";
 import { RoomGuestFields } from "@/requests/EnquiryFields";
+import { OfferDialog } from "@/requests/OfferActionDialog";
 import { FilterDateField } from "@/clients/FilterDateField";
 import { NumberSelectField } from "@/components/NumberSelectField";
 import { ChildAgeField } from "@/components/ChildAgeField";
@@ -234,6 +235,10 @@ export function InventoryScreen({ initialRoom, onRoomChanged, page, navigate, on
       <RoomDetail
         room={selectedRoom}
         onBack={onBack}
+        onRemoved={() => {
+          refreshRoomTitles();
+          navigate("settings/rooms", true);
+        }}
         onEdit={() => navigate({ kind: "room", id: selectedRoom.id, view: "edit" })}
         onCopy={() => navigate({ kind: "room", id: selectedRoom.id, view: "copy" })}
         onAddRate={() => navigate({ kind: "room", id: selectedRoom.id, view: "rates/new" })}
@@ -849,7 +854,7 @@ function RoomRatesView({ room, onBack, onAddRate, onEditRate, discountEditor }: 
   );
 }
 
-function RoomDetail({ room, onBack, onEdit, onCopy, onAddRate, onEditRate, discountEditor }: { room: Room; onBack: () => void; onEdit: () => void; onCopy: () => void; onAddRate: () => void; onEditRate: (rate: RatePeriod) => void; discountEditor: ReactNode }) {
+function RoomDetail({ room, onBack, onEdit, onCopy, onAddRate, onEditRate, onRemoved, discountEditor }: { room: Room; onBack: () => void; onEdit: () => void; onCopy: () => void; onAddRate: () => void; onEditRate: (rate: RatePeriod) => void; onRemoved: () => void; discountEditor: ReactNode }) {
   const [rates, setRates] = useState<RatePeriod[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -891,8 +896,52 @@ function RoomDetail({ room, onBack, onEdit, onCopy, onAddRate, onEditRate, disco
 
       {discountEditor}
       {activeRates.length > 0 ? <PreviewCalculator key={JSON.stringify(room.rateDiscounts)} room={room} rates={activeRates} /> : null}
+      <RoomRemoval room={room} onRemoved={onRemoved} />
     </ScrollView>
   );
+}
+
+function RoomRemoval({ room, onRemoved }: { room: Room; onRemoved: () => void }) {
+  const [confirming, setConfirming] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const close = () => {
+    if (removing) return;
+    setConfirming(false);
+    setError(null);
+  };
+
+  const remove = monitoredAction("action.RoomRemoval.remove", "RoomRemoval.remove", async (scope) => {
+    setRemoving(true);
+    setError(null);
+    try {
+      await scopedApiClient(scope).deleteRoom(room.id);
+    } catch (cause) {
+      scope.fail(cause);
+      setError(authErrorMessage(cause));
+      setRemoving(false);
+      return;
+    }
+    onRemoved();
+  });
+
+  return <>
+    <Button variant="danger" icon={Trash2} signalPlacement="RoomRemoval.open" onPress={() => setConfirming(true)}>
+      {t("Remove room category")}
+    </Button>
+    {confirming ? <Modal visible transparent animationType="fade" onRequestClose={close}>
+      <OfferDialog title={t("Remove this room category?")} actions={<>
+        <Button variant="secondary" disabled={removing} signalPlacement="RoomRemoval.cancel" onPress={close}>{t("Cancel")}</Button>
+        <Button variant="danger" icon={Trash2} loading={removing} signalPlacement="RoomRemoval.confirm" onPress={() => void remove()}>
+          {t("Remove room category")}
+        </Button>
+      </>}>
+        <Text style={uiStyles.body}>{t("{{v0}} will be removed from inventory and unavailable for new offers.", { v0: staffRoomName(room) })}</Text>
+        {error ? <InlineState tone="danger">{error}</InlineState> : null}
+      </OfferDialog>
+    </Modal> : null}
+  </>;
 }
 
 function RoomOverview({ room }: { room: Room }) {
