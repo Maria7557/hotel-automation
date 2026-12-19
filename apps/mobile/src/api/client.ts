@@ -566,6 +566,16 @@ return {
     return response.data.room;
   },
 
+  async deleteRoom(roomId: string): Promise<void> {
+    const token = await requireToken();
+    try {
+      await apiRequest<void>(`/v1/rooms/${encodeURIComponent(roomId)}`, { method: "DELETE" }, token);
+    } catch (error) {
+      // A retry after a completed removal can return ROOM_NOT_FOUND.
+      if (!(error instanceof ApiError && error.code === "ROOM_NOT_FOUND")) throw error;
+    }
+  },
+
   async listRates(roomId: string): Promise<RatePeriod[]> {
     const token = await requireToken();
     const response = await apiRequest<{ data: { ratePeriods: RatePeriod[] } }>(
