@@ -128,11 +128,11 @@ The dashboard API accepts `scope=today` (default) or `scope=actions`. Deploy the
 
 ## Website form API
 
-Open **Settings → Website form** to configure your **Website form API**. Add the exact address of the website containing the form under **Allowed websites**, then copy the company API URL or the website connection script. For Gargano Mizar's Rooms page, save `https://www.garganomizarhotel.com`.
+Open **Settings → Website form** to configure your **Website form API**. Add the exact origin of the website containing the form under **Allowed websites**, then select **Copy API URL**.
 
-For the existing QuotoCRM widget, add the copied script to the page alongside the widget. It finds `#form_quoto` even when the widget creates it later, then sets the form action to the company's Ospio URL. Set `data-form` to the form's selector if it uses a different ID. If you edit the form markup directly, use the company URL as `action`, `method="post"`, and `enctype="multipart/form-data"`.
+Use `<script async src="https://ospio.online/embed.js" data-public-key="YOUR_PUBLIC_KEY" data-mode="multipart" data-form="#booking-form"></script>` to route all enquiries to Ospio. Set `data-form` to your form's selector. The script waits for the form and sets its action to Ospio. If you own the form markup, you can set the company URL as `action`, `method="post"`, and `enctype="multipart/form-data"` directly.
 
-The company URL is `POST /v1/public/hotels/:publicKey/inquiries`. Ospio selects the company from that URL and checks the submitting origin against that company's saved websites. The QuotoCRM fields `hotel`, `id_sito` and `idsito` require no change for routing.
+The company URL is `POST /v1/public/hotels/:publicKey/inquiries`. Ospio selects the company from that URL and checks the submitting origin against that company's saved websites.
 
 - Send `nome`, `cognome`, `email`, `telefono`, `data_arrivo` and `data_partenza` (`YYYY-MM-DD`), plus `consenso=on` for data-processing consent. `language` and `messaggio` carry the guest language and optional note.
 - Include one room and up to five additional rooms if requested. Send each room using its own index `N` in `TipoSoggiorno_N`, `NumAdulti_N`, `NumBambini_N`, and `EtaB1_N`, `EtaB2_N`, and subsequent child-age fields. Room indices can skip numbers. A blank child count means zero, and age `0` is valid.

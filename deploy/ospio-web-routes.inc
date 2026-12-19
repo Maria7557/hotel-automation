@@ -1,10 +1,16 @@
 # Include inside the Ospio server block. The API handles /proposal/ and
 # the other proxied locations. Staff navigation and password reset use hashes.
 location = / {
+    expires -1;
     try_files /index.html =404;
 }
 
-location ~ ^/(?:index\.html|privacy\.html|terms(?:-it)?\.html|favicon\.ico|metadata\.json|release\.json)$ {
+location ~ ^/(?:index\.html|metadata\.json|release\.json)$ {
+    expires -1;
+    try_files $uri =404;
+}
+
+location ~ ^/(?:privacy\.html|terms(?:-it)?\.html|favicon\.ico)$ {
     try_files $uri =404;
 }
 

@@ -9,7 +9,8 @@ export const guestProposalMapId = "hotel-map";
 export const guestProposalMapStyles = `
 .guest-proposal-map{margin:28px 0 0;scroll-margin-top:16px}
 .guest-proposal-map p{margin:0 0 12px;color:var(--muted);overflow-wrap:anywhere}
-.guest-proposal-map iframe{display:block;width:100%;height:clamp(260px,55vw,380px);border:1px solid var(--line);border-radius:12px;background:var(--line)}
+/* A compact viewport keeps Google Maps from showing its business card and ratings. */
+.guest-proposal-map iframe{display:block;width:100%;height:clamp(260px,55vw,280px);border:1px solid var(--line);border-radius:12px;background:var(--line)}
 `;
 
 export function renderGuestProposalMap(hotel: GuestPageHotel, language: TemplateLanguage): string {
