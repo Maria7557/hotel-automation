@@ -10,7 +10,7 @@ export type ManualRequestSource = z.infer<typeof manualRequestSourceSchema>;
 
 export const automaticOfferIssueSchema = z.union([
   z.object({ type: z.enum([
-    "guest_note", "alternative_dates", "additional_rooms", "missing_phone_country_code",
+    "guest_note", "alternative_dates", "additional_rooms", "multi_room_offer_unavailable", "missing_phone_country_code",
     "meal_plan_needed", "staff_review_selected", "no_active_rooms", "room_capacity", "rooms_unavailable",
     "weekly_stay_required", "stay_too_long", "rate_plan_conflict",
   ]) }),
@@ -51,5 +51,6 @@ export type ManualInquiryResult = {
   automated: boolean;
   attentionReason: string | null;
   deliveriesScheduled: number;
+  roomProposalCount?: number;
   replayed: boolean;
 };

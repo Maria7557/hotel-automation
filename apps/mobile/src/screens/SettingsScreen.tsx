@@ -10,6 +10,7 @@ import { NavigationLink } from "../components/NavigationLink";
 import { href, type MainPage, type Navigate } from "../navigation/routes";
 import { Pressable } from "@/monitoring/Pressable";
 import {
+  ArrowLeft,
   BedDouble,
   Bell,
   Building2,
@@ -20,15 +21,16 @@ import {
   CreditCard,
   FileText,
   FlaskConical,
-  Globe2,
   Headphones,
+  Landmark,
   LogOut,
   Plug,
+  SlidersHorizontal,
   Users,
 } from "lucide-react-native";
 import { theme } from "@hotel/design";
-import { apiClient } from "@/api/client";
-import type { ConnectionStatus, HotelProfile } from "@/api/types";
+import type { HotelProfile } from "@/api/types";
+import { actionStyles } from "@/components/actionStyles";
 import { Button, InlineState, SectionTitle, uiStyles } from "@/components/ui";
 
 export function SettingsScreen({
@@ -48,7 +50,6 @@ export function SettingsScreen({
 }) {
   const link = (target: MainPage) => ({ target, onPress: () => navigate(target) });
   const notReady = (title: string) => Alert.alert(title, t("This section will be connected to the API in the next iteration."));
-  const [connections, setConnections] = useState<ConnectionStatus[]>([]);
   const [roomCount, setRoomCount] = useState(demo ? 2 : 0);
   const [hasRates, setHasRates] = useState(demo);
   const [setupLoading, setSetupLoading] = useState(!demo);
@@ -59,12 +60,8 @@ export function SettingsScreen({
     if (demo) return;
     refresh ? setRefreshing(true) : setSetupLoading(true);
     try {
-      const [nextConnections, rooms] = await Promise.all([
-        apiClient.getConnections().catch(() => []),
-        apiClient.listRooms().catch(() => []),
-      ]);
+      const rooms = await apiClient.listRooms().catch(() => []);
       const rates = await Promise.all(rooms.map((room) => apiClient.listRates(room.id).catch(() => [])));
-      setConnections(nextConnections);
       setRoomCount(rooms.length);
       setHasRates(rates.some((roomRates) => roomRates.some((rate) => rate.active)));
     } finally {
@@ -75,15 +72,12 @@ export function SettingsScreen({
   useEffect(() => { void loadSetup(); }, [demo]);
 
   const setupSteps = useMemo(() => {
-    const mailConnected = demo || connections.some((connection) => connection.kind === "mail" && connection.state === "connected");
-    const whatsappConnected = demo || connections.some((connection) => connection.kind === "waha" && connection.state === "connected");
     return [
       { title: t("Hotel profile"), detail: t("Name, location and photos"), complete: Boolean(profile.name && profile.city && profile.countryCode), icon: Building2, target: "settings/profile" as const },
       { title: t("Rooms & rates"), detail: roomCount > 0 ? t("Add prices for every room") : t("Add your first room and its prices"), complete: roomCount > 0 && hasRates, icon: BedDouble, target: "settings/rooms" as const },
-      { title: t("Connection"), detail: t("Manage email and WhatsApp"), complete: mailConnected && whatsappConnected, icon: Plug, target: "settings/connections" as const },
       { title: t("Website form"), detail: t("Receive website requests"), complete: demo || profile.allowedOrigins.length > 0, icon: Code2, target: "settings/website" as const },
     ];
-  }, [connections, demo, hasRates, profile, roomCount, getLanguage()]);
+  }, [demo, hasRates, profile, roomCount, getLanguage()]);
   const completedSteps = setupSteps.filter((step) => step.complete).length;
   const setupProgress = `${Math.round((completedSteps / setupSteps.length) * 100)}%` as `${number}%`;
 
@@ -113,10 +107,16 @@ export function SettingsScreen({
 
       <View style={styles.section}>
         <SectionTitle>{t("Automation settings")}</SectionTitle>
+        <Text accessibilityRole="header" style={uiStyles.h2}>{t("Automated Messages")}</Text>
         <View style={styles.menuCard}>
-          <SettingRow icon={FileText} title={t("Message templates")} subtitle={t("Email, WhatsApp and public offer previews")} {...link("settings/messages")} />
-          <SettingRow icon={CreditCard} title={t("Payment & availability")} subtitle={t("Payment methods and automatic payment rules")} {...link("settings/payment")} />
-          <SettingRow icon={Clock} title={t("Expirations")} subtitle={t("Offer and payment links and reminders")} {...link("settings/expirations")} last />
+          <SettingRow icon={Plug} title={t("Messages Connections")} subtitle={t("Manage email and WhatsApp")} {...link("settings/messages/connections")} />
+          <SettingRow icon={FileText} title={t("Messages")} subtitle={t("Message templates")} {...link("settings/messages")} />
+          <SettingRow icon={SlidersHorizontal} title={t("Messages Rules")} {...link("settings/messages/rules")} last />
+        </View>
+        <Text accessibilityRole="header" style={uiStyles.h2}>{t("Automated Payment")}</Text>
+        <View style={styles.menuCard}>
+          <SettingRow icon={CreditCard} title={t("Payment Connections")} {...link("settings/payment/connections")} />
+          <SettingRow icon={SlidersHorizontal} title={t("Payment Rules")} subtitle={t("Send offers with payment automatically")} {...link("settings/payment/rules")} last />
         </View>
       </View>
 
@@ -159,6 +159,32 @@ export function SettingsScreen({
   );
 }
 
+export function AutomationSettingsMenu({ page, navigate, onBack }: {
+  page: "settings/messages/rules" | "settings/payment/connections";
+  navigate: Navigate;
+  onBack: () => void;
+}) {
+  const messageRules = page === "settings/messages/rules";
+  const link = (target: MainPage) => ({ target, onPress: () => navigate(target) });
+  return <ScrollView style={uiStyles.screen} contentContainerStyle={styles.content}>
+    <View style={[styles.sectionHeading, styles.menuHeading]}>
+      <Pressable signalAction="ui.AutomationSettingsMenu.back.press" signalPlacement="AutomationSettingsMenu.back"
+        accessibilityRole="button" accessibilityLabel={t("Back")} onPress={onBack} style={actionStyles.iconButton}>
+        <ArrowLeft size={20} color={theme.colors.text} />
+      </Pressable>
+      <Text accessibilityRole="header" style={uiStyles.h1}>{t(messageRules ? "Messages Rules" : "Payment Connections")}</Text>
+    </View>
+    <View style={styles.menuCard}>
+      {messageRules ? (
+        <SettingRow icon={Clock} title={t("Expirations")} subtitle={t("Offer and payment links and reminders")} {...link("settings/messages/rules/expirations")} last />
+      ) : <>
+        <SettingRow icon={CreditCard} title="PayPal" {...link("settings/payment/connections/paypal")} />
+        <SettingRow icon={Landmark} title={t("Bank transfer")} {...link("settings/payment/connections/bank-transfer")} last />
+      </>}
+    </View>
+  </ScrollView>;
+}
+
 function SetupRow({
   index,
   icon: Icon,
@@ -197,7 +223,7 @@ function SettingRow({
 }: {
   icon: typeof BedDouble;
   title: string;
-  subtitle: string;
+  subtitle?: string;
   badge?: string;
   onPress: () => void;
   target?: MainPage;
@@ -206,7 +232,7 @@ function SettingRow({
   return (
     <NavigationLink href={target && href(target)} signalAction="ui.SettingRow.onPress.press" signalPlacement="SettingRow.onPress"
       accessibilityRole="button"
-      accessibilityLabel={`${title}. ${subtitle}`}
+      accessibilityLabel={subtitle ? `${title}. ${subtitle}` : title}
       onPress={onPress}
       style={({ pressed }) => [styles.settingRow, !last && styles.settingDivider, pressed && styles.rowPressed]}
     >
@@ -215,7 +241,7 @@ function SettingRow({
       </View>
       <View style={{ flex: 1 }}>
         <Text style={styles.settingTitle}>{translateLabel(title)}</Text>
-        <Text style={styles.settingSubtitle}>{translateLabel(subtitle)}</Text>
+        {subtitle ? <Text style={styles.settingSubtitle}>{translateLabel(subtitle)}</Text> : null}
       </View>
       {badge ? <Text style={styles.badge}>{badge}</Text> : null}
       <ChevronRight size={18} color={theme.colors.textMuted} />
@@ -228,6 +254,7 @@ const styles = StyleSheet.create({
   titleBlock: { gap: theme.spacing[1], marginBottom: theme.spacing[6] },
   section: { gap: theme.spacing[3], marginTop: theme.spacing[6] },
   sectionHeading: { minHeight: 42, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: theme.spacing[3] },
+  menuHeading: { justifyContent: "flex-start", flexWrap: "wrap", marginBottom: theme.spacing[4] },
   progressCount: { ...theme.typography.bodySmallMedium, color: theme.colors.action },
   progressTrack: { height: 7, overflow: "hidden", borderRadius: theme.radii.pill, backgroundColor: theme.colors.border },
   progressFill: { height: "100%", borderRadius: theme.radii.pill, backgroundColor: theme.colors.actionAccent },

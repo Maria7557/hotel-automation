@@ -36,6 +36,7 @@ export type HotelRequest = {
   totalCents: number;
   currency: string;
   receivedAt: string;
+  canDelete?: boolean | undefined;
   status: RequestStatus;
   statusLabel: string;
   nextAction?: string;
@@ -132,6 +133,7 @@ export type Room = {
   name: string;
   description: string | null;
   roomCount: number;
+  bookingPreference: number;
   roomNumbers?: string[] | undefined;
   nameTranslations?: RoomNameTranslations | undefined;
   maxAdults: number;

@@ -32,10 +32,11 @@ import { WebReleaseNotice } from "@/components/WebReleaseNotice";
 import { href, isAuthPage, isInventoryPage } from "@/navigation/routes";
 import { messageTemplateFromId } from "@/navigation/detail-href";
 import { RequestsScreen } from "@/screens/RequestsScreen";
+import { DeclineRulesScreen } from "@/screens/DeclineRulesScreen";
 import { RoomAvailabilityScreen } from "@/screens/RoomAvailabilityScreen";
 import { ReservationScheduleScreen } from "@/screens/ReservationScheduleScreen";
 import { ScheduleItemScreen } from "@/screens/ScheduleItemScreen";
-import { SettingsScreen } from "@/screens/SettingsScreen";
+import { AutomationSettingsMenu, SettingsScreen } from "@/screens/SettingsScreen";
 import { InventoryScreen, LinkedRoomScreen } from "@/screens/InventoryScreen";
 import { HotelProfileScreen } from "@/screens/HotelProfileScreen";
 import { MessageSettingsScreen } from "@/screens/MessageSettingsScreen";
@@ -141,8 +142,13 @@ function HotelApp() {
     : appState.status === "authenticated" && !appState.profile ? "HotelSetup"
     : detail ? ({ client: "Client", reservation: "Reservation", scheduleItem: "ScheduleItem", room: "Room", messageTemplate: "MessageSettings" } as const)[detail.kind]
     : base === "settings/profile" ? "HotelProfile" : isInventoryPage(base) ? "Inventory" : base === "settings/offers" ? "OfferSettings"
-    : base === "settings/payment" ? "PaymentAvailability" : base === "settings/expirations" ? "ExpirationSettings" : base.startsWith("settings/messages") ? "MessageSettings" : base === "settings/connections" ? "Connections" : base === "settings/website" ? "SiteIntegration"
+    : base === "settings/messages/connections" ? "Connections" : base === "settings/messages/rules" ? "MessageRules"
+    : base === "settings/messages/rules/expirations" ? "ExpirationSettings" : base.startsWith("settings/messages") ? "MessageSettings"
+    : base === "settings/payment/connections" ? "PaymentConnections" : base === "settings/payment/connections/paypal" ? "PayPalSettings"
+    : base === "settings/payment/connections/bank-transfer" ? "BankTransferSettings" : base === "settings/payment/rules" ? "PaymentAvailability"
+    : base === "settings/website" ? "SiteIntegration"
     : base === "settings/notifications" ? "Notifications" : base === "settings/migration-testing" ? "MigrationTesting" : base === "settings/support" ? "Support"
+    : base === "requests/decline-rules" ? "DeclineRules"
     : ({ requests: "Requests", schedule: "ReservationSchedule", availability: "RoomAvailability", clients: "Clients", settings: "Settings" } as const)[tab];
   useEffect(() => {
     if (currentScreen !== "Authentication" && currentScreen !== "Inventory") screenViewed(currentScreen);
@@ -293,16 +299,19 @@ function HotelApp() {
                 !roomPage && <InventoryScreen page={base} navigate={navigate} onBack={back} />
               ) : base === "settings/offers" ? (
                 <OfferSettingsScreen demo={appState.status === "demo"} currency={profile.currency} onBack={back} />
-              ) : base === "settings/payment" ? (
-                <PaymentAvailabilityScreen demo={appState.status === "demo"} onBack={back} />
-              ) : base === "settings/expirations" ? (
+              ) : base === "settings/messages/rules" || base === "settings/payment/connections" ? (
+                <AutomationSettingsMenu page={base} navigate={navigate} onBack={back} />
+              ) : base === "settings/payment/rules" || base === "settings/payment/connections/paypal" || base === "settings/payment/connections/bank-transfer" ? (
+                <PaymentAvailabilityScreen demo={appState.status === "demo"} onBack={back}
+                  section={base === "settings/payment/rules" ? "rules" : base === "settings/payment/connections/paypal" ? "paypal" : "bank-transfer"} />
+              ) : base === "settings/messages/rules/expirations" ? (
                 <ExpirationSettingsScreen demo={appState.status === "demo"} onBack={back} />
               ) : base === "settings/migration-testing" ? (
                 <MigrationTestingScreen demo={appState.status === "demo"} onBack={back} />
+              ) : base === "settings/messages/connections" ? (
+                <ConnectionsScreen onBack={back} demo={appState.status === "demo"} />
               ) : base.startsWith("settings/messages") ? (
                 <MessageSettingsScreen hotel={profile} page={base} navigate={navigate} onBack={back} demo={appState.status === "demo"} />
-              ) : base === "settings/connections" ? (
-                <ConnectionsScreen onBack={back} demo={appState.status === "demo"} />
               ) : base === "settings/website" ? (
                 <SiteIntegrationScreen
                   initialProfile={profile}
@@ -320,17 +329,20 @@ function HotelApp() {
                 <NotificationSettingsScreen onBack={back} demo={appState.status === "demo"} />
               ) : base === "settings/support" ? (
                 <SupportScreen onBack={back} />
+              ) : base === "requests/decline-rules" ? (
+                <DeclineRulesScreen onBack={back} />
               ) : tab === "requests" ? (
                 <RequestsScreen
                   page={base} navigate={navigate} onBack={back}
                   reloadVersion={requestRevision}
                   onOpenRequest={openRequest}
+                  onRequestsChanged={refreshRequests}
                   onOpenClient={openClient}
                   profile={profile}
                   demo={appState.status === "demo"}
                   onOpenProfile={() => navigate("settings/profile")}
                   onOpenInventory={() => navigate("settings/rooms")}
-                  onOpenConnections={() => navigate("settings/connections")}
+                  onOpenConnections={() => navigate("settings/messages/connections")}
                   onOpenSiteIntegration={() => navigate("settings/website")}
                 />
               ) : tab === "schedule" ? (

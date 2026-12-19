@@ -11,7 +11,25 @@ import { Pressable } from "../monitoring/Pressable";
 import { monitoredAction } from "../monitoring/actions";
 import { Switch } from "../monitoring/controls";
 
-export function PaymentAvailabilityScreen({ demo, onBack }: { demo: boolean; onBack: () => void }) {
+export function PaymentAvailabilityScreen({ demo, onBack, section }: {
+  demo: boolean;
+  onBack: () => void;
+  section: "rules" | "paypal" | "bank-transfer";
+}) {
+  const title = section === "rules" ? t("Payment Rules") : section === "paypal" ? "PayPal" : t("Bank transfer");
+  return <ScrollView style={uiStyles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+    <View style={styles.heading}>
+      <Pressable signalAction="ui.PaymentAvailabilityScreen.back.press" signalPlacement="PaymentAvailabilityScreen.back"
+        accessibilityRole="button" accessibilityLabel={t("Back")} onPress={onBack} style={actionStyles.iconButton}>
+        <ArrowLeft size={20} color={theme.colors.text} />
+      </Pressable>
+      <Text accessibilityRole="header" style={uiStyles.h1}>{title}</Text>
+    </View>
+    {section === "rules" ? <PaymentRules demo={demo} /> : <HotelPaymentMethods key={section} demo={demo} method={section} />}
+  </ScrollView>;
+}
+
+function PaymentRules({ demo }: { demo: boolean }) {
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -52,15 +70,7 @@ export function PaymentAvailabilityScreen({ demo, onBack }: { demo: boolean; onB
     } finally { setSaving(false); }
   });
 
-  return <ScrollView style={uiStyles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-    <View style={styles.heading}>
-      <Pressable signalAction="ui.PaymentAvailabilityScreen.back.press" signalPlacement="PaymentAvailabilityScreen.back"
-        accessibilityRole="button" accessibilityLabel={t("Back to Settings")} onPress={onBack} style={actionStyles.iconButton}>
-        <ArrowLeft size={20} color={theme.colors.text} />
-      </Pressable>
-      <Text accessibilityRole="header" style={uiStyles.h1}>{t("Payment & availability")}</Text>
-    </View>
-    <HotelPaymentMethods demo={demo} />
+  return <>
     {loading ? <ActivityIndicator color={theme.colors.action} /> : enabled !== null ? <>
       <View style={styles.card}>
         <View style={styles.row}>
@@ -76,7 +86,7 @@ export function PaymentAvailabilityScreen({ demo, onBack }: { demo: boolean; onB
       onPress={() => setReload((value) => value + 1)}>{t("Try again")}</Button>}
     {error ? <InlineState tone="danger">{translateLabel(error)}</InlineState> : null}
     {saved ? <InlineState tone="success">{t("Payment settings saved.")}</InlineState> : null}
-  </ScrollView>;
+  </>;
 }
 
 const styles = StyleSheet.create({

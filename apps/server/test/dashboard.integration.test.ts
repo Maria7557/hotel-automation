@@ -407,4 +407,62 @@ describe.skipIf(!databaseUrl)("dashboard PostgreSQL pagination", () => {
     }
     expect((await app.inject({ method: "GET", url: "/v1/dashboard" })).statusCode).toBe(401);
   });
+  it("atomically deletes selected requests and keeps protected requests and other hotels' data", async () => {
+    const hotel = await owner();
+    const other = await owner();
+    const selected = await seed(hotel, 2, "waiting");
+    const [protectedRequest] = await seed(hotel, 1, "payment");
+    const [foreign] = await seed(other, 1);
+    const remove = (ids: string[]) => app.inject({
+      method: "POST", url: "/v1/inquiries/bulk-delete", headers: auth(hotel.token), payload: { ids },
+    });
+    const ids = selected.map(({ id }) => id);
+
+    expect((await remove([...ids, foreign!.id])).statusCode).toBe(409);
+    expect((await remove([...ids, protectedRequest!.id])).statusCode).toBe(409);
+    expect((await page(hotel, { scope: "all" })).inquiries).toHaveLength(3);
+
+    const removed = await remove([...ids, ids[0]!]);
+    expect(removed.statusCode, removed.body).toBe(200);
+    expect(removed.json().data.deleted).toBe(2);
+    expect((await page(hotel, { scope: "all" })).inquiries.map(({ id }) => id)).toEqual([protectedRequest!.id]);
+    expect((await page(other, { scope: "all" })).inquiries.map(({ id }) => id)).toEqual([foreign!.id]);
+    const offers = await core.client`select id from offer_versions where inquiry_id in ${core.client(ids)}`;
+    const deliveries = await core.client`select id from deliveries where inquiry_id in ${core.client(ids)}`;
+    expect(offers).toHaveLength(0);
+    expect(deliveries).toHaveLength(0);
+  });
+
+  it("previews and deletes matches across pages using inclusive hotel dates and status", async () => {
+    const hotel = await owner();
+    await seed(hotel, 34, "attention");
+    const [yesterday] = await seed(hotel, 1, "attention");
+    await core.client`update inquiries set created_at = ${new Date(hotel.dayStart.getTime() - 1).toISOString()} where id = ${yesterday!.id}`;
+    const [protectedRequest] = await seed(hotel, 1, "payment");
+    const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Pacific/Kiritimati" }).format(hotel.dayStart);
+    const filters = { status: "attention", receivedFrom: day, receivedTo: day };
+    const post = (path: string, payload: object) => app.inject({
+      method: "POST", url: `/v1/inquiries/bulk-delete${path}`, headers: auth(hotel.token), payload,
+    });
+
+    expect((await post("/preview", { status: "all" })).statusCode).toBe(400);
+    expect((await post("/preview", { ...filters, receivedTo: "2000-01-01" })).statusCode).toBe(400);
+    const allStatuses = await post("/preview", { ...filters, status: "all" });
+    expect(allStatuses.statusCode, allStatuses.body).toBe(200);
+    expect(allStatuses.json().data).toMatchObject({ count: 34, skipped: 1 });
+
+    const preview = await post("/preview", filters);
+    expect(preview.statusCode, preview.body).toBe(200);
+    expect(preview.json().data).toMatchObject({ count: 34, skipped: 0 });
+    await seed(hotel, 1, "attention");
+    expect((await post("", { filters, revision: preview.json().data.revision })).statusCode).toBe(409);
+    expect((await page(hotel, { scope: "all" })).pagination.total).toBe(37);
+
+    const reviewed = await post("/preview", filters);
+    const removed = await post("", { filters, revision: reviewed.json().data.revision });
+    expect(removed.statusCode, removed.body).toBe(200);
+    expect(removed.json().data.deleted).toBe(35);
+    expect((await page(hotel, { scope: "all" })).inquiries.map(({ id }) => id)).toEqual([protectedRequest!.id, yesterday!.id]);
+  });
+
 });

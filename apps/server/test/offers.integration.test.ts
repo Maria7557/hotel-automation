@@ -79,6 +79,22 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
     expect(row).toEqual({ meal_plan: null, website_meal_plan: "FB" });
   });
 
+  it("confirms one phone on the request and rejects conflicting concurrent updates", async () => {
+    const owner = await setup();
+    const otherHotel = await setup();
+    await core.client`update inquiries set guest_phone = null where id = ${owner.inquiryId}`;
+    const url = `/v1/inquiries/${owner.inquiryId}/phone`;
+    const confirm = (phone: string, headers = owner.headers) =>
+      app.inject({ method: "PUT", url, headers, payload: { phone } });
+    expect((await confirm("+442079460958", otherHotel.headers)).statusCode).toBe(404);
+    const results = await Promise.all([confirm("+442079460958"), confirm("+442079460999")]);
+    expect(results.map(({ statusCode }) => statusCode).sort()).toEqual([200, 409]);
+    const phone = results.find(({ statusCode }) => statusCode === 200)!.json().data.inquiry.guestPhone;
+    expect((await confirm(phone)).statusCode).toBe(200);
+    const [record] = await core.client`select guest_phone from inquiries where id = ${owner.inquiryId}`;
+    expect(record?.guest_phone).toBe(phone);
+  });
+
   it("deletes an unaccepted request and invalidates its offers and queued deliveries", async () => {
     const owner = await setup();
     const otherHotel = await setup();
@@ -159,6 +175,44 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
     const confirmation = await app.inject({ method: "POST", url: `${reservation}/finalise-booking`, headers });
     expect(confirmation.statusCode, confirmation.body).toBe(200);
     expect(confirmation.json().data.inquiry).toMatchObject({ workflowState: "booking_finalised", acceptedAt: expect.any(String) });
+  });
+
+  it("saves a multi-room submission atomically and accepts each room independently", async () => {
+    const { hotelId, roomId, headers } = await setup();
+    const room = await app.inject({ method: "PATCH", url: `/v1/rooms/${roomId}`, headers, payload: { roomCount: 2 } });
+    expect(room.statusCode, room.body).toBe(200);
+    const rate = await app.inject({ method: "POST", url: `/v1/rooms/${roomId}/rates`, headers, payload: {
+      planCode: "standard", planName: "Standard", mealPlan: "BB", start: "2027-01-01", endInclusive: "2027-01-31", nightlyBaseCents: 12_000,
+    } });
+    expect(rate.statusCode, rate.body).toBe(201);
+    const key = randomUUID();
+    const create = () => app.inject({ method: "POST", url: "/v1/inquiries", headers: { ...headers, "idempotency-key": key }, payload: {
+      guest: { name: "Guest", email: "multi@example.com", phone: "+393331234567", language: "en" },
+      checkIn: "2027-01-10", checkOut: "2027-01-12", occupancy: { adults: 2, childAges: [] }, mealPlan: "BB", sendOffer: true,
+      details: { additionalRooms: [{ occupancy: { adults: 1, childAges: [] }, mealPlan: "BB" }] },
+    } });
+    const submissions = await Promise.all([create(), create()]);
+    for (const response of submissions) {
+      expect(response.statusCode, response.body).toBeLessThan(300);
+      expect(response.json().data).toMatchObject({ automated: true, deliveriesScheduled: 4, roomProposalCount: 2 });
+    }
+    expect(submissions.map((response) => response.json().data.replayed).sort()).toEqual([false, true]);
+    const { reservationNumber } = submissions[0]!.json().data;
+    const dashboard = await app.inject({ url: `/v1/dashboard?scope=all&search=%23${reservationNumber}`, headers });
+    expect(dashboard.statusCode, dashboard.body).toBe(200);
+    expect(dashboard.json().data.inquiries).toHaveLength(2);
+    const offers = await core.client`select offer.proposal_url_ciphertext
+      from offer_versions offer join inquiries on inquiries.id = offer.inquiry_id
+      where offer.hotel_id = ${hotelId} and inquiries.guest_email = 'multi@example.com'`;
+    expect(offers).toHaveLength(2);
+    const acceptances = await Promise.all(offers.map(({ proposal_url_ciphertext }) => {
+      const token = unsealPrivateValue(proposal_url_ciphertext, env.AUTH_SECRET).split("/").at(-1);
+      return app.inject({ method: "POST", url: `/v1/public/offers/${token}/accept`, payload: { option: 0 } });
+    }));
+    for (const response of acceptances) {
+      expect(response.statusCode, response.body).toBe(200);
+      expect(response.json().data.offer.state).toBe("accepted");
+    }
   });
 
   it("does not accept the same last available alternative for two different requests", async () => {

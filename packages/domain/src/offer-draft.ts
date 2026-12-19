@@ -91,12 +91,14 @@ export type BuildOfferDraftInput = {
   readonly ratePeriods: readonly RatePeriod[];
   readonly inquiry: Inquiry;
   readonly maxOptions?: number;
+  readonly selectPreferredRoom?: boolean;
   readonly weeklyStaysOnly?: boolean;
 };
 
 type Candidate = {
   option: OfferDraftOption;
   spareCapacity: number;
+  bookingPreference: number;
 };
 
 function deepFreeze<T>(value: T): DeepReadonly<T> {
@@ -138,7 +140,8 @@ export function buildOfferDraft(input: BuildOfferDraftInput): BuildOfferDraftRes
   if (input.weeklyStaysOnly && !isWholeWeekStay(input.inquiry.checkIn, input.inquiry.checkOut)) {
     return deepFreeze({ ok: false as const, attentionReason: "manual_review" as const, issues: [{ type: "weekly_stay_required" as const }] });
   }
-  const optionLimit = Math.max(1, Math.min(MAX_RESERVATION_OFFERS, input.maxOptions ?? DEFAULT_AUTOMATIC_OFFER_OPTIONS));
+  const optionLimit = input.selectPreferredRoom ? 1
+    : Math.max(1, Math.min(MAX_RESERVATION_OFFERS, input.maxOptions ?? DEFAULT_AUTOMATIC_OFFER_OPTIONS));
   const guestCount =
     input.inquiry.occupancy.adults + input.inquiry.occupancy.childAges.length;
   const suitableRooms = input.rooms.filter(
@@ -218,6 +221,7 @@ export function buildOfferDraft(input: BuildOfferDraftInput): BuildOfferDraftRes
       if (!metadata) continue;
       candidates.push({
         spareCapacity: room.maxGuests - guestCount,
+        bookingPreference: room.bookingPreference,
         option: {
           roomId: room.id,
           roomName: room.name,
@@ -258,7 +262,9 @@ export function buildOfferDraft(input: BuildOfferDraftInput): BuildOfferDraftRes
   }
 
   const options = candidates
-    .sort(candidateOrder)
+    .sort((left, right) =>
+      (input.selectPreferredRoom ? right.bookingPreference - left.bookingPreference : 0) || candidateOrder(left, right),
+    )
     .slice(0, optionLimit)
     .map(({ option }) => option);
 

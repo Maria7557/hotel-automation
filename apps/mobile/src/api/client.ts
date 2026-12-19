@@ -9,10 +9,10 @@ import { traceRequest } from "@hotel/monitoring/request";
 import { monitor } from "../monitoring";
 import { identifyMonitoringUser, identifyMonitoringHotel, clearMonitoringUser, monitoringIdentity as captureMonitoringIdentity } from "../monitoring/identity";
 import { locale as uiLocale, getLanguage, t } from "../i18n";
-import { hasAcceptedOffer, requestLabel } from "../requests/status";
+import { canBulkDeleteRequest, hasAcceptedOffer, requestLabel } from "../requests/status";
 import { stayPricingForRequest } from "../calendar/stay-pricing";
 import { AUTOMATIC_SENDING_TIMEOUT_MS, AUTOMATIC_SENDING_TIMEOUT_REASON, DEFAULT_PROPOSAL_DEADLINE_HOURS, guestEmailLanguageFor, proposalExpiresAt, type HotelEmailTemplate, type HotelWhatsAppTemplate, type ReactivateReservationOfferInput, type TemplateLanguage } from "@hotel/contracts";
-import { DASHBOARD_PAGE_SIZE, MAX_RESERVATION_OFFERS, dashboardQuerySchema, dashboardIncludesRequest, type DashboardCounts, type DashboardQuery, type ExpirationSettings, type OfferEditorData, type OfferQuote, type OfferSettings, type OfferSettingsUpdate, type PaymentAvailabilityData, type PaymentAvailabilitySettings, type ReservationOffer, type ReservationProposal, type SendReservationOffersInput } from "@hotel/contracts";
+import { DASHBOARD_PAGE_SIZE, MAX_RESERVATION_OFFERS, dashboardQuerySchema, dashboardIncludesRequest, type BulkRequestDeletion, type RequestDeletionFilters, type RequestDeletionPreview, type DashboardCounts, type DashboardQuery, type ExpirationSettings, type OfferEditorData, type OfferQuote, type OfferSettings, type OfferSettingsUpdate, type PaymentAvailabilityData, type PaymentAvailabilitySettings, type ReservationOffer, type ReservationProposal, type SendReservationOffersInput } from "@hotel/contracts";
 import { demoOfferEditor, demoRooms, findDemoRoom, getDemoExpirationSettings, getDemoOfferSettings, getDemoPaymentAvailability, newDemoProposalExpiry, prefillDemoOffers, quoteDemoOffer, saveDemoExpirationSettings, saveDemoOfferSettings, saveDemoPaymentAvailability } from "./demo-offers";
 import { PUBLIC_OFFER_PREVIEW_PATH, demoOfferSnapshot, type PublicOfferPreviewSelection } from "@hotel/templates";
 import { demoMessageSettings, renderDemoMessagePreview } from "./demo-message-preview";
@@ -129,6 +129,7 @@ type ApiDashboard = {
       email: { state: ApiDeliveryState; attemptCount?: number; recipient: string; lastErrorCode: string | null; processedAt: string | null } | null;
       whatsapp: { state: ApiDeliveryState; attemptCount?: number; recipient: string; lastErrorCode: string | null; processedAt: string | null } | null;
     };
+    canDelete?: boolean;
     workflowState: "new" | "offer_sent" | "requires_confirmation" | "payment_link_sent" | "booking_finalised" | "booking_cancelled" | "needs_attention";
     attentionReason: string | null;
     automaticOfferIssues?: HotelRequest["automaticOfferIssues"];
@@ -795,7 +796,7 @@ return {
       const nights = nightsBetween(input.checkIn, input.checkOut);
       const offerContext = { id, guestName: input.guest.name, checkIn: input.checkIn, checkOut: input.checkOut, occupancy: input.occupancy, mealPlan: input.mealPlan };
       const needsReview = !!(input.details?.additionalRooms?.length || input.details?.alternativeDates?.length);
-      const choices = needsReview ? [] : input.offers ?? (input.sendOffer ? demoOfferEditor(offerContext).suggestions.map(({ roomId, planCode }) => ({ roomId, planCode, note: "" })) : []);
+      const choices = needsReview ? [] : input.offers ?? (input.sendOffer ? demoOfferEditor(offerContext, true).suggestions.map(({ roomId, planCode }) => ({ roomId, planCode, note: "" })) : []);
       const currentOfferId = choices.length ? `00000000-0000-4000-8000-${reservationNumber.padStart(12, "0")}` : null;
       const expiresAt = newDemoProposalExpiry();
       const offers: ReservationOffer[] = choices.map((offer, index) => ({
@@ -882,6 +883,43 @@ return {
     } catch (error) {
       if (!(error instanceof ApiError && error.code === "INQUIRY_NOT_FOUND")) throw error;
     }
+  },
+  async previewRequestDeletion(filters: RequestDeletionFilters, options: { demo?: boolean } = {}): Promise<RequestDeletionPreview> {
+    if (options.demo) return demoRequestDeletionPlan(filters).preview;
+    const token = await requireToken();
+    return (await apiRequest<{ data: RequestDeletionPreview }>("/v1/inquiries/bulk-delete/preview", {
+      method: "POST", body: JSON.stringify(filters),
+    }, token)).data;
+  },
+  async deleteRequests(input: BulkRequestDeletion, options: { demo?: boolean } = {}): Promise<number> {
+    if (options.demo) {
+      refreshDemoSendingStatuses();
+      const changed = () => new ApiError("REQUEST_DELETION_CHANGED", "The matching requests changed. Review the matches again.");
+      let ids: Set<string>;
+      if ("filters" in input) {
+        const plan = demoRequestDeletionPlan(input.filters);
+        if (plan.preview.revision !== input.revision) throw changed();
+        ids = new Set(plan.ids);
+      } else {
+        ids = new Set(input.ids);
+        const requests = mockDashboard.requests.filter(({ id }) => ids.has(id));
+        if (requests.length !== ids.size || requests.some((request) => !canBulkDeleteRequest(request))) throw changed();
+      }
+      mockDashboard.requests = mockDashboard.requests.filter(({ id }) => !ids.has(id));
+      return ids.size;
+    }
+    const token = await requireToken();
+    const response = await apiRequest<{ data: { deleted: number } }>("/v1/inquiries/bulk-delete", {
+      method: "POST", body: JSON.stringify(input),
+    }, token);
+    return response.data.deleted;
+  },
+  async confirmRequestPhone(id: string, phone: string): Promise<HotelRequest> {
+    const token = await requireToken();
+    const response = await apiRequest<{ data: { inquiry: ApiDashboard["inquiries"][number] } }>(
+      `/v1/inquiries/${encodeURIComponent(id)}/phone`, { method: "PUT", body: JSON.stringify({ phone }) }, token,
+    );
+    return mapRequest(response.data.inquiry);
   },
   async getOfferShareMessage(id: string, channel: "email" | "whatsapp", options: { demo?: boolean; language?: "en" | "it" } = {}): Promise<OfferShareMessage> {
     if (options.demo) {
@@ -1245,6 +1283,20 @@ export const apiClient = new Proxy(unscopedClient, {
 });
 export function scopedApiClient(scope: ActionScope) { return createApiClient(scope); }
 
+function demoRequestDeletionPlan(filters: RequestDeletionFilters) {
+  refreshDemoSendingStatuses();
+  const day = new Intl.DateTimeFormat("en-CA", { timeZone: mockProfile.timezone });
+  const matches = mockDashboard.requests.filter((request) => {
+    const received = day.format(new Date(request.receivedAt));
+    return (filters.status === "all" || request.status === filters.status)
+      && (!filters.receivedFrom || received >= filters.receivedFrom)
+      && (!filters.receivedTo || received <= filters.receivedTo);
+  });
+  const ids = matches.filter(canBulkDeleteRequest).map(({ id }) => id).sort();
+  const skipped = matches.length - ids.length;
+  return { ids, preview: { count: ids.length, skipped, revision: JSON.stringify([ids, skipped]) } };
+}
+
 function demoProposalId(offer: ReservationOffer) {
   return offer.proposalVersionId ?? offer.id.split(":")[0]!;
 }
@@ -1375,6 +1427,7 @@ function mapRequest(inquiry: ApiDashboard["inquiries"][number]): HotelRequest {
       ? new Intl.NumberFormat(uiLocale(), { style: "currency", currency: inquiry.offerSummary.currency }).format(inquiry.offerSummary.totalCents / 100)
       : "—",
     receivedAt: inquiry.createdAt,
+    canDelete: inquiry.canDelete,
     status,
     statusLabel,
     ...(nextAction ? { nextAction } : {}),

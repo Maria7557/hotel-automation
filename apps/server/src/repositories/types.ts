@@ -1,4 +1,4 @@
-import type { BankTransferSettings, DashboardCounts, DashboardPagination, DashboardQuery, ExpirationSettings, HotelLocationLink, MealPlan, MessageTemplateSettings, OfferSettings, OfferSettingsUpdate, PackagePricing, PaymentAvailabilitySettings, RoomNameTranslationUpdate, RoomNameTranslations, TemplateLanguage, WeeklyPrices } from "@hotel/contracts";
+import type { BankTransferSettings, BulkRequestDeletion, RequestDeletionFilters, RequestDeletionPreview, DashboardCounts, DashboardPagination, DashboardQuery, ExpirationSettings, HotelLocationLink, MealPlan, MessageTemplateSettings, OfferSettings, OfferSettingsUpdate, PackagePricing, PaymentAvailabilitySettings, RoomNameTranslationUpdate, RoomNameTranslations, TemplateLanguage, WeeklyPrices } from "@hotel/contracts";
 import type { MigrationTestingSettings } from "@hotel/contracts";
 
 export type StoredOfferSettings = Partial<OfferSettingsUpdate> & { expirations?: ExpirationSettings; paymentAvailability?: PaymentAvailabilitySettings };
@@ -65,6 +65,7 @@ export type RoomProfile = {
   name: string;
   description: string | null;
   roomCount: number;
+  bookingPreference: number;
   roomNumbers: string[];
   nameTranslations?: RoomNameTranslations;
   maxAdults: number;
@@ -386,8 +387,11 @@ export interface AutomationRepository extends PaymentRepository {
   findPublicHotelByKey(publicKey: string): Promise<HotelProfile | null>;
   listCatalogForHotel(hotelId: string): Promise<{ rooms: RoomProfile[]; ratePeriods: RatePeriodProfile[] }>;
   findInquiryByIdempotency(hotelId: string, idempotencyKey: string): Promise<InquiryRecord | null>;
-  createInquiryBundle(input: InquiryBundleCreate): Promise<InquiryBundle>;
+  createInquiryBundle(input: InquiryBundleCreate, relatedRooms?: InquiryBundleCreate[]): Promise<InquiryBundle>;
   deleteInquiryForUser(userId: string, inquiryId: string): Promise<boolean>;
+  previewInquiryDeletionForUser(userId: string, filters: RequestDeletionFilters): Promise<RequestDeletionPreview>;
+  deleteInquiriesForUser(userId: string, input: BulkRequestDeletion): Promise<number>;
+  confirmInquiryPhoneForUser(userId: string, inquiryId: string, phone: string, now: Date): Promise<boolean>;
   saveReservationOffers(input: ReservationOffersCreate): Promise<{ replayed: boolean } | null>;
   changeReservationOffer(
     userId: string, inquiryId: string, offerId: string, now: Date,

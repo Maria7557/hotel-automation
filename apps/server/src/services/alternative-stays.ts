@@ -41,7 +41,7 @@ export async function closestAlternativeStays(
         for (; day >= batchStart && day <= batchEnd; day += direction) {
           const ids = availableRoomIds(inventory, day - batchStart, nights);
           if (!ids.size) continue;
-          const result = buildOfferDraft({ ...input, maxOptions: 1,
+          const result = buildOfferDraft({ ...input, selectPreferredRoom: true,
             rooms: input.rooms.filter(({ id }) => ids.has(id)),
             inquiry: { ...input.inquiry, checkIn: epochDayToDate(day), checkOut: epochDayToDate(day + nights) },
           });

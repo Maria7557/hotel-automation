@@ -57,6 +57,8 @@ export function localizedRoomName(name: string, translations: Readonly<RoomNameT
 
 export const DEFAULT_ROOM_COUNT = 1;
 export const roomCountSchema = z.int32().positive();
+export const DEFAULT_BOOKING_PREFERENCE = 0;
+export const bookingPreferenceSchema = z.int32();
 export const MAX_ROOM_NUMBERS = 500;
 export const roomNumberSchema = z.string().regex(/^[A-Za-z0-9]{1,24}$/, "Use 1–24 letters or digits per room number.");
 export const roomNumbersSchema = z.array(roomNumberSchema).max(MAX_ROOM_NUMBERS)
@@ -70,6 +72,7 @@ export const roomSchema = z
     nameTranslations: roomNameTranslationsSchema.optional(),
     description: z.string().trim().max(3_000).default(""),
     roomCount: roomCountSchema.default(DEFAULT_ROOM_COUNT),
+    bookingPreference: bookingPreferenceSchema.default(DEFAULT_BOOKING_PREFERENCE),
     roomNumbers: roomNumbersSchema.optional(),
     rateDiscounts: roomDiscountsSchema.optional(),
     maxAdults: z.number().int().positive(),

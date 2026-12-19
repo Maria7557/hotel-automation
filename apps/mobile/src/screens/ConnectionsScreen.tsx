@@ -470,7 +470,7 @@ function ScreenHeader({ onBack }: { onBack: () => void }) {
       <Pressable signalAction="ui.ScreenHeader.onBack.press" signalPlacement="ScreenHeader.onBack" accessibilityRole="button" accessibilityLabel={t("Back")} onPress={onBack} style={({ pressed }) => [styles.back, pressed && styles.pressed]}>
         <ArrowLeft size={22} color={theme.colors.text} />
       </Pressable>
-      <Text style={styles.headerTitle}>{t("Connections")}</Text>
+      <Text accessibilityRole="header" style={styles.headerTitle}>{t("Messages Connections")}</Text>
       <View style={{ width: 44 }} />
     </View>
   );

@@ -12,7 +12,7 @@ import * as Clipboard from "expo-clipboard";
 import { Pressable } from "@/monitoring/Pressable";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ban, Check, ChevronDown, ChevronUp, Copy, Eye, Pencil, Plus, RotateCcw, X } from "lucide-react-native";
-import { DEFAULT_GUEST_LANGUAGE, MAX_RESERVATION_OFFERS, offerWhatsAppPhoneSchema, reservationOfferInputSchema, type OfferEditorData, type OfferQuote, type ReactivateReservationOfferInput, type ReservationOffer, type ReservationProposal, type SendReservationOffersInput } from "@hotel/contracts";
+import { DEFAULT_GUEST_LANGUAGE, MAX_RESERVATION_OFFERS, internationalGuestPhoneSchema, reservationOfferInputSchema, type OfferEditorData, type OfferQuote, type ReactivateReservationOfferInput, type ReservationOffer, type ReservationProposal, type SendReservationOffersInput } from "@hotel/contracts";
 import { theme } from "@hotel/design";
 import { apiClient } from "../api/client";
 import type { HotelRequest, MealPlan } from "../api/types";
@@ -274,7 +274,8 @@ function OfferEditor({ request, demo, baseOfferId, onClose, onSaved }: { request
   const limit = editing ? editedOffers.length : MAX_RESERVATION_OFFERS - existing.length;
   const [data, setData] = useState<OfferEditorData | null>(null);
   const [language, setLanguage] = useState(request.locale ?? DEFAULT_GUEST_LANGUAGE);
-  const [whatsappPhone, setWhatsAppPhone] = useState("");
+  const submittedLocalPhone = !demo && !request.whatsapp.recipient ? request.details?.phoneWithoutCountryCode : undefined;
+  const [phone, setPhone] = useState(submittedLocalPhone ?? "");
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [draftWithActions, setDraftWithActions] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -309,8 +310,9 @@ function OfferEditor({ request, demo, baseOfferId, onClose, onSaved }: { request
     const preview = previews[draft.key];
     return !!preview?.quote && !preview.busy && preview.input === JSON.stringify(draftInput(draft));
   });
-  const submittedLocalPhone = !demo && !request.whatsapp.recipient ? request.details?.phoneWithoutCountryCode : undefined;
-  const confirmedPhone = submittedLocalPhone && whatsappPhone.trim() ? offerWhatsAppPhoneSchema.safeParse(whatsappPhone) : undefined;
+  const changedPhone = phone.trim();
+  const confirmedPhone = submittedLocalPhone && changedPhone && changedPhone !== submittedLocalPhone
+    ? internationalGuestPhoneSchema.safeParse(changedPhone) : undefined;
   const submit = monitoredAction("action.OfferEditor.submit", "OfferEditor.submit", async (signalScope, action: "save" | "send") => {
     const apiClient = scopedApiClient(signalScope);
     if (submitting.current || !ready || (action === "send" && confirmedPhone?.success === false)) return;
@@ -337,8 +339,7 @@ function OfferEditor({ request, demo, baseOfferId, onClose, onSaved }: { request
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <View style={styles.note}><Text style={styles.offerTitle}>{request.guestName}</Text><Text selectable style={styles.body}>{[request.email.recipient, request.whatsapp.recipient].filter(Boolean).join(" · ") || t("No guest contact details")}</Text><Text style={styles.hint}>{request.checkIn} — {request.checkOut} · {formatOccupancy(request)} · {request.mealPlan ?? t("Choose board")}</Text>{request.note ? <Text selectable style={styles.body}>{t("Request note:")}{" "}{request.note}</Text> : null}</View>
         {submittedLocalPhone ? <View style={styles.section}>
-          <Text selectable style={styles.hint}>{t("Phone")} · {submittedLocalPhone}</Text>
-          <Field label={`${t("Phone / WhatsApp")} (${t("Optional")})`} value={whatsappPhone} onChangeText={setWhatsAppPhone}
+          <Field label={t("Phone")} value={phone} onChangeText={setPhone}
             keyboardType="phone-pad" inputMode="tel" maxLength={50} editable={!busy}
             helper={confirmedPhone?.success === false ? undefined : t("Include the country code, e.g. +39.")}
             error={confirmedPhone?.success === false ? t("Include the country code, e.g. +39.") : undefined} />

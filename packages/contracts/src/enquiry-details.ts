@@ -29,5 +29,5 @@ export const receivedEnquiryDetailsSchema = enquiryDetailsSchema.extend({
 export type ReceivedEnquiryDetails = z.infer<typeof receivedEnquiryDetailsSchema>;
 
 export function enquiryNeedsReview(details?: ReceivedEnquiryDetails | null, guestEmail?: string | null): boolean {
-  return !!(details?.alternativeDates?.length || details?.additionalRooms?.length || (details?.phoneWithoutCountryCode && !guestEmail));
+  return !!(details?.alternativeDates?.length || (details?.phoneWithoutCountryCode && !guestEmail));
 }

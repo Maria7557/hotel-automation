@@ -195,6 +195,7 @@ export const rooms = pgTable(
     name: varchar("name", { length: 120 }).notNull(),
     description: text("description"),
     roomCount: integer("room_count").notNull().default(1),
+    bookingPreference: integer("booking_preference").notNull().default(0),
     nameTranslations: jsonb("name_translations").$type<RoomNameTranslations>().notNull().default({}),
     roomNumbers: jsonb("room_numbers").$type<string[]>().notNull().default([]),
     rateDiscounts: jsonb("rate_discounts").$type<RoomDiscount[]>().notNull().default([]),
