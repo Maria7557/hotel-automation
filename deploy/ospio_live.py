@@ -198,13 +198,8 @@ def deploy(tree: Path, commit: str) -> None:
         healthy(WEB, commit)
         print(f"Ospio commit {commit} is already live")
         return
-    minimum_free_bytes = 2 * 1024**3
-    available_bytes = shutil.disk_usage(SOURCE.parent).free
-    if available_bytes < minimum_free_bytes:
-        raise ValueError(
-            f"Not enough disk space for a safe Ospio release on {SOURCE.parent}: "
-            f"{available_bytes // 1024**2} MiB available, {minimum_free_bytes // 1024**2} MiB required"
-        )
+    if shutil.disk_usage(SOURCE.parent).free < 3 * 1024**3:
+        raise ValueError("Not enough disk space for a safe Ospio release")
     for service in SERVICES:
         run("/usr/bin/systemctl", "is-active", "--quiet", service)
     # Read approvals and SQL from the root-private, verified artifact. The runtime
