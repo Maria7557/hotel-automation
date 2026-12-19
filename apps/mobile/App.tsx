@@ -28,6 +28,7 @@ import { RoomTitleProvider } from "@/components/RoomTitle";
 import { TooltipProvider } from "@/components/Tooltip";
 import { NavigationLink } from "@/components/NavigationLink";
 import { useNavigation } from "@/navigation/use-navigation";
+import { WebReleaseNotice } from "@/components/WebReleaseNotice";
 import { href, isAuthPage, isInventoryPage } from "@/navigation/routes";
 import { messageTemplateFromId } from "@/navigation/detail-href";
 import { RequestsScreen } from "@/screens/RequestsScreen";
@@ -63,7 +64,10 @@ type AppState =
 
 export default function App() {
   useEffect(() => installMonitoring(), []);
-  return <MonitoringErrorBoundary><TranslationProvider><AppContent /></TranslationProvider></MonitoringErrorBoundary>;
+  return <MonitoringErrorBoundary><TranslationProvider><View style={styles.app}>
+    <WebReleaseNotice />
+    <AppContent />
+  </View></TranslationProvider></MonitoringErrorBoundary>;
 }
 
 function AppContent() {
@@ -389,6 +393,7 @@ function NavItem({ label, icon: Icon, selected, target, onPress }: { target: Tab
 
 const styles = StyleSheet.create({
   loadingCanvas: { flex: 1, backgroundColor: theme.colors.background },
+  app: { flex: 1 },
   safeArea: { flex: 1, backgroundColor: theme.colors.background },
   shell: { flex: 1 },
   route: { flex: 1 },

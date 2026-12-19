@@ -94,9 +94,14 @@ The deployment account cannot edit nginx. Apply the include once on the Ospio ho
    proposal, embed and signal routes. Keep all three existing legal pages.
 3. Run `nginx -t` before `systemctl reload nginx`. Verify the root, scripts,
    fonts, legal documents, `/health`, `/release.json` and `/proposal/preview`.
+   Check for `Cache-Control: no-cache` on `/`, `/index.html` and
+   `/release.json` so browsers revalidate them on each visit.
    Check that a nonexistent URL and a non-hotel directory both return 404 on
    the canonical host. Restore the saved config and retest before reloading
    if any check fails.
+
+When updating the include on an existing installation, replace the installed
+include and repeat step 3. The web deployment does not reload nginx.
 
 On a host still serving the catch-all HTML, the startup script replaces unknown
 paths with the clean homepage. An HTTP 404 requires the nginx change above.

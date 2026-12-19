@@ -12,7 +12,7 @@ import type { AuthService } from "../../services/auth.js";
 import { offerPaymentPath, type DepositPaymentsService } from "../../services/deposit-payments.js";
 import type { AutomationService } from "../../services/automation.js";
 import { requireAuthentication } from "../authenticate.js";
-import { quotoConfirmation, quotoReturnUrl, readQuotoForm } from "../quoto-form.js";
+import { websiteFormConfirmation, websiteFormReturnUrl, readWebsiteForm } from "../website-form.js";
 import {
   publicHotelParamsSchema,
   publicInquirySchema,
@@ -44,20 +44,20 @@ export async function registerAutomationRoutes(
         const idempotencyHeader = request.headers["idempotency-key"];
         const idempotencyKey = Array.isArray(idempotencyHeader) ? idempotencyHeader[0] : idempotencyHeader;
         if (Buffer.isBuffer(request.body)) {
-          const { inquiry, returnAddress, siteId } = await readQuotoForm(request.body, request.headers["content-type"] ?? "");
+          const { inquiry, returnAddress, siteId } = await readWebsiteForm(request.body, request.headers["content-type"] ?? "");
           const origin = request.headers.origin;
           const fetchMode = request.headers["sec-fetch-mode"];
           const acceptsHtml = request.headers.accept?.split(",", 1)[0]?.trim() === "text/html";
           const navigation = fetchMode === "navigate" || (!fetchMode && acceptsHtml);
-          const returnUrl = navigation ? quotoReturnUrl(returnAddress, origin) : null;
+          const returnUrl = navigation ? websiteFormReturnUrl(returnAddress, origin) : null;
           if (idempotencyKey !== undefined && (!idempotencyKey.trim() || idempotencyKey.length > 154)) throw errors.idempotencyKeyRequired();
           const key = idempotencyKey === undefined
-            ? `quoto-body:${createHash("sha256").update(JSON.stringify(inquiry)).digest("hex")}`
-            : `quoto:${idempotencyKey}`;
+            ? `post-body:${createHash("sha256").update(JSON.stringify(inquiry)).digest("hex")}`
+            : `post:${idempotencyKey}`;
           const result = await automationService.intake(publicKey, origin, key, inquiry);
           reply.header("Cache-Control", "no-store");
           if (returnUrl) {
-            const confirmation = quotoConfirmation(returnUrl, result.reservationNumber, siteId, inquiry.guest.language);
+            const confirmation = websiteFormConfirmation(returnUrl, result.reservationNumber, siteId, inquiry.guest.language);
             return reply.header("Content-Security-Policy", confirmation.policy)
               .header("Referrer-Policy", "origin")
               .header("X-Content-Type-Options", "nosniff")

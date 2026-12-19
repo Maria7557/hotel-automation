@@ -18,7 +18,7 @@ const widgetMealPlans = Object.fromEntries(widgetLanguages.map((language) => [la
 
 const embedScript = String.raw`/*
 Widget: <script async src="https://YOUR_API/embed.js" data-public-key="YOUR_PUBLIC_KEY"></script>
-Website form API: <script async src="https://YOUR_API/embed.js" data-public-key="YOUR_PUBLIC_KEY" data-mode="multipart" data-form="#form_quoto"></script>
+Website form API: <script async src="https://YOUR_API/embed.js" data-public-key="YOUR_PUBLIC_KEY" data-mode="multipart" data-form="#booking-form"></script>
 Existing form adapter: <script async src="https://YOUR_API/embed.js" data-public-key="YOUR_PUBLIC_KEY" data-mode="adapter" data-form="#booking-form"></script>
 Tag fields with data-hotel-field="checkIn|checkOut|name|firstName|lastName|email|phone|language|adults|childAges|mealPlan|note".
 Alternatively map them on the script with data-check-in, data-check-out, data-name, data-email,
@@ -34,7 +34,7 @@ Set data-lang="en" or "it" to choose the widget language. data-language remains 
   const inquiryEndpoint = apiBase + "/v1/public/hotels/" + encodeURIComponent(publicKey) + "/inquiries";
 
   if (script.dataset.mode === "multipart") {
-    const formSelector = script.dataset.form || "#form_quoto";
+    const formSelector = script.dataset.form || 'form:has([name="idsito"]):has([name="consenso"])';
     const connect = () => {
       let form;
       try { form = document.querySelector(formSelector); } catch (_) { return true; }

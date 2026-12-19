@@ -56,6 +56,7 @@ jobs:
       - run: npm run export --workspace @hotel/mobile
         env:
           EXPO_PUBLIC_API_URL: https://ospio.online
+          EXPO_PUBLIC_OSPIO_RELEASE: ${{ github.sha }}
           EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID: ${{ vars.OSPIO_WEB_GOOGLE_WEB_CLIENT_ID }}
           EXPO_PUBLIC_SUPPORT_PHONE: ${{ vars.OSPIO_WEB_SUPPORT_PHONE }}
           EXPO_PUBLIC_SUPPORT_EMAIL: ${{ vars.OSPIO_WEB_SUPPORT_EMAIL }}

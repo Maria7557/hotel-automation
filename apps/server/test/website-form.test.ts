@@ -10,7 +10,7 @@ import { decodeGmailMessage } from "./helpers/gmail-message.js";
 import { createMemoryRepositories } from "./helpers/memory-repositories.js";
 
 const origin = "https://hotel.example";
-const secret = "quoto-form-test-secret-123456789012";
+const secret = "website-form-test-secret-123456789012";
 const capturedFields = {
   id_sito: "9000", idsito: "9000", action: "send", hotel: "Another hotel", captcha: "", REMOTE_ADDR: "192.0.2.10",
   CLIENT_ID: "analytics-example", urlback: "https://hotel.example/en/rooms/?res=sent",
@@ -138,7 +138,7 @@ describe("website multipart enquiries", () => {
       { type: "guest_note" }, { type: "additional_rooms" }, { type: "missing_phone_country_code" }, { type: "meal_plan_needed" },
     ];
     expect(repositories.automation.inquiries.get(inquiryId)?.source).toEqual({
-      adapter: "quoto", type: "existing_form", origin, heldForGuestNote: true,
+      adapter: "multipart", type: "existing_form", origin, heldForGuestNote: true,
       automationIssues: automaticOfferIssues, consentRecordedAt: expect.any(String), enquiryDetails: expect.any(Object),
     });
 
@@ -212,7 +212,10 @@ describe("website multipart enquiries", () => {
     expect(repositories.automation.inquiries.get(second.json().data.inquiryId)?.hotelId).toBe(id);
   });
 
-  it("connects a Quoto form created after the website connection script loads", async () => {
+  it.each([
+    { formSelector: "#booking-form", expectedSelector: "#booking-form" },
+    { formSelector: undefined, expectedSelector: 'form:has([name="idsito"]):has([name="consenso"])' },
+  ])("connects a website form created after the connection script loads ($expectedSelector)", async ({ formSelector, expectedSelector }) => {
     const embed = await app.inject({ method: "GET", url: "/embed.js" });
     const publicKey = url.split("/").at(-2);
     const attributes = new Map([["action", "https://legacy.example/send"], ["method", "GET"]]);
@@ -227,8 +230,8 @@ describe("website multipart enquiries", () => {
     runInNewContext(embed.body, {
       URL, location: { origin, pathname: "/en/rooms/" },
       document: {
-        currentScript: { src: "https://api.example/embed.js", dataset: { publicKey, mode: "multipart", form: "#form_quoto" } },
-        querySelector: (selector: string) => selector === "#form_quoto" ? activeForm : undefined, documentElement: {},
+        currentScript: { src: "https://api.example/embed.js", dataset: { publicKey, mode: "multipart", form: formSelector } },
+        querySelector: (selector: string) => selector === expectedSelector ? activeForm : undefined, documentElement: {},
       },
       MutationObserver: class {
         constructor(callback: () => void) { onMutation = callback; }

@@ -43,7 +43,7 @@ function invalidForm(message: string) {
   return new AppError(400, "INVALID_MULTIPART_FORM", message);
 }
 
-export async function readQuotoForm(body: Buffer, contentType: string) {
+export async function readWebsiteForm(body: Buffer, contentType: string) {
   let form: FormData;
   try {
     form = await new Response(new Uint8Array(body), { headers: { "content-type": contentType } }).formData();
@@ -98,14 +98,14 @@ export async function readQuotoForm(body: Buffer, contentType: string) {
       additionalRooms, consents: { privacy: true, marketing: false },
       ...(!phone ? { phoneWithoutCountryCode: input.phone } : {}),
     },
-    source: { type: "existing_form", adapter: "quoto" },
+    source: { type: "existing_form", adapter: "multipart" },
   };
   return { inquiry, returnAddress: read("urlback"), siteId: read("idsito") || read("id_sito") };
 }
 
 const encodedNumberField = Buffer.from("NumeroPrenotazione").toString("base64");
 
-export function quotoReturnUrl(address: string, origin: string | undefined) {
+export function websiteFormReturnUrl(address: string, origin: string | undefined) {
   if (!origin || origin === "null") throw errors.originNotAllowed();
   const url = URL.parse(address);
   if (!url || !["http:", "https:"].includes(url.protocol) || url.origin !== origin || url.username || url.password) {
@@ -114,7 +114,7 @@ export function quotoReturnUrl(address: string, origin: string | undefined) {
   return url;
 }
 
-export function quotoConfirmation(url: URL, reservationNumber: string, siteId: string, guestLanguage: string) {
+export function websiteFormConfirmation(url: URL, reservationNumber: string, siteId: string, guestLanguage: string) {
   const language = resolveLanguage(guestLanguage);
   const title = escapeHtml(translate(language, "Request received"));
   const continueLabel = escapeHtml(translate(language, "Continue"));
