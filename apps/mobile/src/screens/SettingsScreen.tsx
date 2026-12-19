@@ -1,7 +1,7 @@
 import { RefreshControl } from "../monitoring/controls";
 import { monitoredAction } from "../monitoring/actions";
 import { scopedApiClient } from "../api/client";
-import { t, translateLabel, getLanguage, locale } from "../i18n";
+import { t, translateLabel, getLanguage } from "../i18n";
 import { LanguageSelector } from "../i18n/LanguageSelector";
 import { useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from "react-native";
@@ -27,17 +27,16 @@ import {
   LogOut,
   Plug,
   SlidersHorizontal,
+  CalendarRange,
   Users,
 } from "lucide-react-native";
 import { theme } from "@hotel/design";
-import { hotelWeekdays, type HotelWeekday } from "@hotel/contracts";
 import type { HotelProfile } from "@/api/types";
 import { actionStyles } from "@/components/actionStyles";
-import { Button, InlineState, SectionTitle, uiStyles } from "@/components/ui";
+import { Button, InlineState, uiStyles } from "@/components/ui";
 
 export function SettingsScreen({
   profile,
-  onCheckInDaysSaved,
   demo,
   onLogout,
   logoutLoading,
@@ -45,7 +44,6 @@ export function SettingsScreen({
   navigate,
 }: {
   profile: HotelProfile;
-  onCheckInDaysSaved: (days: HotelWeekday[]) => void;
   demo: boolean;
   onLogout: () => Promise<void>;
   logoutLoading: boolean;
@@ -92,50 +90,54 @@ export function SettingsScreen({
       refreshControl={<RefreshControl signalPlacement="SettingsScreen" refreshing={refreshing} onRefresh={() => void loadSetup(true)} tintColor={theme.colors.action} />}
       showsVerticalScrollIndicator={false}
     >
-      <View style={styles.titleBlock}>
-        <Text style={uiStyles.h1}>{t("Settings")}</Text>
-      </View>
+      <Text accessibilityRole="header" aria-level={1} style={styles.pageTitle}>{t("Settings")}</Text>
 
       {demo ? <InlineState tone="warning">{t("Demo mode: changes are not saved to the server")}</InlineState> : null}
 
       <View style={styles.section}>
-        <View style={styles.sectionHeading}>
-          <SectionTitle>{t("Hotel settings")}</SectionTitle>
+        <View style={styles.setupHeading}>
+          <Text accessibilityRole="header" aria-level={2} style={[uiStyles.h2, styles.setupTitle]}>{t("Hotel settings")}</Text>
           {setupLoading ? <ActivityIndicator color={theme.colors.action} /> : <Text style={styles.progressCount}>{completedSteps}/{setupSteps.length}</Text>}
         </View>
         <View style={styles.progressTrack}><View style={[styles.progressFill, { width: setupLoading ? "0%" : setupProgress }]} /></View>
         <View style={styles.setupCard}>
           {setupSteps.map((step, index) => <SetupRow key={step.title} index={index + 1} {...step} onPress={() => navigate(step.target)} last={index === setupSteps.length - 1} />)}
         </View>
-        <AllowedCheckInDays days={profile.allowedCheckInDays} demo={demo} onSaved={onCheckInDaysSaved} />
       </View>
 
       <View style={styles.section}>
-        <SectionTitle>{t("Automation settings")}</SectionTitle>
-        <Text accessibilityRole="header" style={uiStyles.h2}>{t("Automated Messages")}</Text>
-        <View style={styles.menuCard}>
-          <SettingRow icon={Plug} title={t("Messages Connections")} subtitle={t("Manage email and WhatsApp")} {...link("settings/messages/connections")} />
-          <SettingRow icon={FileText} title={t("Messages")} subtitle={t("Message templates")} {...link("settings/messages")} />
-          <SettingRow icon={SlidersHorizontal} title={t("Messages Rules")} {...link("settings/messages/rules")} last />
+        <Text accessibilityRole="header" aria-level={2} style={uiStyles.h2}>{t("Automation settings")}</Text>
+        <View style={styles.automationGroup}>
+          <Text accessibilityRole="header" aria-level={3} style={styles.groupTitle}>{t("Automated Offers")}</Text>
+          <View style={styles.menuCard}>
+            <SettingRow icon={Plug} title={t("Messages Connections")} subtitle={t("Manage email and WhatsApp")} {...link("settings/messages/connections")} />
+            <SettingRow icon={FileText} title={t("Messages")} subtitle={t("Message templates")} {...link("settings/messages")} />
+            <SettingRow icon={SlidersHorizontal} title={t("Offer rules")} {...link("settings/messages/rules")} last />
+          </View>
         </View>
-        <Text accessibilityRole="header" style={uiStyles.h2}>{t("Automated Payment")}</Text>
-        <View style={styles.menuCard}>
-          <SettingRow icon={CreditCard} title={t("Payment Connections")} {...link("settings/payment/connections")} />
-          <SettingRow icon={SlidersHorizontal} title={t("Payment Rules")} subtitle={t("Send offers with payment automatically")} {...link("settings/payment/rules")} last />
+        <View style={styles.automationGroup}>
+          <Text accessibilityRole="header" aria-level={3} style={styles.groupTitle}>{t("Automated Payment")}</Text>
+          <View style={styles.menuCard}>
+            <SettingRow icon={CreditCard} title={t("Payment Connections")} {...link("settings/payment/connections")} />
+            <SettingRow icon={SlidersHorizontal} title={t("Payment Rules")} subtitle={t("Send offers with payment automatically")} {...link("settings/payment/rules")} last />
+          </View>
         </View>
       </View>
 
       <View style={styles.section}>
-        <SectionTitle>{t("Platform settings")}</SectionTitle>
+        <Text accessibilityRole="header" aria-level={2} style={uiStyles.h2}>{t("Platform settings")}</Text>
         <View style={styles.menuCard}>
-          <View style={{ padding: 20, gap: 12 }}><Text style={uiStyles.h2}>{t("App language")}</Text><LanguageSelector authenticated={!demo} /></View>
+          <View style={styles.languageSetting}>
+            <Text style={styles.settingTitle}>{t("App language")}</Text>
+            <LanguageSelector authenticated={!demo} />
+          </View>
           <SettingRow icon={Bell} title={t("Notifications")} subtitle={t("Phone and email alerts")} {...link("settings/notifications")} />
           <SettingRow icon={Users} title={t("Team members")} subtitle={t("Invitations will be added later")} onPress={() => notReady(t("Team members"))} last />
         </View>
       </View>
 
       <View style={styles.section}>
-        <SectionTitle>{t("Migration testing")}</SectionTitle>
+        <Text accessibilityRole="header" aria-level={2} style={uiStyles.h2}>{t("Migration testing")}</Text>
         <View style={styles.menuCard}>
           <SettingRow icon={FlaskConical} title={t("Migration testing")} subtitle={t("Redirects")} {...link("settings/migration-testing")} last />
         </View>
@@ -164,77 +166,6 @@ export function SettingsScreen({
   );
 }
 
-function AllowedCheckInDays({ days, demo, onSaved }: {
-  days: HotelWeekday[];
-  demo: boolean;
-  onSaved: (days: HotelWeekday[]) => void;
-}) {
-  const [draft, setDraft] = useState<HotelWeekday[] | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const selectedDays = draft ?? days;
-  const changed = hotelWeekdays.some((day) => selectedDays.includes(day) !== days.includes(day));
-  const shortDay = new Intl.DateTimeFormat(locale(), { weekday: "short", timeZone: "UTC" });
-  const fullDay = new Intl.DateTimeFormat(locale(), { weekday: "long", timeZone: "UTC" });
-
-  const save = monitoredAction("action.SettingsScreen.saveCheckInDays", "SettingsScreen.saveCheckInDays", async (scope) => {
-    if (!draft || !changed || saving) return;
-    setSaving(true);
-    setError(null);
-    try {
-      const next = demo ? draft : (await scopedApiClient(scope).updateHotel({ allowedCheckInDays: draft })).allowedCheckInDays;
-      onSaved(next);
-      setDraft(null);
-      setSaved(true);
-    } catch (cause) {
-      scope.fail(cause);
-      setError(cause instanceof Error ? translateLabel(cause.message) : t("Could not save allowed check-in days."));
-    } finally {
-      setSaving(false);
-    }
-  });
-
-  return (
-    <View style={styles.checkInSettings}>
-      <Text accessibilityRole="header" style={styles.settingTitle}>{t("Allowed check-in days")}</Text>
-      <View style={styles.weekdayRow}>
-        {hotelWeekdays.map((day) => {
-          const selected = selectedDays.includes(day);
-          const date = Date.UTC(2026, 0, 4 + day);
-          return (
-            <Pressable
-              key={day}
-              accessibilityRole="checkbox"
-              accessibilityLabel={fullDay.format(date)}
-              accessibilityState={{ checked: selected, disabled: saving }}
-              disabled={saving}
-              signalAction="ui.SettingsScreen.toggleCheckInDay.press"
-              signalPlacement="SettingsScreen.allowedCheckInDays"
-              onPress={() => {
-                setDraft((current) => {
-                  const active = current ?? days;
-                  return hotelWeekdays.filter((weekday) =>
-                    weekday === day ? !active.includes(weekday) : active.includes(weekday));
-                });
-                setSaved(false);
-                setError(null);
-              }}
-              style={({ pressed }) => [styles.weekday, selected && styles.weekdaySelected, pressed && styles.pressed]}
-            >
-              <Text style={[styles.weekdayLabel, selected && styles.weekdayLabelSelected]}>{shortDay.format(date)}</Text>
-            </Pressable>
-          );
-        })}
-      </View>
-      {error ? <InlineState tone="danger">{error}</InlineState> : null}
-      {saved ? <Text accessibilityLiveRegion="polite" style={styles.settingSubtitle}>{t("Saved")}</Text> : null}
-      {changed ? <Button signalAction="ui.SettingsScreen.saveCheckInDays.press" signalPlacement="SettingsScreen.saveCheckInDays"
-        onPress={() => void save()} loading={saving} disabled={saving}>{t("Save changes")}</Button> : null}
-    </View>
-  );
-}
-
 export function AutomationSettingsMenu({ page, navigate, onBack }: {
   page: "settings/messages/rules" | "settings/payment/connections";
   navigate: Navigate;
@@ -243,18 +174,19 @@ export function AutomationSettingsMenu({ page, navigate, onBack }: {
   const messageRules = page === "settings/messages/rules";
   const link = (target: MainPage) => ({ target, onPress: () => navigate(target) });
   return <ScrollView style={uiStyles.screen} contentContainerStyle={styles.content}>
-    <View style={[styles.sectionHeading, styles.menuHeading]}>
+    <View style={styles.menuHeading}>
       <Pressable signalAction="ui.AutomationSettingsMenu.back.press" signalPlacement="AutomationSettingsMenu.back"
         accessibilityRole="button" accessibilityLabel={t("Back")} onPress={onBack} style={actionStyles.iconButton}>
         <ArrowLeft size={20} color={theme.colors.text} />
       </Pressable>
-      <Text accessibilityRole="header" style={uiStyles.h1}>{t(messageRules ? "Messages Rules" : "Payment Connections")}</Text>
+      <Text accessibilityRole="header" style={uiStyles.h1}>{t(messageRules ? "Offer rules" : "Payment Connections")}</Text>
     </View>
     <View style={styles.menuCard}>
       {messageRules ? <>
         <SettingRow icon={Clock} title={t("Expirations")} subtitle={t("Offer and payment links and reminders")} {...link("settings/messages/rules/expirations")} />
-        <SettingRow icon={ListChecks} title={t("Rules for Decline")} {...link("settings/messages/rules/decline-rules")} />
-        <SettingRow icon={SlidersHorizontal} title={t("Offer rules")} {...link("settings/messages/rules/offer-rules")} last />
+        <SettingRow icon={ListChecks} title={t("Rules for Automatic stop")} {...link("settings/messages/rules/decline-rules")} />
+        <SettingRow icon={SlidersHorizontal} title={t("Room Prefference Rules")} {...link("settings/messages/rules/offer-rules")} />
+        <SettingRow icon={CalendarRange} title={t("Rules for Alternative Proposition")} {...link("settings/messages/rules/alternative-rules")} last />
       </> : <>
         <SettingRow icon={CreditCard} title="PayPal" {...link("settings/payment/connections/paypal")} />
         <SettingRow icon={Landmark} title={t("Bank transfer")} {...link("settings/payment/connections/bank-transfer")} last />
@@ -329,30 +261,18 @@ function SettingRow({
 
 const styles = StyleSheet.create({
   content: { paddingHorizontal: theme.controls.contentInset, paddingTop: theme.spacing[5], paddingBottom: theme.spacing[10] },
-  titleBlock: { gap: theme.spacing[1], marginBottom: theme.spacing[6] },
+  pageTitle: { ...uiStyles.h1, marginBottom: theme.spacing[2] },
   section: { gap: theme.spacing[3], marginTop: theme.spacing[6] },
-  sectionHeading: { minHeight: 42, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: theme.spacing[3] },
-  menuHeading: { justifyContent: "flex-start", flexWrap: "wrap", marginBottom: theme.spacing[4] },
+  setupHeading: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: theme.spacing[3] },
+  setupTitle: { flexShrink: 1 },
+  automationGroup: { gap: theme.spacing[2] },
+  groupTitle: { ...theme.typography.h4, color: theme.colors.text },
+  languageSetting: { padding: theme.spacing[4], gap: theme.spacing[3] },
+  menuHeading: { minHeight: 42, flexDirection: "row", alignItems: "center", gap: theme.spacing[3], flexWrap: "wrap", marginBottom: theme.spacing[4] },
   progressCount: { ...theme.typography.bodySmallMedium, color: theme.colors.action },
   progressTrack: { height: 7, overflow: "hidden", borderRadius: theme.radii.pill, backgroundColor: theme.colors.border },
   progressFill: { height: "100%", borderRadius: theme.radii.pill, backgroundColor: theme.colors.actionAccent },
   setupCard: { overflow: "hidden", borderRadius: theme.radii.lg, backgroundColor: theme.colors.surface, borderWidth: 1, borderColor: theme.colors.border },
-  checkInSettings: { gap: theme.spacing[2], marginTop: theme.spacing[2] },
-  weekdayRow: { flexDirection: "row", flexWrap: "wrap", gap: theme.spacing[1] },
-  weekday: {
-    minWidth: theme.controls.minTarget,
-    minHeight: theme.controls.minTarget,
-    paddingHorizontal: theme.spacing[1],
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: theme.radii.md,
-    borderWidth: 1,
-    borderColor: theme.colors.borderStrong,
-    backgroundColor: theme.colors.surface,
-  },
-  weekdaySelected: { borderColor: theme.colors.actionPressed, backgroundColor: theme.colors.actionPressed },
-  weekdayLabel: { ...theme.typography.button, color: theme.colors.textSecondary },
-  weekdayLabelSelected: { color: theme.colors.onStrong },
   setupRow: { minHeight: 78, flexDirection: "row", alignItems: "center", gap: theme.spacing[3], paddingHorizontal: theme.spacing[3], paddingVertical: theme.spacing[3] },
   setupNumber: { width: 30, height: 30, borderRadius: 15, alignItems: "center", justifyContent: "center", backgroundColor: theme.colors.actionTint },
   setupNumberComplete: { backgroundColor: theme.colors.success },

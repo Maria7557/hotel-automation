@@ -9,7 +9,7 @@ import { Check } from "lucide-react-native";
 const names = { BB: "Bed and breakfast", HB: "Half board", FB: "Full board" };
 
 export function BoardBadge({ mealPlan, requestedMealPlan, selected = false, selectable = false, singleLine = false }: { mealPlan: MealPlan | null; requestedMealPlan?: string | undefined; selected?: boolean; selectable?: boolean; singleLine?: boolean }) {
-  if (!mealPlan) return <View style={styles.missing}><Text selectable={selectable} numberOfLines={singleLine ? 1 : undefined} style={styles.missingText}>{requestedMealPlan ?? t("Board needed")}</Text></View>;
+  if (!mealPlan) return <View style={[styles.missing, singleLine && styles.missingSingleLine]}><Text selectable={selectable} numberOfLines={singleLine ? 1 : undefined} style={styles.missingText}>{requestedMealPlan ?? t("Board needed")}</Text></View>;
   const appearance = boardAppearance[mealPlan];
   return <View accessible accessibilityLabel={`${mealPlan} · ${t(names[mealPlan])}`} style={[styles.badge, { backgroundColor: appearance.background, borderColor: selected ? theme.colors.textSecondary : appearance.border }]}>
     <Text selectable={selectable} style={[styles.code, { color: appearance.text }]}>{mealPlan}</Text>
@@ -65,6 +65,7 @@ const styles = StyleSheet.create({
   code: { ...theme.typography.bodySmallMedium, fontFamily: "Inter_700Bold", letterSpacing: 0.5 },
   line: { position: "absolute", left: 0, right: 0, bottom: 0, height: 3 },
   missing: { alignSelf: "flex-start", borderRadius: theme.radii.md, padding: 8, backgroundColor: theme.colors.dangerTint },
+  missingSingleLine: { maxWidth: "100%", paddingHorizontal: theme.spacing[1] },
   missingText: { ...theme.typography.captionMedium, color: theme.colors.danger },
   choicePressed: { opacity: 0.8 },
   choiceDisabled: { opacity: 0.5 },

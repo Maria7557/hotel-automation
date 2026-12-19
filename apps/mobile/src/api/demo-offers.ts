@@ -117,7 +117,7 @@ export function demoOfferEditor(request: RequestStay, selectPreferredRoom = fals
 }
 export function quoteDemoRoomStays(request: RequestStay, availabilityFor: (range: CalendarRange) => AvailabilityRoom[]): OfferQuote[][] {
   const requestedRooms = [request, ...(request.details?.additionalRooms ?? [])];
-  const capacities = settings.automaticRules.roomCapacity.enabled ? new Map(rooms.map(({ id, maxGuests }) => [id, maxGuests])) : undefined;
+  const capacities = new Map(rooms.map(({ id, maxGuests }) => [id, maxGuests]));
   const partySizes = requestedRooms.map(({ occupancy }) => occupancy.adults + occupancy.childAges.length);
   const matches = requestedDateRanges(request, request.details).flatMap(({ checkIn, checkOut }) => {
     const inventory = availabilityFor({ start: checkIn, endExclusive: checkOut });

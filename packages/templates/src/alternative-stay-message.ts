@@ -18,7 +18,7 @@ export function renderAlternativeStayMessage(snapshot: OfferSnapshot, context: M
   const options = snapshot.options.map((option) =>
     `• ${formatStay(snapshotForOption(snapshot, option), language)} · ${guestBoardLabel(option.mealPlan, language)}`);
   const details = options.length ? `${requested}\n\n${options.join("\n")}` : requested;
-  return alternativeStayMessage(hotel, language, greeting, details, snapshot.options.length > 0, url);
+  return alternativeStayMessage(hotel, language, greeting, details, snapshot.options.length > 0, url, snapshot.alternativeForDateRules);
 }
 
 export function renderAlternativeStayTemplate(hotel: HotelEmailProfile, language: TemplateLanguage) {
@@ -26,11 +26,11 @@ export function renderAlternativeStayTemplate(hotel: HotelEmailProfile, language
 }
 
 function alternativeStayMessage(hotel: HotelEmailProfile, language: TemplateLanguage, greeting: string,
-  details: string, hasOptions: boolean, url?: string) {
-  const { title, unavailable } = alternativeStayCopy(language);
+  details: string, hasOptions: boolean, url?: string, forDateRules?: boolean) {
+  const { title, introduction: message } = alternativeStayCopy(language, forDateRules);
   const heading = hasOptions ? title : copyFor(language).stay;
-  const subject = guestMessageSubject(hasOptions ? title : unavailable, hotel.name);
-  const introduction = [greeting, unavailable].filter(Boolean).join("\n");
+  const subject = guestMessageSubject(hasOptions ? title : message, hotel.name);
+  const introduction = [greeting, message].filter(Boolean).join("\n");
   const actions = hasOptions ? [{ label: copyFor(language).emailCta, url }] : [];
   return {
     subject,

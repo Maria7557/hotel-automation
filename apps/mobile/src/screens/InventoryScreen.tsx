@@ -65,6 +65,7 @@ import { NumberSelectField } from "@/components/NumberSelectField";
 import { ChildAgeField } from "@/components/ChildAgeField";
 import { screenViewed } from "@/monitoring";
 
+import { AllowedCheckInDays, type AllowedCheckInDaysProps } from "./AllowedCheckInDays";
 import { roomImportExample } from "./room-import-example";
 import { NavigationLink } from "../components/NavigationLink";
 import { href, type InventoryPage, type Navigate, type RoomPage } from "../navigation/routes";
@@ -105,10 +106,11 @@ export function LinkedRoomScreen({ page, demo, onBack, navigate }: InventoryNavi
   </ScrollView>;
 }
 
-export function InventoryScreen({ initialRoom, onRoomChanged, page, navigate, onBack }: InventoryNavigation & {
+export function InventoryScreen({ initialRoom, onRoomChanged, checkInSettings, page, navigate, onBack }: InventoryNavigation & {
   page: InventoryPage | RoomPage;
   initialRoom?: Room;
   onRoomChanged?: (room: Room) => void;
+  checkInSettings?: AllowedCheckInDaysProps;
 }) {
   const { width } = useWindowDimensions();
   const compactRoomCards = width < 420;
@@ -265,9 +267,10 @@ export function InventoryScreen({ initialRoom, onRoomChanged, page, navigate, on
         style={({ pressed }) => [styles.offerSettingsLink, pressed && styles.pressed]}
       >
         <SlidersHorizontal size={18} color={theme.colors.textSecondary} aria-hidden />
-        <Text style={styles.offerSettingsLabel}>{t("Extras & defaults")}</Text>
+        <Text style={styles.offerSettingsLabel}>{t("Extras & Deposit")}</Text>
         <ChevronRight size={16} color={theme.colors.textMuted} aria-hidden />
       </NavigationLink>
+      {checkInSettings ? <AllowedCheckInDays {...checkInSettings} /> : null}
       <View style={styles.roomsToolbar}>
         <View style={styles.roomsHeading}>
           <Text accessibilityRole="header" style={uiStyles.h3}>{t("Rooms")}</Text>

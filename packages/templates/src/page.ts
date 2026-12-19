@@ -264,11 +264,11 @@ export function renderPublicOfferPage(snapshot: OfferSnapshot, context: PageRend
     ${websiteUrl ? `<p>${escapeHtml(copy.expiredNext)}</p>${bookingAction}` : ""}
   </section>
   ${staySummary()}`;
-  const alternative = snapshot.kind === "alternative_stays" ? alternativeStayCopy(acceptanceLanguage) : undefined;
+  const alternative = snapshot.kind === "alternative_stays" ? alternativeStayCopy(acceptanceLanguage, snapshot.alternativeForDateRules) : undefined;
   const heading = alternative ? (snapshot.options.length ? alternative.title : copy.stay) : copy.pageEyebrow;
   const standardContent = () => {
     const intro = `<h1>${escapeHtml(heading)}</h1>
-  <p class="proposal-intro"><strong>${escapeHtml(copy.greeting(snapshot.guestSnapshot.name))}</strong><br>${escapeHtml(alternative?.unavailable ?? copy.emailIntro)}</p>`;
+  <p class="proposal-intro"><strong>${escapeHtml(copy.greeting(snapshot.guestSnapshot.name))}</strong><br>${escapeHtml(alternative?.introduction ?? copy.emailIntro)}</p>`;
     if (alternative && snapshot.options.length === 0) return `${intro}
   ${staySummary()}`;
     if (context.selectableOptions && !context.selectableOptions.some(Boolean)) {

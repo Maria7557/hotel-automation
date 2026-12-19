@@ -17,9 +17,11 @@ const issueLabels = {
   meal_plan_needed: "A requested room is missing a supported meal plan.",
   no_active_rooms: "There are no active room categories to offer.",
   room_capacity: "No active room category fits the guest counts and children’s ages.",
-  room_capacity_rule: "The rooms that fit have too many empty places or require more notice before check-in.",
+  room_capacity_rule: "No available room meets the hotel’s offer rule for capacity and advance notice.",
   rooms_unavailable: "No suitable room is available for the full stay.",
   weekly_stay_required: "Automatic offers require a stay of one or more full weeks.",
+  stay_weekdays: "The requested arrival or departure falls outside the allowed weekdays.",
+  alternative_proposition_failed: "Failed to find an alternative proposition.",
   stay_too_long: "This stay exceeds the maximum length for automatic offers.",
 } satisfies Record<SpecificIssue, string>;
 
@@ -35,31 +37,20 @@ const dateLabels = {
   calendar_reserved: "Existing reservations fill suitable rooms on {{v0}}.",
 } satisfies Record<CalendarIssue, string>;
 
-export const declineRuleSections: ReadonlyArray<{ title: string; description?: string; reasons: readonly string[] }> = [
+type RuleSection = { title: string; description?: string; reasons?: readonly string[] };
+
+export const declineRuleSections: readonly RuleSection[] = [
   {
     title: "Request details",
     reasons: [
       issueLabels.guest_note,
       issueLabels.missing_guest_contact,
       issueLabels.meal_plan_needed,
-      "The stay is not a whole number of weeks and the hotel requires weekly stays.",
       issueLabels.stay_too_long,
-    ],
-  },
-  {
-    title: "Room fit and availability",
-    reasons: [
+      issueLabels.no_active_rooms,
       issueLabels.room_capacity,
       issueLabels.room_capacity_rule,
-      "After room blocks, nightly limits and bookings are applied, too few suitable rooms are available for the full stay.",
-    ],
-  },
-  {
-    title: "Rates and meal plans",
-    description: "Ospio adds up each night’s price, even when the rate changes during the stay.",
-    reasons: [
       rateCoverageLabel,
-      "The stay is shorter than the minimum for the matching rates.",
     ],
   },
   {
@@ -68,6 +59,25 @@ export const declineRuleSections: ReadonlyArray<{ title: string; description?: s
       "Email or WhatsApp delivery failed.",
       "Ospio did not confirm the send within 15 minutes.",
     ],
+  },
+];
+
+export const alternativeRuleSections: readonly RuleSection[] = [
+  {
+    title: "Arrival or departure on a restricted weekday",
+    description: "Move the arrival and departure to the nearest allowed dates. Send one offer that meets the hotel’s offer rules.",
+  },
+  {
+    title: "No availability",
+    description: "Check all suitable rooms for the closest available stay before and after the requested dates. Send up to two offers for the same number of nights, using the hotel’s room preferences.",
+  },
+  {
+    title: "Minimum stay or whole-week requirement",
+    description: "Keep the arrival date and extend or shorten the stay to meet the rate and stay rules. Send up to two offers with suitable rooms.",
+  },
+  {
+    title: issueLabels.alternative_proposition_failed,
+    description: "Flag the request for staff review when no alternative meets the offer rules.",
   },
 ];
 

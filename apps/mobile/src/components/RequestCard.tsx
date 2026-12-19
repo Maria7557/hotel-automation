@@ -70,7 +70,7 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
   const selectable = !onOpen;
   const textPointerEvents = selectable ? "auto" : "none";
   const number = <CopyValue value={request.reservationNumber} label={isStay ? t("Reservation number") : t("Request number")}
-    display={`#${request.reservationNumber}`} selectable={selectable} />;
+    display={`#${request.reservationNumber}`} selectable={selectable} compact={isList && !narrow} />;
   const confirmationNote = request.bookingConfirmationNote ? <AdditionalDetail icon={Check}>
     <Text selectable={selectable} style={styles.caption}>{t("Booking confirmation note")}{" · "}{request.bookingConfirmationNote}</Text>
   </AdditionalDetail> : null;
@@ -108,24 +108,30 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
     selectable={selectable} pointerEvents={textPointerEvents} singleLine={isList && !narrow}>
     {isPage || request.occupancy.childAges.length > 0 ? <Text selectable={selectable} style={styles.text} numberOfLines={isList && !narrow ? 1 : undefined}>{occupancy.breakdown}</Text> : null}
   </StaySummary>;
-  const price = <View pointerEvents={textPointerEvents} style={styles.priceWrap}><Text selectable={selectable} style={styles.price}>{request.totalLabel === "—" ? "—" : new Intl.NumberFormat(locale(), { style: "currency", currency: request.currency }).format(request.totalCents / 100)}</Text></View>;
-  const summary = <View pointerEvents="box-none" style={isList ? [styles.listStay, narrow && styles.listStayNarrow] : styles.summary}>
-    <View pointerEvents={textPointerEvents} style={isList ? (request.mealPlan ? styles.listBoard : styles.listMissingBoard) : request.mealPlan ? styles.boardSlot : undefined}><BoardBadge mealPlan={request.mealPlan} requestedMealPlan={request.details?.requestedMealPlan} selectable={selectable} singleLine={isList} /></View>
-    <View pointerEvents="box-none" style={isList ? styles.listStayDetails : styles.stayDetails}>
-      {narrow ? <Text numberOfLines={1} selectable={selectable} pointerEvents={textPointerEvents} style={styles.listDates}>{stay.dates}</Text> : staySummary}
-      {isStay || narrow ? null : number}
+  const price = <View pointerEvents={textPointerEvents} style={[styles.priceWrap, isList && styles.listPrice, narrow && styles.listPriceNarrow]}>
+    <Text selectable={selectable} numberOfLines={isList ? 1 : undefined} style={[styles.price, narrow && styles.listPriceText]}>
+      {request.totalLabel === "—" ? "—" : new Intl.NumberFormat(locale(), { style: "currency", currency: request.currency }).format(request.totalCents / 100)}
+    </Text>
+  </View>;
+  const board = <BoardBadge mealPlan={request.mealPlan} requestedMealPlan={request.details?.requestedMealPlan} selectable={selectable} singleLine={isList} />;
+  const statusDot = <RequestStatusDot label={translateLabel(request.statusLabel)} description={requestStatusHelp(request)} appearance={appearance} />;
+  const summary = <View pointerEvents="box-none" style={styles.summary}>
+    <View pointerEvents={textPointerEvents} style={request.mealPlan ? styles.boardSlot : undefined}>{board}</View>
+    <View pointerEvents="box-none" style={styles.stayDetails}>
+      {staySummary}
+      {isStay ? null : number}
       {variant === "page" ? <View style={styles.statusSummary}><Text selectable style={styles.statusLabel}>{t("Status")}</Text><StatusPill label={translateLabel(request.statusLabel)} appearance={appearance} selectable={selectable} /></View> : null}
-      {!narrow ? waitPill : null}
-      {!isPage ? <RequestStatusDot label={translateLabel(request.statusLabel)} description={requestStatusHelp(request)} appearance={appearance} /> : null}
+      {waitPill}
+      {!isPage ? statusDot : null}
     </View>
-    {!isStay && !isList ? price : null}
+    {!isStay ? price : null}
   </View>;
   const room = <View pointerEvents="box-none" style={isList ? styles.listRoom : [styles.row, styles.detailsInset]}>
     <View pointerEvents={rooms.length ? "box-none" : textPointerEvents} style={[styles.entityLine, isList && styles.listEntity]}>
       {!narrow ? <View pointerEvents="none"><BedDouble size={theme.controls.actionIconSize} style={actionStyles.icon} color={theme.colors.textMuted} /></View> : null}
       {rooms.length ? <View pointerEvents="box-none" style={[styles.roomLinks, isList && styles.listRoomLinks]}>
-        {rooms.map(({ roomId, roomName, roomNameTranslations }) => <RoomLink key={roomId} roomId={roomId} name={roomName} nameTranslations={roomNameTranslations} lines={isList ? 1 : undefined} hideDecorations={narrow} style={styles.text} />)}
-      </View> : <RoomTitle matchName={request.roomLabel !== "No offer created"} selectable={selectable} lines={isList ? 1 : undefined} hideDecorations={narrow} style={styles.text}
+        {rooms.map(({ roomId, roomName, roomNameTranslations }) => <RoomLink key={roomId} roomId={roomId} name={roomName} nameTranslations={roomNameTranslations} lines={isList ? 1 : undefined} hideDecorations={narrow} alignedDecorations={isList && !narrow} style={styles.text} />)}
+      </View> : <RoomTitle matchName={request.roomLabel !== "No offer created"} selectable={selectable} lines={isList ? 1 : undefined} hideDecorations={narrow} alignedDecorations={isList && !narrow} style={styles.text}
         name={request.roomLabel === "No offer created" ? t("No offer created") : request.roomLabel} />}
     </View>
   </View>;
@@ -155,7 +161,19 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
         {isStay ? number : null}
       </View> : null}
       {isList ? <View pointerEvents="box-none" style={[styles.listRow, narrow && styles.listRowNarrow]}>
-        {summary}{room}{guest}{toggle}{price}
+        <View pointerEvents={textPointerEvents} style={[styles.listBoard, narrow && styles.listBoardNarrow]}>{board}</View>
+        <View pointerEvents="box-none" style={[styles.listStay, narrow && styles.listStayNarrow]}>
+          {narrow ? <Text numberOfLines={1} selectable={selectable} pointerEvents={textPointerEvents} style={styles.listDates}>{stay.dates}</Text> : staySummary}
+        </View>
+        {!narrow ? <>
+          <View pointerEvents="box-none" style={styles.listNumber}>{number}</View>
+          <View pointerEvents="box-none" style={styles.listWait}>{waitPill}</View>
+        </> : null}
+        {statusDot}
+        {room}
+        {guest}
+        {toggle}
+        {price}
       </View> : <>{summary}{room}</>}
       {isList && expanded ? <View pointerEvents="box-none" style={styles.listDetails}>
         {narrow ? <View pointerEvents="box-none" style={actionStyles.row}>{staySummary}{number}{waitPill}</View> : null}
@@ -261,7 +279,7 @@ function WaitPill({ since, description, selectable }: { since: string; descripti
   </Pressable>}</Tooltip> : null;
 }
 
-export function CopyValue({ value, label, display = value, iconOnly = false, selectable = false }: { value: string; label: string; display?: string; iconOnly?: boolean; selectable?: boolean }) {
+export function CopyValue({ value, label, display = value, iconOnly = false, selectable = false, compact = false }: { value: string; label: string; display?: string; iconOnly?: boolean; selectable?: boolean; compact?: boolean }) {
   const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
   useEffect(() => {
     if (state === "idle") return;
@@ -275,10 +293,10 @@ export function CopyValue({ value, label, display = value, iconOnly = false, sel
   });
   const title = label.charAt(0).toUpperCase() + label.slice(1);
   return <View pointerEvents="box-none" style={styles.copyWrap}>
-    <View pointerEvents="box-none" style={styles.copyRow}>
-      {selectable && !iconOnly ? <Text selectable style={styles.text}>{display}</Text> : null}
-      <Pressable signalAction="ui.CopyValue.copy.press" signalPlacement="CopyValue.copy" accessibilityRole="button" accessibilityLabel={state === "copied" ? t("{{v0}} copied", { v0: title }) : t("Copy {{v0}}: {{v1}}", { v0: label.toLowerCase(), v1: value })} hitSlop={theme.controls.helperHitSlop} onPress={(event) => { event.stopPropagation(); void copy(); }} style={({ pressed }) => [styles.copy, (iconOnly || selectable) && styles.copyIconOnly, pressed && styles.pressed]}>
-        {!selectable && !iconOnly ? <Text style={styles.text}>{display}</Text> : null}
+    <View pointerEvents="box-none" style={[styles.copyRow, compact && styles.copyCompact]}>
+      {selectable && !iconOnly ? <Text selectable numberOfLines={compact ? 1 : undefined} style={styles.text}>{display}</Text> : null}
+      <Pressable signalAction="ui.CopyValue.copy.press" signalPlacement="CopyValue.copy" accessibilityRole="button" accessibilityLabel={state === "copied" ? t("{{v0}} copied", { v0: title }) : t("Copy {{v0}}: {{v1}}", { v0: label.toLowerCase(), v1: value })} hitSlop={theme.controls.helperHitSlop} onPress={(event) => { event.stopPropagation(); void copy(); }} style={({ pressed }) => [styles.copy, (iconOnly || selectable) && styles.copyIconOnly, compact && !iconOnly && !selectable && styles.copyCompactButton, pressed && styles.pressed]}>
+        {!selectable && !iconOnly ? <Text numberOfLines={compact ? 1 : undefined} style={styles.text}>{display}</Text> : null}
         <View pointerEvents="none" style={actionStyles.helperIconButton}>{state === "copied" ? <Check size={theme.controls.helperIconSize} color={theme.colors.success} /> : <Copy size={theme.controls.helperIconSize} color={theme.colors.helperIcon} />}</View>
       </Pressable>
     </View>
@@ -497,15 +515,20 @@ const styles = StyleSheet.create({
   listContent: { paddingVertical: theme.spacing[1], paddingHorizontal: theme.spacing[2] },
   listRow: { flexDirection: "row", alignItems: "center", gap: theme.controls.actionGap },
   listRowNarrow: { gap: theme.controls.helperGap },
-  listStay: { flexDirection: "row", alignItems: "center", gap: theme.controls.helperGap, flex: 4, minWidth: 0 },
-  listStayNarrow: { flex: 4.75 },
+  // The three text columns share the space left by the fixed-width controls.
+  listStay: { flexGrow: 4, flexBasis: 0, minWidth: 0 },
+  listStayNarrow: { flexGrow: 3.5 },
   listDates: { ...theme.typography.captionMedium, color: theme.colors.text, flexShrink: 1, minWidth: 0 },
-  listStayDetails: { flexDirection: "row", alignItems: "center", gap: theme.controls.helperGap, flex: 1, minWidth: 0 },
-  listBoard: { flexShrink: 0 },
-  listMissingBoard: { maxWidth: "40%", flexShrink: 1 },
-  listRoom: { flex: 3, minWidth: 0 },
+  listBoard: { width: 40, flexShrink: 0, alignItems: "flex-start" },
+  listBoardNarrow: { width: 29 },
+  listNumber: { width: 82, flexShrink: 0 },
+  listWait: { width: 92, flexShrink: 0, flexDirection: "row", alignItems: "center" },
+  listRoom: { flexGrow: 4, flexBasis: 0, minWidth: 0 },
   listRoomLinks: { flexWrap: "nowrap", flex: 1, minWidth: 0 },
-  listName: { flex: 2, minWidth: 0 },
+  listName: { flexGrow: 2.5, flexBasis: 0, minWidth: 0 },
+  listPrice: { width: 120, marginLeft: 0 },
+  listPriceNarrow: { width: 86 },
+  listPriceText: { ...theme.typography.captionMedium },
   listEntity: { flexWrap: "nowrap", flex: 1, minWidth: 0 },
   listNameText: { flexShrink: 1, minWidth: 0 },
   listDetails: { gap: theme.spacing[1] },
@@ -535,6 +558,8 @@ const styles = StyleSheet.create({
   deliveryIndicator: { ...actionStyles.helperContent },
   deliveryIcon: { ...actionStyles.icon, alignItems: "center", justifyContent: "center" },
   copyWrap: { flexShrink: 1, maxWidth: "100%" }, copyRow: { ...actionStyles.helperContent, flexShrink: 1 }, copy: { ...actionStyles.helperContent, flexShrink: 1 }, copyIconOnly: { width: theme.controls.helperSize, flexShrink: 0 },
+  copyCompact: { justifyContent: "space-between" },
+  copyCompactButton: { flex: 1, justifyContent: "space-between" },
   additional: { borderTopWidth: 1, borderTopColor: theme.colors.border, marginTop: theme.spacing[4], paddingTop: theme.spacing[4], gap: theme.spacing[1] },
   additionalDetails: { gap: theme.spacing[1] }, additionalRow: { ...actionStyles.associated, minHeight: theme.controls.helperSize }, additionalHint: { alignSelf: "flex-start", maxWidth: "100%" },
   caption: { ...theme.typography.caption, color: theme.colors.textMuted, flexShrink: 1 }, error: { ...theme.typography.caption, color: theme.colors.danger, flexShrink: 1 }, nextAction: { ...theme.typography.bodySmallMedium, color: theme.colors.textSecondary, flexShrink: 1 },

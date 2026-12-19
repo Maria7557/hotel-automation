@@ -75,12 +75,26 @@ export const expirationSettingsSchema = z.object({
   .refine(({ paymentReminderHours, paymentLinkHours }) => paymentReminderHours === null || paymentReminderHours < paymentLinkHours,
     { path: ["paymentReminderHours"], message: "The payment reminder must come before the payment link expires." });
 export type ExpirationSettings = z.infer<typeof expirationSettingsSchema>;
+const roomCapacityRuleSchema = z.object({
+  enabled: z.boolean(),
+  allowLowerPriorityRooms: z.boolean(),
+  maxEmptyPlaces: z.number().int().min(0).max(50),
+  minDaysBeforeCheckIn: z.number().int().min(0).max(3650),
+}).strict();
+export const roomCapacityRuleUpdateSchema = roomCapacityRuleSchema.partial();
+export type RoomCapacityRuleUpdate = z.infer<typeof roomCapacityRuleUpdateSchema>;
 export const automaticOfferRulesSchema = z.object({
-  roomCapacity: z.object({
-    enabled: z.boolean().default(false),
-    maxEmptyPlaces: z.number().int().min(0).max(50).default(1),
-    minDaysBeforeCheckIn: z.number().int().min(0).max(3650).default(0),
-  }).strict().prefault({}),
+  roomCapacity: roomCapacityRuleSchema.extend({
+    enabled: roomCapacityRuleSchema.shape.enabled.default(false),
+    allowLowerPriorityRooms: roomCapacityRuleSchema.shape.allowLowerPriorityRooms.optional(),
+    maxEmptyPlaces: roomCapacityRuleSchema.shape.maxEmptyPlaces.default(1),
+    minDaysBeforeCheckIn: roomCapacityRuleSchema.shape.minDaysBeforeCheckIn.default(0),
+  })
+    .transform(({ allowLowerPriorityRooms, ...rule }) => ({
+      ...rule,
+      allowLowerPriorityRooms: allowLowerPriorityRooms ?? rule.maxEmptyPlaces > 0,
+    }))
+    .prefault({}),
 }).strict();
 export type AutomaticOfferRules = z.infer<typeof automaticOfferRulesSchema>;
 export const offerSettingsUpdateSchema = z.object({

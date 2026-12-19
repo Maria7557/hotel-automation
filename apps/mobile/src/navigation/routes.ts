@@ -6,7 +6,7 @@ const pages = [
   "requests", "requests/new", "schedule", "availability", "clients", "clients/new", "settings",
   "settings/profile", ...inventoryPages, "settings/offers",
   "settings/messages", "settings/messages/whatsapp", "settings/messages/public-offers",
-  "settings/messages/connections", "settings/messages/rules", "settings/messages/rules/expirations", "settings/messages/rules/decline-rules", "settings/messages/rules/offer-rules",
+  "settings/messages/connections", "settings/messages/rules", "settings/messages/rules/expirations", "settings/messages/rules/decline-rules", "settings/messages/rules/offer-rules", "settings/messages/rules/alternative-rules",
   "settings/payment/connections", "settings/payment/connections/paypal", "settings/payment/connections/bank-transfer",
   "settings/payment/rules",
   "settings/website", "settings/notifications", "settings/migration-testing", "settings/support",

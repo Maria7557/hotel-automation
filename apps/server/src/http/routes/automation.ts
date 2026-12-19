@@ -5,7 +5,7 @@ import { DEMO_OFFER_PATH, demoOfferSnapshot, renderDemoOfferPage, renderPublicOf
 import { cancelBookingSchema, finaliseBookingSchema, internationalGuestPhoneSchema, paymentAvailabilitySettingsSchema } from "@hotel/contracts";
 import { z } from "zod";
 import { bulkRequestDeletionSchema, requestDeletionFiltersSchema, dashboardQuerySchema, expirationSettingsSchema, inquiryFormInputSchema, manualInquiryInputSchema, offerSettingsUpdateSchema, reactivateReservationOfferSchema, reservationOfferInputSchema, sendReservationOffersSchema, templateLanguageFor, templateLanguages } from "@hotel/contracts";
-import { automaticOfferRulesSchema } from "@hotel/contracts";
+import { automaticOfferRulesSchema, roomCapacityRuleUpdateSchema } from "@hotel/contracts";
 
 import { acceptedCancellationPolicy, acceptedDeposit } from "../../lib/accepted-stay.js";
 import { AppError, errors } from "../../lib/errors.js";
@@ -252,6 +252,11 @@ export async function registerAutomationRoutes(
   app.put("/v1/offer-settings/rules", { preHandler: authenticate }, async (request, reply) => {
     reply.header("Cache-Control", "private, no-store");
     return { data: { rules: await automationService.saveAutomaticOfferRules(request.currentUser!.id, automaticOfferRulesSchema.parse(request.body)) } };
+  });
+  app.patch("/v1/offer-settings/rules", { preHandler: authenticate }, async (request, reply) => {
+    reply.header("Cache-Control", "private, no-store");
+    const roomCapacity = roomCapacityRuleUpdateSchema.parse(request.body);
+    return { data: { rules: await automationService.saveAutomaticOfferRules(request.currentUser!.id, { roomCapacity }) } };
   });
   app.get("/v1/inquiries/:inquiryId/offer-editor", { preHandler: authenticate }, async (request, reply) => {
     const { inquiryId } = z.object({ inquiryId: z.uuid() }).parse(request.params);

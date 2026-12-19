@@ -304,7 +304,11 @@ class MemoryHotelRepository implements HotelRepository {
   }
 
   saveOfferSettings(hotelId: string, settings: StoredOfferSettings): OfferSettings {
-    const saved = { ...this.offerSettings.get(hotelId), ...settings };
+    const previous = this.offerSettings.get(hotelId);
+    const saved = { ...previous, ...settings };
+    if (settings.automaticRules) {
+      saved.automaticRules = { roomCapacity: { ...previous?.automaticRules?.roomCapacity, ...settings.automaticRules.roomCapacity } };
+    }
     this.offerSettings.set(hotelId, saved);
     return offerSettingsFromStorage(saved);
   }

@@ -11,7 +11,7 @@ describe("Ospio web navigation", () => {
     "settings/rooms", "settings/rooms/import", "settings/rooms/new",
     "settings/profile", "settings/messages", "settings/messages/whatsapp", "settings/messages/public-offers",
     "settings/messages/connections", "settings/messages/rules", "settings/messages/rules/expirations",
-    "settings/messages/rules/decline-rules", "settings/messages/rules/offer-rules",
+    "settings/messages/rules/decline-rules", "settings/messages/rules/offer-rules", "settings/messages/rules/alternative-rules",
     "settings/payment/connections", "settings/payment/connections/paypal", "settings/payment/connections/bank-transfer", "settings/payment/rules",
     "settings/website", "settings/offers", "settings/notifications", "settings/support",
     { kind: "client", id: "client-id" }, { kind: "reservation", id: "reservation-id" },

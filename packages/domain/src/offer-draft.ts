@@ -151,7 +151,7 @@ export function buildOfferDraft(input: BuildOfferDraftInput): BuildOfferDraftRes
   const capacityRule = input.capacityRule?.rule.enabled ? input.capacityRule : undefined;
   const suitableRooms = capacityRule ? fittingRooms.filter((room) => {
     const emptyPlaces = room.maxGuests - guestCount;
-    return emptyPlaces === 0 || (emptyPlaces <= capacityRule.rule.maxEmptyPlaces &&
+    return emptyPlaces === 0 || (capacityRule.rule.allowLowerPriorityRooms && emptyPlaces <= capacityRule.rule.maxEmptyPlaces &&
       dateToEpochDay(input.inquiry.checkIn) - dateToEpochDay(capacityRule.requestDate) >= capacityRule.rule.minDaysBeforeCheckIn);
   }) : fittingRooms;
   if (!suitableRooms.length) {
@@ -256,7 +256,7 @@ export function buildOfferDraft(input: BuildOfferDraftInput): BuildOfferDraftRes
 
   const options = candidates
     .sort((left, right) =>
-      (capacityRule ? Number(left.spareCapacity > 0) - Number(right.spareCapacity > 0) : 0) ||
+      (input.capacityRule ? Number(left.spareCapacity > 0) - Number(right.spareCapacity > 0) : 0) ||
       (input.selectPreferredRoom ? right.bookingPreference - left.bookingPreference : 0) || candidateOrder(left, right),
     )
     .slice(0, optionLimit)
