@@ -5,10 +5,43 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
-from ospio_live import REPO, WORKFLOW, WORKFLOW_ID, github_digest, import_zip, migration_sql, sha256
+from subprocess import CompletedProcess
+from unittest.mock import patch
+from ospio_live import REPO, WORKFLOW, WORKFLOW_ID, github_digest, import_zip, migration_sql, prune_old_builds, sha256
 
 
 class LiveReleaseTest(unittest.TestCase):
+    def test_cleanup_removes_only_obsolete_ospio_builds(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            source = root / "opt" / "current"
+            web = root / "www" / "hotel-automation"
+            label = "20261219T103000123456Z-0123456789ab"
+            obsolete = [
+                source.with_name(f".ospio-retained-current-{label}"),
+                web.with_name(f".ospio-retained-hotel-automation-{label}"),
+                source.with_name(f".candidate-{label}"),
+                web.with_name(f".ospio-candidate-{label}"),
+            ]
+            preserved = [source, web, web.with_name("hotel-automation.previous"),
+                         web.with_name(f".ospio-retained-other-app-{label}"),
+                         source.with_name(".candidate-manual"), root / "runner" / f"backup-{label}"]
+            for path in obsolete + preserved:
+                path.mkdir(parents=True)
+            mount = obsolete[0] / "uploads"
+            mount.mkdir()
+            with patch("ospio_live.SOURCE", source), patch("ospio_live.WEB", web), patch("ospio_live.run") as run:
+                run.return_value = CompletedProcess([], 0, json.dumps({"filesystems": [{"target": str(mount)}]}))
+                with self.assertRaisesRegex(ValueError, "Unsafe Ospio build path"):
+                    prune_old_builds()
+                self.assertTrue(all(path.is_dir() for path in obsolete + preserved))
+
+                run.return_value = CompletedProcess([], 0, json.dumps({"filesystems": [{"target": "/"}]}))
+                prune_old_builds()
+                prune_old_builds()
+            self.assertFalse(any(path.exists() for path in obsolete))
+            self.assertTrue(all(path.is_dir() for path in preserved))
+
     def test_github_provenance_requires_current_main_trusted_successful_build_and_original_digest(self):
         commit, run, artifact, digest = "a" * 40, "123", "456", "b" * 64
         inputs = {

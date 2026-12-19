@@ -34,6 +34,7 @@ CONFIG = Path("/etc/hotel-automation/server.env")
 DATABASE = "hotel_automation"
 SERVICES = ("hotel-automation.service", "hotel-automation-clients.service")
 HEADER = re.compile(rb"([0-9a-f]{40}) ([1-9][0-9]{0,17}) ([1-9][0-9]{0,17})\n")
+BUILD_LABEL = re.compile(r"[0-9]{8}T[0-9]{12}Z-[0-9a-f]{12}")
 PG = ("/usr/sbin/runuser", "-u", "postgres", "--")
 
 
@@ -190,23 +191,44 @@ def ownership(path: Path, uid: int, gid: int) -> None:
             os.chown(Path(current) / entry, uid, gid, follow_symlinks=False)
 
 
+def prune_old_builds() -> None:
+    builds = []
+    for live, candidate_prefix in ((SOURCE, ".candidate-"), (WEB, ".ospio-candidate-")):
+        for prefix in (f".ospio-retained-{live.name}-", candidate_prefix):
+            builds.extend(path for path in live.parent.glob(prefix + "*")
+                          if BUILD_LABEL.fullmatch(path.name[len(prefix):]))
+    if not builds:
+        return
+
+    output = run("/usr/bin/findmnt", "--json", "--list", "--output", "TARGET", capture_output=True, text=True)
+    mounts = [Path(entry["target"]) for entry in json.loads(output.stdout)["filesystems"]]
+    for path in builds:
+        if path.is_symlink() or not path.is_dir() or any(mount.is_relative_to(path.resolve()) for mount in mounts):
+            raise ValueError(f"Unsafe Ospio build path for cleanup: {path}")
+    for path in builds:
+        shutil.rmtree(path)
+    print(f"Removed {len(builds)} obsolete Ospio build directories")
+
+
 def deploy(tree: Path, commit: str) -> None:
     if not Path("/etc/ospio-hotel-deploy.enabled").is_file():
         raise RuntimeError("Live Ospio server release is disabled")
     running = json.loads((SOURCE / ".ospio-release.json").read_text())["commit"]
-    if running == commit:
-        healthy(WEB, commit)
-        print(f"Ospio commit {commit} is already live")
-        return
-    minimum_free_bytes = 2 * 1024**3
-    available_bytes = shutil.disk_usage(SOURCE.parent).free
-    if available_bytes < minimum_free_bytes:
-        raise ValueError(
-            f"Not enough disk space for a safe Ospio release on {SOURCE.parent}: "
-            f"{available_bytes // 1024**2} MiB available, {minimum_free_bytes // 1024**2} MiB required"
-        )
     for service in SERVICES:
         run("/usr/bin/systemctl", "is-active", "--quiet", service)
+    for path in (SOURCE.with_name(SOURCE.name + ".previous"), WEB.with_name(WEB.name + ".previous")):
+        if path.exists() or path.is_symlink():
+            raise RuntimeError("Unarchived prior release: manual inspection needed")
+    if running == commit:
+        healthy(WEB, commit)
+        prune_old_builds()
+        print(f"Ospio commit {commit} is already live")
+        return
+    if shutil.disk_usage(SOURCE.parent).free < 3 * 1024**3:
+        healthy(WEB, running)
+        prune_old_builds()
+        if shutil.disk_usage(SOURCE.parent).free < 3 * 1024**3:
+            raise ValueError("Not enough disk space for a safe Ospio release")
     # Read approvals and SQL from the root-private, verified artifact. The runtime
     # copy is subsequently writable by hotelapp while npm installs dependencies.
     db_changes = migration_sql(tree / "source", db_history())
@@ -244,9 +266,6 @@ def deploy(tree: Path, commit: str) -> None:
     os.chmod(backup / "server.env", 0o600)
     # Verify a PostgreSQL backup before any schema changes.
     backup_database(backup / "database.dump")
-    for path in (SOURCE.with_name(SOURCE.name + ".previous"), WEB.with_name(WEB.name + ".previous")):
-        if path.exists() or path.is_symlink():
-            raise RuntimeError("Unarchived prior release: manual inspection needed")
     if db_changes:
         # Approved changes are additive. Do not restore the DB automatically,
         # as a restore could erase writes made after the backup.
@@ -262,6 +281,7 @@ def deploy(tree: Path, commit: str) -> None:
         saved = path.with_name(path.name + ".previous")
         archived = path.with_name(".ospio-retained-" + path.name + "-" + label)
         os.rename(saved, archived)
+    prune_old_builds()
     print(f"Ospio commit {commit} deployed; API, contact worker, web and legal pages verified")
 
 

@@ -158,6 +158,12 @@ private key. It leaves nginx, server passwords, uploads and the running app alon
 Each run records the GitHub actor and commit. Releasing the already-live commit
 checks health without another service restart.
 
+The runner keeps the previous frontend and backend during cutover for automatic
+rollback. After live verification, it removes retired builds and abandoned build
+candidates from the Ospio release directories. If space is below the release
+minimum, it can remove those old builds after checking the live release, then
+check free space again. Database and configuration backups remain available.
+
 CLI alternative on any machine with the developer's own GitHub login, without
 a server key:
 
