@@ -34,6 +34,7 @@ export const errors = {
   roomImportHotelMismatch: () => new AppError(409, "ROOM_IMPORT_HOTEL_MISMATCH", "The import hotel name does not match your current hotel."),
   roomImportConflict: () => new AppError(409, "ROOM_IMPORT_CONFLICT", "A category name or room number in this import already exists."),
   inquiryNotFound: () => new AppError(404, "INQUIRY_NOT_FOUND", "Request was not found or is not waiting for a payment link."),
+  inquiryDeliveryInProgress: () => new AppError(409, "INQUIRY_DELIVERY_IN_PROGRESS", "A message is being sent for this request. Try again once it finishes."),
   bookingUnavailable: () => new AppError(404, "BOOKING_UNAVAILABLE", "Choose a request with an accepted offer."),
   bookingCancellationUnavailable: () => new AppError(404, "BOOKING_CANCELLATION_UNAVAILABLE", "Only confirmed bookings can be cancelled."),
   ratePeriodNotFound: () => new AppError(404, "RATE_PERIOD_NOT_FOUND", "Rate period was not found."),

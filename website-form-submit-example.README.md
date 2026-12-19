@@ -52,7 +52,7 @@ The guest chooses the meal plan, adult count, child count, and children’s ages
 - For each room `N`, send `TipoSoggiorno_N` and `NumAdulti_N`. The adult count must be between 1 and 50.
 - Use `NumBambini_N` for the child count. It accepts 0 to 20, and a blank count means zero. For each child, supply an age from 0 to 17 in `EtaB1_N`, `EtaB2_N` and subsequent fields. Number the ages in order, starting at 1.
 - For a single room, remove each complete multipart part for fields ending in `_3`. For the first room shown here, set the legacy totals to `adulti=2` and `bambini=1`. Ospio reads the occupancy from the room fields.
-- Ospio recognises `BB`, `HB` and `FB` for pricing. It saves enquiries with multiple rooms, a guest note or an unsupported meal plan for staff review.
+- Ospio maps website meal-plan labels to its pricing codes, including Half Board to `HB` and All Inclusive to `FB`. It saves enquiries with multiple rooms, a guest note or an unsupported meal plan for staff review.
 
 ## Prepare and send the cURL
 

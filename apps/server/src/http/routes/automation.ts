@@ -305,6 +305,11 @@ export async function registerAutomationRoutes(
     reply.header("Cache-Control", "private, no-store");
     return { data: { inquiry: await automationService.request(request.currentUser!.id, inquiryId) } };
   });
+  app.delete("/v1/inquiries/:inquiryId", { preHandler: authenticate }, async (request, reply) => {
+    const { inquiryId } = z.object({ inquiryId: z.uuid() }).parse(request.params);
+    await automationService.deleteRequest(request.currentUser!.id, inquiryId);
+    return reply.code(204).send();
+  });
   app.get("/v1/inquiries/:inquiryId/share-message", { preHandler: authenticate }, async (request, reply) => {
     const { inquiryId } = z.object({ inquiryId: z.uuid() }).parse(request.params);
     const { channel, language } = z.object({ channel: z.enum(["email", "whatsapp"]), language: z.enum(["en", "it"]).optional() }).parse(request.query);

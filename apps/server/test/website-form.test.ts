@@ -119,7 +119,7 @@ describe("website multipart enquiries", () => {
       payload: Buffer.from(await encoded.arrayBuffer()) });
   }
 
-  it("creates one website request with both rooms and preserves the unsupported board and local phone for review", async () => {
+  it("creates one website request with both rooms and maps their submitted meal plans", async () => {
     // Both requests have the original widget field names, without a custom header.
     const results = await Promise.all([submit(capturedFields), submit({ ...capturedFields, CLIENT_ID: "different-tracker" })]);
     const fresh = results.find((result) => result.statusCode === 202);
@@ -127,7 +127,7 @@ describe("website multipart enquiries", () => {
     expect(fresh?.body, results.map((result) => result.body).join("\n")).toBeDefined();
     expect(replay?.body).toBeDefined();
     const { inquiryId, reservationNumber } = fresh!.json().data;
-    expect(fresh!.json().data).toMatchObject({ reservationNumber: expect.stringMatching(/^\d+$/), mealPlan: null, automated: false, attentionReason: "manual_review", deliveriesScheduled: 0, replayed: false });
+    expect(fresh!.json().data).toMatchObject({ reservationNumber: expect.stringMatching(/^\d+$/), mealPlan: "FB", automated: false, attentionReason: "manual_review", deliveriesScheduled: 0, replayed: false });
     expect(replay!.json().data).toMatchObject({ inquiryId, reservationNumber, replayed: true });
     expect(repositories.automation.inquiries.size).toBe(1);
     expect(repositories.automation.offers.size).toBe(0);
@@ -135,7 +135,7 @@ describe("website multipart enquiries", () => {
       expect.objectContaining({ kind: "inquiry_confirmation", inquiryId, recipient: capturedFields.email }),
     ]);
     const automaticOfferIssues = [
-      { type: "guest_note" }, { type: "additional_rooms" }, { type: "meal_plan_needed" },
+      { type: "guest_note" }, { type: "additional_rooms" },
     ];
     expect(repositories.automation.inquiries.get(inquiryId)?.source).toEqual({
       adapter: "multipart", type: "existing_form", origin, heldForGuestNote: true,
@@ -148,7 +148,7 @@ describe("website multipart enquiries", () => {
       automaticOfferIssues,
       receivedVia: "website", guestName: "Sample Guest", guestEmail: "guest@example.test", guestPhone: null, locale: "en",
       checkIn: "2027-06-13", checkOut: "2027-06-20", occupancy: { adults: 2, childAges: [0] }, note: capturedFields.messaggio,
-      mealPlan: null, details: {
+      mealPlan: "FB", details: {
         firstName: "Sample", lastName: "Guest", requestedMealPlan: "All Inclusive", phoneWithoutCountryCode: capturedFields.telefono,
         additionalRooms: [{ mealPlan: "HB", requestedMealPlan: "Half Board", occupancy: { adults: 3, childAges: [] } }],
         consents: { privacy: true, marketing: false },
@@ -258,16 +258,16 @@ describe("website multipart enquiries", () => {
 
   it("routes a single room with an unsupported board to review", async () => {
     const response = await submit({
-      ...capturedFields, TipoSoggiorno_1: "All Inclusive", TipoSoggiorno_3: "", NumAdulti_3: "", messaggio: "",
+      ...capturedFields, TipoSoggiorno_1: "Room Only", TipoSoggiorno_3: "", NumAdulti_3: "", messaggio: "",
     });
     expect(response.statusCode, response.body).toBe(202);
     expect(response.json().data).toMatchObject({ mealPlan: null, attentionReason: "manual_review", automated: false, deliveriesScheduled: 0 });
   });
 
   it.each([
-    { phone: "02079460958", whatsappRecipient: null },
-    { phone: "0044 20 7946 0958", whatsappRecipient: "+442079460958" },
-  ])("queues an email offer and uses phone $phone for WhatsApp only when international", async ({ phone, whatsappRecipient }) => {
+    { board: " All Inclusive", mealPlan: "FB", phone: "02079460958", whatsappRecipient: null },
+    { board: "Half Board", mealPlan: "HB", phone: "0044 20 7946 0958", whatsappRecipient: "+442079460958" },
+  ])("prices $board and queues an email offer and WhatsApp when supported", async ({ board, mealPlan, phone, whatsappRecipient }) => {
     const room = await app.inject({
       method: "POST", url: "/v1/rooms", headers: { authorization },
       payload: { name: "Family room", maxAdults: 2, maxChildren: 1, maxGuests: 3 },
@@ -275,19 +275,20 @@ describe("website multipart enquiries", () => {
     expect(room.statusCode, room.body).toBe(201);
     const rate = await app.inject({
       method: "POST", url: `/v1/rooms/${room.json().data.room.id}/rates`, headers: { authorization },
-      payload: { planCode: "HB", planName: "Half Board", mealPlan: "HB", start: "2027-06-01", endInclusive: "2027-06-30",
+      payload: { planCode: mealPlan, planName: board.trim(), mealPlan, start: "2027-06-01", endInclusive: "2027-06-30",
         nightlyBaseCents: 15000, includedAdults: 2, includedChildren: 1 },
     });
     expect(rate.statusCode, rate.body).toBe(201);
 
     const fields = {
-      ...capturedFields, TipoSoggiorno_1: "Half Board", TipoSoggiorno_3: "", NumAdulti_3: "", telefono: phone, messaggio: "",
+      ...capturedFields, TipoSoggiorno_1: board, TipoSoggiorno_3: "", NumAdulti_3: "", telefono: phone, messaggio: "",
     };
     const response = await submit(fields);
     expect(response.statusCode, response.body).toBe(202);
     expect(response.json().data).toMatchObject({
-      mealPlan: "HB", attentionReason: null, automated: true, deliveriesScheduled: whatsappRecipient ? 2 : 1,
+      mealPlan, attentionReason: null, automated: true, deliveriesScheduled: whatsappRecipient ? 2 : 1,
     });
+    expect([...repositories.automation.offers.values()][0]?.snapshot).toMatchObject({ options: [{ mealPlan }] });
     expect([...repositories.automation.deliveries.values()]).toEqual([
       expect.objectContaining({ kind: "inquiry_confirmation", channel: "email", recipient: fields.email }),
       expect.objectContaining({ kind: "offer", channel: "email", recipient: fields.email }),

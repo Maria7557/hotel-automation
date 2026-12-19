@@ -681,6 +681,10 @@ export class AutomationService {
       proposals, proposalLinks: primary?.links ?? null, offerReactivation: primary?.reactivation ?? null };
   }
 
+  async deleteRequest(userId: string, inquiryId: string): Promise<void> {
+    if (!await this.repository.deleteInquiryForUser(userId, inquiryId)) throw errors.inquiryNotFound();
+  }
+
   private reservationProposal(offer: OfferRecord, facts: DashboardFacts, offerDeadlineHours: number): ReservationProposal {
     const validityHours = offerValidityHours(offer, facts.offers);
     const reactivation = offer.state === "revoked" || offer.revokedAt

@@ -4,10 +4,10 @@ import { scopedApiClient } from "../api/client";
 import { t, translateLabel } from "../i18n";
 import { hasAcceptedOffer } from "../requests/status";
 import { CancelBooking } from "../requests/CancelBooking";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Pressable } from "@/monitoring/Pressable";
-import { ArrowLeft, Check, CopyPlus, Plus, Send } from "lucide-react-native";
+import { ArrowLeft, Check, CopyPlus, Plus, Send, Trash2 } from "lucide-react-native";
 import { theme } from "@hotel/design";
 import { MAX_BOOKING_CONFIRMATION_NOTE_LENGTH, MAX_RESERVATION_OFFERS } from "@hotel/contracts";
 import { apiClient } from "@/api/client";
@@ -26,6 +26,9 @@ export function ReservationScreen({ id, hotel, demo, onBack, onOpenClient, onOpe
   const [saving, setSaving] = useState(false);
   const [duplicating, setDuplicating] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const deleting = useRef(false);
   const [confirmationNote, setConfirmationNote] = useState("");
   const [confirmationFailed, setConfirmationFailed] = useState(false);
   const [createOfferSignal, setCreateOfferSignal] = useState(0);
@@ -41,6 +44,7 @@ export function ReservationScreen({ id, hotel, demo, onBack, onOpenClient, onOpe
   const paymentDeadline = Date.parse(request?.paymentLinkExpiresAt ?? "");
   const closed = status === "booked" || status === "cancelled";
   const canConfirmBooking = !!request && hasAcceptedOffer(request) && !closed;
+  const canDeleteRequest = !!request && !hasAcceptedOffer(request);
   const paymentLinkExpired = paymentDeadline <= Date.now() && !request?.depositPaidAt && !closed;
   const paymentChannels = Object.values(request?.paymentLinkChannels ?? {});
   const canRetryPayment = request?.status === "completed" && !request.depositPaidAt && paymentChannels.includes("failed");
@@ -110,6 +114,30 @@ export function ReservationScreen({ id, hotel, demo, onBack, onOpenClient, onOpe
   function closeConfirmation() {
     if (!saving) resetConfirmation();
   }
+  function closeDeleteConfirmation() {
+    if (deleting.current) return;
+    setConfirmingDelete(false);
+    setDeleteError(null);
+  }
+  const deleteRequest = monitoredAction("action.ReservationScreen.deleteRequest", "ReservationScreen.deleteRequest", async (signalScope) => {
+    if (!canDeleteRequest || loading || saving || deleting.current) return;
+    deleting.current = true;
+    setSaving(true);
+    setDeleteError(null);
+    try {
+      await scopedApiClient(signalScope).deleteRequest(id, { demo });
+    } catch (error) {
+      signalScope.fail(error);
+      setDeleteError(error instanceof Error ? error.message : t("Could not delete the request. Try again."));
+      return;
+    } finally {
+      deleting.current = false;
+      setSaving(false);
+    }
+    closeDeleteConfirmation();
+    onChanged();
+    onBack();
+  });
   return <><ScrollView style={uiStyles.screen} contentContainerStyle={styles.content} refreshControl={<RefreshControl signalPlacement="ReservationScreen" refreshing={loading && !!request} onRefresh={reload} tintColor={theme.colors.action} />}>
     <View style={styles.heading}><Pressable signalAction="ui.ReservationScreen.onBack.press" signalPlacement="ReservationScreen.onBack" accessibilityRole="button" accessibilityLabel={t("Back")} onPress={onBack} style={styles.back}><ArrowLeft size={theme.controls.actionIconSize} color={theme.colors.text} /></Pressable><Text selectable accessibilityRole="header" style={styles.title}>{t("Request")}{request ? ` #${request.reservationNumber}` : ""}</Text>{request ? <View style={styles.actions}><Button signalAction="ui.ReservationScreen.setCreateOfferSignal.press" signalPlacement="ReservationScreen.setCreateOfferSignal" variant="create" icon={Plus} disabled={loading || saving || hasAcceptedOffer(request) || (request.offers?.length ?? 0) >= MAX_RESERVATION_OFFERS} onPress={() => setCreateOfferSignal((value) => value + 1)}>{t(request.offers?.length ? "Add offer" : "Create offer")}</Button><Button signalAction="ui.ReservationScreen.setDuplicating.press" signalPlacement="ReservationScreen.setDuplicating" variant="tertiary" icon={CopyPlus} disabled={loading || saving} onPress={() => setDuplicating(true)}>{t("Duplicate")}</Button></View> : null}</View>
     {loading && !request ? <ActivityIndicator color={theme.colors.action} /> : null}
@@ -131,7 +159,22 @@ export function ReservationScreen({ id, hotel, demo, onBack, onOpenClient, onOpe
         onCancelled={(updated) => { setRequest(updated); setPaymentMessage(null); onChanged(); }} />
     </RequestCard> : null}
     {request ? <ReservationOffers request={request} demo={demo} createSignal={createOfferSignal} onOpenMessageTemplate={onOpenMessageTemplate} onChanged={(updated) => { setRequest(updated); onChanged(); }} /> : null}
+    {canDeleteRequest ? <View style={styles.actions}>
+      <Button signalAction="ui.ReservationScreen.openDeleteRequest.press" signalPlacement="ReservationScreen.openDeleteRequest"
+        variant="tertiary" icon={Trash2} disabled={loading || saving} onPress={() => setConfirmingDelete(true)}>{t("Delete request")}</Button>
+    </View> : null}
   </ScrollView>
+    {confirmingDelete && request ? <Modal visible transparent animationType="fade" onRequestClose={closeDeleteConfirmation}>
+      <OfferDialog title={t("Delete request #{{v0}}?", { v0: request.reservationNumber })} actions={<>
+        <Button signalPlacement="ReservationScreen.cancelDeleteRequest" variant="secondary" disabled={saving}
+          onPress={closeDeleteConfirmation}>{t("Cancel")}</Button>
+        <Button signalPlacement="ReservationScreen.confirmDeleteRequest" variant="danger" icon={Trash2}
+          loading={saving} disabled={loading || !canDeleteRequest} onPress={() => void deleteRequest()}>{t("Delete request")}</Button>
+      </>}>
+        <Text style={uiStyles.body}>{t("This permanently deletes the request and its offers. Existing proposal links will stop working.")}</Text>
+        {deleteError ? <InlineState tone="danger">{translateLabel(deleteError)}</InlineState> : null}
+      </OfferDialog>
+    </Modal> : null}
     {confirming ? <Modal visible transparent animationType="fade" onRequestClose={closeConfirmation}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
         <ScrollView contentContainerStyle={{ flexGrow: 1 }} keyboardShouldPersistTaps="handled">

@@ -820,6 +820,30 @@ class PostgresAutomationRepository implements AutomationRepository {
     };
   }
 
+  async deleteInquiryForUser(userId: string, inquiryId: string): Promise<boolean> {
+    return this.db.transaction(async (transaction) => {
+      const [row] = await transaction.select({ inquiry: inquiries }).from(inquiries)
+        .innerJoin(hotelMembers, and(eq(hotelMembers.hotelId, inquiries.hotelId), eq(hotelMembers.userId, userId)))
+        .innerJoin(hotels, and(eq(hotels.id, inquiries.hotelId), isNull(hotels.deletedAt)))
+        .where(eq(inquiries.id, inquiryId)).for("update", { of: inquiries });
+      if (!row) return false;
+      if (row.inquiry.closedAt || row.inquiry.bookingFinalisedAt || row.inquiry.bookingCancelledAt) throw errors.reservationAccepted();
+      const [selectedOffer] = await transaction.select({ id: offerVersions.id }).from(offerVersions)
+        .where(and(eq(offerVersions.inquiryId, inquiryId), or(eq(offerVersions.state, "accepted"),
+          isNotNull(offerVersions.acceptedAt), isNotNull(offerVersions.selectedOptionIndex)))).limit(1);
+      if (selectedOffer) throw errors.reservationAccepted();
+      const [payment] = await transaction.select({ id: depositPayments.id }).from(depositPayments)
+        .where(eq(depositPayments.inquiryId, inquiryId)).limit(1);
+      if (payment) throw errors.paymentStarted();
+      // The delivery worker takes the same row locks before claiming messages.
+      const deliveryRows = await transaction.select({ state: deliveries.state }).from(deliveries)
+        .where(eq(deliveries.inquiryId, inquiryId)).for("update");
+      if (deliveryRows.some(({ state }) => state === "processing")) throw errors.inquiryDeliveryInProgress();
+      await transaction.delete(inquiries).where(eq(inquiries.id, inquiryId));
+      return true;
+    });
+  }
+
   async saveReservationOffers(input: ReservationOffersCreate): Promise<{ replayed: boolean } | null> {
     return this.db.transaction(async (transaction) => {
       // Editing and accepting take this same reservation lock. No new inquiry is inserted.

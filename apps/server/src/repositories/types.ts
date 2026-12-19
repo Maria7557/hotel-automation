@@ -387,6 +387,7 @@ export interface AutomationRepository extends PaymentRepository {
   listCatalogForHotel(hotelId: string): Promise<{ rooms: RoomProfile[]; ratePeriods: RatePeriodProfile[] }>;
   findInquiryByIdempotency(hotelId: string, idempotencyKey: string): Promise<InquiryRecord | null>;
   createInquiryBundle(input: InquiryBundleCreate): Promise<InquiryBundle>;
+  deleteInquiryForUser(userId: string, inquiryId: string): Promise<boolean>;
   saveReservationOffers(input: ReservationOffersCreate): Promise<{ replayed: boolean } | null>;
   changeReservationOffer(
     userId: string, inquiryId: string, offerId: string, now: Date,
