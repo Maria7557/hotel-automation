@@ -262,6 +262,7 @@ export type ClientProfile = {
   name: string;
   email: string | null;
   phone: string | null;
+  requestPhone?: string;
   locale: string;
   notes: string;
   source: "manual" | "inquiry";

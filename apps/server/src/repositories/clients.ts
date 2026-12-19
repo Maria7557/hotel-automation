@@ -8,6 +8,7 @@ type Connection = Sql | TransactionSql;
 type Row = Record<string, any>;
 export type ClientProfile = {
   id: string; name: string; email: string | null; phone: string | null; locale: string;
+  requestPhone?: string;
   notes: string; source: "manual" | "inquiry"; firstInquiryAt: string | null;
   lastInquiryAt: string | null; createdAt: string; requestCount: number;
 };
@@ -42,10 +43,18 @@ export class PostgresClientRepository implements ClientRepository {
 
   async find(userId: string, clientId: string) {
     const hotelId = await this.hotel(userId);
-    const [row] = await this.db`select c.*, (select count(*) from client_request_sync s where s.hotel_id = c.hotel_id and s.client_id = c.id) as request_count
+    const [row] = await this.db`select c.*,
+      (select count(*) from client_request_sync s where s.hotel_id = c.hotel_id and s.client_id = c.id) as request_count,
+      case when c.phone is null then (
+        select submitted.phone from client_request_sync s
+        join inquiries i on i.id = s.inquiry_id and i.hotel_id = s.hotel_id
+        cross join lateral (select coalesce(i.guest_phone, i.source #>> '{enquiryDetails,phoneWithoutCountryCode}') as phone) submitted
+        where s.hotel_id = c.hotel_id and s.client_id = c.id and submitted.phone is not null
+        order by i.created_at desc, i.id desc limit 1
+      ) end as request_phone
       from clients c where c.hotel_id = ${hotelId} and c.id = ${clientId}`;
     if (!row) throw new AppError(404, "CLIENT_NOT_FOUND", "Client was not found.");
-    return profile(row);
+    return { ...profile(row), ...(typeof row.request_phone === "string" ? { requestPhone: row.request_phone } : {}) };
   }
 
   private async hotel(userId: string): Promise<string> {

@@ -6,7 +6,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { ActivityIndicator, AppState, Linking, Modal, Platform, StyleSheet, Text, View } from "react-native";
 import { Pressable } from "@/monitoring/Pressable";
 import * as Clipboard from "expo-clipboard";
-import { ArrowRight, ArrowUpRight, Baby, BedDouble, Check, ChevronDown, ChevronUp, CircleAlert, Clock, Copy, CreditCard, Inbox, Info, Languages, Mail, MessageCircle, Minus, UserRound, X, type LucideIcon } from "lucide-react-native";
+import { ArrowRight, ArrowUpRight, Baby, BedDouble, Check, ChevronDown, ChevronUp, CircleAlert, Clock, Copy, CreditCard, Inbox, Info, Languages, Mail, MessageCircle, Minus, Phone, UserRound, X, type LucideIcon } from "lucide-react-native";
 import { theme, type StatusColors } from "@hotel/design";
 import { renderHotelEmailFooter, renderPaymentLinkEmailDraft, type HotelEmailProfile } from "@hotel/templates";
 import { guestDeliveryRecipient, guestEmailLanguageFor, requestStatusLabels, type TemplateLanguage } from "@hotel/contracts";
@@ -168,7 +168,8 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
       {showContactDetails ? <View pointerEvents="box-none" style={[styles.contacts, isPage && styles.pageContacts, isPage && styles.detailsInset]}>
         <ContactDetail channel="email" hotel={hotel} demo={demo} guestLanguage={request.locale} detail={request.email} selectable={selectable} showDeliveryStatus={!isStay}
           paymentStay={paymentPending ? request : undefined} offerContext={paymentPending ? undefined : offerContext} />
-        <ContactDetail channel="whatsapp" demo={demo} detail={request.whatsapp} selectable={selectable} showDeliveryStatus={!isStay} offerContext={offerContext} />
+        <ContactDetail channel="whatsapp" demo={demo} detail={request.whatsapp} fallbackPhone={request.details?.phoneWithoutCountryCode}
+          selectable={selectable} showDeliveryStatus={!isStay} offerContext={offerContext} />
       </View> : null}
       {additional}
       {children}
@@ -265,18 +266,20 @@ type OfferContext = { inquiryId: string; demo: boolean; language: "en" | "it"; o
 type PaymentStay = Pick<HotelRequest, "guestName" | "checkIn" | "checkOut" | "offers" | "paymentLinkExpiresAt" | "proposalLinks">;
 
 type ContactDetailProps = (
-  | { channel: "email"; hotel: HotelEmailProfile; guestLanguage?: string | undefined; paymentStay?: PaymentStay | undefined }
-  | { channel: "whatsapp"; hotel?: never; guestLanguage?: never; paymentStay?: never }
+  | { channel: "email"; hotel: HotelEmailProfile; guestLanguage?: string | undefined; paymentStay?: PaymentStay | undefined; fallbackPhone?: never }
+  | { channel: "whatsapp"; hotel?: never; guestLanguage?: never; paymentStay?: never; fallbackPhone?: string | undefined }
 ) & { demo: boolean; detail: DeliverySummary; showDeliveryStatus?: boolean; selectable?: boolean; offerContext?: OfferContext | undefined };
 
-export function ContactDetail({ channel, hotel, demo, guestLanguage, paymentStay, detail, showDeliveryStatus = true, selectable = false, offerContext }: ContactDetailProps) {
+export function ContactDetail({ channel, hotel, demo, guestLanguage, paymentStay, detail, fallbackPhone, showDeliveryStatus = true, selectable = false, offerContext }: ContactDetailProps) {
   const [error, setError] = useState<string | null>(null);
   const [opening, setOpening] = useState(false);
   const [confirmation, setConfirmation] = useState<{ key: string; offerId: string; language: TemplateLanguage } | null>(null);
   const [confirmationError, setConfirmationError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const label = channel === "email" ? t("Email") : "WhatsApp";
-  const Icon = channel === "email" ? Mail : MessageCircle;
+  const displayPhone = !detail.recipient ? fallbackPhone : undefined;
+  const displayedContact = detail.recipient || displayPhone;
+  const Icon = displayPhone ? Phone : channel === "email" ? Mail : MessageCircle;
   const accepted = paymentStay?.offers?.find((offer) => offer.status === "accepted");
   const paymentDeadline = paymentStay?.paymentLinkExpiresAt ? Date.parse(paymentStay.paymentLinkExpiresAt) : 0;
   const paymentUrl = paymentDeadline > Date.now() ? paymentStay?.proposalLinks?.guestUrl : undefined;
@@ -386,7 +389,9 @@ export function ContactDetail({ channel, hotel, demo, guestLanguage, paymentStay
     <View pointerEvents="box-none" style={styles.contactRow}>
       <View pointerEvents="box-none" style={styles.contactValue}>
         <View pointerEvents="none" style={actionStyles.icon}><Icon size={theme.controls.actionIconSize} color={theme.colors.textMuted} /></View>
-        {detail.recipient ? <CopyValue value={detail.recipient} label={translateLabel(label)} selectable={selectable} /> : <View pointerEvents={selectable ? "auto" : "none"}><Text selectable={selectable} style={styles.caption}>{t("No")}{" "}{label.toLowerCase()} {" "}{t("provided")}</Text></View>}
+        {displayedContact ? <CopyValue value={displayedContact} label={displayPhone ? t("Phone") : translateLabel(label)}
+          display={displayPhone ? `${t("Phone")} · ${displayPhone}` : displayedContact} selectable={selectable} />
+          : <View pointerEvents={selectable ? "auto" : "none"}><Text selectable={selectable} style={styles.caption}>{t("No")}{" "}{label.toLowerCase()} {" "}{t("provided")}</Text></View>}
       </View>
       {url ? <Pressable signalAction="ui.ContactDetail.send.press" signalPlacement="ContactDetail.send" accessibilityRole="button"
         accessibilityLabel={t("Open {{v0}} for {{v1}}", { v0: label, v1: detail.recipient ?? "" })} accessibilityState={{ busy: opening }}
