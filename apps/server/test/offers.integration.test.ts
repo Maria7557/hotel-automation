@@ -177,7 +177,7 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
     expect(confirmation.json().data.inquiry).toMatchObject({ workflowState: "booking_finalised", acceptedAt: expect.any(String) });
   });
 
-  it("saves a multi-room submission atomically and accepts each room independently", async () => {
+  it("creates one proposal per room with all jointly available dates and accepts each room independently", async () => {
     const { hotelId, roomId, headers } = await setup();
     const room = await app.inject({ method: "PATCH", url: `/v1/rooms/${roomId}`, headers, payload: { roomCount: 2 } });
     expect(room.statusCode, room.body).toBe(200);
@@ -185,11 +185,21 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
       planCode: "standard", planName: "Standard", mealPlan: "BB", start: "2027-01-01", endInclusive: "2027-01-31", nightlyBaseCents: 12_000,
     } });
     expect(rate.statusCode, rate.body).toBe(201);
+    await createPostgresRepositories(core.db).roomAvailability.update(hotelId, {
+      roomId, start: "2027-01-20", endExclusive: "2027-01-22", availableCount: 1,
+    });
     const key = randomUUID();
     const create = () => app.inject({ method: "POST", url: "/v1/inquiries", headers: { ...headers, "idempotency-key": key }, payload: {
       guest: { name: "Guest", email: "multi@example.com", phone: "+393331234567", language: "en" },
       checkIn: "2027-01-10", checkOut: "2027-01-12", occupancy: { adults: 2, childAges: [] }, mealPlan: "BB", sendOffer: true,
-      details: { additionalRooms: [{ occupancy: { adults: 1, childAges: [] }, mealPlan: "BB" }] },
+      offers: [{ roomId, planCode: "standard", pricingMode: "automatic" }],
+      details: {
+        additionalRooms: [{ occupancy: { adults: 1, childAges: [] }, mealPlan: "BB" }],
+        alternativeDates: [
+          { checkIn: "2027-01-15", checkOut: "2027-01-17" },
+          { checkIn: "2027-01-20", checkOut: "2027-01-22" },
+        ],
+      },
     } });
     const submissions = await Promise.all([create(), create()]);
     for (const response of submissions) {
@@ -205,10 +215,19 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
       from offer_versions offer join inquiries on inquiries.id = offer.inquiry_id
       where offer.hotel_id = ${hotelId} and inquiries.guest_email = 'multi@example.com'`;
     expect(offers).toHaveLength(2);
-    const acceptances = await Promise.all(offers.map(({ proposal_url_ciphertext }) => {
-      const token = unsealPrivateValue(proposal_url_ciphertext, env.AUTH_SECRET).split("/").at(-1);
-      return app.inject({ method: "POST", url: `/v1/public/offers/${token}/accept`, payload: { option: 0 } });
-    }));
+    const tokens = offers.map(({ proposal_url_ciphertext }) => unsealPrivateValue(proposal_url_ciphertext, env.AUTH_SECRET).split("/").at(-1));
+    for (const token of tokens) {
+      const proposal = await app.inject({ url: `/v1/public/offers/${token}` });
+      const options = proposal.json().data.offer.offers;
+      expect(options).toHaveLength(2);
+      expect(options).toMatchObject([
+        { checkIn: "2027-01-10", checkOut: "2027-01-12" },
+        { checkIn: "2027-01-15", checkOut: "2027-01-17" },
+      ]);
+    }
+    const acceptances = await Promise.all(tokens.map((token) => app.inject({
+      method: "POST", url: `/v1/public/offers/${token}/accept`, payload: { option: 1 },
+    })));
     for (const response of acceptances) {
       expect(response.statusCode, response.body).toBe(200);
       expect(response.json().data.offer.state).toBe("accepted");

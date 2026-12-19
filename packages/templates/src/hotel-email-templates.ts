@@ -2,7 +2,6 @@ import { renderAlternativeStayTemplate } from "./alternative-stay-message.js";
 import { hotelEmailTemplateKinds, hotelWhatsAppTemplateKinds, type HotelEmailTemplate, type HotelEmailTemplateKind, type HotelWhatsAppTemplate, type MessageTemplateSettings, type TemplateLanguage } from "@hotel/contracts";
 import { resolveLanguage, translate, type Language } from "@hotel/i18n";
 import { renderBankTransferConfirmation } from "./bank-transfer-confirmation.js";
-import { emailDisplayText } from "./email-display-text.js";
 import { renderHotelEmailFooter, type HotelEmailProfile } from "./hotel-email-footer.js";
 import { guestPaymentCopy } from "./guest-payment-copy.js";
 import { renderGuestReminderTemplate } from "./guest-reminder.js";
@@ -21,11 +20,10 @@ type TemplateContext = {
 
 function hotelMessage(hotel: HotelEmailProfile, language: Language, subject: string, message: string) {
   const footer = renderHotelEmailFooter(hotel, language);
-  const text = emailDisplayText(message);
   return {
     subject: safeHeaderText(subject),
-    text: `${text}\n\n${footer.text}`,
-    html: `<p>${escapeHtml(text).replace(/\r\n?|\n/g, "<br>")}</p>${footer.html}`,
+    text: `${message}\n\n${footer.text}`,
+    html: `<p>${escapeHtml(message).replace(/\r\n?|\n/g, "<br>")}</p>${footer.html}`,
   };
 }
 

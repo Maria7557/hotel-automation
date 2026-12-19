@@ -3,7 +3,7 @@ import type { AppEnv } from "../config/env.js";
 import { errors } from "../lib/errors.js";
 import { createOAuthNonce, createOAuthState, hashOAuthNonce, verifyOAuthState } from "../lib/oauth-state.js";
 import { sealPrivateValue } from "../lib/public-token.js";
-import { GoogleProvider } from "../providers/google.js";
+import { GoogleProvider, googleMailScope } from "../providers/google.js";
 import { MicrosoftProvider } from "../providers/microsoft.js";
 import { SmtpProvider, type SmtpCredentials } from "../providers/smtp.js";
 import type { ChannelRepository, HotelRepository } from "../repositories/types.js";
@@ -23,8 +23,12 @@ export class MailConnectionService {
     const state = createOAuthState(hotel.id, nonce, expiresAt, this.secret);
     const url = provider === "google" ? new URL("https://accounts.google.com/o/oauth2/v2/auth") : new URL("https://login.microsoftonline.com/common/oauth2/v2.0/authorize");
     url.searchParams.set("client_id", cfg.clientId); url.searchParams.set("redirect_uri", cfg.redirectUri); url.searchParams.set("response_type", "code"); url.searchParams.set("state", state);
-    if (provider === "google") { url.searchParams.set("scope", "https://www.googleapis.com/auth/gmail.send"); url.searchParams.set("access_type", "offline"); url.searchParams.set("prompt", "consent"); }
-    else { url.searchParams.set("scope", "openid profile email offline_access Mail.Send"); url.searchParams.set("response_mode", "query"); }
+    if (provider === "google") {
+      url.searchParams.set("scope", googleMailScope);
+      url.searchParams.set("access_type", "offline");
+      url.searchParams.set("prompt", "consent");
+      url.searchParams.set("login_hint", email);
+    } else { url.searchParams.set("scope", "openid profile email offline_access Mail.Send"); url.searchParams.set("response_mode", "query"); }
     return { authorizationUrl: url.toString(), expiresAt: expiresAt.toISOString() };
   }
 
@@ -34,18 +38,26 @@ export class MailConnectionService {
     const hotel = await this.hotels.findById(connection.hotelId);
     if (!hotel) throw errors.oauthStateInvalid();
     const cfg = this.oauthConfig(provider);
-    const credentials = provider === "google" ? await this.google.exchangeAuthorizationCode(code, cfg) : await this.microsoft.exchangeAuthorizationCode(code, cfg);
+    const requestedEmail = String(connection.metadata.senderEmail ?? "");
+    const authorization = provider === "google"
+      ? { provider, credentials: await this.google.exchangeAuthorizationCode(code, cfg) } as const
+      : { provider, credentials: await this.microsoft.exchangeAuthorizationCode(code, cfg) } as const;
     return this.repository.withMailConnectionLock(connection.hotelId, async (repository) => {
       const attemptId = hashOAuthNonce(verified.n);
       const current = (await repository.listConnectionsForHotel(connection.hotelId)).find((row) => row.kind === provider);
       if (current?.state !== "connecting" || current.metadata.oauthAttemptId !== attemptId) throw errors.oauthStateInvalid();
-      const senderEmail = String(connection.metadata.senderEmail ?? "");
-      const test = { ...renderMailConnectionConfirmation({ ...hotel, email: senderEmail }), to: senderEmail };
-      const sent = provider === "google" ? await this.google.send(credentials as never, cfg, test, undefined, repository.mailConnectionSignal()) : await this.microsoft.send(credentials as never, cfg, test, undefined, repository.mailConnectionSignal());
+      const signal = repository.mailConnectionSignal();
+      if (authorization.provider === "google" && await this.google.verifiedEmail(authorization.credentials, signal) !== requestedEmail) {
+        throw errors.providerConnectionFailed("google");
+      }
+      const test = { ...renderMailConnectionConfirmation({ ...hotel, email: requestedEmail }), to: requestedEmail };
+      const sent = authorization.provider === "google"
+        ? await this.google.send(authorization.credentials, cfg, { ...test, from: requestedEmail }, undefined, signal)
+        : await this.microsoft.send(authorization.credentials, cfg, test, undefined, signal);
       const updated = await repository.activateMailConnectionForHotel({
         hotelId: connection.hotelId, kind: provider, expectedOAuthAttemptId: attemptId,
         encryptedCredentials: sealPrivateValue(JSON.stringify(sent.credentials), this.secret),
-        metadata: { senderEmail, provider, connectedAt: now.toISOString() }, lastCheckedAt: now, lastErrorCode: null,
+        metadata: { senderEmail: requestedEmail, provider, connectedAt: now.toISOString() }, lastCheckedAt: now, lastErrorCode: null,
       });
       if (!updated) throw errors.oauthStateInvalid();
       return { status: "connected", connection: publicMail(updated) };

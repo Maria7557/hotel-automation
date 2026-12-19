@@ -7,13 +7,14 @@ import { createMemoryRepositories } from "./helpers/memory-repositories.js";
 describe("client guest language", () => {
   it.each([undefined, "en-GB"])("defaults to Italian while preserving an explicit language (%s)", async (locale) => {
     const create = vi.fn<ClientRepository["create"]>(async (_userId, input) => ({
-      client: { ...input, id: randomUUID(), source: "manual", firstInquiryAt: null,
+      client: { ...input, id: randomUUID(), source: "manual", acceptedProposal: false, firstInquiryAt: null,
         lastInquiryAt: null, createdAt: new Date().toISOString(), requestCount: 0 },
       created: true,
     }));
     const unused = async (): Promise<never> => { throw new Error("Unexpected contact operation"); };
     const clients: ClientRepository = { create, find: unused, list: unused, filterOptions: unused,
-      statuses: unused, addFromInquiry: unused, history: unused };
+      previewDeletion: unused, deleteMatches: unused,
+      statuses: unused, addFromInquiry: unused, changeMembership: unused, history: unused };
     const app = await createApp({
       env: { AUTH_SECRET: "guest-language-test-secret-at-least-32-characters", SESSION_TTL_DAYS: 30,
         PUBLIC_BASE_URL: "https://offers.example", corsOrigins: [] },

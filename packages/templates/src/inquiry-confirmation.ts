@@ -1,7 +1,6 @@
 import { guestEmailLanguageFor, hotelProfileFields, type HotelProfileApi, type Inquiry, type ReceivedEnquiryDetails, type TemplateLanguage } from "@hotel/contracts";
 import { guestBoardLabel, guestMealPlanName } from "./board.js";
 import { copyFor, formatDate } from "./content.js";
-import { emailDisplayPhone } from "./email-display-text.js";
 import { emailParagraphHtml, guestMessageSubject, renderGuestEmailLayout, renderGuestEmailText } from "./guest-email-layout.js";
 import type { HotelEmailProfile } from "./hotel-email-footer.js";
 import { confirmationCopyFor } from "./inquiry-confirmation-copy.js";
@@ -53,7 +52,7 @@ function confirmationSummary(inquiry: ConfirmationInquiry | null, language: Temp
     [copy.name, details?.firstName || guest.name],
     [copy.surname, details?.lastName ?? ""],
     [copy.email, guest.email ?? ""],
-    [copy.phone, emailDisplayPhone(phone)],
+    [copy.phone, phone],
     ...partyRows,
     [copy.message, inquiry.note ?? ""],
   ];

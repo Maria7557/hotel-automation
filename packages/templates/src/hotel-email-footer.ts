@@ -1,5 +1,4 @@
 import { guestEmailLanguageFor, hotelProfileFields, type HotelProfileApi, type TemplateLanguage } from "@hotel/contracts";
-import { emailDisplayPhone, emailDisplayText } from "./email-display-text.js";
 import { confirmationCopyFor } from "./inquiry-confirmation-copy.js";
 import { emailLink, escapeHtml, safeWebsiteUrl } from "./security.js";
 
@@ -81,14 +80,13 @@ export function renderHotelEmailFooter(hotel: HotelEmailProfile, locale?: string
   const language = guestEmailLanguageFor(locale);
   const labels = confirmationCopyFor(language);
   const phoneLabel = whatsapp ? `${labels.phone} / WhatsApp` : labels.phone;
-  const displayPhone = phone && (guestPage ? phone : emailDisplayPhone(phone));
   const text = [
     hotel.name,
     address,
-    displayPhone && `${phoneLabel}: ${displayPhone}`,
+    phone && `${phoneLabel}: ${phone}`,
     website && `${labels.website}: ${website}`,
     email && `${labels.email}: ${email}`,
-  ].filter((line): line is string => Boolean(line)).map((line) => guestPage ? line : emailDisplayText(line)).join("\n");
+  ].filter(Boolean).join("\n");
 
   const addressHtml = escapeHtml(address).replace(/\r\n?|\n/g, "<br>");
   if (guestPage) {
@@ -110,11 +108,11 @@ export function renderHotelEmailFooter(hotel: HotelEmailProfile, locale?: string
   }
 
   const details = [
-    `<div style="margin:0 0 8px;color:#17233b;font-size:15px"><strong>${escapeHtml(emailDisplayText(hotel.name))}</strong></div>`,
-    address && contactRow("📍︎", escapeHtml(emailDisplayText(address)).replace(/\r\n?|\n/g, "<br>")),
-    displayPhone && contactRow("☎︎", `${phoneLabel}: ${escapeHtml(displayPhone)}`),
-    website && contactRow("🌐︎", `${labels.website}: ${escapeHtml(emailDisplayText(website))}`),
-    email && contactRow("✉︎", `${labels.email}: ${escapeHtml(emailDisplayText(email))}`),
+    `<div style="margin:0 0 8px;color:#17233b;font-size:15px"><strong>${escapeHtml(hotel.name)}</strong></div>`,
+    address && contactRow("📍︎", addressHtml),
+    phone && contactRow("☎︎", `${phoneLabel}: ${escapeHtml(phone)}`),
+    website && contactRow("🌐︎", `${labels.website}: ${escapeHtml(website)}`),
+    email && contactRow("✉︎", `${labels.email}: ${escapeHtml(email)}`),
   ].filter(Boolean).join("");
 
   return {

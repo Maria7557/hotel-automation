@@ -3,7 +3,7 @@ import { monitoredAction } from "../monitoring/actions";
 import { scopedApiClient } from "../api/client";
 import { t, translateLabel, locale } from "../i18n";
 import { useEffect, useState, type ReactNode } from "react";
-import { ActivityIndicator, AppState, Linking, Modal, Platform, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, AppState, Linking, Modal, Platform, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { Pressable } from "@/monitoring/Pressable";
 import * as Clipboard from "expo-clipboard";
 import { ArrowRight, ArrowUpRight, Baby, BedDouble, Check, ChevronDown, ChevronUp, CircleAlert, Clock, Copy, CreditCard, Inbox, Info, Languages, Mail, MessageCircle, Minus, Phone, UserRound, X, type LucideIcon } from "lucide-react-native";
@@ -36,11 +36,14 @@ type Props = {
   onOpenClient: (clientId: string) => void;
   onChanged?: (request: HotelRequest) => void;
   children?: ReactNode;
-  variant?: "card" | "page" | "stay";
+  variant?: "card" | "list" | "page" | "stay";
 };
 
 export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient, variant, onChanged, children }: Props) {
   const [expanded, setExpanded] = useState(false);
+  const { width } = useWindowDimensions();
+  const isList = variant === "list";
+  const narrow = isList && width < 960;
   const isPage = variant === "page" || variant === "stay";
   const isStay = variant === "stay";
   const showContactDetails = variant === "page" || expanded;
@@ -98,39 +101,70 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
       {request.nextAction && !reviewReasons.length ? <AdditionalDetail icon={ArrowRight}><Text selectable={selectable} style={styles.nextAction}>{t("Next:")}{" "}{translateLabel(request.nextAction)}</Text></AdditionalDetail> : null}
     </View>
   </View> : null;
+  const stay = formatStaySummary(request.checkIn, request.checkOut);
+  const waitPill = wait ? <WaitPill since={wait.since} description={wait.description} selectable={selectable} /> : null;
+  const clientStatus = status !== "present" && status !== "loading" ? <RequestClientStatus inquiryId={request.id} /> : null;
+  const staySummary = <StaySummary {...stay} people={occupancy.people}
+    selectable={selectable} pointerEvents={textPointerEvents} singleLine={isList && !narrow}>
+    {isPage || request.occupancy.childAges.length > 0 ? <Text selectable={selectable} style={styles.text} numberOfLines={isList && !narrow ? 1 : undefined}>{occupancy.breakdown}</Text> : null}
+  </StaySummary>;
+  const price = <View pointerEvents={textPointerEvents} style={styles.priceWrap}><Text selectable={selectable} style={styles.price}>{request.totalLabel === "—" ? "—" : new Intl.NumberFormat(locale(), { style: "currency", currency: request.currency }).format(request.totalCents / 100)}</Text></View>;
+  const summary = <View pointerEvents="box-none" style={isList ? [styles.listStay, narrow && styles.listStayNarrow] : styles.summary}>
+    <View pointerEvents={textPointerEvents} style={isList ? (request.mealPlan ? styles.listBoard : styles.listMissingBoard) : request.mealPlan ? styles.boardSlot : undefined}><BoardBadge mealPlan={request.mealPlan} requestedMealPlan={request.details?.requestedMealPlan} selectable={selectable} singleLine={isList} /></View>
+    <View pointerEvents="box-none" style={isList ? styles.listStayDetails : styles.stayDetails}>
+      {narrow ? <Text numberOfLines={1} selectable={selectable} pointerEvents={textPointerEvents} style={styles.listDates}>{stay.dates}</Text> : staySummary}
+      {isStay || narrow ? null : number}
+      {variant === "page" ? <View style={styles.statusSummary}><Text selectable style={styles.statusLabel}>{t("Status")}</Text><StatusPill label={translateLabel(request.statusLabel)} appearance={appearance} selectable={selectable} /></View> : null}
+      {!narrow ? waitPill : null}
+      {!isPage ? <RequestStatusDot label={translateLabel(request.statusLabel)} description={requestStatusHelp(request)} appearance={appearance} /> : null}
+    </View>
+    {!isStay && !isList ? price : null}
+  </View>;
+  const room = <View pointerEvents="box-none" style={isList ? styles.listRoom : [styles.row, styles.detailsInset]}>
+    <View pointerEvents={rooms.length ? "box-none" : textPointerEvents} style={[styles.entityLine, isList && styles.listEntity]}>
+      {!narrow ? <View pointerEvents="none"><BedDouble size={theme.controls.actionIconSize} style={actionStyles.icon} color={theme.colors.textMuted} /></View> : null}
+      {rooms.length ? <View pointerEvents="box-none" style={[styles.roomLinks, isList && styles.listRoomLinks]}>
+        {rooms.map(({ roomId, roomName, roomNameTranslations }) => <RoomLink key={roomId} roomId={roomId} name={roomName} nameTranslations={roomNameTranslations} lines={isList ? 1 : undefined} hideDecorations={narrow} style={styles.text} />)}
+      </View> : <RoomTitle matchName={request.roomLabel !== "No offer created"} selectable={selectable} lines={isList ? 1 : undefined} hideDecorations={narrow} style={styles.text}
+        name={request.roomLabel === "No offer created" ? t("No offer created") : request.roomLabel} />}
+    </View>
+  </View>;
+  const toggle = <Pressable signalAction="ui.RequestCard.setExpanded.press" signalPlacement="RequestCard.setExpanded" accessibilityRole="button" accessibilityLabel={isList ? t(expanded ? "Hide details" : "Show details") : t(expanded ? "Hide contact details" : "Show contact details")} accessibilityState={{ expanded }} onPress={(event) => { event.stopPropagation(); setExpanded((value) => !value); }} style={({ pressed }) => [isList ? actionStyles.helperIconButton : styles.toggle, pressed && styles.pressed]}>
+    {expanded ? <ChevronUp size={theme.controls.actionIconSize} color={theme.colors.textMuted} /> : <ChevronDown size={theme.controls.actionIconSize} color={theme.colors.textMuted} />}
+  </Pressable>;
+  const guest = <View pointerEvents="box-none" style={isList ? styles.listName : [styles.nameRow, styles.detailsInset]}>
+    <View pointerEvents="box-none" style={[styles.clientDetails, isList && styles.listEntity]}>
+      <View pointerEvents="box-none" style={[styles.inline, isList && styles.listEntity]}>
+        <View pointerEvents="box-none" style={[styles.nameValue, isList && styles.listEntity]}>
+          {!narrow ? <View pointerEvents="none"><UserRound size={theme.controls.actionIconSize} style={actionStyles.icon} color={theme.colors.textMuted} /></View> : null}
+          {status === "present" && clientId ? <DetailLink kind="client" id={clientId} label={t("View client {{v0}}", { v0: request.guestName })} onOpen={() => onOpenClient(clientId)} style={[styles.nameButton, isList && styles.listNameText]}><Text selectable={selectable} numberOfLines={isList ? 1 : undefined} style={styles.nameLink}>{request.guestName}</Text></DetailLink> : <View pointerEvents={textPointerEvents} style={isList ? styles.listNameText : undefined}><Text selectable={selectable} numberOfLines={isList ? 1 : undefined} style={styles.name}>{request.guestName}</Text></View>}
+          {showContactDetails && !isList ? <CopyValue value={request.guestName} label={t("Client name")} iconOnly /> : null}
+        </View>
+        {!isList && variant !== "page" ? toggle : null}
+      </View>
+      {!isList ? clientStatus : null}
+    </View>
+  </View>;
   return <View style={isPage ? styles.page : [styles.card, { borderLeftColor: appearance.color }]}>
     {/* A sibling link covers the card. Controls above it stay independent, without nested links. */}
     {onOpen ? <DetailLink kind="reservation" id={request.id} label={t("Request #{{v0}} details", { v0: request.reservationNumber })} onOpen={onOpen} style={({ pressed }) => [StyleSheet.absoluteFill, styles.cardLink, pressed && styles.cardLinkActive]}>{null}</DetailLink> : null}
-    <View pointerEvents="box-none" style={isPage ? styles.pageContent : styles.content}>
+    <View pointerEvents="box-none" style={isPage ? styles.pageContent : [styles.content, isList && styles.listContent]}>
       {isPage ? <View style={styles.sectionHeading}>
         <BedDouble size={theme.controls.actionIconSize} style={actionStyles.icon} color={theme.colors.textMuted} />
         <Text selectable accessibilityRole="header" style={styles.sectionTitle}>{isStay ? t("Reservation") : t("Request")}</Text>
         {isStay ? number : null}
       </View> : null}
-      <View pointerEvents="box-none" style={styles.summary}>
-        <View pointerEvents={textPointerEvents} style={request.mealPlan ? styles.boardSlot : undefined}><BoardBadge mealPlan={request.mealPlan} requestedMealPlan={request.details?.requestedMealPlan} selectable={selectable} /></View>
-        <View pointerEvents="box-none" style={styles.stayDetails}>
-          <StaySummary {...formatStaySummary(request.checkIn, request.checkOut)} people={occupancy.people}
-            selectable={selectable} pointerEvents={textPointerEvents}>
-            {isPage || request.occupancy.childAges.length > 0 ? <Text selectable={selectable} style={styles.text}>{occupancy.breakdown}</Text> : null}
-          </StaySummary>
-          {isStay ? null : number}
-          {variant === "page" ? <View style={styles.statusSummary}><Text selectable style={styles.statusLabel}>{t("Status")}</Text><StatusPill label={translateLabel(request.statusLabel)} appearance={appearance} selectable={selectable} /></View> : null}
-          {wait ? <WaitPill since={wait.since} description={wait.description} selectable={selectable} /> : null}
-          {!isPage ? <RequestStatusDot label={translateLabel(request.statusLabel)} description={requestStatusHelp(request)} appearance={appearance} /> : null}
+      {isList ? <View pointerEvents="box-none" style={[styles.listRow, narrow && styles.listRowNarrow]}>
+        {summary}{room}{guest}{toggle}{price}
+      </View> : <>{summary}{room}</>}
+      {isList && expanded ? <View pointerEvents="box-none" style={styles.listDetails}>
+        {narrow ? <View pointerEvents="box-none" style={actionStyles.row}>{staySummary}{number}{waitPill}</View> : null}
+        <View pointerEvents="box-none" style={actionStyles.row}>
+          <CopyValue value={request.guestName} label={t("Client name")} selectable />
+          {clientStatus}
         </View>
-        {!isStay ? <View pointerEvents={textPointerEvents} style={styles.priceWrap}><Text selectable={selectable} style={styles.price}>{request.totalLabel === "—" ? "—" : new Intl.NumberFormat(locale(), { style: "currency", currency: request.currency }).format(request.totalCents / 100)}</Text></View> : null}
-      </View>
-      <View pointerEvents="box-none" style={[styles.row, styles.detailsInset]}>
-        <View pointerEvents={rooms.length ? "box-none" : textPointerEvents} style={styles.entityLine}>
-          <View pointerEvents="none"><BedDouble size={theme.controls.actionIconSize} style={actionStyles.icon} color={theme.colors.textMuted} /></View>
-          {rooms.length ? <View pointerEvents="box-none" style={styles.roomLinks}>
-            {rooms.map(({ roomId, roomName, roomNameTranslations }) => <RoomLink key={roomId} roomId={roomId} name={roomName} nameTranslations={roomNameTranslations} style={styles.text} />)}
-          </View> : <RoomTitle matchName={request.roomLabel !== "No offer created"} selectable={selectable} style={styles.text}
-            name={request.roomLabel === "No offer created" ? t("No offer created") : request.roomLabel} />}
-        </View>
-      </View>
-      {reviewReasons.length ? <View pointerEvents={textPointerEvents} style={[styles.reviewReasons, styles.detailsInset]}>
+      </View> : null}
+      {(!isList || expanded) && reviewReasons.length ? <View pointerEvents={textPointerEvents} style={[styles.reviewReasons, !isList && styles.detailsInset]}>
         <View style={styles.row}>
           <CircleAlert size={theme.controls.helperIconSize} style={actionStyles.helperIcon} color={theme.colors.warning} />
           <Text selectable={selectable} style={styles.reviewHeading}>{t("Automatic offer needs review")}</Text>
@@ -142,7 +176,7 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
         {confirmationNote}
       </View> : null}
       {isStay ? <StayPriceDetails request={request} /> : null}
-      {sendingDetails.length ? <View pointerEvents={textPointerEvents} style={[styles.sendingDetails, styles.detailsInset]}>
+      {(!isList || expanded) && sendingDetails.length ? <View pointerEvents={textPointerEvents} style={[styles.sendingDetails, !isList && styles.detailsInset]}>
         {sendingDetails.map(({ channel, label }) => {
           const Icon = channel === "email" ? Mail : channel === "whatsapp" ? MessageCircle : Clock;
           return <View key={channel ?? "sending"} style={styles.row}>
@@ -152,21 +186,7 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
         })}
       </View> : null}
       {variant === "page" ? <View style={[styles.sectionHeading, styles.clientHeading]}><UserRound size={theme.controls.actionIconSize} style={actionStyles.icon} color={theme.colors.textMuted} /><Text selectable accessibilityRole="header" style={styles.sectionTitle}>{t("Client")}</Text></View> : null}
-      <View pointerEvents="box-none" style={[styles.nameRow, styles.detailsInset]}>
-        <View pointerEvents="box-none" style={styles.clientDetails}>
-          <View pointerEvents="box-none" style={styles.inline}>
-            <View pointerEvents="box-none" style={styles.nameValue}>
-              <View pointerEvents="none"><UserRound size={theme.controls.actionIconSize} style={actionStyles.icon} color={theme.colors.textMuted} /></View>
-              {status === "present" && clientId ? <DetailLink kind="client" id={clientId} label={t("View client {{v0}}", { v0: request.guestName })} onOpen={() => onOpenClient(clientId)} style={styles.nameButton}><Text selectable={selectable} style={styles.nameLink}>{request.guestName}</Text></DetailLink> : <View pointerEvents={textPointerEvents}><Text selectable={selectable} style={styles.name}>{request.guestName}</Text></View>}
-              {showContactDetails ? <CopyValue value={request.guestName} label={t("Client name")} iconOnly /> : null}
-            </View>
-            {variant !== "page" ? <Pressable signalAction="ui.RequestCard.setExpanded.press" signalPlacement="RequestCard.setExpanded" accessibilityRole="button" accessibilityLabel={expanded ? t("Hide contact details") : t("Show contact details")} accessibilityState={{ expanded }} onPress={(event) => { event.stopPropagation(); setExpanded((value) => !value); }} style={({ pressed }) => [styles.toggle, pressed && styles.pressed]}>
-              {expanded ? <ChevronUp size={theme.controls.actionIconSize} color={theme.colors.textMuted} /> : <ChevronDown size={theme.controls.actionIconSize} color={theme.colors.textMuted} />}
-            </Pressable> : null}
-          </View>
-          {status !== "present" && status !== "loading" ? <RequestClientStatus inquiryId={request.id} /> : null}
-        </View>
-      </View>
+      {!isList ? guest : null}
       {showContactDetails ? <View pointerEvents="box-none" style={[styles.contacts, isPage && styles.pageContacts, isPage && styles.detailsInset]}>
         <ContactDetail channel="email" hotel={hotel} demo={demo} guestLanguage={request.locale} detail={request.email} selectable={selectable} showDeliveryStatus={!isStay}
           paymentStay={paymentPending ? request : undefined} offerContext={paymentPending ? undefined : offerContext} />
@@ -176,7 +196,7 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
           selectable={selectable} showDeliveryStatus={!isStay} offerContext={offerContext} />
       </View> : null}
       {additional}
-      {children}
+      {!isList || expanded ? children : null}
     </View>
   </View>;
 }
@@ -474,6 +494,21 @@ const styles = StyleSheet.create({
   card: { position: "relative", backgroundColor: theme.colors.surface, borderWidth: 1, borderColor: theme.colors.border, borderLeftWidth: 4, borderRadius: theme.radii.lg },
   cardLink: { borderRadius: theme.radii.lg }, cardLinkActive: { backgroundColor: theme.colors.surfaceMuted },
   content: { padding: theme.spacing[4], gap: theme.spacing[1] },
+  listContent: { paddingVertical: theme.spacing[1], paddingHorizontal: theme.spacing[2] },
+  listRow: { flexDirection: "row", alignItems: "center", gap: theme.controls.actionGap },
+  listRowNarrow: { gap: theme.controls.helperGap },
+  listStay: { flexDirection: "row", alignItems: "center", gap: theme.controls.helperGap, flex: 4, minWidth: 0 },
+  listStayNarrow: { flex: 4.75 },
+  listDates: { ...theme.typography.captionMedium, color: theme.colors.text, flexShrink: 1, minWidth: 0 },
+  listStayDetails: { flexDirection: "row", alignItems: "center", gap: theme.controls.helperGap, flex: 1, minWidth: 0 },
+  listBoard: { flexShrink: 0 },
+  listMissingBoard: { maxWidth: "40%", flexShrink: 1 },
+  listRoom: { flex: 3, minWidth: 0 },
+  listRoomLinks: { flexWrap: "nowrap", flex: 1, minWidth: 0 },
+  listName: { flex: 2, minWidth: 0 },
+  listEntity: { flexWrap: "nowrap", flex: 1, minWidth: 0 },
+  listNameText: { flexShrink: 1, minWidth: 0 },
+  listDetails: { gap: theme.spacing[1] },
   sendingDetails: { gap: theme.spacing[1] }, sendingLabel: { ...theme.typography.captionMedium, color: theme.colors.textSecondary, flexShrink: 1 },
   reviewReasons: { gap: theme.spacing[1] }, reviewHeading: { ...theme.typography.bodySmallMedium, color: theme.colors.text, flexShrink: 1 },
   page: { flex: 1 }, pageContent: { gap: theme.spacing[1] },

@@ -1,5 +1,21 @@
 import { locale as uiLocale } from "../i18n";
-import type { ExtraChargeMode } from "@hotel/contracts";
+import { offerProposalId, type ExtraChargeMode, type ReservationOffer } from "@hotel/contracts";
+import type { HotelRequest } from "../api/types";
+
+export function groupOfferOptions(request: Pick<HotelRequest, "offers" | "proposals">) {
+  const groups = new Map<string, ReservationOffer[]>();
+  for (const option of request.offers ?? []) {
+    const id = offerProposalId(option);
+    const group = groups.get(id);
+    if (group) group.push(option);
+    else groups.set(id, [option]);
+  }
+  for (const proposal of request.proposals ?? []) {
+    if (!groups.has(proposal.id)) groups.set(proposal.id, []);
+  }
+  return groups;
+}
+
 export const extraChargeLabels: Record<ExtraChargeMode, string> = {
   per_stay: "Once per stay", per_night: "Per night", per_guest: "Per guest", per_guest_per_night: "Per guest, per night",
 };

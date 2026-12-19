@@ -1,0 +1,1 @@
+ALTER TABLE "rooms" ADD COLUMN "internal_description_note" text;

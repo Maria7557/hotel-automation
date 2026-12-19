@@ -4,7 +4,7 @@ import { PostgresReservationScheduleRepository } from "./reservation-schedule.js
 import { MailConnectionLostError, MailConnectionBusyError, mailKinds, selectMailConnection } from "./mail-selection.js";
 import { and, asc, desc, eq, getTableColumns, gt, gte, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import type { BulkRequestDeletion, DashboardQuery, RequestDeletionFilters, MealPlan, OfferSettings, RoomNameTranslationUpdate } from "@hotel/contracts";
+import type { BulkRequestDeletion, BulkRequestDeletionResult, DashboardQuery, RequestDeletionFilters, MealPlan, OfferSettings, RoomNameTranslationUpdate } from "@hotel/contracts";
 import { AUTOMATIC_SENDING_TIMEOUT_MS, dashboardActionStatuses, proposalExpiresAt, receivedEnquiryDetailsSchema, requestStatusLabels } from "@hotel/contracts";
 import { translate } from "@hotel/i18n";
 import { defaultMigrationTestingSettings, type MigrationTestingSettings } from "@hotel/contracts";
@@ -80,13 +80,13 @@ import type {
 import { AppError, errors } from "../lib/errors.js";
 import { proposalUrlCiphertext } from "../lib/offer-proposal-url.js";
 import { nexiPaymentNotice, paymentDelivery, paymentLinkDeliveries, paymentLinkExpired, paymentLinkRecipients } from "../lib/payment-delivery.js";
-import { acceptedCancellationPolicy, acceptedDeposit, acceptedStay } from "../lib/accepted-stay.js";
+import { checksStayAvailability, acceptedCancellationPolicy, acceptedDeposit, acceptedStay } from "../lib/accepted-stay.js";
 import { offerIsActive, primaryProposal, proposalHeads, validateOfferWrite } from "../lib/reservation-proposals.js";
 import { expirationSettingsFromStorage, offerSettingsFromStorage } from "../lib/expiration-settings.js";
 import { paymentAvailabilityFromStorage } from "../lib/payment-availability.js";
 import { guestReminderDelivery, isGuestReminder, paymentAwaitingGuest, reminderSuppressed } from "../lib/guest-reminder.js";
 import { sentMessagesForDelivery } from "../lib/offer-message-history.js";
-import { assertInquiryDeletable, requestDeletionPlan, type InquiryDeletionBlock } from "../lib/request-deletion.js";
+import { assertInquiryDeletable, canArchiveRequest, requestDeletionPlan, selectedRequestDeletionPlan, type InquiryDeletionBlock } from "../lib/request-deletion.js";
 
 function dashboardRequestStatus(db: Pick<Database, "selectDistinctOn">, hotelId: string) {
   const latest = db.selectDistinctOn([offerVersions.inquiryId]).from(offerVersions)
@@ -128,6 +128,25 @@ function inquiryDeletionBlock() {
     else null end`;
 }
 
+function inquiryDeletionCandidate() {
+  const inquiryId = sql`${inquiries}.${sql.identifier(inquiries.id.name)}`;
+  const inquiryHotelId = sql`${inquiries}.${sql.identifier(inquiries.hotelId.name)}`;
+  const currentOfferId = sql`${inquiries}.${sql.identifier(inquiries.currentOfferId.name)}`;
+  const offer = (name: string) => sql`${sql.identifier("current_request_offer")}.${sql.identifier(name)}`;
+  const room = (name: string) => sql`${sql.identifier("current_request_room")}.${sql.identifier(name)}`;
+  return {
+    id: inquiries.id,
+    block: inquiryDeletionBlock(),
+    roomRemoved: sql<boolean>`exists (
+      select 1 from ${offerVersions} as ${sql.identifier("current_request_offer")}
+      join ${rooms} as ${sql.identifier("current_request_room")} on ${room(rooms.hotelId.name)} = ${inquiryHotelId}
+        and ${room(rooms.id.name)}::text = ${offer(offerVersions.snapshot.name)}->'options'->coalesce(${offer(offerVersions.selectedOptionIndex.name)}, 0)->>'roomId'
+      where ${offer(offerVersions.id.name)} = ${currentOfferId} and ${offer(offerVersions.inquiryId.name)} = ${inquiryId}
+        and ${offer(offerVersions.hotelId.name)} = ${inquiryHotelId} and ${room(rooms.deletedAt.name)} is not null
+    )`,
+  };
+}
+
 function inquiryIdsMatch(ids: string[]) {
   return sql`${inquiries.id} = any(${`{${ids.join(",")}}`}::uuid[])`;
 }
@@ -142,11 +161,11 @@ async function lockInquiryDeliveries(db: Pick<Database, "select">, ids: string[]
 function filteredInquiryDeletionRows(db: Pick<Database, "select" | "selectDistinctOn">, hotel: { id: string; timezone: string }, filters: RequestDeletionFilters) {
   const { latest, deliveryVersion, status } = dashboardRequestStatus(db, hotel.id);
   const localDate = sql`(${inquiries.createdAt} at time zone ${hotel.timezone})::date`;
-  return db.select({ id: inquiries.id, block: inquiryDeletionBlock() }).from(inquiries)
+  return db.select(inquiryDeletionCandidate()).from(inquiries)
     .leftJoin(latest, eq(latest.inquiryId, inquiries.id))
     .leftJoin(deliveryVersion, eq(deliveryVersion.id, latest.deliveryVersionId))
-    .where(and(eq(inquiries.hotelId, hotel.id),
-      filters.status === "all" ? undefined : eq(status, filters.status),
+    .where(and(eq(inquiries.hotelId, hotel.id), isNull(inquiries.requestsArchivedAt),
+      filters.statuses.length ? inArray(status, filters.statuses) : undefined,
       filters.receivedFrom ? sql`${localDate} >= ${filters.receivedFrom}::date` : undefined,
       filters.receivedTo ? sql`${localDate} <= ${filters.receivedTo}::date` : undefined));
 }
@@ -183,6 +202,7 @@ function mapHotel(row: typeof hotels.$inferSelect): HotelProfile {
     publicKey: row.publicKey,
     allowedOrigins: row.allowedOrigins,
     widgetCss: row.widgetCss,
+    allowedCheckInDays: row.allowedCheckInDays,
     name: row.name,
     city: row.city,
     address: row.address,
@@ -225,6 +245,7 @@ function mapInquiry(row: typeof inquiries.$inferSelect): InquiryRecord {
     note: row.note,
     attentionReason: row.attentionReason as InquiryRecord["attentionReason"],
     currentOfferId: row.currentOfferId,
+    requestsArchivedAt: row.requestsArchivedAt,
     closedAt: row.closedAt,
     bookingFinalisedAt: row.bookingFinalisedAt,
     bookingConfirmationNote: row.bookingConfirmationNote,
@@ -291,13 +312,16 @@ function mapRoom(row: typeof rooms.$inferSelect): RoomProfile {
     hotelId: row.hotelId,
     name: row.name,
     description: row.description,
+    internalDescriptionNote: row.internalDescriptionNote,
     roomCount: row.roomCount,
     bookingPreference: row.bookingPreference,
+    bookingPreferenceNote: row.bookingPreferenceNote,
     roomNumbers: row.roomNumbers,
     nameTranslations: row.nameTranslations,
     rateDiscounts: row.rateDiscounts,
     maxAdults: row.maxAdults,
     maxChildren: row.maxChildren,
+    maxChildAge: row.maxChildAge,
     maxGuests: row.maxGuests,
     beds: row.beds as RoomProfile["beds"],
     amenities: row.amenities,
@@ -929,31 +953,32 @@ class PostgresAutomationRepository implements AutomationRepository {
     return requestDeletionPlan(await filteredInquiryDeletionRows(this.db, hotel, filters)).preview;
   }
 
-  async deleteInquiriesForUser(userId: string, input: BulkRequestDeletion): Promise<number> {
+  async deleteInquiriesForUser(userId: string, input: BulkRequestDeletion): Promise<BulkRequestDeletionResult> {
     return this.db.transaction(async (db) => {
       const hotel = await inquiryDeletionHotel(db, userId);
-      let ids: string[];
-      if ("filters" in input) {
-        const plan = requestDeletionPlan(await filteredInquiryDeletionRows(db, hotel, input.filters));
-        if (plan.preview.revision !== input.revision) throw errors.requestDeletionChanged();
-        ids = plan.ids;
-      } else {
-        ids = [...new Set(input.ids)];
-      }
-      if (!ids.length) return 0;
-      const matches = and(eq(inquiries.hotelId, hotel.id), inquiryIdsMatch(ids));
+      const filteredPlan = async (filters: RequestDeletionFilters, revision: string) => {
+        const plan = requestDeletionPlan(await filteredInquiryDeletionRows(db, hotel, filters));
+        if (plan.preview.revision !== revision) throw errors.requestDeletionChanged();
+        return plan;
+      };
+      const initial = "filters" in input ? await filteredPlan(input.filters, input.revision) : input;
+      const ids = [...new Set([...initial.ids, ...(initial.archiveIds ?? [])])];
+      if (!ids.length) return { deleted: 0, archived: 0 };
+      const matches = and(eq(inquiries.hotelId, hotel.id), isNull(inquiries.requestsArchivedAt), inquiryIdsMatch(ids));
       const locked = await db.select({ id: inquiries.id }).from(inquiries).where(matches).orderBy(inquiries.id).for("update");
       if (locked.length !== ids.length) throw errors.requestDeletionChanged();
       await lockInquiryDeliveries(db, ids);
 
-      if ("filters" in input) {
-        const plan = requestDeletionPlan(await filteredInquiryDeletionRows(db, hotel, input.filters));
-        if (plan.preview.revision !== input.revision) throw errors.requestDeletionChanged();
-      } else {
-        const candidates = await db.select({ block: inquiryDeletionBlock() }).from(inquiries).where(matches);
-        for (const { block } of candidates) assertInquiryDeletable(block);
+      const plan = "filters" in input
+        ? await filteredPlan(input.filters, input.revision)
+        : selectedRequestDeletionPlan(await db.select(inquiryDeletionCandidate()).from(inquiries).where(matches), ids, input.archiveIds ?? []);
+      if (plan.archiveIds.length) {
+        await db.update(inquiries).set({ requestsArchivedAt: new Date() }).where(and(matches, inquiryIdsMatch(plan.archiveIds)));
       }
-      return (await db.delete(inquiries).where(matches).returning({ id: inquiries.id })).length;
+      if (plan.ids.length) {
+        await db.delete(inquiries).where(and(matches, inquiryIdsMatch(plan.ids)));
+      }
+      return { deleted: plan.ids.length, archived: plan.archiveIds.length };
     });
   }
 
@@ -1122,7 +1147,7 @@ class PostgresAutomationRepository implements AutomationRepository {
         // Serialize competing acceptances and availability edits for this room.
         const [room] = await transaction.select({ id: rooms.id }).from(rooms)
           .where(and(activeRooms(current.hotelId), eq(rooms.id, stay.roomId))).for("update");
-        if (current.snapshot.kind === "alternative_stays" || inquiry.source.roomEnquiryId) {
+        if (checksStayAvailability(current.snapshot) || inquiry.source.roomEnquiryId) {
           const inventory = room ? await readRoomAvailability(transaction, current.hotelId, {
             start: stay.checkIn, endExclusive: stay.checkOut,
           }, "automatic-offer") : [];
@@ -1496,7 +1521,7 @@ class PostgresAutomationRepository implements AutomationRepository {
             else ${requestStatusLabels.new} end)`.as("search_text"),
       }).from(inquiries).leftJoin(latest, eq(latest.inquiryId, inquiries.id))
         .leftJoin(deliveryVersion, eq(deliveryVersion.id, latest.deliveryVersionId))
-        .where(eq(inquiries.hotelId, hotel.id)));
+        .where(and(eq(inquiries.hotelId, hotel.id), isNull(inquiries.requestsArchivedAt))));
 
       const reservationNumber = /^#?\s*0*(\d+)$/.exec(query.search)?.[1];
       const escapedSearch = query.search.replace(/[\\%_]/g, "\\$&");
@@ -1533,13 +1558,15 @@ class PostgresAutomationRepository implements AutomationRepository {
         .innerJoin(inquiries, eq(inquiries.id, rows.id)).where(matches)
         .orderBy(order(rows.createdAt), order(rows.id)).limit(query.limit).offset((page - 1) * query.limit);
       const ids = pageRows.map(({ inquiry }) => inquiry.id);
-      const [offerRows, deliveryRows, paymentRows] = ids.length === 0 ? [[], [], []] : await Promise.all([
+      const [offerRows, deliveryRows, paymentRows, removalRows] = ids.length === 0 ? [[], [], [], []] : await Promise.all([
         db.select().from(offerVersions).where(and(eq(offerVersions.hotelId, hotel.id), inArray(offerVersions.inquiryId, ids))),
         db.select().from(deliveries).where(and(eq(deliveries.hotelId, hotel.id), inArray(deliveries.inquiryId, ids))),
         db.select().from(depositPayments).where(inArray(depositPayments.inquiryId, ids)),
+        db.select(inquiryDeletionCandidate()).from(inquiries).where(inArray(inquiries.id, ids)),
       ]);
       return { hotel: mapHotel(hotel), inquiries: pageRows.map(({ inquiry }) => mapInquiry(inquiry)),
         offers: offerRows.map(mapOffer), deliveries: deliveryRows.map(mapDelivery), depositPayments: paymentRows, counts, hasRequests,
+        bulkArchiveIds: new Set(removalRows.filter(canArchiveRequest).map(({ id }) => id)),
         ...(offerRows.length ? { roomTranslations: await this.staffRoomTranslations(db, hotel.id) } : {}),
         pagination: { page, limit: query.limit, total: filteredTotal },
         nextProcessingDeadlineAt: nextProcessingDeadlineAt ? new Date(nextProcessingDeadlineAt) : null,

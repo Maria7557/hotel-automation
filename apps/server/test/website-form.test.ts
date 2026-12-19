@@ -86,7 +86,6 @@ describe("website multipart enquiries", () => {
     expect(headers).toContain("Content-Type: multipart/alternative");
     expect(text).toContain(`Click here to answer: ${senderEmail}`);
     expect(text).toContain("é".repeat(900));
-    const display = html.replaceAll("\u200B", "");
     for (const fragment of [
       "Thank you for your request!", `href="mailto:${senderEmail}" style="display:inline-block`, ">Click here to answer</a>",
       profile.logoUrl, "Hotel &amp; Spa", profile.address, profile.phone, profile.website,
@@ -94,12 +93,11 @@ describe("website multipart enquiries", () => {
       "13 June 2027", "20 June 2027", "Total Adults</th><td", ">5</td>", "Total Children</th><td", ">1</td>",
       "All Inclusive", ">Half Board</td>", ">Room 1</h3>", ">Room 2</h3>", ">Age</th>", ">0</td>",
       "&lt;script&gt;guest note&lt;/script&gt;<br>", "é".repeat(900),
-    ]) expect(display).toContain(fragment);
-    expect(html).not.toContain(fields.email);
-    expect(html).not.toContain(fields.telefono);
+    ]) expect(html).toContain(fragment);
+    expect(html).not.toContain("\u200B");
     expect(html.match(/href="[^"]*"/g)).toEqual([`href="mailto:${senderEmail}"`]);
     expect(html).not.toContain("<script>");
-    expect(display).not.toContain(profile.email);
+    expect(html).not.toContain(profile.email);
 
     expect((await submit(fields)).json().data).toMatchObject({ replayed: true, inquiryId });
     expect(await worker.processNext(due)).toBe(false);
@@ -319,9 +317,11 @@ describe("website multipart enquiries", () => {
   });
 
   it.each([
-    { board: " All Inclusive", mealPlan: "FB", phone: "02079460958", whatsappRecipient: null },
-    { board: "Half Board", mealPlan: "HB", phone: "0044 20 7946 0958", whatsappRecipient: "+442079460958" },
-  ])("prices $board and queues an email offer and WhatsApp when supported", async ({ board, mealPlan, phone, whatsappRecipient }) => {
+    { board: " All Inclusive", mealPlan: "FB", phone: "02079460958", email: capturedFields.email, whatsappRecipient: null },
+    { board: "Half Board", mealPlan: "HB", phone: "0044 20 7946 0958", email: capturedFields.email, whatsappRecipient: "+442079460958" },
+    { board: "Half Board", mealPlan: "HB", phone: "0044 20 7946 0958", email: "", whatsappRecipient: "+442079460958" },
+    { board: "Half Board", mealPlan: "HB", phone: "", email: capturedFields.email, whatsappRecipient: null },
+  ])("prices $board and queues an offer for each usable contact", async ({ board, mealPlan, phone, email, whatsappRecipient }) => {
     const room = await app.inject({
       method: "POST", url: "/v1/rooms", headers: { authorization },
       payload: { name: "Family room", maxAdults: 2, maxChildren: 1, maxGuests: 3 },
@@ -335,17 +335,19 @@ describe("website multipart enquiries", () => {
     expect(rate.statusCode, rate.body).toBe(201);
 
     const fields = {
-      ...capturedFields, TipoSoggiorno_1: board, TipoSoggiorno_3: "", NumAdulti_3: "", telefono: phone, messaggio: "",
+      ...capturedFields, TipoSoggiorno_1: board, TipoSoggiorno_3: "", NumAdulti_3: "", telefono: phone, email, messaggio: "",
     };
     const response = await submit(fields);
     expect(response.statusCode, response.body).toBe(202);
     expect(response.json().data).toMatchObject({
-      mealPlan, attentionReason: null, automated: true, deliveriesScheduled: whatsappRecipient ? 2 : 1,
+      mealPlan, attentionReason: null, automated: true, deliveriesScheduled: Number(!!email) + Number(!!whatsappRecipient),
     });
     expect([...repositories.automation.offers.values()][0]?.snapshot).toMatchObject({ options: [{ mealPlan }] });
     expect([...repositories.automation.deliveries.values()]).toEqual([
-      expect.objectContaining({ kind: "inquiry_confirmation", channel: "email", recipient: fields.email }),
-      expect.objectContaining({ kind: "offer", channel: "email", recipient: fields.email }),
+      ...(email ? [
+        expect.objectContaining({ kind: "inquiry_confirmation", channel: "email", recipient: email }),
+        expect.objectContaining({ kind: "offer", channel: "email", recipient: email }),
+      ] : []),
       ...(whatsappRecipient ? [expect.objectContaining({ kind: "offer", channel: "whatsapp", recipient: whatsappRecipient })] : []),
     ]);
   });

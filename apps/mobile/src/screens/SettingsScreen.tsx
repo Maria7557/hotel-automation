@@ -1,7 +1,7 @@
 import { RefreshControl } from "../monitoring/controls";
 import { monitoredAction } from "../monitoring/actions";
 import { scopedApiClient } from "../api/client";
-import { t, translateLabel, getLanguage } from "../i18n";
+import { t, translateLabel, getLanguage, locale } from "../i18n";
 import { LanguageSelector } from "../i18n/LanguageSelector";
 import { useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from "react-native";
@@ -23,18 +23,21 @@ import {
   FlaskConical,
   Headphones,
   Landmark,
+  ListChecks,
   LogOut,
   Plug,
   SlidersHorizontal,
   Users,
 } from "lucide-react-native";
 import { theme } from "@hotel/design";
+import { hotelWeekdays, type HotelWeekday } from "@hotel/contracts";
 import type { HotelProfile } from "@/api/types";
 import { actionStyles } from "@/components/actionStyles";
 import { Button, InlineState, SectionTitle, uiStyles } from "@/components/ui";
 
 export function SettingsScreen({
   profile,
+  onCheckInDaysSaved,
   demo,
   onLogout,
   logoutLoading,
@@ -42,6 +45,7 @@ export function SettingsScreen({
   navigate,
 }: {
   profile: HotelProfile;
+  onCheckInDaysSaved: (days: HotelWeekday[]) => void;
   demo: boolean;
   onLogout: () => Promise<void>;
   logoutLoading: boolean;
@@ -103,6 +107,7 @@ export function SettingsScreen({
         <View style={styles.setupCard}>
           {setupSteps.map((step, index) => <SetupRow key={step.title} index={index + 1} {...step} onPress={() => navigate(step.target)} last={index === setupSteps.length - 1} />)}
         </View>
+        <AllowedCheckInDays days={profile.allowedCheckInDays} demo={demo} onSaved={onCheckInDaysSaved} />
       </View>
 
       <View style={styles.section}>
@@ -159,6 +164,77 @@ export function SettingsScreen({
   );
 }
 
+function AllowedCheckInDays({ days, demo, onSaved }: {
+  days: HotelWeekday[];
+  demo: boolean;
+  onSaved: (days: HotelWeekday[]) => void;
+}) {
+  const [draft, setDraft] = useState<HotelWeekday[] | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const selectedDays = draft ?? days;
+  const changed = hotelWeekdays.some((day) => selectedDays.includes(day) !== days.includes(day));
+  const shortDay = new Intl.DateTimeFormat(locale(), { weekday: "short", timeZone: "UTC" });
+  const fullDay = new Intl.DateTimeFormat(locale(), { weekday: "long", timeZone: "UTC" });
+
+  const save = monitoredAction("action.SettingsScreen.saveCheckInDays", "SettingsScreen.saveCheckInDays", async (scope) => {
+    if (!draft || !changed || saving) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const next = demo ? draft : (await scopedApiClient(scope).updateHotel({ allowedCheckInDays: draft })).allowedCheckInDays;
+      onSaved(next);
+      setDraft(null);
+      setSaved(true);
+    } catch (cause) {
+      scope.fail(cause);
+      setError(cause instanceof Error ? translateLabel(cause.message) : t("Could not save allowed check-in days."));
+    } finally {
+      setSaving(false);
+    }
+  });
+
+  return (
+    <View style={styles.checkInSettings}>
+      <Text accessibilityRole="header" style={styles.settingTitle}>{t("Allowed check-in days")}</Text>
+      <View style={styles.weekdayRow}>
+        {hotelWeekdays.map((day) => {
+          const selected = selectedDays.includes(day);
+          const date = Date.UTC(2026, 0, 4 + day);
+          return (
+            <Pressable
+              key={day}
+              accessibilityRole="checkbox"
+              accessibilityLabel={fullDay.format(date)}
+              accessibilityState={{ checked: selected, disabled: saving }}
+              disabled={saving}
+              signalAction="ui.SettingsScreen.toggleCheckInDay.press"
+              signalPlacement="SettingsScreen.allowedCheckInDays"
+              onPress={() => {
+                setDraft((current) => {
+                  const active = current ?? days;
+                  return hotelWeekdays.filter((weekday) =>
+                    weekday === day ? !active.includes(weekday) : active.includes(weekday));
+                });
+                setSaved(false);
+                setError(null);
+              }}
+              style={({ pressed }) => [styles.weekday, selected && styles.weekdaySelected, pressed && styles.pressed]}
+            >
+              <Text style={[styles.weekdayLabel, selected && styles.weekdayLabelSelected]}>{shortDay.format(date)}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      {error ? <InlineState tone="danger">{error}</InlineState> : null}
+      {saved ? <Text accessibilityLiveRegion="polite" style={styles.settingSubtitle}>{t("Saved")}</Text> : null}
+      {changed ? <Button signalAction="ui.SettingsScreen.saveCheckInDays.press" signalPlacement="SettingsScreen.saveCheckInDays"
+        onPress={() => void save()} loading={saving} disabled={saving}>{t("Save changes")}</Button> : null}
+    </View>
+  );
+}
+
 export function AutomationSettingsMenu({ page, navigate, onBack }: {
   page: "settings/messages/rules" | "settings/payment/connections";
   navigate: Navigate;
@@ -175,9 +251,11 @@ export function AutomationSettingsMenu({ page, navigate, onBack }: {
       <Text accessibilityRole="header" style={uiStyles.h1}>{t(messageRules ? "Messages Rules" : "Payment Connections")}</Text>
     </View>
     <View style={styles.menuCard}>
-      {messageRules ? (
-        <SettingRow icon={Clock} title={t("Expirations")} subtitle={t("Offer and payment links and reminders")} {...link("settings/messages/rules/expirations")} last />
-      ) : <>
+      {messageRules ? <>
+        <SettingRow icon={Clock} title={t("Expirations")} subtitle={t("Offer and payment links and reminders")} {...link("settings/messages/rules/expirations")} />
+        <SettingRow icon={ListChecks} title={t("Rules for Decline")} {...link("settings/messages/rules/decline-rules")} />
+        <SettingRow icon={SlidersHorizontal} title={t("Offer rules")} {...link("settings/messages/rules/offer-rules")} last />
+      </> : <>
         <SettingRow icon={CreditCard} title="PayPal" {...link("settings/payment/connections/paypal")} />
         <SettingRow icon={Landmark} title={t("Bank transfer")} {...link("settings/payment/connections/bank-transfer")} last />
       </>}
@@ -259,6 +337,22 @@ const styles = StyleSheet.create({
   progressTrack: { height: 7, overflow: "hidden", borderRadius: theme.radii.pill, backgroundColor: theme.colors.border },
   progressFill: { height: "100%", borderRadius: theme.radii.pill, backgroundColor: theme.colors.actionAccent },
   setupCard: { overflow: "hidden", borderRadius: theme.radii.lg, backgroundColor: theme.colors.surface, borderWidth: 1, borderColor: theme.colors.border },
+  checkInSettings: { gap: theme.spacing[2], marginTop: theme.spacing[2] },
+  weekdayRow: { flexDirection: "row", flexWrap: "wrap", gap: theme.spacing[1] },
+  weekday: {
+    minWidth: theme.controls.minTarget,
+    minHeight: theme.controls.minTarget,
+    paddingHorizontal: theme.spacing[1],
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: theme.radii.md,
+    borderWidth: 1,
+    borderColor: theme.colors.borderStrong,
+    backgroundColor: theme.colors.surface,
+  },
+  weekdaySelected: { borderColor: theme.colors.actionPressed, backgroundColor: theme.colors.actionPressed },
+  weekdayLabel: { ...theme.typography.button, color: theme.colors.textSecondary },
+  weekdayLabelSelected: { color: theme.colors.onStrong },
   setupRow: { minHeight: 78, flexDirection: "row", alignItems: "center", gap: theme.spacing[3], paddingHorizontal: theme.spacing[3], paddingVertical: theme.spacing[3] },
   setupNumber: { width: 30, height: 30, borderRadius: 15, alignItems: "center", justifyContent: "center", backgroundColor: theme.colors.actionTint },
   setupNumberComplete: { backgroundColor: theme.colors.success },

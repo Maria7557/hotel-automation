@@ -79,3 +79,7 @@ export function acceptedCancellationPolicy(snapshot: Record<string, unknown>, in
     || guestTermsSchema.safeParse(snapshot.hotelSnapshot).data?.termsText
     || "";
 }
+
+export function checksStayAvailability(snapshot: Record<string, unknown>): boolean {
+  return snapshot.kind === "alternative_stays" || snapshot.requestedStayOptions === true;
+}

@@ -77,7 +77,7 @@ function optionCards(snapshot: OfferSnapshot, context: PageRenderContext, roomNa
       const meal = renderBoardBadge(option.mealPlan, context.locale);
       const showRateName = option.planName.trim() !== guestBoardLabel(option.mealPlan, context.locale);
       const stay = snapshotForOption(snapshot, option);
-      const showsDates = (snapshot.kind === "alternative_stays" || snapshot.options.length > 1) && hasAlternativeStay(snapshot, option);
+      const showsDates = snapshot.requestedStayOptions || ((snapshot.kind === "alternative_stays" || snapshot.options.length > 1) && hasAlternativeStay(snapshot, option));
       const dateDescription = showsDates ? ` aria-describedby="option-dates-${index}"` : "";
       const payment = context.directPayments?.[index];
       const acceptOption = context.directPayments && !payment
@@ -166,7 +166,7 @@ function renderProposalExpiry(snapshot: OfferSnapshot, context: PageRenderContex
 export function renderPublicOfferPage(snapshot: OfferSnapshot, context: PageRenderContext): string {
   const requestedLocale = context.locale ?? snapshot.guestSnapshot.language;
   const acceptanceLanguage = templateLanguageFor(requestedLocale) ?? languageFor(requestedLocale);
-  const lang = snapshot.kind === "alternative_stays" || context.state === "accepted" || context.state === "cancelled" || context.payment || context.directPayments
+  const lang = snapshot.kind === "alternative_stays" || snapshot.requestedStayOptions || context.state === "accepted" || context.state === "cancelled" || context.payment || context.directPayments
     ? acceptanceLanguage : languageFor(requestedLocale);
   context = { ...context, locale: lang };
   const copy = copyFor(context.locale);
@@ -285,7 +285,7 @@ export function renderPublicOfferPage(snapshot: OfferSnapshot, context: PageRend
       ? `<form method="post" action="${escapeHtml(action)}" class="offer-form"><input type="hidden" name="lang" value="${acceptanceLanguage}">${offerId}${cards}${acceptAction}</form>`
       : `<div class="offer-list">${cards}${showAcceptAction ? acceptAction : ""}</div>`;
     return `${intro}
-  ${staySummary()}
+  ${snapshot.requestedStayOptions ? "" : staySummary()}
   ${alternative ? "" : `<h2>${escapeHtml(copy.stayOptions)}</h2>`}
   ${formOrCards}`;
   };

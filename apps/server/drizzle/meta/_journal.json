@@ -295,6 +295,48 @@
       "when": 1797703377663,
       "tag": "0041_room_booking_preference",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1797705822543,
+      "tag": "0042_client_enquiry_visibility",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1797706433735,
+      "tag": "0043_archive_removed_room_requests",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1797707344394,
+      "tag": "0044_room_internal_description_note",
+      "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1797707961626,
+      "tag": "0045_room_max_child_age",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1797708538010,
+      "tag": "0046_room_booking_preference_note",
+      "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1797710184850,
+      "tag": "0047_hotel_allowed_check_in_days",
+      "breakpoints": true
     }
   ]
 }

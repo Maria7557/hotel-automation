@@ -53,7 +53,24 @@ export type ClientFilterOptions = {
   locales: string[];
 };
 
-export const clientListQuerySchema = clientFiltersSchema.safeExtend({
+const clientListGroup = z.enum(["clients", "enquiries"]);
+export type ClientListGroup = z.infer<typeof clientListGroup>;
+
+const clientQueryFields = {
   search: z.string().trim().max(160).default(""),
+  group: clientListGroup.optional(),
+};
+export const clientListQuerySchema = clientFiltersSchema.safeExtend({
+  ...clientQueryFields,
   cursor: z.uuid().optional(),
 });
+export const clientDeletionQuerySchema = clientFiltersSchema.safeExtend(clientQueryFields).strict().refine(
+  ({ search, group, ...filters }) => Boolean(search) || Object.values(filters).some((value) => value !== undefined),
+  { message: "Apply a client filter or enter a search before deleting." },
+);
+export const bulkClientDeletionSchema = z.strictObject({
+  query: clientDeletionQuerySchema,
+  revision: z.string().regex(/^[a-f0-9]{64}$/),
+});
+export type ClientDeletionQuery = z.infer<typeof clientDeletionQuerySchema>;
+export type ClientDeletionPreview = { count: number; revision: string };

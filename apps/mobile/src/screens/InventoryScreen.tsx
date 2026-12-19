@@ -39,7 +39,7 @@ import {
 } from "lucide-react-native";
 import * as Clipboard from "expo-clipboard";
 import * as ImagePicker from "expo-image-picker";
-import { DEFAULT_BOOKING_PREFERENCE, DEFAULT_ROOM_COUNT, MAX_ROOM_DISCOUNT_NOTE_LENGTH, MAX_ROOM_DISCOUNTS, bookingPreferenceSchema, mealPlanSchema, packagePricingSchema, roomChartImportSchema, roomCountSchema, roomDiscountReasonLabel, roomDiscountReasonSchema, roomDiscountsSchema, type PackagePricing, type RoomDiscount, type RoomNameTranslations } from "@hotel/contracts";
+import { DEFAULT_BOOKING_PREFERENCE, DEFAULT_ROOM_COUNT, MAX_BOOKING_PREFERENCE_NOTE_LENGTH, MAX_ROOM_DISCOUNT_NOTE_LENGTH, MAX_ROOM_DISCOUNTS, bookingPreferenceSchema, mealPlanSchema, packagePricingSchema, roomChartImportSchema, roomCountSchema, roomDiscountReasonLabel, roomDiscountReasonSchema, roomDiscountsSchema, type PackagePricing, type RoomDiscount, type RoomNameTranslations } from "@hotel/contracts";
 import { RoomNameTranslationFields } from "@/components/RoomNameTranslationFields";
 import { RoomSummary, bedOptions, bedSummary } from "@/components/RoomSummary";
 import { RoomNumberFields, RoomNumberList, useRoomNumbers } from "@/components/RoomNumbers";
@@ -447,11 +447,14 @@ function RoomForm({ room, rooms, onBack, onSaved }: { room: Room | null; rooms: 
   const [name, setName] = useState(room?.name ?? "");
   const [translationDraft, setTranslationDraft] = useState<RoomNameTranslations>();
   const [description, setDescription] = useState(room?.description ?? "");
+  const [internalDescriptionNote, setInternalDescriptionNote] = useState(room?.internalDescriptionNote ?? "");
   const [roomCount, setRoomCount] = useState(String(room?.roomCount ?? DEFAULT_ROOM_COUNT));
   const [bookingPreference, setBookingPreference] = useState(String(room?.bookingPreference ?? DEFAULT_BOOKING_PREFERENCE));
+  const [bookingPreferenceNote, setBookingPreferenceNote] = useState(room?.bookingPreferenceNote ?? "");
   const numbers = useRoomNumbers(rooms, room);
   const [maxAdults, setMaxAdults] = useState(String(room?.maxAdults ?? 2));
   const [maxChildren, setMaxChildren] = useState(String(room?.maxChildren ?? 0));
+  const [maxChildAge, setMaxChildAge] = useState(String(room?.maxChildAge ?? ""));
   const [maxGuests, setMaxGuests] = useState(String(room?.maxGuests ?? 2));
   const [bedCounts, setBedCounts] = useState<BedCounts>(() => initialBedCounts(room));
   const [amenities, setAmenities] = useState(() => normalizeRoomAmenities(room?.amenities ?? ["Wi-Fi", "Air conditioning"]));
@@ -572,11 +575,14 @@ function RoomForm({ room, rooms, onBack, onSaved }: { room: Room | null; rooms: 
           nameTranslations: Object.fromEntries(Object.entries(translationDraft).filter(([, text]) => text.trim())),
         }),
         description: description.trim() || null,
+        internalDescriptionNote: internalDescriptionNote.trim() || null,
         roomCount: parsedRoomCount.data,
         bookingPreference: parsedBookingPreference.data,
+        bookingPreferenceNote: bookingPreferenceNote.trim() || null,
         roomNumbers: parsedNumbers.data,
         maxAdults: adults,
         maxChildren: children,
+        maxChildAge: maxChildAge === "" ? null : Number(maxChildAge),
         maxGuests: guests,
         beds,
         amenities,
@@ -620,7 +626,27 @@ function RoomForm({ room, rooms, onBack, onSaved }: { room: Room | null; rooms: 
             editable={!saving}
             error={submitted && !parsedBookingPreference.success ? t("Enter a valid whole number.") : undefined}
           />
+          <Field
+            label={t("Booking preference note (optional)")}
+            helper={t("Visible only to hotel staff.")}
+            value={bookingPreferenceNote}
+            onChangeText={setBookingPreferenceNote}
+            maxLength={MAX_BOOKING_PREFERENCE_NOTE_LENGTH}
+            multiline
+            editable={!saving}
+          />
           <Field label={t("Description")} placeholder={t("Spacious room with a garden view")} value={description} onChangeText={setDescription} multiline numberOfLines={4} style={styles.textArea} editable={!saving} />
+          <Field
+            label={t("Inner description note")}
+            helper={t("Visible only to hotel staff.")}
+            value={internalDescriptionNote}
+            onChangeText={setInternalDescriptionNote}
+            maxLength={3_000}
+            multiline
+            numberOfLines={4}
+            style={styles.textArea}
+            editable={!saving}
+          />
         </View>
         <View style={styles.formSection}>
           <SectionTitle>{t("Capacity")}</SectionTitle>
@@ -628,6 +654,17 @@ function RoomForm({ room, rooms, onBack, onSaved }: { room: Room | null; rooms: 
             <View style={styles.fieldHalf}><NumberSelectField label={t("Adults")} value={maxAdults} onChange={setMaxAdults} disabled={saving} /></View>
             <View style={styles.fieldHalf}><NumberSelectField label={t("Children")} min={0} max={20} value={maxChildren} onChange={setMaxChildren} disabled={saving} /></View>
           </View>
+          {children !== null && children > 0 ? (
+            <NumberSelectField
+              label={t("Child age up to")}
+              min={0}
+              max={17}
+              emptyLabel={t("No age limit")}
+              value={maxChildAge}
+              onChange={setMaxChildAge}
+              disabled={saving}
+            />
+          ) : null}
           <NumberSelectField
             label={t("Total guests")}
             max={70}

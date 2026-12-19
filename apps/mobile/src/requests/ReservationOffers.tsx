@@ -11,8 +11,8 @@ import { ActivityIndicator, KeyboardAvoidingView, Linking, Modal, Platform, Scro
 import * as Clipboard from "expo-clipboard";
 import { Pressable } from "@/monitoring/Pressable";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Ban, Check, ChevronDown, ChevronUp, Copy, Eye, Pencil, Plus, RotateCcw, X } from "lucide-react-native";
-import { DEFAULT_GUEST_LANGUAGE, MAX_RESERVATION_OFFERS, internationalGuestPhoneSchema, reservationOfferInputSchema, type OfferEditorData, type OfferQuote, type ReactivateReservationOfferInput, type ReservationOffer, type ReservationProposal, type SendReservationOffersInput } from "@hotel/contracts";
+import { Ban, Check, ChevronDown, ChevronUp, Copy, Eye, Pencil, Plus, RotateCcw, Trash2, X } from "lucide-react-native";
+import { DEFAULT_GUEST_LANGUAGE, MAX_OFFER_OPTIONS, MAX_RESERVATION_OFFERS, internationalGuestPhoneSchema, offerProposalId, reservationOfferInputSchema, type OfferEditorData, type OfferQuote, type ReactivateReservationOfferInput, type ReservationOffer, type ReservationProposal, type SendReservationOffersInput } from "@hotel/contracts";
 import { theme } from "@hotel/design";
 import { apiClient } from "../api/client";
 import type { HotelRequest, MealPlan } from "../api/types";
@@ -26,8 +26,8 @@ import { Button, Field, InlineState } from "../components/ui";
 import { actionStyles } from "../components/actionStyles";
 import { OfferDetails } from "./OfferDetails";
 import { OfferMessageHistory } from "./OfferMessageHistory";
-import { DraftOfferActionDialog, OfferActionDialog, OfferDialog } from "./OfferActionDialog";
-import { extraChargeLabels, newOfferKey, offerMoney } from "./offer-format";
+import { OfferActionDialog, OfferDialog } from "./OfferActionDialog";
+import { extraChargeLabels, groupOfferOptions, newOfferKey, offerMoney } from "./offer-format";
 import { hasDuplicateOfferChoices, nextOfferAlternative } from "./offer-alternatives";
 
 type Choice = SendReservationOffersInput["offers"][number];
@@ -59,7 +59,8 @@ export function ReservationOffers({ request, demo, createSignal = 0, onOpenMessa
   const { email: paymentEmail, whatsapp: paymentWhatsApp } = request.paymentLinkChannels ?? {};
   const hasPaymentLink = Boolean(request.paymentLinkExpiresAt || request.depositPaidAt || request.bankTransferRequestedAt ||
     request.nexiRequestedAt || paymentEmail || paymentWhatsApp);
-  const atLimit = offers.length >= MAX_RESERVATION_OFFERS;
+  const offerGroups = groupOfferOptions(request);
+  const atLimit = offerGroups.size >= MAX_RESERVATION_OFFERS;
   const proposalFor = (id: string): Omit<ReservationProposal, "validityHours"> | undefined => request.proposals?.find((proposal) => proposal.id === id)
     ?? (id === request.currentOfferId ? { id, links: request.proposalLinks ?? null, reactivation: request.offerReactivation ?? null, messageHistory: [] } : undefined);
   const updateAvailability = monitoredAction("action.ReservationOffers.updateAvailability", "ReservationOffers.updateAvailability", async (signalScope, change: AvailabilityConfirmation | { action: "delete"; offerId: string }, action: OfferAction) => {
@@ -113,55 +114,63 @@ export function ReservationOffers({ request, demo, createSignal = 0, onOpenMessa
     if (createSignal > 0 && !accepted && !atLimit) openEditor(null);
   }, [createSignal]);
   return <View style={styles.section}>
-    <Text accessibilityRole="header" style={styles.title}>{t("Offers ·")}{" "}{offers.length}/{MAX_RESERVATION_OFFERS}</Text>
+    <Text accessibilityRole="header" style={styles.title}>{t("Offers ·")}{" "}{offerGroups.size}/{MAX_RESERVATION_OFFERS}</Text>
     {reactivated ? <InlineState tone="success">
       {t("Offer re-activated until {{v0}}.", { v0: formatTimestamp(reactivated.expiresAt) })}
       {reactivated.sentAgain ? ` ${t(demo ? "Delivery simulated in demo." : "Offer queued to send again.")}` : null}
     </InlineState> : null}
     {request.note && request.attentionReason === "manual_review" ? <InlineState tone="warning">{t("Request note:")}{" "}{request.note} {" "}{t("Review it, then create and send the offer.")}</InlineState> : null}
-    {request.proposals?.filter((proposal) => proposal.kind === "alternative_stays" &&
-      !offers.some((offer) => offerProposalId(offer) === proposal.id)).map((proposal) => <View key={proposal.id} style={styles.offer}>
-      <Text style={styles.offerTitle}>{t("Alternative stay dates")}</Text>
-      {proposal.links ? <OfferLinkActions {...proposal.links} /> : null}
-      <OfferMessageHistory history={proposal.messageHistory ?? []} onOpenTemplate={onOpenMessageTemplate} />
-    </View>)}
-    {offers.map((offer, index) => {
-      const status = offer.status === "available" && Date.parse(offer.expiresAt) <= now ? "expired" : offer.status;
-      const paymentAttached = offer.attachPayment || (status === "accepted" && hasPaymentLink);
-      const proposalId = offerProposalId(offer);
-      const offerProposal = proposalFor(proposalId);
-      const proposal = offers.find((choice) => offerProposalId(choice) === proposalId)?.id === offer.id ? offerProposal : undefined;
-      return <View key={offer.id} style={styles.offer}>
+    {[...offerGroups].map(([id, options], index) => {
+      const proposal = proposalFor(id);
+      const representative = options.find(({ status }) => status === "accepted") ?? options[0];
+      const status = representative?.status === "available" && Date.parse(representative.expiresAt) <= now
+        ? "expired" : representative?.status;
+      return <View key={id} style={styles.offer}>
         <View style={styles.heading}>
-          <View style={styles.offerName}><Text style={styles.offerTitle}>{offerProposal?.kind === "alternative_stays" ? t("Alternative stay dates") : `${t("Offer")} ${index + 1}`} ·</Text><RoomLink roomId={offer.roomId} name={offer.roomName} nameTranslations={offer.roomNameTranslations} style={styles.offerTitle} /></View>
-          <View style={styles.offerBadges}>
-            <StatusPill label={t(offerStatusLabels[status])} tone={status === "accepted" ? "success" : status === "available" ? "action" : "neutral"} />
-            <StatusPill label={t(paymentAttached ? "Payment attached" : "No payment attached")} tone={paymentAttached ? "action" : "neutral"} />
+          <View style={styles.offerName}>
+            <Text accessibilityRole="header" style={styles.offerTitle}>{t("Offer")} {index + 1}</Text>
+            {proposal?.kind === "alternative_stays" ? <Text style={styles.hint}>· {t("Alternative stay dates")}</Text> : null}
           </View>
+          {status ? <StatusPill label={t(offerStatusLabels[status])} tone={status === "accepted" ? "success" : status === "available" ? "action" : "neutral"} /> : null}
         </View>
-        <OfferDetails offer={offer} />
-        <Text style={styles.hint}>{t("Offer expires:")} {formatTimestamp(offer.expiresAt)}</Text>
-        {proposal ? <View style={styles.offerActions}>
-          {proposal.links ? <OfferLinkActions key={proposal.links.guestUrl} {...proposal.links} /> : null}
-          {!accepted ? <View style={[styles.offerActionGroup, styles.manageOfferActions]}>
-            {status !== "revoked" ? <Button signalAction="ui.ReservationOffers.editProposal.press" signalPlacement="ReservationOffers.editProposal" variant="secondary" size="compact" icon={Pencil} disabled={updatingAvailability !== null} onPress={() => openEditor(proposal.id)}>{t("Edit offer")}</Button> : null}
-            <Button signalAction="ui.ReservationOffers.deactivate.press" signalPlacement="ReservationOffers.deactivate" variant="secondary" size="compact" disabled={updatingAvailability !== null} icon={Ban} onPress={() => {
+        {options.map((option, optionIndex) => {
+          const paymentAttached = option.attachPayment || (option.status === "accepted" && hasPaymentLink);
+          return <View key={option.id} style={options.length > 1 ? styles.option : styles.smallGap}>
+            <View style={styles.heading}>
+              <View style={styles.offerName}>
+                {options.length > 1 ? <Text style={styles.offerTitle}>{t("Option {{v0}}", { v0: optionIndex + 1 })} ·</Text> : null}
+                <RoomLink roomId={option.roomId} name={option.roomName} nameTranslations={option.roomNameTranslations} style={styles.offerTitle} />
+              </View>
+              <View style={styles.offerBadges}>
+                {options.length > 1 && option.status === "accepted" ? <StatusPill label={t("Accepted")} tone="success" /> : null}
+                <StatusPill label={t(paymentAttached ? "Payment attached" : "No payment attached")} tone={paymentAttached ? "action" : "neutral"} />
+              </View>
+            </View>
+            <OfferDetails offer={option} />
+          </View>;
+        })}
+        {representative ? <Text style={styles.hint}>{t("Offer expires:")} {formatTimestamp(representative.expiresAt)}</Text> : null}
+        <View style={styles.offerActions}>
+          {proposal?.links ? <OfferLinkActions key={proposal.links.guestUrl} {...proposal.links} /> : null}
+          {!accepted && representative ? <View style={[styles.offerActionGroup, styles.manageOfferActions]}>
+            {status !== "revoked" ? <Button signalAction="ui.ReservationOffers.editProposal.press" signalPlacement="ReservationOffers.editProposal" variant="secondary" size="compact" icon={Pencil} disabled={updatingAvailability !== null} onPress={() => openEditor(id)}>{t("Edit offer")}</Button> : null}
+            {proposal ? <Button signalAction="ui.ReservationOffers.deactivate.press" signalPlacement="ReservationOffers.deactivate" variant="secondary" size="compact" disabled={updatingAvailability !== null} icon={Ban} onPress={() => {
               setAvailabilityError(null);
-              setConfirmation({ action: "actions", offerId: proposal.id });
-            }}>{t("Deactivate")}</Button>
-            {proposal.reactivation ? <Button signalAction="ui.ReservationOffers.reactivate.press" signalPlacement="ReservationOffers.reactivate" variant="secondary" size="compact" disabled={updatingAvailability !== null} icon={RotateCcw} onPress={() => confirmReactivation(proposal, offer.expiresAt)}>{t("Re-activate offer")}</Button> : null}
+              setConfirmation({ action: "actions", offerId: id });
+            }}>{t("Deactivate")}</Button> : null}
+            {proposal?.reactivation ? <Button signalAction="ui.ReservationOffers.reactivate.press" signalPlacement="ReservationOffers.reactivate" variant="secondary" size="compact" disabled={updatingAvailability !== null} icon={RotateCcw} onPress={() => confirmReactivation(proposal, representative.expiresAt)}>{t("Re-activate offer")}</Button> : null}
           </View> : null}
-        </View> : null}
+        </View>
         <OfferMessageHistory history={proposal?.messageHistory ?? []} onOpenTemplate={onOpenMessageTemplate} />
       </View>;
     })}
     <View style={styles.linkActions}>
       <Button signalAction="ui.ReservationOffers.edit.press" signalPlacement="ReservationOffers.edit" variant="create" icon={Plus}
         disabled={accepted || atLimit || updatingAvailability !== null} onPress={() => openEditor(null)}>
-        {t(offers.length ? "Add offer" : "Create offer")}
+        {t(offerGroups.size ? "Add separate offer" : "Create offer")}
       </Button>
     </View>
-    {saved ? <InlineState tone="success">{demo ? t("Offers saved in this demo. No messages were sent.") : saved === "send" ? t("Offers queued for request #{{v0}}.", { v0: request.reservationNumber }) : t("Offers saved without resending.")}</InlineState> : null}
+    {saved ? <InlineState tone="success">{demo ? t("Offer saved in this demo. No messages were sent.") : saved === "send" ? t("Offer queued for request #{{v0}}.", { v0: request.reservationNumber }) : t("Offer saved without resending.")}</InlineState> : null}
     {editor ? <OfferEditor request={request} demo={demo} baseOfferId={editor.baseOfferId} onClose={() => setEditor(null)} onSaved={(updated, action) => { onChanged(updated); setReactivated(null); setSaved(action); setEditor(null); }} /> : null}
     {confirmation ? <Modal visible transparent animationType="fade" onRequestClose={closeConfirmation}>
       {confirmation.action === "reactivate" || confirmation.action === "deactivate"
@@ -175,10 +184,6 @@ export function ReservationOffers({ request, demo, createSignal = 0, onOpenMessa
               ? () => setConfirmation({ action: "deactivate", offerId: confirmation.offerId }) : undefined} />}
     </Modal> : null}
   </View>;
-}
-
-function offerProposalId(offer: ReservationOffer) {
-  return offer.proposalVersionId ?? offer.id.split(":")[0]!;
 }
 
 function OfferAvailabilityDialog({ confirmation, pendingAction, canSend, error, onClose, onConfirm }: {
@@ -271,13 +276,11 @@ function OfferEditor({ request, demo, baseOfferId, onClose, onSaved }: { request
   const editing = baseOfferId !== null;
   const existing = request.offers ?? [];
   const editedOffers = existing.filter((offer) => offerProposalId(offer) === baseOfferId);
-  const limit = editing ? editedOffers.length : MAX_RESERVATION_OFFERS - existing.length;
   const [data, setData] = useState<OfferEditorData | null>(null);
   const [language, setLanguage] = useState(request.locale ?? DEFAULT_GUEST_LANGUAGE);
   const submittedLocalPhone = !demo && !request.whatsapp.recipient ? request.details?.phoneWithoutCountryCode : undefined;
   const [phone, setPhone] = useState(submittedLocalPhone ?? "");
   const [drafts, setDrafts] = useState<Draft[]>([]);
-  const [draftWithActions, setDraftWithActions] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [previews, setPreviews] = useState<Record<string, Preview>>({});
   const [loading, setLoading] = useState(true);
@@ -293,8 +296,14 @@ function OfferEditor({ request, demo, baseOfferId, onClose, onSaved }: { request
       if (!active) return;
       setData(editor);
       const initial = editedOffers.map((offer) => makeDraft(request, editor, offer));
-      if (!initial.length) initial.push(makeDraft(request, editor));
-      setDrafts(initial); setExpanded(initial.at(-1)?.key ?? null);
+      if (!initial.length) {
+        if (request.details?.alternativeDates?.length && editor.suggestions.length) {
+          initial.push(...editor.suggestions.map((option) => makeDraft(request, editor, option)));
+        } else {
+          initial.push(makeDraft(request, editor));
+        }
+      }
+      setDrafts(initial); setExpanded(initial[0]?.key ?? null);
     }).catch((cause) => { if (active) setError(cause instanceof Error ? cause.message : t("Could not prepare offers.")); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
@@ -302,11 +311,10 @@ function OfferEditor({ request, demo, baseOfferId, onClose, onSaved }: { request
   const onPreview = useCallback((key: string, value: Preview) => setPreviews((current) => ({ ...current, [key]: value })), []);
   const update = (key: string, patch: Partial<Draft>) => setDrafts((items) => items.map((item) => item.key === key ? { ...item, ...patch } : item));
   const close = () => { if (!submitting.current) onClose(); };
-  const closeModal = () => draftWithActions ? setDraftWithActions(null) : close();
   const duplicateChoices = hasDuplicateOfferChoices(drafts, (draft) => JSON.stringify({
     ...draftInput(draft), extraIds: [...draft.extraIds].sort(),
   }));
-  const ready = drafts.length > 0 && drafts.length <= limit && !duplicateChoices && drafts.every((draft) => {
+  const ready = drafts.length > 0 && drafts.length <= MAX_OFFER_OPTIONS && !duplicateChoices && drafts.every((draft) => {
     const preview = previews[draft.key];
     return !!preview?.quote && !preview.busy && preview.input === JSON.stringify(draftInput(draft));
   });
@@ -316,7 +324,7 @@ function OfferEditor({ request, demo, baseOfferId, onClose, onSaved }: { request
   const submit = monitoredAction("action.OfferEditor.submit", "OfferEditor.submit", async (signalScope, action: "save" | "send") => {
     const apiClient = scopedApiClient(signalScope);
     if (submitting.current || !ready || (action === "send" && confirmedPhone?.success === false)) return;
-    const input: SendReservationOffersInput = { baseOfferId, language, sendNotifications: action === "send",
+    const input: SendReservationOffersInput = { baseOfferId, groupOptions: true, language, sendNotifications: action === "send",
       ...(action === "send" && confirmedPhone?.success ? { whatsappPhone: confirmedPhone.data } : {}),
       offers: drafts.map((draft) => ({ ...draftInput(draft), quotedTotalCents: previews[draft.key]!.quote!.totalCents })) };
     const body = JSON.stringify(input);
@@ -332,10 +340,10 @@ function OfferEditor({ request, demo, baseOfferId, onClose, onSaved }: { request
   const canSave = editing && editedOffers.every(({ status }) => status !== "revoked");
   const hasRecipient = demo || !!request.email.recipient || !!request.whatsapp.recipient || confirmedPhone?.success === true;
   const canSend = hasRecipient && confirmedPhone?.success !== false;
-  return <Modal visible={!roomOpen} transparent animationType="fade" onRequestClose={closeModal}>
+  return <Modal visible={!roomOpen} transparent animationType="fade" onRequestClose={close}>
     <View style={styles.backdrop}><SafeAreaView style={[styles.sheet, wideLayout && styles.wideSheet]}>
-    <KeyboardAvoidingView style={styles.keyboard} behavior={Platform.OS === "ios" ? "padding" : undefined} aria-hidden={draftWithActions !== null} importantForAccessibility={draftWithActions ? "no-hide-descendants" : "auto"}>
-      <View style={styles.header}><View style={styles.grow}><Text accessibilityRole="header" style={styles.title}>{editing ? t("Edit offer") : t("Create offer")}</Text><Text style={styles.hint}>{t("Request #")}{request.reservationNumber} · {drafts.length}/{limit}</Text></View><Button signalAction="ui.OfferEditor.close.press" signalPlacement="OfferEditor.close" variant="tertiary" icon={X} disabled={busy} onPress={close}>{t("Close")}</Button></View>
+    <KeyboardAvoidingView style={styles.keyboard} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <View style={styles.header}><View style={styles.grow}><Text accessibilityRole="header" style={styles.title}>{editing ? t("Edit offer") : t("Create offer")}</Text><Text style={styles.hint}>{t("Request #")}{request.reservationNumber} · {t("Options ·")} {drafts.length}/{MAX_OFFER_OPTIONS}</Text></View><Button signalAction="ui.OfferEditor.close.press" signalPlacement="OfferEditor.close" variant="tertiary" icon={X} disabled={busy} onPress={close}>{t("Close")}</Button></View>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <View style={styles.note}><Text style={styles.offerTitle}>{request.guestName}</Text><Text selectable style={styles.body}>{[request.email.recipient, request.whatsapp.recipient].filter(Boolean).join(" · ") || t("No guest contact details")}</Text><Text style={styles.hint}>{request.checkIn} — {request.checkOut} · {formatOccupancy(request)} · {request.mealPlan ?? t("Choose board")}</Text>{request.note ? <Text selectable style={styles.body}>{t("Request note:")}{" "}{request.note}</Text> : null}</View>
         {submittedLocalPhone ? <View style={styles.section}>
@@ -345,38 +353,34 @@ function OfferEditor({ request, demo, baseOfferId, onClose, onSaved }: { request
             error={confirmedPhone?.success === false ? t("Include the country code, e.g. +39.") : undefined} />
         </View> : null}
         <GuestLanguageField value={language} onChange={setLanguage} disabled={busy} />
-        <Text style={styles.hint}>{t("Guest details and stay settings are prefilled. Prices update automatically from your room rates. Each offer can use alternative dates, guests, board and extras.")}</Text>
-        {!editing ? <Text style={styles.hint}>{t("Each offer has its own link and deadline. Accepting one expires all other offers on this reservation.")}</Text> : null}
+        <Text style={styles.hint}>{t("Options in this offer share one email, guest link and deadline. Each option can have its own dates, guests, meal plan and extras.")}</Text>
+        {!editing ? <Text style={styles.hint}>{t("Separate offers are sent in separate emails. Accepting any option expires the other offers on this reservation.")}</Text> : null}
         {loading ? <ActivityIndicator color={theme.colors.action} /> : !data ? <Button signalAction="ui.OfferEditor.setReload.press" signalPlacement="OfferEditor.setReload" onPress={() => setReload((value) => value + 1)}>{t("Try again")}</Button> : !data.rooms.length ? <InlineState tone="warning">{t("Add rooms and rates in Settings → Rooms & rates, then return to create an offer.")}</InlineState> : null}
         {data ? <View pointerEvents={busy ? "none" : "auto"} style={styles.section}>
-          {drafts.map((draft, index) => <DraftOffer key={draft.key} draft={draft} index={index} request={request} demo={demo} data={data} expanded={expanded === draft.key} busy={busy} preview={previews[draft.key]} onExpand={() => setExpanded(expanded === draft.key ? null : draft.key)} onChange={(patch) => update(draft.key, patch)} onActions={drafts.length > 1 ? () => setDraftWithActions(draft.key) : undefined} onPreview={onPreview} />)}
-          {!editing ? <Button signalAction="ui.OfferEditor.nextOfferAlternative.press" signalPlacement="OfferEditor.nextOfferAlternative" variant="secondary" icon={Plus} disabled={busy || !data.rooms.length || drafts.length >= limit} onPress={() => {
-            if (busy || drafts.length >= limit) return;
+          {drafts.map((draft, index) => <DraftOffer key={draft.key} draft={draft} index={index} request={request} demo={demo} data={data} expanded={expanded === draft.key} busy={busy} preview={previews[draft.key]} onExpand={() => setExpanded(expanded === draft.key ? null : draft.key)} onChange={(patch) => update(draft.key, patch)} onRemove={drafts.length > 1 ? () => { setDrafts((items) => items.filter(({ key }) => key !== draft.key)); if (expanded === draft.key) setExpanded(null); } : undefined} onPreview={onPreview} />)}
+          <Button signalAction="ui.OfferEditor.nextOfferAlternative.press" signalPlacement="OfferEditor.nextOfferAlternative" variant="secondary" icon={Plus} disabled={busy || !data.rooms.length || drafts.length >= MAX_OFFER_OPTIONS} onPress={() => {
+            if (busy || drafts.length >= MAX_OFFER_OPTIONS) return;
             const next = makeDraft(request, data, undefined, drafts);
             setDrafts((items) => [...items, next]);
             setExpanded(next.key);
-          }}>{t("Add offer")}</Button> : null}
+          }}>{t("Add option")}</Button>
         </View> : null}
       </ScrollView>
-      <View style={styles.footer}>{duplicateChoices ? <InlineState tone="danger">{t("Change at least one detail to make each offer distinct.")}</InlineState> : null}{error ? <InlineState tone="danger">{translateLabel(error)}</InlineState> : null}{!hasRecipient ? <InlineState tone="warning">{t("This request needs an email or WhatsApp number before offers can be sent.")}</InlineState> : null}
+      <View style={styles.footer}>{duplicateChoices ? <InlineState tone="danger">{t("Change at least one detail to make each option distinct.")}</InlineState> : null}{error ? <InlineState tone="danger">{translateLabel(error)}</InlineState> : null}{!hasRecipient ? <InlineState tone="warning">{t("This request needs an email or WhatsApp number before an offer can be sent.")}</InlineState> : null}
         {canSave ? <>
-          <Text style={styles.hint}>{t("Both options keep the same guest link.")}</Text>
+          <Text style={styles.hint}>{t("The guest link stays the same.")}</Text>
           <Button signalAction="ui.OfferEditor.save.press" signalPlacement="OfferEditor.save" loading={saving === "save"} disabled={busy || loading || !ready} onPress={() => void submit("save")}>{t("Save without resending")}</Button>
         </> : null}
         <Button signalAction="ui.OfferEditor.send.press" signalPlacement="OfferEditor.send" variant={canSave ? "secondary" : "primary"} loading={saving === "send"} disabled={busy || loading || !ready || !canSend} onPress={() => void submit("send")}>{canSave ? t("Save and resend") : t("Send")}</Button>
       </View>
     </KeyboardAvoidingView>
-    {draftWithActions ? <DraftOfferActionDialog onClose={() => setDraftWithActions(null)} onDelete={() => {
-      setDrafts((items) => items.filter(({ key }) => key !== draftWithActions));
-      setDraftWithActions(null);
-    }} /> : null}
     </SafeAreaView></View>
   </Modal>;
 }
 
-function DraftOffer({ draft, index, request, demo, data, expanded, busy, preview, onExpand, onChange, onActions, onPreview }: {
+function DraftOffer({ draft, index, request, demo, data, expanded, busy, preview, onExpand, onChange, onRemove, onPreview }: {
   draft: Draft; index: number; request: HotelRequest; demo: boolean; data: OfferEditorData; expanded: boolean; busy: boolean; preview: Preview | undefined;
-  onExpand: () => void; onChange: (patch: Partial<Draft>) => void; onActions: (() => void) | undefined; onPreview: (key: string, value: Preview) => void;
+  onExpand: () => void; onChange: (patch: Partial<Draft>) => void; onRemove: (() => void) | undefined; onPreview: (key: string, value: Preview) => void;
 }) {
   const [extrasExpanded, setExtrasExpanded] = useState(false);
   const input = JSON.stringify(draftInput(draft));
@@ -410,26 +414,26 @@ function DraftOffer({ draft, index, request, demo, data, expanded, busy, preview
       <View style={styles.draftSummary}>
         <View style={styles.grow}>
           <View style={styles.offerName}>
-            <Text style={styles.offerTitle}>{t("Offer")} {index + 1} ·</Text>
+            <Text style={styles.offerTitle}>{t("Option {{v0}}", { v0: index + 1 })} ·</Text>
             {roomName ? <RoomLink roomId={draft.roomId} name={roomName} nameTranslations={nameTranslations} style={styles.offerTitle} /> : <Text style={styles.offerTitle}>{t("Choose room")}</Text>}
           </View>
           <Text style={styles.hint}>{draft.planName} · {draft.mealPlan}</Text>
         </View>
-        <Pressable signalAction="ui.DraftOffer.onExpand.press" signalPlacement="DraftOffer.onExpand" accessibilityRole="button" accessibilityLabel={t("{{v0}} offer {{v1}}", { v0: expanded ? "Collapse" : "Expand", v1: index + 1 })} accessibilityState={{ expanded }} onPress={onExpand} style={styles.draftToggle}>
+        <Pressable signalAction="ui.DraftOffer.onExpand.press" signalPlacement="DraftOffer.onExpand" accessibilityRole="button" accessibilityLabel={t("{{v0}} option {{v1}}", { v0: expanded ? "Collapse" : "Expand", v1: index + 1 })} accessibilityState={{ expanded }} onPress={onExpand} style={styles.draftToggle}>
           <Text style={styles.offerTitle}>{preview?.quote ? offerMoney(preview.quote.totalCents, preview.quote.currency) : "Calculating…"}</Text>
           {expanded ? <ChevronUp size={18} color={theme.colors.textMuted} /> : <ChevronDown size={18} color={theme.colors.textMuted} />}
         </Pressable>
       </View>
-      {onActions ? <Button signalAction="ui.DraftOffer.deactivate.press" signalPlacement="DraftOffer.deactivate" variant="secondary" disabled={busy} icon={Ban} onPress={onActions}>{t("Deactivate")}</Button> : null}
+      {onRemove ? <Button signalAction="ui.DraftOffer.remove.press" signalPlacement="DraftOffer.remove" variant="tertiary" disabled={busy} icon={Trash2} onPress={onRemove}>{t("Remove option")}</Button> : null}
     </View>
     {expanded ? <View style={styles.section}>
-      <View style={styles.row}><View style={styles.grow}><FilterDateField label={t("Offer {{v0}} check-in", { v0: index + 1 })} value={draft.checkIn} onChange={(checkIn) => onChange({ checkIn })} /></View><View style={styles.grow}><FilterDateField label={t("Offer {{v0}} check-out", { v0: index + 1 })} value={draft.checkOut} initialDate={draft.checkIn} onChange={(checkOut) => onChange({ checkOut })} /></View></View>
+      <View style={styles.row}><View style={styles.grow}><FilterDateField label={t("Option {{v0}} check-in", { v0: index + 1 })} value={draft.checkIn} onChange={(checkIn) => onChange({ checkIn })} /></View><View style={styles.grow}><FilterDateField label={t("Option {{v0}} check-out", { v0: index + 1 })} value={draft.checkOut} initialDate={draft.checkIn} onChange={(checkOut) => onChange({ checkOut })} /></View></View>
       <RoomGuestFields value={{ mealPlan: draft.mealPlan || null, adults: draft.adults, childAges: draft.childAges }} onChange={(patch) => {
         if ("mealPlan" in patch) selectRoomOrBoard({ mealPlan: patch.mealPlan ?? "" });
         else onChange({ ...(patch.adults !== undefined ? { adults: patch.adults } : {}), ...(patch.childAges !== undefined ? { childAges: patch.childAges } : {}) });
       }} />
-      <Choices roomTitles label={t("Offer {{v0}} room", { v0: index + 1 })} value={draft.roomId} options={data.rooms.map((room) => ({ value: room.id, label: t("{{v0}} · up to {{v1}}", { v0: staffRoomName(room), v1: room.maxGuests }) }))} onChange={(roomId) => selectRoomOrBoard({ roomId })} />
-      <Choices label={t("Offer {{v0}} rate", { v0: index + 1 })} value={draft.planCode} options={plans.map((plan) => ({ value: plan.planCode, label: plan.planName }))} onChange={(planCode) => onChange({ planCode, planName: plans.find((plan) => plan.planCode === planCode)!.planName })} />
+      <Choices roomTitles label={t("Option {{v0}} room", { v0: index + 1 })} value={draft.roomId} options={data.rooms.map((room) => ({ value: room.id, label: t("{{v0}} · up to {{v1}}", { v0: staffRoomName(room), v1: room.maxGuests }) }))} onChange={(roomId) => selectRoomOrBoard({ roomId })} />
+      <Choices label={t("Option {{v0}} rate", { v0: index + 1 })} value={draft.planCode} options={plans.map((plan) => ({ value: plan.planCode, label: plan.planName }))} onChange={(planCode) => onChange({ planCode, planName: plans.find((plan) => plan.planCode === planCode)!.planName })} />
       {!plans.length ? <InlineState tone="warning">{t("No rate is configured for this room and board. Choose another combination or add rates in Settings.")}</InlineState> : null}
       <Field label={t("Name")} value={draft.planName} onChangeText={(planName) => onChange({ planName })} maxLength={160} />
       <Field label={t("Description")} value={draft.description} onChangeText={(description) => onChange({ description })} multiline maxLength={2000} />
@@ -481,7 +485,7 @@ function DraftOffer({ draft, index, request, demo, data, expanded, busy, preview
   </View>;
 }
 
-function makeDraft(request: HotelRequest, data: OfferEditorData, offer?: ReservationOffer, existing?: Draft[]): Draft {
+function makeDraft(request: HotelRequest, data: OfferEditorData, offer?: OfferQuote | ReservationOffer, existing?: Draft[]): Draft {
   const suggestion = existing
     ? nextOfferAlternative(data, existing, request)
     : data.suggestions.find((item) => item.roomName === request.roomLabel) ?? data.suggestions[0];
@@ -515,6 +519,7 @@ const styles = StyleSheet.create({
   previewLink: { ...actionStyles.associated, minHeight: theme.controls.minTarget },
   previewLabel: { ...theme.typography.bodySmallMedium, color: theme.colors.action, textDecorationLine: "underline" },
   offer: { padding: theme.spacing[4], gap: theme.spacing[4], borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.radii.lg, backgroundColor: theme.colors.surface },
+  option: { gap: theme.spacing[2], borderTopWidth: 1, borderColor: theme.colors.border, paddingTop: theme.spacing[3] },
   heading: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: theme.spacing[3], flexWrap: "wrap" }, draftSummary: { flex: 1, minWidth: 0, flexDirection: "row", alignItems: "center", gap: theme.spacing[3] }, grow: { flex: 1, minWidth: 0 }, row: { flexDirection: "row", gap: theme.spacing[3] },
   offerName: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: theme.spacing[1], flexShrink: 1 },
   offerBadges: { flexDirection: "row", flexWrap: "wrap", gap: theme.spacing[2], flexShrink: 1 },

@@ -40,6 +40,7 @@ describe("proposal language selection routes", () => {
     for (const [index, option] of demoOfferSnapshot.options.entries()) {
       const room = await repositories.inventory.createRoomForUser("synthetic-owner", {
         name: option.roomName, description: null, roomCount: 1, bookingPreference: 0, roomNumbers: [], maxAdults: 2, maxChildren: 0, maxGuests: 2,
+        internalDescriptionNote: null, bookingPreferenceNote: null, maxChildAge: null,
         beds: [], amenities: [], photoUrls: [`http://localhost:4000${photoPath}`, `http://untrusted.example${photoPath}`], active: true,
       });
       await repositories.inventory.createRatePeriodForUser("synthetic-owner", room!.id, {

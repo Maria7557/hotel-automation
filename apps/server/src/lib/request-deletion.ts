@@ -19,12 +19,33 @@ export function assertInquiryDeletable(block: InquiryDeletionBlock) {
   if (block === "sending") throw errors.inquiryDeliveryInProgress();
 }
 
-export function requestDeletionPlan(rows: { id: string; block: InquiryDeletionBlock }[]): { ids: string[]; preview: RequestDeletionPreview } {
+export type InquiryDeletionCandidate = { id: string; block: InquiryDeletionBlock; roomRemoved: boolean };
+
+export function canArchiveRequest({ block, roomRemoved }: InquiryDeletionCandidate) {
+  return roomRemoved && (block === "accepted" || block === "payment");
+}
+
+export function requestDeletionPlan(rows: InquiryDeletionCandidate[]) {
   const ids = rows.filter(({ block }) => block === null).map(({ id }) => id).sort();
-  const skipped = rows.length - ids.length;
-  return { ids, preview: {
-    count: ids.length,
-    skipped,
-    revision: createHash("sha256").update(JSON.stringify([ids, skipped])).digest("hex"),
-  } };
+  const archiveIds = rows.filter(canArchiveRequest).map(({ id }) => id).sort();
+  const count = ids.length + archiveIds.length;
+  const skipped = rows.length - count;
+  const preview: RequestDeletionPreview = {
+    count, archived: archiveIds.length, skipped,
+    revision: createHash("sha256").update(JSON.stringify([ids, archiveIds, skipped])).digest("hex"),
+  };
+  return { ids, archiveIds, preview };
+}
+
+export function selectedRequestDeletionPlan(rows: InquiryDeletionCandidate[], ids: string[], archiveIds: string[]) {
+  if (rows.length !== new Set(ids).size) throw errors.requestDeletionChanged();
+  const toArchive = new Set(archiveIds);
+  for (const row of rows) {
+    if (toArchive.has(row.id)) {
+      if (!canArchiveRequest(row)) throw errors.requestDeletionChanged();
+    } else {
+      assertInquiryDeletable(row.block);
+    }
+  }
+  return requestDeletionPlan(rows);
 }

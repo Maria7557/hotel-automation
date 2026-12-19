@@ -433,36 +433,100 @@ describe.skipIf(!databaseUrl)("dashboard PostgreSQL pagination", () => {
     expect(deliveries).toHaveLength(0);
   });
 
-  it("previews and deletes matches across pages using inclusive hotel dates and status", async () => {
+  it("previews and deletes matches across pages using inclusive hotel dates and multiple statuses", async () => {
     const hotel = await owner();
     await seed(hotel, 34, "attention");
+    await seed(hotel, 2, "waiting");
     const [yesterday] = await seed(hotel, 1, "attention");
     await core.client`update inquiries set created_at = ${new Date(hotel.dayStart.getTime() - 1).toISOString()} where id = ${yesterday!.id}`;
     const [protectedRequest] = await seed(hotel, 1, "payment");
     const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Pacific/Kiritimati" }).format(hotel.dayStart);
-    const filters = { status: "attention", receivedFrom: day, receivedTo: day };
+    const filters = { statuses: ["attention", "waiting"], receivedFrom: day, receivedTo: day };
     const post = (path: string, payload: object) => app.inject({
       method: "POST", url: `/v1/inquiries/bulk-delete${path}`, headers: auth(hotel.token), payload,
     });
 
     expect((await post("/preview", { status: "all" })).statusCode).toBe(400);
+    expect((await post("/preview", { statuses: [] })).statusCode).toBe(400);
+    expect((await post("/preview", { statuses: ["all", "waiting"] })).statusCode).toBe(400);
+    expect((await post("/preview", { statuses: ["new", "waiting", "payment", "completed", "booked", "cancelled", "attention"] })).statusCode).toBe(400);
     expect((await post("/preview", { ...filters, receivedTo: "2000-01-01" })).statusCode).toBe(400);
-    const allStatuses = await post("/preview", { ...filters, status: "all" });
+    const allStatuses = await post("/preview", { ...filters, statuses: [] });
     expect(allStatuses.statusCode, allStatuses.body).toBe(200);
-    expect(allStatuses.json().data).toMatchObject({ count: 34, skipped: 1 });
+    expect(allStatuses.json().data).toMatchObject({ count: 36, skipped: 1 });
+
+    const statusOnly = await post("/preview", { statuses: filters.statuses });
+    expect(statusOnly.statusCode, statusOnly.body).toBe(200);
+    expect(statusOnly.json().data).toMatchObject({ count: 37, skipped: 0 });
 
     const preview = await post("/preview", filters);
     expect(preview.statusCode, preview.body).toBe(200);
-    expect(preview.json().data).toMatchObject({ count: 34, skipped: 0 });
+    expect(preview.json().data).toMatchObject({ count: 36, skipped: 0 });
     await seed(hotel, 1, "attention");
     expect((await post("", { filters, revision: preview.json().data.revision })).statusCode).toBe(409);
-    expect((await page(hotel, { scope: "all" })).pagination.total).toBe(37);
+    expect((await page(hotel, { scope: "all" })).pagination.total).toBe(39);
 
     const reviewed = await post("/preview", filters);
     const removed = await post("", { filters, revision: reviewed.json().data.revision });
     expect(removed.statusCode, removed.body).toBe(200);
-    expect(removed.json().data.deleted).toBe(35);
+    expect(removed.json().data.deleted).toBe(37);
     expect((await page(hotel, { scope: "all" })).inquiries.map(({ id }) => id)).toEqual([protectedRequest!.id, yesterday!.id]);
+  });
+
+  it("archives protected requests for a removed room while preserving their booking, offer, and payment records", async () => {
+    const hotel = await owner();
+    const headers = auth(hotel.token);
+    const created = await app.inject({ method: "POST", url: "/v1/rooms", headers,
+      payload: { name: "Quadruple room", maxAdults: 4, maxGuests: 4 } });
+    expect(created.statusCode, created.body).toBe(201);
+    const roomId = created.json().data.room.id as string;
+    const [booked, waiting, filtered] = await seed(hotel, 3, "payment");
+    const [activeRoomRequest] = await seed(hotel, 1, "payment");
+    const [ordinary] = await seed(hotel, 1, "attention");
+    const protectedIds = [booked!.id, waiting!.id, filtered!.id];
+    await core.client`update offer_versions set snapshot = jsonb_set(snapshot, '{options,1,roomId}', to_jsonb(${roomId}::text))
+      where inquiry_id in ${core.client(protectedIds)}`;
+    await core.client`update inquiries set closed_at = now() where id in ${core.client(protectedIds)}`;
+    await core.client`update inquiries set booking_finalised_at = now() where id = ${booked!.id}`;
+    const token = randomUUID();
+    await core.client`update offer_versions set public_token_hash = ${hashPublicToken(token)} where inquiry_id = ${booked!.id}`;
+    await core.client`insert into deposit_payments (id, inquiry_id, offer_version_id, token_hash, amount_cents, currency, staff_email, paid_at)
+      select ${randomUUID()}, inquiry_id, id, ${randomUUID()}, 1500, 'EUR', 'staff@example.com', now()
+      from offer_versions where inquiry_id = ${booked!.id}`;
+
+    const post = (path: string, payload: object) => app.inject({
+      method: "POST", url: `/v1/inquiries/bulk-delete${path}`, headers, payload,
+    });
+    const row = async (id: string) => (await page(hotel, { scope: "all" })).inquiries.find((inquiry) => inquiry.id === id);
+    expect(await row(booked!.id)).toMatchObject({ canDelete: false, canArchiveFromRequests: false });
+    const removedRoom = await app.inject({ method: "DELETE", url: `/v1/rooms/${roomId}`, headers });
+    expect(removedRoom.statusCode, removedRoom.body).toBe(204);
+    for (const id of protectedIds) expect(await row(id)).toMatchObject({ canDelete: false, canArchiveFromRequests: true });
+    expect(await row(activeRoomRequest!.id)).toMatchObject({ canDelete: false, canArchiveFromRequests: false });
+
+    expect((await post("", { ids: [booked!.id] })).statusCode).toBe(409);
+    const selected = await post("", { ids: [booked!.id, waiting!.id, ordinary!.id], archiveIds: [booked!.id, waiting!.id] });
+    expect(selected.statusCode, selected.body).toBe(200);
+    expect(selected.json().data).toEqual({ deleted: 1, archived: 2 });
+    expect((await page(hotel, { scope: "all" })).inquiries.map(({ id }) => id).sort()).toEqual([activeRoomRequest!.id, filtered!.id].sort());
+
+    const filters = { status: "completed" };
+    const preview = await post("/preview", filters);
+    expect(preview.statusCode, preview.body).toBe(200);
+    expect(preview.json().data).toMatchObject({ count: 1, archived: 1 });
+    const removed = await post("", { filters, revision: preview.json().data.revision });
+    expect(removed.statusCode, removed.body).toBe(200);
+    expect(removed.json().data).toEqual({ deleted: 0, archived: 1 });
+    expect((await page(hotel, { scope: "all" })).inquiries.map(({ id }) => id)).toEqual([activeRoomRequest!.id]);
+
+    const retained = await core.client`select booking_finalised_at, requests_archived_at
+      from inquiries where id = ${booked!.id}`;
+    expect(retained[0]?.booking_finalised_at).toBeTruthy();
+    expect(retained[0]?.requests_archived_at).toBeTruthy();
+    expect(await core.client`select id from deposit_payments where inquiry_id = ${booked!.id}`).toHaveLength(1);
+    expect(await core.client`select id from offer_versions where inquiry_id in ${core.client(protectedIds)}`).toHaveLength(3);
+    const detail = await app.inject({ method: "GET", url: `/v1/inquiries/${booked!.id}`, headers });
+    expect(detail.statusCode, detail.body).toBe(200);
   });
 
 });

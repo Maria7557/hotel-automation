@@ -64,7 +64,15 @@ export function hotelProposalMapEnabled(location?: HotelLocationLink | null): bo
   return location?.showMap ?? Boolean(location?.url);
 }
 
+// Weekday numbers follow Date.getUTCDay(), starting with Sunday.
+export const hotelWeekdays = [0, 1, 2, 3, 4, 5, 6] as const;
+export type HotelWeekday = (typeof hotelWeekdays)[number];
+
+const allowedCheckInDaysSchema = z.array(z.literal(hotelWeekdays)).max(hotelWeekdays.length)
+  .refine((days) => new Set(days).size === days.length, "Choose each check-in day once.");
+
 export const hotelProfileFields = {
+  allowedCheckInDays: allowedCheckInDaysSchema,
   name: z.string().trim().min(2).max(120),
   city: z.string().trim().min(2).max(120),
   address: z.string().trim().min(1).max(300).nullable(),
@@ -104,6 +112,7 @@ export const createHotelInputSchema = z.object({
   termsText: hotelProfileFields.termsText.default(null),
   bookingMethod: hotelProfileFields.bookingMethod.default(null),
   cancellationPolicy: hotelProfileFields.cancellationPolicy.default(""),
+  allowedCheckInDays: allowedCheckInDaysSchema.default(() => [...hotelWeekdays]),
 });
 
 export const updateHotelInputSchema = z
@@ -124,6 +133,7 @@ export const hotelProfileApiSchema = z.object({
   locationLink: hotelProfileFields.locationLink.default(null),
   bookingMethod: hotelProfileFields.bookingMethod.default(null),
   cancellationPolicy: hotelProfileFields.cancellationPolicy.default(""),
+  allowedCheckInDays: allowedCheckInDaysSchema.default(() => [...hotelWeekdays]),
   createdAt: z.iso.datetime({ offset: true }),
   updatedAt: z.iso.datetime({ offset: true }),
 });

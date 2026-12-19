@@ -42,8 +42,7 @@ describe("guest email language", () => {
     for (const body of [html, text]) {
       expect(body).not.toMatch(/Surname|Treatment|Children|Message|Total Adults/);
       for (const contact of [guest.email, guest.phone, hotel.website]) {
-        expect(body).not.toContain(contact);
-        expect(body.replaceAll("\u200B", "")).toContain(contact);
+        expect(body).toContain(contact);
       }
     }
     expect(renderInquiryConfirmation(hotel, null, "en").html).not.toContain("Below is a summary");
@@ -57,9 +56,7 @@ describe("guest email language", () => {
     const text = renderEmailText(snapshot, context, { body });
     expect(html.match(/href="[^"]*"/g)).toEqual([`href="${url}"`]);
     for (const rendered of [html, text]) {
-      expect(rendered).not.toContain("https://guide.example");
-      expect(rendered).not.toContain("www.guide.example");
-      expect(rendered.replaceAll("\u200B", "")).toContain("Details at https://guide.example/hotel or www.guide.example.");
+      expect(rendered).toContain("Details at https://guide.example/hotel or www.guide.example.");
     }
   });
 
@@ -130,7 +127,7 @@ describe("guest email language", () => {
     expect(reminder.text).toContain(`${url}?payment=1#payment-methods`);
     expect(reminder.text).toContain("If you haven’t arranged your deposit yet");
     expect(reminder.text).toContain("Deposit: €72.00");
-    const custom = renderPaymentLinkMessage({ ...input, templates: { emailSubjectTemplate: "Your deposit #{{reservation_number}} — {{hotel_name}}" } });
+    const custom = renderPaymentLinkMessage({ ...input, templates: { emailSubjectTemplate: "Fwd: Your deposit #{{reservation_number}} — {{hotel_name}}" } });
     expect(custom.subject).toBe("Your deposit — Hotel Sole");
     expect(custom.html).toContain(">Your deposit — Hotel Sole</h1>");
     expect(custom.whatsappTitle).toBe("Deposit for your stay — Hotel Sole");
@@ -165,6 +162,7 @@ describe("guest email language", () => {
     "{{meal_plan}} · Proposta di soggiorno — {{hotel_name}}",
     "Proposta di soggiorno · {{ meal_plan }} — {{hotel_name}}",
     "Proposta di soggiorno — {{hotel_name}} · {{meal_plan}}",
+    "Re: FW: Proposta di soggiorno — {{hotel_name}}",
     "{{meal_plan}}",
   ])("removes board information from saved proposal subjects such as %s", (template) => {
     expect(renderProposalSubjectTemplate(template, { hotel_name: "Hotel FB", meal_plan: "HB" }, "it"))

@@ -1,0 +1,1 @@
+ALTER TABLE "rooms" ADD COLUMN "booking_preference_note" text;

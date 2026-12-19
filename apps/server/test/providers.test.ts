@@ -4,6 +4,7 @@ import { GoogleProvider } from "../src/providers/google.js";
 import type { ProviderFetch } from "../src/providers/http.js";
 import { WahaProvider, toWahaChatId } from "../src/providers/waha.js";
 import { sealPrivateValue, unsealPrivateValue } from "../src/lib/public-token.js";
+import { decodeGmailMessage } from "./helpers/gmail-message.js";
 
 describe("provider adapters", () => {
   it("round-trips AES-GCM sealed values and rejects tampering", () => {
@@ -32,7 +33,14 @@ describe("provider adapters", () => {
         tokenType: "Bearer",
       },
       { clientId: "client", clientSecret: "secret", redirectUri: "https://api.example/callback" },
-      { to: "guest@example.com", subject: "Offer", html: "<strong>Hello</strong>" },
+      {
+        from: "bookings@example.com",
+        to: "guest@example.com",
+        replyTo: "hotel@example.com",
+        subject: "Offre de séjour à l’hôtel pour votre réservation",
+        html: "<strong>Bonjour</strong>",
+        text: "Bonjour",
+      },
     );
     expect(result).toMatchObject({ providerMessageId: "gmail-id", credentials: { accessToken: "fresh-access" } });
     const refreshCall = mock.mock.calls[0];
@@ -42,11 +50,18 @@ describe("provider adapters", () => {
     expect(sendCall?.[1]?.headers).toMatchObject({ Authorization: "Bearer fresh-access" });
     const raw = JSON.parse(String(sendCall?.[1]?.body)).raw as string;
     expect(raw).not.toContain("=");
-    expect(Buffer.from(raw, "base64url").toString("utf8")).toBe(
-      "To: guest@example.com\r\nSubject: Offer\r\nMIME-Version: 1.0\r\n" +
-        "Content-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" +
-        Buffer.from("<strong>Hello</strong>").toString("base64"),
-    );
+    const { headers, subject, html, text } = decodeGmailMessage(raw);
+    expect(headers.match(/^From: .*$/gm)).toEqual(["From: bookings@example.com"]);
+    expect(headers.match(/^To: .*$/gm)).toEqual(["To: guest@example.com"]);
+    expect(headers).toContain("Reply-To: hotel@example.com");
+    expect(headers).toMatch(/^Message-ID: <[^<>\s]+@example\.com>$/m);
+    expect(headers).toMatch(/^Date: \w{3}, \d{1,2} \w{3} \d{4} \d{2}:\d{2}:\d{2} [+-]\d{4}$/m);
+    expect(subject).toBe("Offre de séjour à l’hôtel pour votre réservation");
+    expect(html.trim()).toBe("<strong>Bonjour</strong>");
+    expect(text.trim()).toBe("Bonjour");
+    const mime = Buffer.from(raw, "base64url").toString("utf8");
+    expect(mime).not.toMatch(/(?<!\r)\n|\r(?!\n)/);
+    expect(mime.indexOf("Content-Type: text/plain")).toBeLessThan(mime.indexOf("Content-Type: text/html"));
   });
 
   it("uses WAHA X-Api-Key, session health, and normalized E.164 chat ids", async () => {

@@ -142,7 +142,7 @@ export function offerDetailsText(snapshot: OfferSnapshot, option: Option, board:
   const descriptions = roomDescriptions(option);
   const stayNights = (Date.parse(stay.guestSnapshot.checkOut) - Date.parse(stay.guestSnapshot.checkIn)) / 86_400_000;
   return [
-    hasAlternativeStay(snapshot, option) ? `${copy.stay}: ${formatStay(stay, locale)} · ${copy.nights(stayNights)} · ${guests} · ${board}\n` : `${board}\n`,
+    snapshot.requestedStayOptions || hasAlternativeStay(snapshot, option) ? `${copy.stay}: ${formatStay(stay, locale)} · ${copy.nights(stayNights)} · ${guests} · ${board}\n` : `${board}\n`,
     option.note ? `${option.note}\n` : null,
     ...(descriptions.length ? [roomDetailsLabels[guestEmailLanguageFor(locale)], ...descriptions, ""] : []),
     copy.priceBreakdown,

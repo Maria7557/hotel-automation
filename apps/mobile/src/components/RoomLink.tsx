@@ -12,7 +12,7 @@ import { Tooltip } from "./Tooltip";
 export const RoomNavigation = createContext({ openRoom: (_id: string) => {}, roomOpen: false });
 export const useRoomNavigation = () => useContext(RoomNavigation);
 
-export function RoomLink({ roomId, name, nameTranslations, style, plain, children, lines, hint, features, iconsOnly }: {
+export function RoomLink({ roomId, name, nameTranslations, style, plain, children, lines, hint, features, iconsOnly, hideDecorations }: {
   roomId: string;
   name: string;
   nameTranslations?: RoomNameTranslations | undefined;
@@ -22,13 +22,14 @@ export function RoomLink({ roomId, name, nameTranslations, style, plain, childre
   hint?: string | undefined;
   features?: readonly string[] | undefined;
   iconsOnly?: boolean;
+  hideDecorations?: boolean;
   children?: ReactNode;
 }) {
   const { openRoom } = useRoomNavigation();
   const label = staffRoomName({ name, nameTranslations });
   const title = useRoomTitle(roomId, label, features);
   const content = <RoomTitle roomId={roomId} name={title.name} features={title.features} grid
-    iconsOnly={iconsOnly} lines={lines} style={[style, !plain && styles.label]}>{children}</RoomTitle>;
+    iconsOnly={iconsOnly} hideDecorations={hideDecorations} lines={lines} style={[style, !plain && styles.label]}>{children}</RoomTitle>;
   const linkLabel = t("View room {{v0}}", { v0: label });
   const accessibleLabel = [linkLabel, ...title.features.map((value) => roomAmenityLabel(value, getLanguage()))].join(" · ");
   const link = { kind: "room" as const, id: roomId, label: accessibleLabel, style: styles.link };

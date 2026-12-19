@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { DEFAULT_GUEST_LANGUAGE, clientListQuerySchema } from "@hotel/contracts";
+import { DEFAULT_GUEST_LANGUAGE, bulkClientDeletionSchema, clientDeletionQuerySchema, clientListQuerySchema } from "@hotel/contracts";
 import { AppError } from "../../lib/errors.js";
 import type { ClientRepository } from "../../repositories/clients.js";
 import { clientIdentity, ensureClientIdentity } from "../../services/client-identity.js";
@@ -26,17 +26,32 @@ export async function registerClientRoutes(app: FastifyInstance, auth: AuthServi
     try { return await operation(); } finally { active--; }
   };
   app.get("/v1/clients", { preHandler }, async (request) => {
-    const { search, cursor, ...filters } = clientListQuerySchema.parse(request.query);
-    return { data: await limited(() => clients.list(request.currentUser!.id, search, cursor, filters)) };
+    const { search, cursor, group, ...filters } = clientListQuerySchema.parse(request.query);
+    return { data: await limited(() => clients.list(request.currentUser!.id, search, cursor, filters, group)) };
   });
   app.get("/v1/clients/filter-options", { preHandler }, async (request, reply) => {
     reply.header("Cache-Control", "private, no-store");
     return { data: await limited(() => clients.filterOptions(request.currentUser!.id)) };
   });
+  app.post("/v1/clients/bulk-delete/preview", { preHandler }, async (request, reply) => {
+    const query = clientDeletionQuerySchema.parse(request.body);
+    reply.header("Cache-Control", "private, no-store");
+    return { data: await limited(() => clients.previewDeletion(request.currentUser!.id, query)) };
+  });
+  app.post("/v1/clients/bulk-delete", { preHandler }, async (request) => {
+    const { query, revision } = bulkClientDeletionSchema.parse(request.body);
+    return { data: await limited(() => clients.deleteMatches(request.currentUser!.id, query, revision)) };
+  });
   app.get("/v1/clients/:clientId", { preHandler }, async (request, reply) => {
     const { clientId } = z.object({ clientId: z.uuid() }).parse(request.params);
     reply.header("Cache-Control", "private, no-store");
     return { data: { client: await limited(() => clients.find(request.currentUser!.id, clientId)) } };
+  });
+  app.patch("/v1/clients/:clientId", { preHandler }, async (request, reply) => {
+    const { clientId } = z.object({ clientId: z.uuid() }).parse(request.params);
+    const { action } = z.object({ action: z.enum(["add", "remove"]) }).parse(request.body);
+    await limited(() => clients.changeMembership(request.currentUser!.id, clientId, action));
+    return reply.code(204).send();
   });
   app.post("/v1/clients", { preHandler }, async (request, reply) => {
     const input = inputSchema.parse(request.body);

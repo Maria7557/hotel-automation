@@ -1,0 +1,1 @@
+ALTER TABLE "hotels" ADD COLUMN "allowed_check_in_days" jsonb DEFAULT '[0,1,2,3,4,5,6]'::jsonb NOT NULL;

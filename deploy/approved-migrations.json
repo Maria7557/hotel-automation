@@ -130,6 +130,36 @@
       "created_at": 1797703377663,
       "sha256": "857a5d12a8bbf5d13f5c4c829deab1fa85f47f4817c28b7c289d6070eacee23d",
       "kind": "additive"
+    },
+    "0042_client_enquiry_visibility": {
+      "created_at": 1797705822543,
+      "sha256": "23a16114c275d2be48130f29768701fb313df4429ef3c9a5a3af7945bddbb625",
+      "kind": "additive"
+    },
+    "0043_archive_removed_room_requests": {
+      "created_at": 1797706433735,
+      "sha256": "82da267742807d1f6d03207dee565514afcd0fd7568ecd563fb8a2274f4d1eef",
+      "kind": "additive"
+    },
+    "0044_room_internal_description_note": {
+      "created_at": 1797707344394,
+      "sha256": "8da9a740a5b10020e1b1b8293beb5436d4ed4cbaf7272d8bea2934e5238baebd",
+      "kind": "additive"
+    },
+    "0045_room_max_child_age": {
+      "created_at": 1797707961626,
+      "sha256": "dbb624b456785b9a8223410eaf243af5d45431e9a7320a077c2e78948a3ddcc2",
+      "kind": "additive"
+    },
+    "0046_room_booking_preference_note": {
+      "created_at": 1797708538010,
+      "sha256": "14895cbd98cb520b4f84d5eacfdc326aef6afb469d8a69ef2a821e380c79fff4",
+      "kind": "additive"
+    },
+    "0047_hotel_allowed_check_in_days": {
+      "created_at": 1797710184850,
+      "sha256": "2f47b87fd92fff639bd13990da3f2d2afa61fdfeee5990c25b960299e3ea224b",
+      "kind": "additive"
     }
   }
 }

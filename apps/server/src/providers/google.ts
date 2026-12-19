@@ -1,5 +1,9 @@
-import { randomUUID } from "node:crypto";
+import { hotelProfileFields } from "@hotel/contracts";
+import nodemailer from "nodemailer";
 import { asRecord, type ProviderFetch, ProviderError, providerJson } from "./http.js";
+
+export const googleMailScope = "openid email https://www.googleapis.com/auth/gmail.send";
+const mimeTransport = nodemailer.createTransport({ streamTransport: true, buffer: true, newline: "windows" });
 
 export type GoogleOAuthConfig = {
   clientId: string;
@@ -25,6 +29,24 @@ export type GmailMessage = {
 
 export class GoogleProvider {
   constructor(private readonly fetchClient: ProviderFetch) {}
+
+  async verifiedEmail(credentials: GoogleCredentials, signal?: AbortSignal): Promise<string> {
+    const { response, body } = await providerJson(
+      this.fetchClient,
+      "https://openidconnect.googleapis.com/v1/userinfo",
+      {
+        headers: { Authorization: `Bearer ${credentials.accessToken}` },
+        ...(signal ? { signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]) } : {}),
+      },
+      "GOOGLE_MAIL_IDENTITY",
+    );
+    const profile = asRecord(body);
+    const email = hotelProfileFields.email.safeParse(profile?.email).data;
+    if (!response.ok || profile?.email_verified !== true || !email) {
+      throw new ProviderError("GOOGLE_MAIL_IDENTITY_UNVERIFIED", response.status === 429 || response.status >= 500);
+    }
+    return email.toLowerCase();
+  }
 
   async exchangeAuthorizationCode(code: string, config: GoogleOAuthConfig): Promise<GoogleCredentials> {
     const body = new URLSearchParams({
@@ -77,7 +99,7 @@ export class GoogleProvider {
   async send(
     credentials: GoogleCredentials,
     config: GoogleOAuthConfig,
-    message: GmailMessage,
+    message: GmailMessage & { from?: string | undefined },
     onRefresh?: (credentials: GoogleCredentials) => Promise<void>,
     signal?: AbortSignal,
   ): Promise<{ credentials: GoogleCredentials; providerMessageId: string | null }> {
@@ -86,11 +108,12 @@ export class GoogleProvider {
       current = await this.refreshAccessToken(current, config, signal);
       await onRefresh?.(current);
     }
-    let result = await this.sendWithAccessToken(current.accessToken, message, signal);
+    const raw = await buildRfc2822Base64Url(message);
+    let result = await this.sendWithAccessToken(current.accessToken, raw, signal);
     if (result.response.status === 401) {
       current = await this.refreshAccessToken(current, config, signal);
       await onRefresh?.(current);
-      result = await this.sendWithAccessToken(current.accessToken, message, signal);
+      result = await this.sendWithAccessToken(current.accessToken, raw, signal);
     }
     if (!result.response.ok) {
       throw new ProviderError(`GMAIL_SEND_HTTP_${result.response.status}`, result.response.status === 429 || result.response.status >= 500);
@@ -102,7 +125,7 @@ export class GoogleProvider {
     };
   }
 
-  private sendWithAccessToken(accessToken: string, message: GmailMessage, signal?: AbortSignal) {
+  private sendWithAccessToken(accessToken: string, raw: string, signal?: AbortSignal) {
     return providerJson(
       this.fetchClient,
       "https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
@@ -113,47 +136,19 @@ export class GoogleProvider {
           Authorization: `Bearer ${accessToken}`,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ raw: buildRfc2822Base64Url(message) }),
+        body: JSON.stringify({ raw }),
       },
       "GMAIL_SEND",
     );
   }
 }
 
-export function buildRfc2822Base64Url(message: GmailMessage): string {
-  const headers = [
-    `To: ${safeHeader(message.to)}`,
-    ...(message.replyTo ? [`Reply-To: ${safeHeader(message.replyTo)}`] : []),
-    `Subject: ${encodeHeader(message.subject)}`,
-    "MIME-Version: 1.0",
-  ];
-  const html = encodeMimePart("text/html", message.html);
-  if (message.text === undefined) {
-    return Buffer.from([...headers, ...html].join("\r\n")).toString("base64url");
-  }
-  const boundary = randomUUID();
-  const mime = [
-    ...headers,
-    `Content-Type: multipart/alternative; boundary="${boundary}"`,
-    "",
-    `--${boundary}`,
-    ...encodeMimePart("text/plain", message.text),
-    `--${boundary}`,
-    ...html,
-    `--${boundary}--`,
-    "",
-  ].join("\r\n");
-  return Buffer.from(mime, "utf8").toString("base64url");
-}
-
-function encodeMimePart(type: "text/plain" | "text/html", value: string): string[] {
-  const body = Buffer.from(value.replace(/\r\n?|\n/g, "\r\n")).toString("base64");
-  return [
-    `Content-Type: ${type}; charset=UTF-8`,
-    "Content-Transfer-Encoding: base64",
-    "",
-    ...(body.match(/.{1,76}/g) ?? [""]),
-  ];
+async function buildRfc2822Base64Url({ from, to, replyTo, subject, html, text }: GmailMessage & { from?: string | undefined }) {
+  const { message } = await mimeTransport.sendMail({
+    // Gmail supplies the account identity for legacy connections without a stored sender.
+    from, to, replyTo, subject, html, text, textEncoding: "base64",
+  });
+  return message.toString("base64url");
 }
 
 export function parseGoogleCredentials(value: unknown): GoogleCredentials {
@@ -193,15 +188,4 @@ function parseTokenResponse(value: unknown, existingRefreshToken: string | null)
     scope: typeof record.scope === "string" ? record.scope : null,
     tokenType: typeof record.token_type === "string" ? record.token_type : "Bearer",
   };
-}
-
-function safeHeader(value: string): string {
-  return value.replace(/[\r\n]+/g, " ").trim();
-}
-
-function encodeHeader(value: string): string {
-  const safe = safeHeader(value);
-  return /^[\x20-\x7E]*$/.test(safe)
-    ? safe
-    : `=?UTF-8?B?${Buffer.from(safe, "utf8").toString("base64")}?=`;
 }

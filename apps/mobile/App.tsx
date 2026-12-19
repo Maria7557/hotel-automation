@@ -33,6 +33,7 @@ import { href, isAuthPage, isInventoryPage } from "@/navigation/routes";
 import { messageTemplateFromId } from "@/navigation/detail-href";
 import { RequestsScreen } from "@/screens/RequestsScreen";
 import { DeclineRulesScreen } from "@/screens/DeclineRulesScreen";
+import { AutomaticOfferRulesScreen } from "@/screens/AutomaticOfferRulesScreen";
 import { RoomAvailabilityScreen } from "@/screens/RoomAvailabilityScreen";
 import { ReservationScheduleScreen } from "@/screens/ReservationScheduleScreen";
 import { ScheduleItemScreen } from "@/screens/ScheduleItemScreen";
@@ -143,12 +144,13 @@ function HotelApp() {
     : detail ? ({ client: "Client", reservation: "Reservation", scheduleItem: "ScheduleItem", room: "Room", messageTemplate: "MessageSettings" } as const)[detail.kind]
     : base === "settings/profile" ? "HotelProfile" : isInventoryPage(base) ? "Inventory" : base === "settings/offers" ? "OfferSettings"
     : base === "settings/messages/connections" ? "Connections" : base === "settings/messages/rules" ? "MessageRules"
+    : base === "settings/messages/rules/decline-rules" ? "DeclineRules"
+    : base === "settings/messages/rules/offer-rules" ? "AutomaticOfferRules"
     : base === "settings/messages/rules/expirations" ? "ExpirationSettings" : base.startsWith("settings/messages") ? "MessageSettings"
     : base === "settings/payment/connections" ? "PaymentConnections" : base === "settings/payment/connections/paypal" ? "PayPalSettings"
     : base === "settings/payment/connections/bank-transfer" ? "BankTransferSettings" : base === "settings/payment/rules" ? "PaymentAvailability"
     : base === "settings/website" ? "SiteIntegration"
     : base === "settings/notifications" ? "Notifications" : base === "settings/migration-testing" ? "MigrationTesting" : base === "settings/support" ? "Support"
-    : base === "requests/decline-rules" ? "DeclineRules"
     : ({ requests: "Requests", schedule: "ReservationSchedule", availability: "RoomAvailability", clients: "Clients", settings: "Settings" } as const)[tab];
   useEffect(() => {
     if (currentScreen !== "Authentication" && currentScreen !== "Inventory") screenViewed(currentScreen);
@@ -298,7 +300,8 @@ function HotelApp() {
               ) : isInventoryPage(base) ? (
                 !roomPage && <InventoryScreen page={base} navigate={navigate} onBack={back} />
               ) : base === "settings/offers" ? (
-                <OfferSettingsScreen demo={appState.status === "demo"} currency={profile.currency} onBack={back} />
+                <OfferSettingsScreen demo={appState.status === "demo"} currency={profile.currency} onBack={back}
+                  onOpenOfferRules={() => navigate("settings/messages/rules/offer-rules")} />
               ) : base === "settings/messages/rules" || base === "settings/payment/connections" ? (
                 <AutomationSettingsMenu page={base} navigate={navigate} onBack={back} />
               ) : base === "settings/payment/rules" || base === "settings/payment/connections/paypal" || base === "settings/payment/connections/bank-transfer" ? (
@@ -308,6 +311,10 @@ function HotelApp() {
                 <ExpirationSettingsScreen demo={appState.status === "demo"} onBack={back} />
               ) : base === "settings/migration-testing" ? (
                 <MigrationTestingScreen demo={appState.status === "demo"} onBack={back} />
+              ) : base === "settings/messages/rules/decline-rules" ? (
+                <DeclineRulesScreen onBack={back} />
+              ) : base === "settings/messages/rules/offer-rules" ? (
+                <AutomaticOfferRulesScreen demo={appState.status === "demo"} onBack={back} />
               ) : base === "settings/messages/connections" ? (
                 <ConnectionsScreen onBack={back} demo={appState.status === "demo"} />
               ) : base.startsWith("settings/messages") ? (
@@ -329,8 +336,6 @@ function HotelApp() {
                 <NotificationSettingsScreen onBack={back} demo={appState.status === "demo"} />
               ) : base === "settings/support" ? (
                 <SupportScreen onBack={back} />
-              ) : base === "requests/decline-rules" ? (
-                <DeclineRulesScreen onBack={back} />
               ) : tab === "requests" ? (
                 <RequestsScreen
                   page={base} navigate={navigate} onBack={back}
@@ -354,6 +359,11 @@ function HotelApp() {
               ) : (
                 <SettingsScreen
                   profile={profile}
+                  onCheckInDaysSaved={(allowedCheckInDays) => {
+                    setAppState((current) => (current.status === "authenticated" || current.status === "demo") && current.profile
+                      ? { ...current, profile: { ...current.profile, allowedCheckInDays } }
+                      : current);
+                  }}
                   demo={appState.status === "demo"}
                   onLogout={handleLogout}
                   logoutLoading={logoutLoading}

@@ -1,4 +1,5 @@
 import type { AppEnv } from "../config/env.js";
+import { configuredSenderEmail } from "../lib/hotel-guest-contact.js";
 import { sealPrivateValue, unsealPrivateValue } from "../lib/public-token.js";
 import { GoogleProvider, parseGoogleCredentials, type GmailMessage } from "../providers/google.js";
 import { ProviderError } from "../providers/http.js";
@@ -52,7 +53,9 @@ export class MailSender {
         encryptedCredentials = next;
       };
       const sent = connection.kind === "google"
-        ? await this.google.send(parseGoogleCredentials(raw), this.oauthConfig("google"), message, persistRefresh, signal)
+        ? await this.google.send(parseGoogleCredentials(raw), this.oauthConfig("google"), {
+          ...message, from: configuredSenderEmail(connection) ?? undefined,
+        }, persistRefresh, signal)
         : connection.kind === "microsoft"
           ? await this.microsoft.send(parseMicrosoftCredentials(raw), this.oauthConfig("microsoft"), message, persistRefresh, signal)
           : await this.smtp.send(parseSmtpCredentials(raw), message, signal);

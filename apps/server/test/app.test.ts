@@ -122,6 +122,7 @@ describe("server API", () => {
       currency: "EUR",
       timezone: "Europe/Rome",
       photoUrls: [],
+      allowedCheckInDays: [0, 1, 2, 3, 4, 5, 6],
     });
 
     const duplicate = await app.inject({
@@ -148,11 +149,23 @@ describe("server API", () => {
       name: "Casa Blu",
       email: "hello@casablu.example",
       photoUrls: ["https://images.example/hotel.jpg"],
+      allowedCheckInDays: [0, 1, 2, 3, 4, 5, 6],
     });
+
+    const updateDays = await app.inject({
+      method: "PATCH",
+      url: "/v1/hotel",
+      headers: auth(accessToken),
+      payload: { allowedCheckInDays: [0, 5, 6] },
+    });
+    expect(updateDays.statusCode).toBe(200);
 
     const read = await app.inject({ method: "GET", url: "/v1/hotel", headers: auth(accessToken) });
     expect(read.statusCode).toBe(200);
-    expect(read.json().data.hotel.description).toBe("A small hotel near the sea.");
+    expect(read.json().data.hotel).toMatchObject({
+      description: "A small hotel near the sea.",
+      allowedCheckInDays: [0, 5, 6],
+    });
   });
 
   it("isolates hotel profiles between users", async () => {

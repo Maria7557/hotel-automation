@@ -22,6 +22,77 @@ describe("inventory API", () => {
     await app.close();
   });
 
+  it("saves and clears the staff room note independently of the description", async () => {
+    const headers = auth(await onboardedOwner(app, "owner@example.com", "Casa Blu"));
+    const created = await app.inject({ method: "POST", url: "/v1/rooms", headers, payload: {
+      ...roomPayload(), internalDescriptionNote: "  Ask maintenance about the lock.  ",
+    } });
+    expect(created.statusCode).toBe(201);
+    const room = created.json().data.room;
+    const url = `/v1/rooms/${room.id}`;
+    expect((await app.inject(url)).statusCode).toBe(401);
+    const edited = await app.inject({ method: "PATCH", url, headers, payload: { description: "Garden view" } });
+    expect(edited.json().data.room).toMatchObject({
+      description: "Garden view", internalDescriptionNote: "Ask maintenance about the lock.",
+    });
+    const cleared = await app.inject({ method: "PATCH", url, headers, payload: { internalDescriptionNote: null } });
+    expect(cleared.statusCode).toBe(200);
+    const saved = await app.inject({ url, headers });
+    expect(saved.json().data.room).toMatchObject({ description: "Garden view", internalDescriptionNote: null });
+  });
+
+  it("saves and clears the booking preference note independently of the score", async () => {
+    const headers = auth(await onboardedOwner(app, "owner@example.com", "Casa Blu"));
+    const created = await app.inject({ method: "POST", url: "/v1/rooms", headers, payload: {
+      ...roomPayload(), bookingPreference: 5, bookingPreferenceNote: "  Prioritize the garden wing.  ",
+    } });
+    expect(created.statusCode, created.body).toBe(201);
+    const url = `/v1/rooms/${created.json().data.room.id}`;
+    expect((await app.inject(url)).statusCode).toBe(401);
+    const edited = await app.inject({ method: "PATCH", url, headers, payload: { bookingPreference: 7 } });
+    expect(edited.json().data.room).toMatchObject({ bookingPreference: 7, bookingPreferenceNote: "Prioritize the garden wing." });
+    const cleared = await app.inject({ method: "PATCH", url, headers, payload: { bookingPreferenceNote: null } });
+    expect(cleared.statusCode, cleared.body).toBe(200);
+    const saved = await app.inject({ url, headers });
+    expect(saved.json().data.room).toMatchObject({ bookingPreference: 7, bookingPreferenceNote: null });
+  });
+
+  it("applies a room’s optional child age limit when previewing rates", async () => {
+    const token = await onboardedOwner(app, "owner@example.com", "Casa Blu");
+    const headers = auth(token);
+    const created = await createRoom(app, token);
+    expect(created.statusCode).toBe(201);
+    const room = created.json().data.room;
+    expect(room.maxChildAge).toBeNull();
+
+    const rate = await createRate(app, token, room.id, ratePayload("2026-01-01", "2026-01-31", 10_000));
+    expect(rate.statusCode).toBe(201);
+    const url = `/v1/rooms/${room.id}`;
+    const setLimit = (maxChildAge: number | null) =>
+      app.inject({ method: "PATCH", url, headers, payload: { maxChildAge } });
+    const preview = (childAges: number[]) => app.inject({
+      method: "POST", url: `${url}/rates/preview`, headers,
+      payload: {
+        planCode: "BB", mealPlan: "BB", checkIn: "2026-01-10", checkOut: "2026-01-11",
+        occupancy: { adults: 2, childAges },
+      },
+    });
+
+    expect((await setLimit(18)).statusCode).toBe(400);
+    expect((await setLimit(0)).json().data.room.maxChildAge).toBe(0);
+    expect((await app.inject({ url, headers })).json().data.room.maxChildAge).toBe(0);
+    const copied = await app.inject({ method: "POST", url: `${url}/copy`, headers, payload: { name: "Room copy" } });
+    expect(copied.statusCode).toBe(201);
+    expect(copied.json().data.room.maxChildAge).toBe(0);
+    expect((await preview([0])).json().data.preview.ok).toBe(true);
+    expect((await preview([])).json().data.preview.ok).toBe(true);
+    const tooOld = await preview([1]);
+    expect(tooOld.statusCode).toBe(422);
+    expect(tooOld.json().error.code).toBe("ROOM_CAPACITY_EXCEEDED");
+    expect((await setLimit(null)).json().data.room.maxChildAge).toBeNull();
+    expect((await preview([17])).json().data.preview.ok).toBe(true);
+  });
+
   it("saves and clears translations with just the selected room’s settings", async () => {
     const token = await onboardedOwner(app, "owner@example.com", "Casa Blu");
     const headers = auth(token);

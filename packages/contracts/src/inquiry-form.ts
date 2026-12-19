@@ -2,13 +2,13 @@ import { z } from "zod";
 import { isoDateSchema } from "./common.js";
 import { DEFAULT_GUEST_LANGUAGE } from "./languages.js";
 import { mealPlanSchema, occupancySchema } from "./entities.js";
-import { enquiryDetailsSchema } from "./enquiry-details.js";
+import { enquiryDetailsSchema, enquiryEmailSchema, enquiryHasContact, enquiryPhoneSchema } from "./enquiry-details.js";
 
 export const inquiryFormInputSchema = z.object({
   guest: z.object({
     name: z.string().trim().min(1, "Enter the guest’s name.").max(160),
-    email: z.email("Enter a valid email address.").nullable().default(null),
-    phone: z.string().trim().min(5, "Enter a valid phone number.").max(50).nullable().default(null),
+    email: enquiryEmailSchema,
+    phone: enquiryPhoneSchema,
     language: z.string().trim().min(2).max(16).default(DEFAULT_GUEST_LANGUAGE),
   }),
   checkIn: isoDateSchema,
@@ -19,12 +19,9 @@ export const inquiryFormInputSchema = z.object({
   details: enquiryDetailsSchema.optional(),
 }).strict().refine(({ checkIn, checkOut }) => checkIn < checkOut, {
   message: "Check-out must be after check-in.", path: ["checkOut"],
-}).refine(({ guest }) => guest.email !== null || guest.phone !== null, {
+}).refine(({ guest }) => enquiryHasContact(guest), {
   message: "Add an email or WhatsApp number.", path: ["guest", "email"],
-}).refine(({ details }) => !details?.consents || details.consents.privacy, { message: "Confirm consent to data processing.", path: ["details", "consents", "privacy"] })
-  .refine(({ guest, details }) => !details || !!guest.email, { message: "Enter a valid email address.", path: ["guest", "email"] })
-  .refine(({ guest, details }) => !details || !!guest.phone, { message: "Enter the guest’s phone number.", path: ["guest", "phone"] })
-  .refine(({ guest, details }) => !details || !guest.phone || /^\+[1-9]\d{6,14}$/.test(guest.phone.replace(/[\s().-]/g, "").replace(/^00/, "+")), { message: "Include the country code, e.g. +39 333 1234567.", path: ["guest", "phone"] });
+}).refine(({ details }) => !details?.consents || details.consents.privacy, { message: "Confirm consent to data processing.", path: ["details", "consents", "privacy"] });
 
 export type InquiryFormInput = z.infer<typeof inquiryFormInputSchema>;
 

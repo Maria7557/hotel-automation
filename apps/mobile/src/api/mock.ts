@@ -1,6 +1,6 @@
 import { locale as uiLocale } from "../i18n";
 import { requestLabel } from "../requests/status";
-import { AUTOMATIC_SENDING_TIMEOUT_MS, AUTOMATIC_SENDING_TIMEOUT_REASON } from "@hotel/contracts";
+import { hotelWeekdays, AUTOMATIC_SENDING_TIMEOUT_MS, AUTOMATIC_SENDING_TIMEOUT_REASON } from "@hotel/contracts";
 import { demoHotelContact } from "@hotel/templates";
 import type { DeliverySummary, HotelProfile, HotelRequest } from "./types";
 
@@ -20,6 +20,7 @@ export const mockProfile: HotelProfile = {
   termsText: "Availability is confirmed by the hotel after the offer is accepted.",
   bookingMethod: "",
   cancellationPolicy: "",
+  allowedCheckInDays: [...hotelWeekdays],
   publicKey: "11111111-1111-4111-8111-111111111111",
   allowedOrigins: ["https://hotel.example.com"],
   widgetCss: "",
