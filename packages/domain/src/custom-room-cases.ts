@@ -4,10 +4,16 @@ import { roomStayAvailable } from "./room-availability.js";
 
 type RequestedRoom = { checkIn: string; checkOut: string; occupancy: Occupancy; mealPlan: MealPlan | null };
 
+function matchesGuestCounts(rule: CustomRoomCase, adults: number, children: number) {
+  return rule.totalGuests === undefined
+    ? adults === rule.adults && children === rule.children
+    : adults + children <= rule.totalGuests && adults <= rule.adults && children <= rule.children;
+}
+
 export function matchingRoomCase(cases: readonly CustomRoomCase[], request: RequestedRoom) {
   const { checkIn, checkOut, occupancy: { adults, childAges }, mealPlan } = request;
   const nights = dateToEpochDay(checkOut) - dateToEpochDay(checkIn);
-  return cases.find((rule) => rule.adults === adults && rule.children === childAges.length &&
+  return cases.find((rule) => matchesGuestCounts(rule, adults, childAges.length) &&
     mealPlan !== null && rule.mealPlans.includes(mealPlan) &&
     (!rule.nights || (nights >= rule.nights.from && nights <= rule.nights.to)) &&
     (!rule.dates || (checkIn >= rule.dates.from && checkOut <= rule.dates.to)) &&

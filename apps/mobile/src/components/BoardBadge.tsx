@@ -5,6 +5,7 @@ import { mealPlanSchema } from "@hotel/contracts";
 import { boardAppearance, theme } from "@hotel/design";
 import type { MealPlan } from "@/api/types";
 import { Check } from "lucide-react-native";
+import { compactFilterSize } from "./selectStyles";
 
 const names = { BB: "Bed and breakfast", HB: "Half board", FB: "Full board" };
 
@@ -23,15 +24,16 @@ export function BoardSelector({ value, onChange, disabled = false }: { value: Me
   return <BoardChoices single selected={value ? [value] : []} onPress={onChange} disabled={disabled} />;
 }
 
-export function BoardFilter({ selected, onToggle }: { selected: readonly MealPlan[]; onToggle: (board: MealPlan) => void }) {
-  return <BoardChoices selected={selected} onPress={onToggle} />;
+export function BoardFilter({ selected, onToggle, compact = false }: { selected: readonly MealPlan[]; onToggle: (board: MealPlan) => void; compact?: boolean }) {
+  return <BoardChoices selected={selected} onPress={onToggle} compact={compact} />;
 }
 
-function BoardChoices({ selected, onPress, single = false, disabled = false }: {
+function BoardChoices({ selected, onPress, single = false, disabled = false, compact = false }: {
   selected: readonly MealPlan[];
   onPress: (board: MealPlan) => void;
   single?: boolean;
   disabled?: boolean;
+  compact?: boolean;
 }) {
   return <View style={styles.filterRow} {...(single && { accessibilityRole: "radiogroup", accessibilityLabel: t("Board basis") })}>
     {mealPlanSchema.options.map((board) => {
@@ -48,7 +50,8 @@ function BoardChoices({ selected, onPress, single = false, disabled = false }: {
           disabled={disabled}
           hitSlop={{ top: 4, bottom: 4 }}
           onPress={() => onPress(board)}
-          style={({ pressed }) => [styles.filter, checked && styles.filterChecked, pressed && styles.choicePressed, disabled && styles.choiceDisabled]}
+          style={({ pressed }) => [styles.filter, compact && styles.compactFilter, checked && styles.filterChecked,
+            pressed && styles.choicePressed, disabled && styles.choiceDisabled]}
         >
           <View aria-hidden style={[styles.filterCheckbox, checked && styles.filterCheckboxChecked]}>
             {checked ? <Check size={11} color={theme.colors.onAction} strokeWidth={3} /> : null}
@@ -71,6 +74,7 @@ const styles = StyleSheet.create({
   choiceDisabled: { opacity: 0.5 },
   filterRow: { flexDirection: "row", flexWrap: "wrap", gap: theme.spacing[2] },
   filter: { minHeight: 36, flexDirection: "row", alignItems: "center", gap: theme.spacing[1], paddingHorizontal: theme.spacing[2], borderWidth: 1, borderColor: theme.colors.borderStrong, borderRadius: theme.radii.sm, backgroundColor: theme.colors.surface },
+  compactFilter: { ...compactFilterSize, justifyContent: "center" },
   filterChecked: { borderColor: theme.colors.action, backgroundColor: theme.colors.actionTint },
   filterCheckbox: { width: 14, height: 14, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: theme.colors.borderStrong, borderRadius: 3 },
   filterCheckboxChecked: { borderColor: theme.colors.actionAccent, backgroundColor: theme.colors.actionFill },

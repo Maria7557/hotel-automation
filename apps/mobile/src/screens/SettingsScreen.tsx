@@ -192,7 +192,7 @@ export function AutomationSettingsMenu({ page, navigate, onBack }: {
         <SettingRow icon={Clock} title={t("Expirations")} subtitle={t("Offer and payment links and reminders")} {...link("settings/messages/rules/expirations")} />
         <SettingRow icon={ListChecks} title={t("Rules for Automatic stop")} {...link("settings/messages/rules/decline-rules")} />
         <SettingRow icon={SlidersHorizontal} title={t("Room Preference Rules")} {...link("settings/messages/rules/offer-rules")} />
-        <SettingRow icon={Layers} title={t("Offers options")} {...link("settings/messages/rules/options")} />
+        <SettingRow icon={Layers} title={t("Offers amount per req")} {...link("settings/messages/rules/options")} />
         <SettingRow icon={CalendarRange} title={t("Rules for Alternative Proposition")} {...link("settings/messages/rules/alternative-rules")} last />
       </> : <>
         <SettingRow icon={CreditCard} title="PayPal" {...link("settings/payment/connections/paypal")} />

@@ -152,23 +152,26 @@ function dailyRateAmounts(rate: CalendarRatePeriod, occupancy: Occupancy) {
   };
 }
 
-function calendarNightlyAmount(rate: CalendarRatePeriod, occupancy: Occupancy, discounts: readonly RoomDiscount[]) {
+function calendarRateAmount(rate: CalendarRatePeriod, occupancy: Occupancy, discounts: readonly RoomDiscount[]) {
   const pricing = rate.packagePricing;
   if (pricing) {
-    return Math.round(applyRateDiscounts(ratePackagePrice(pricing, occupancy).finalCents, discounts) /
-      ratePackageNights(pricing.period));
+    const nights = ratePackageNights(pricing.period);
+    const cents = applyRateDiscounts(ratePackagePrice(pricing, occupancy).finalCents, discounts);
+    return nights === 7 ? { cents, weekly: true } : { cents: Math.round(cents / nights), weekly: false };
   }
   if (rate.weeklyPrices) {
     const tier = rate.weeklyPrices[billableAdults(rate, occupancy) - 1];
-    return tier && Math.round(applyRateDiscounts(tier.saleCents, discounts) / 7);
+    return { cents: tier && applyRateDiscounts(tier.saleCents, discounts), weekly: true };
   }
-  return applyRateDiscounts(dailyRateAmounts(rate, occupancy).totalCents, discounts);
+  return { cents: applyRateDiscounts(dailyRateAmounts(rate, occupancy).totalCents, discounts), weekly: false };
 }
 
-export function calendarNightlyRates(
+export type CalendarBoardPrice = { board: MealPlan; currency: string; cents: number | undefined; weekly: boolean };
+
+function calendarRatesOnDate(
   date: string, rates: readonly CalendarRatePeriod[], mealPlans: readonly MealPlan[],
-  occupancy: Occupancy, discounts: readonly RoomDiscount[] = [],
-) {
+  occupancy: Occupancy, discounts: readonly RoomDiscount[],
+): CalendarBoardPrice[] {
   const byBoard = new Map<MealPlan, CalendarRatePeriod>();
   for (const rate of rates) {
     if (date < rate.start || date >= rate.endExclusive) continue;
@@ -179,8 +182,32 @@ export function calendarNightlyRates(
   }
   return mealPlans.map((board) => {
     const rate = byBoard.get(board);
-    return { board, currency: rate?.currency ?? "EUR", cents: rate && calendarNightlyAmount(rate, occupancy, discounts) };
+    const amount = rate ? calendarRateAmount(rate, occupancy, discounts) : { cents: undefined, weekly: false };
+    return { board, currency: rate?.currency ?? "EUR", ...amount };
   });
+}
+
+export function calendarRatesByDate(
+  dates: readonly string[], rates: readonly CalendarRatePeriod[], mealPlans: readonly MealPlan[],
+  occupancy: Occupancy, discounts: readonly RoomDiscount[] = [], weekStartsOn: 0 | 1 = 0,
+) {
+  const weeks = new Map<number, Set<string>>();
+  const result = new Map<string, CalendarBoardPrice[]>();
+  for (const date of dates) {
+    const day = dateToEpochDay(date);
+    const weekday = new Date(date + "T00:00:00Z").getUTCDay();
+    const week = day - (weekday + 7 - weekStartsOn) % 7;
+    const shown = weeks.get(week) ?? new Set<string>();
+    weeks.set(week, shown);
+    result.set(date, calendarRatesOnDate(date, rates, mealPlans, occupancy, discounts).filter(({ board, currency, cents, weekly }) => {
+      if (!weekly || cents === undefined) return true;
+      const key = `${board}:${currency}:${cents}`;
+      if (shown.has(key)) return false;
+      shown.add(key);
+      return true;
+    }));
+  }
+  return result;
 }
 
 export function findRateIssues(

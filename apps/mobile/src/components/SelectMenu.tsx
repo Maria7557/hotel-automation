@@ -11,25 +11,30 @@ export type SelectFieldProps = {
   label: string;
   value: string;
   placeholder?: string;
-  options: Array<{ value: string; label: string }>;
+  options: Array<{ value: string; label: string; features?: readonly string[]; maxGuests?: number }>;
   onChange: (value: string) => void;
   toolbar?: boolean;
+  compact?: boolean;
   roomTitles?: boolean;
   disabled?: boolean;
   error?: string | undefined;
 };
 
-export function SelectMenu({ label, value, placeholder, options, onChange, toolbar = false, roomTitles = false, disabled = false, error }: SelectFieldProps) {
+export function SelectMenu({ label, value, placeholder, options, onChange, toolbar = false, compact = false, roomTitles = false, disabled = false, error }: SelectFieldProps) {
   const menu = useDropdown({ fieldHeight: 240 });
-  const selectedLabel = options.find((option) => option.value === value)?.label ?? (value || placeholder || "");
-  return <View style={selectStyles.wrap}>
+  const selected = options.find((option) => option.value === value);
+  const selectedLabel = selected?.label ?? (value || placeholder || "");
+  const control = toolbar ? selectStyles.toolbar : compact ? selectStyles.compact : selectStyles.field;
+  const text = toolbar ? selectStyles.toolbarValue : compact ? selectStyles.compactValue : selectStyles.value;
+  return <View style={[selectStyles.wrap, compact && selectStyles.compactWrap]}>
     {!toolbar && <Text style={selectStyles.label}>{translateLabel(label)}</Text>}
     <Pressable ref={menu.trigger} signalAction="ui.SelectField.setOpen.press" signalPlacement="SelectField.setOpen" accessibilityRole="button"
       accessibilityLabel={`${label}: ${selectedLabel}`} accessibilityState={{ disabled, expanded: menu.open && !disabled }} disabled={disabled}
       onPress={menu.toggle}
-      style={[selectStyles.trigger, toolbar ? selectStyles.toolbar : selectStyles.field, error && styles.invalid]}>
-      <RoomTitle roomId={roomTitles ? value : undefined} name={selectedLabel} style={toolbar ? selectStyles.toolbarValue : selectStyles.value} lines={toolbar ? 1 : undefined} />
-      <ChevronDown size={toolbar ? 18 : 20} color={theme.colors.textMuted} />
+      style={[selectStyles.trigger, control, roomTitles && styles.roomTrigger, error && styles.invalid]}>
+      <RoomTitle roomId={roomTitles ? value : undefined} name={selectedLabel} features={selected?.features}
+        maxGuests={selected?.maxGuests} style={text} lines={toolbar || compact ? 1 : undefined} />
+      <ChevronDown size={compact ? 14 : toolbar ? 18 : 20} color={theme.colors.textMuted} />
     </Pressable>
     {!disabled && menu.popup((position, close) =>
       <ScrollView pointerEvents="auto" style={[selectStyles.popup, position]} keyboardShouldPersistTaps="handled" onAccessibilityEscape={close}>
@@ -37,7 +42,8 @@ export function SelectMenu({ label, value, placeholder, options, onChange, toolb
           key={option.value} accessibilityRole="radio" accessibilityLabel={`${label}: ${option.label}`}
           accessibilityState={{ checked: value === option.value }} onPress={() => { close(); onChange(option.value); }}
           style={[styles.option, value === option.value && styles.selected]}>
-          <RoomTitle roomId={roomTitles ? option.value : undefined} name={option.label} style={selectStyles.value} />
+          <RoomTitle roomId={roomTitles ? option.value : undefined} name={option.label} features={option.features}
+            maxGuests={option.maxGuests} style={selectStyles.value} />
           {value === option.value && <Check size={20} color={theme.colors.action} />}
         </Pressable>)}
       </ScrollView>)}
@@ -47,5 +53,7 @@ export function SelectMenu({ label, value, placeholder, options, onChange, toolb
 
 const styles = StyleSheet.create({
   invalid: { borderColor: theme.colors.danger, borderWidth: 2 },
-  option: { minHeight: theme.controls.minTarget, flexDirection: "row", alignItems: "center", padding: theme.spacing[3], gap: theme.spacing[2] }, selected: { backgroundColor: theme.colors.actionTint },
+  roomTrigger: { justifyContent: "space-between" },
+  option: { minHeight: theme.controls.minTarget, flexDirection: "row", alignItems: "center", justifyContent: "space-between", padding: theme.spacing[3], gap: theme.spacing[2] },
+  selected: { backgroundColor: theme.colors.actionTint },
 });

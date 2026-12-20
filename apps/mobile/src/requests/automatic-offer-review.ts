@@ -1,4 +1,4 @@
-import type { AutomaticOfferIssue, Inquiry } from "@hotel/contracts";
+import type { AlternativeStayReason, AutomaticOfferIssue, Inquiry } from "@hotel/contracts";
 import { BedDouble, CalendarClock, CalendarRange, CalendarX, ContactRound, MailX, MessageSquareText, ReceiptText, TimerOff, UsersRound, Utensils, type LucideIcon } from "lucide-react-native";
 import type { HotelRequest } from "../api/types";
 import { locale, t } from "../i18n";
@@ -40,24 +40,26 @@ const dateLabels = {
   calendar_reserved: "Existing reservations fill suitable rooms on {{v0}}.",
 } satisfies Record<CalendarIssue, string>;
 
+type RuleLink = { page: MainPage; label: string };
+
 type RuleSection = {
   title: string;
   icon?: LucideIcon;
   description?: string;
-  reasons?: readonly { label: string; icon: LucideIcon }[];
-  link?: { page: MainPage; label: string };
+  reasons?: readonly { label: string; icon: LucideIcon; link?: RuleLink }[];
+  link?: RuleLink;
+  messageVariants?: readonly { label: string; reason: AlternativeStayReason }[];
 };
 
 export const declineRuleSections: readonly RuleSection[] = [
   {
-    title: "Custom Cases",
-    icon: BedDouble,
-    description: "The first matching custom case controls room selection. If it cannot produce an offer, send the request to staff review.",
-    link: { page: "settings/messages/rules/offer-rules", label: "Manage Custom Cases" },
-  },
-  {
     title: "Request details",
     reasons: [
+      {
+        label: "A custom case matches, but none of its rooms are available.",
+        icon: BedDouble,
+        link: { page: "settings/messages/rules/offer-rules", label: "See custom cases" },
+      },
       { label: issueLabels.guest_note, icon: MessageSquareText },
       { label: issueLabels.missing_guest_contact, icon: ContactRound },
       { label: issueLabels.meal_plan_needed, icon: Utensils },
@@ -86,17 +88,26 @@ export const alternativeRuleSections: readonly RuleSection[] = [
   {
     title: "Arrival or departure on a restricted weekday",
     icon: CalendarX,
-    description: "Move the arrival and departure to the nearest allowed dates. Send one offer that meets the hotel’s offer rules.",
+    description: "When the requested arrival or departure falls on a restricted weekday, look for the closest allowed dates. If the hotel requires whole weeks, look only at stays in multiples of seven nights. Send one offer that meets the hotel’s offer rules.",
+    messageVariants: [
+      { label: "Arrival or departure on a restricted weekday", reason: { kind: "weekdays", weekdays: [6] } },
+      { label: "Restricted weekdays and whole-week requirement", reason: { kind: "combined", weekdays: [6], wholeWeeks: true } },
+    ],
   },
   {
     title: "No availability",
     icon: BedDouble,
-    description: "Check all suitable rooms for the closest available stay before and after the requested dates. Send up to two offers for the same number of nights, using the hotel’s room preferences.",
+    description: "When no suitable room is available for the requested dates, look for the closest available stay before and after those dates. Send up to two offers for the same number of nights, using the hotel’s room preferences.",
+    messageVariants: [{ label: "No availability", reason: { kind: "availability" } }],
   },
   {
     title: "Minimum stay or whole-week requirement",
     icon: CalendarRange,
-    description: "Keep the arrival date and extend or shorten the stay to meet the rate and stay rules. Send up to two offers with suitable rooms.",
+    description: "When the arrival and departure weekdays are allowed but the stay is too short or fails the whole-week requirement, keep the arrival date and try other departure dates. Send up to two offers that meet the applicable minimum stay, weekday, and whole-week rules.",
+    messageVariants: [
+      { label: "Minimum stay", reason: { kind: "minimum", minimumNights: 5 } },
+      { label: "Whole-week requirement", reason: { kind: "weekly" } },
+    ],
   },
 ];
 

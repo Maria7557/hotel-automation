@@ -57,7 +57,7 @@ export function AutomaticOfferRulesScreen({ demo, onBack, navigate }: { demo: bo
       <Text accessibilityRole="header" style={[uiStyles.h3, shared.grow]}>{t("Room Preference Rules")}</Text>
     </View>
     <CustomRoomCases demo={demo} onRooms={setRooms} stopLink={<RuleLink page={automaticStopPage}
-      label="Custom cases in Automatic Stop" signalAction="ui.AutomaticOfferRulesScreen.customCasesStop.press" navigate={navigate} />} />
+      label="If no room is available for the custom case, stop" signalAction="ui.AutomaticOfferRulesScreen.customCasesStop.press" navigate={navigate} />} />
     <View style={[uiStyles.card, shared.section]}>
       <SectionHeading title="Filter rooms" icon={Filter} />
       <Rule priority={priorities.exactCapacity} title="Exact capacity"

@@ -3,7 +3,7 @@ import { migrate } from "drizzle-orm/postgres-js/migrator";
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { AvailabilityRoom, MealPlan } from "@hotel/contracts";
-import { calendarNightlyRates } from "@hotel/domain";
+import { calendarRatesByDate } from "@hotel/domain";
 import { createApp } from "../src/app.js";
 import { createDatabase } from "../src/db/client.js";
 import { createPostgresRepositories } from "../src/repositories/postgres.js";
@@ -237,12 +237,12 @@ describe.each(databaseUrl ? ["memory", "postgres"] : ["memory"])("staff calendar
     const [room] = await a.rooms();
     expect(room!.ratePeriods).toHaveLength(3);
     const prices = (date: string, adults: number, childAges: number[], boards: MealPlan[] = ["BB", "HB", "FB"]) =>
-      calendarNightlyRates(date, room!.ratePeriods!, boards, { adults, childAges }, room!.rateDiscounts)
-        .map(({ board, cents }) => [board, cents]);
+      calendarRatesByDate([date], room!.ratePeriods!, boards, { adults, childAges }, room!.rateDiscounts)
+        .get(date)!.map(({ board, cents }) => [board, cents]);
     expect(prices("2027-03-27", 1, [])).toEqual([["BB", undefined], ["HB", undefined], ["FB", undefined]]);
-    expect(prices("2027-03-28", 1, [])).toEqual([["BB", 9_450], ["HB", 9_000], ["FB", 14_400]]);
-    expect(prices("2027-03-28", 2, [8])).toEqual([["BB", 13_050], ["HB", 10_800], ["FB", 19_440]]);
-    expect(prices("2027-03-28", 2, [14], ["HB"])).toEqual([["HB", 12_600]]);
+    expect(prices("2027-03-28", 1, [])).toEqual([["BB", 9_450], ["HB", 63_000], ["FB", 100_800]]);
+    expect(prices("2027-03-28", 2, [8])).toEqual([["BB", 13_050], ["HB", 75_600], ["FB", 136_080]]);
+    expect(prices("2027-03-28", 2, [14], ["HB"])).toEqual([["HB", 88_200]]);
   });
 
   it("checks the next night after a room block ends and ignores other hotels' rooms", async () => {

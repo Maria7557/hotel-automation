@@ -149,9 +149,30 @@ describe("proposal structure and shared hotel footer", () => {
       ...context, hotel: { ...hotel, photoUrls: [first, second] },
       state: "active", acceptActionPath: "/proposal/token/accept",
     });
-    expect(html).toMatch(/<\/header>\s*<img class="proposal-hotel-cover" src="https:\/\/hotel\.example\/cover\.jpg"/);
+    expect(html).toMatch(/<\/header>\s*<section class="offer-option-preview"[^>]*>.*?<\/section>\s*<img class="proposal-hotel-cover" src="https:\/\/hotel\.example\/cover\.jpg"/s);
     expect(html.match(/class="proposal-hotel-cover"/g)).toHaveLength(1);
     expect(html).not.toContain(second);
+  });
+
+  it("previews only available options and links to their existing room cards", () => {
+    const snapshot = offerSnapshot();
+    const [double, suite] = snapshot.options;
+    const offered = { ...snapshot, options: [double!, suite!, {
+      ...suite!, roomName: "Family Suite", mealPlan: "HB" as const, totalCents: 36_025,
+    }] };
+    const pageContext = { ...context, locale: "en", state: "active" as const, acceptActionPath: "/proposal/token/accept" };
+    const html = renderPublicOfferPage(offered, { ...pageContext, selectableOptions: [true, false, true] });
+    const preview = html.match(/<section class="offer-option-preview"[^>]*>(.*?)<\/section>/s)?.[1];
+    expect(preview).toContain("2 options for your stay");
+    expect(preview).toContain("Totals for 2 nights");
+    expect(preview).toContain("Bed &amp; Breakfast");
+    expect(preview).toContain("Half Board");
+    expect(preview).toContain("€360.25");
+    expect(preview).toContain(double!.roomSnapshot!.photos![0]!.url.replaceAll("&", "&amp;"));
+    expect([...preview!.matchAll(/href="#option-(\d+)"/g)].map(([, index]) => index)).toEqual(["0", "2"]);
+    for (const index of [0, 2]) expect(html).toContain(`<article class="option-card" id="option-${index}">`);
+    expect(renderPublicOfferPage(offered, { ...pageContext, selectableOptions: [true, false, false] })).not.toContain("offer-option-preview");
+    expect(renderPublicOfferPage(offered, { ...pageContext, state: "accepted" })).not.toContain("offer-option-preview");
   });
 
   it.each(publicOfferPreviewPages)("matches the approved-with-payment stay summary and includes the demo monogram on %s", (page) => {
