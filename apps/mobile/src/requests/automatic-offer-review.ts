@@ -1,6 +1,8 @@
 import type { AutomaticOfferIssue, Inquiry } from "@hotel/contracts";
+import { BedDouble, CalendarClock, CalendarRange, CalendarX, ContactRound, MailX, MessageSquareText, ReceiptText, TimerOff, UsersRound, Utensils, type LucideIcon } from "lucide-react-native";
 import type { HotelRequest } from "../api/types";
 import { locale, t } from "../i18n";
+import type { MainPage } from "../navigation/routes";
 
 type CalendarIssue = "calendar_blocked" | "calendar_reserved";
 type RateCoverageIssue = "gap" | "overlap" | "rate_plan_conflict";
@@ -37,47 +39,57 @@ const dateLabels = {
   calendar_reserved: "Existing reservations fill suitable rooms on {{v0}}.",
 } satisfies Record<CalendarIssue, string>;
 
-type RuleSection = { title: string; description?: string; reasons?: readonly string[] };
+type RuleSection = {
+  title: string;
+  icon?: LucideIcon;
+  description?: string;
+  reasons?: readonly { label: string; icon: LucideIcon }[];
+  link?: { page: MainPage; label: string };
+};
 
 export const declineRuleSections: readonly RuleSection[] = [
   {
     title: "Request details",
     reasons: [
-      issueLabels.guest_note,
-      issueLabels.missing_guest_contact,
-      issueLabels.meal_plan_needed,
-      issueLabels.stay_too_long,
-      issueLabels.no_active_rooms,
-      issueLabels.room_capacity,
-      issueLabels.room_capacity_rule,
-      rateCoverageLabel,
+      { label: issueLabels.guest_note, icon: MessageSquareText },
+      { label: issueLabels.missing_guest_contact, icon: ContactRound },
+      { label: issueLabels.meal_plan_needed, icon: Utensils },
+      { label: issueLabels.stay_too_long, icon: CalendarRange },
+      { label: issueLabels.no_active_rooms, icon: BedDouble },
+      { label: issueLabels.room_capacity, icon: UsersRound },
+      { label: issueLabels.room_capacity_rule, icon: CalendarClock },
+      { label: rateCoverageLabel, icon: ReceiptText },
     ],
   },
   {
     title: "Automatic sending",
     reasons: [
-      "Email or WhatsApp delivery failed.",
-      "Ospio did not confirm the send within 15 minutes.",
+      { label: "Email or WhatsApp delivery failed.", icon: MailX },
+      { label: "Ospio did not confirm the send within 15 minutes.", icon: TimerOff },
     ],
+  },
+  {
+    title: issueLabels.alternative_proposition_failed,
+    description: "Flag the request for staff review when no alternative meets the offer rules.",
+    link: { page: "settings/messages/rules/alternative-rules", label: "Rules for Alternative Proposition" },
   },
 ];
 
 export const alternativeRuleSections: readonly RuleSection[] = [
   {
     title: "Arrival or departure on a restricted weekday",
+    icon: CalendarX,
     description: "Move the arrival and departure to the nearest allowed dates. Send one offer that meets the hotel’s offer rules.",
   },
   {
     title: "No availability",
+    icon: BedDouble,
     description: "Check all suitable rooms for the closest available stay before and after the requested dates. Send up to two offers for the same number of nights, using the hotel’s room preferences.",
   },
   {
     title: "Minimum stay or whole-week requirement",
+    icon: CalendarRange,
     description: "Keep the arrival date and extend or shorten the stay to meet the rate and stay rules. Send up to two offers with suitable rooms.",
-  },
-  {
-    title: issueLabels.alternative_proposition_failed,
-    description: "Flag the request for staff review when no alternative meets the offer rules.",
   },
 ];
 

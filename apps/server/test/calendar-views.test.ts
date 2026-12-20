@@ -1,10 +1,10 @@
 import { roomTitleFeaturesByRoom } from "@hotel/templates";
 import { describe, expect, it, vi } from "vitest";
 import { availabilityQuerySchema, calendarQuerySchema, type AvailabilityRoom } from "@hotel/contracts";
-import { enumerateNights } from "@hotel/domain";
+import { enumerateNights, sortRoomsByPriority } from "@hotel/domain";
 import { availabilityFeatures, defaultAvailabilityFilters, filterAvailability, summarizeAvailability } from "../../mobile/src/calendar/availability.js";
 import { periodLabel } from "../../mobile/src/calendar/date-label.js";
-import { adjacentPeriod, calendarMonths, firstDay, lastDay, monthRows, periodFor } from "../../mobile/src/calendar/period.js";
+import { adjacentPeriod, calendarMonths, firstDay, lastDay, monthRows, periodFor, rollingMonthPeriod } from "../../mobile/src/calendar/period.js";
 import { i18n } from "../../mobile/src/i18n/index.js";
 import { scheduledRoomName, scheduleForDay, searchScheduledStays, toggleType } from "../../mobile/src/calendar/schedule.js";
 import { formatSchedulePricing, formatStayPricing } from "../../mobile/src/calendar/stay-pricing.js";
@@ -23,6 +23,15 @@ describe("availability search", () => {
   const double = { ...suite, roomId: "double", maxAdults: 2, maxChildren: 0, maxGuests: 2, amenities: ["Wi-Fi", "Balcony"] };
   const family = { ...suite, roomId: "family", maxAdults: 2, maxChildren: 3, maxGuests: 5, amenities: ["Wi-Fi", "Piano"] };
   const rooms = [suite, double, family];
+
+  it("sorts by higher booking priority, then smaller maximum guest capacity", () => {
+    const preferredFamily = { ...family, bookingPreference: 10, roomCount: 1 };
+    const preferredSuite = { ...suite, bookingPreference: 10, roomCount: 20 };
+    const standardSuite = { ...suite, roomId: "standard-suite", bookingPreference: 0 };
+    const input = [preferredFamily, standardSuite, double, preferredSuite];
+    expect(sortRoomsByPriority(input)).toEqual([preferredSuite, preferredFamily, double, standardSuite]);
+    expect(input[0]).toBe(preferredFamily);
+  });
 
   it("distinguishes days with no rate from rated days with zero available rooms", () => {
     const nights = [{ ...suite.nights[0]!, available: 0, reserved: 0, hasRate: false }];
@@ -196,6 +205,24 @@ describe("staff calendar views", () => {
     expect(adjacentPeriod(selected, 1)).toMatchObject({ start: "2028-01-01", endExclusive: "2028-05-01", day: "2028-03-29" });
     expect(adjacentPeriod(selected, -1)).toMatchObject({ start: "2027-11-01", endExclusive: "2028-03-01", day: "2028-01-29" });
     expect(adjacentPeriod(periodFor("fourMonths", "2028-01-31"), 1)?.day).toBe("2028-02-29");
+  });
+
+  it("shows a rolling schedule month from the selected start date", () => {
+    const period = rollingMonthPeriod("2026-12-20");
+    expect(period).toMatchObject({ start: "2026-12-20", endExclusive: "2027-01-20", day: "2026-12-20" });
+    expect(periodLabel("month", period.start, "2027-01-19", period.day, true)).toBe("20 Dec 2026 – 19 Jan 2027");
+    expect(adjacentPeriod(period, -1)).toMatchObject({ start: "2026-11-20", endExclusive: period.start });
+  });
+
+  it("pages rolling schedule months without gaps or drift at month ends", () => {
+    const january = rollingMonthPeriod("2028-01-31");
+    const february = adjacentPeriod(january, 1)!;
+    expect(february).toMatchObject({ start: "2028-02-29", endExclusive: "2028-03-31", day: "2028-02-29" });
+    expect(adjacentPeriod(february, -1)).toEqual(january);
+    expect(adjacentPeriod(rollingMonthPeriod(firstDay), -1)).toBeNull();
+    const last = rollingMonthPeriod(lastDay);
+    expect(enumerateNights(last.start, last.endExclusive)).toEqual([lastDay]);
+    expect(adjacentPeriod(last, 1)).toBeNull();
   });
 
   it("keeps all four calendars inside the selectable date range", () => {

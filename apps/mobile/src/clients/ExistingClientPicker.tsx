@@ -9,12 +9,15 @@ import { theme } from "@hotel/design";
 import { apiClient } from "../api/client";
 import type { ClientPage, ClientProfile } from "../api/types";
 import { Button, Field, InlineState } from "../components/ui";
+import { selectStyles } from "../components/selectStyles";
+import { useDropdown } from "../components/useDropdown";
 import { demoListClients } from "./demo";
 
 export function ExistingClientPicker({ demo, selected, disabled, onSelect, error }: {
   demo: boolean; selected: ClientProfile | null; disabled: boolean; onSelect: (client: ClientProfile) => void; error?: string | undefined;
 }) {
-  const [open, setOpen] = useState(!selected);
+  const menu = useDropdown({ fieldHeight: 360 });
+  const open = !selected || menu.open;
   const [search, setSearch] = useState("");
   const [page, setPage] = useState<ClientPage>({ clients: [], nextCursor: null });
   const [loading, setLoading] = useState(true);
@@ -55,27 +58,41 @@ export function ExistingClientPicker({ demo, selected, disabled, onSelect, error
     }
   });
 
+  const searchFields = (close?: () => void) => <>
+    <Field label={t("Search clients")} value={search} onChangeText={(value) => { setSearch(value); setLoading(true); }} placeholder={t("Name, email or phone")} autoCapitalize="none" maxLength={160} editable={!disabled} />
+    {loading ? <ActivityIndicator accessibilityLabel={t("Loading clients")} color={theme.colors.action} /> : <ScrollView nestedScrollEnabled style={styles.list} keyboardShouldPersistTaps="handled">
+      {page.clients.map((client) => <Pressable signalAction="ui.ExistingClientPicker.onSelect.press" signalPlacement="ExistingClientPicker.onSelect" key={client.id} accessibilityRole="button" accessibilityLabel={t("Select client {{v0}}, {{v1}}, {{v2}}", { v0: client.name, v1: client.email ?? "no email", v2: client.phone ?? "no phone" })} disabled={disabled} onPress={() => { close?.(); onSelect(client); }} style={({ pressed }) => [styles.option, pressed && styles.pressed]}>
+        <View style={styles.copy}><Text style={styles.name}>{client.name}</Text><Text style={styles.contact}>{[client.email, client.phone].filter(Boolean).join(" · ")}</Text></View>{selected?.id === client.id ? <Check size={20} color={theme.colors.action} /> : null}
+      </Pressable>)}
+      {!page.clients.length && !loadError ? <Text style={styles.empty}>{search.trim() ? t("No matching clients.") : t("No saved clients yet.")}</Text> : null}
+    </ScrollView>}
+    {page.nextCursor && !loading ? <Button signalAction="ui.ExistingClientPicker.loadMore.press" signalPlacement="ExistingClientPicker.loadMore" variant="tertiary" loading={moreLoading} disabled={disabled} onPress={() => void loadMore()}>{t("Load more clients")}</Button> : null}
+    {loadError ? <><InlineState tone="danger">{loadError}</InlineState><Button signalAction="ui.ExistingClientPicker.setRetry.press" signalPlacement="ExistingClientPicker.setRetry" variant="tertiary" disabled={disabled} onPress={() => setRetry((value) => value + 1)}>{t("Retry clients")}</Button></> : null}
+  </>;
+
   return <View style={styles.wrap}>
-    {selected ? <Pressable signalAction="ui.ExistingClientPicker.setOpen.press" signalPlacement="ExistingClientPicker.setOpen" accessibilityRole="button" accessibilityLabel={t("Change client: {{v0}}", { v0: selected.name })} accessibilityState={{ expanded: open, disabled }} disabled={disabled} onPress={() => setOpen((value) => !value)} style={styles.selected}>
-      <View style={styles.copy}><Text style={styles.name}>{selected.name}</Text><Text style={styles.contact}>{[selected.email, selected.phone].filter(Boolean).join(" · ")}</Text></View><ChevronDown size={20} color={theme.colors.action} />
-    </Pressable> : null}
-    {open ? <View style={styles.wrap}>
-      <Field label={t("Search clients")} value={search} onChangeText={(value) => { setSearch(value); setLoading(true); }} placeholder={t("Name, email or phone")} autoCapitalize="none" maxLength={160} editable={!disabled} />
-      {loading ? <ActivityIndicator accessibilityLabel={t("Loading clients")} color={theme.colors.action} /> : <ScrollView nestedScrollEnabled style={styles.list} keyboardShouldPersistTaps="handled">
-        {page.clients.map((client) => <Pressable signalAction="ui.ExistingClientPicker.onSelect.press" signalPlacement="ExistingClientPicker.onSelect" key={client.id} accessibilityRole="button" accessibilityLabel={t("Select client {{v0}}, {{v1}}, {{v2}}", { v0: client.name, v1: client.email ?? "no email", v2: client.phone ?? "no phone" })} disabled={disabled} onPress={() => { onSelect(client); setOpen(false); }} style={({ pressed }) => [styles.option, pressed && styles.pressed]}>
-          <View style={styles.copy}><Text style={styles.name}>{client.name}</Text><Text style={styles.contact}>{[client.email, client.phone].filter(Boolean).join(" · ")}</Text></View>{selected?.id === client.id ? <Check size={20} color={theme.colors.action} /> : null}
-        </Pressable>)}
-        {!page.clients.length && !loadError ? <Text style={styles.empty}>{search.trim() ? t("No matching clients.") : t("No saved clients yet.")}</Text> : null}
-      </ScrollView>}
-      {page.nextCursor && !loading ? <Button signalAction="ui.ExistingClientPicker.loadMore.press" signalPlacement="ExistingClientPicker.loadMore" variant="tertiary" loading={moreLoading} disabled={disabled} onPress={() => void loadMore()}>{t("Load more clients")}</Button> : null}
-      {loadError ? <><InlineState tone="danger">{loadError}</InlineState><Button signalAction="ui.ExistingClientPicker.setRetry.press" signalPlacement="ExistingClientPicker.setRetry" variant="tertiary" disabled={disabled} onPress={() => setRetry((value) => value + 1)}>{t("Retry clients")}</Button></> : null}
-    </View> : null}
+    {selected ? <>
+      <Pressable ref={menu.trigger} signalAction="ui.ExistingClientPicker.setOpen.press" signalPlacement="ExistingClientPicker.setOpen"
+        accessibilityRole="button" accessibilityLabel={t("Change client: {{v0}}", { v0: selected.name })}
+        accessibilityState={{ expanded: menu.open && !disabled, disabled }} disabled={disabled} onPress={menu.toggle} style={styles.selected}>
+        <View style={styles.copy}>
+          <Text style={styles.name}>{selected.name}</Text>
+          <Text style={styles.contact}>{[selected.email, selected.phone].filter(Boolean).join(" · ")}</Text>
+        </View>
+        <ChevronDown size={20} color={theme.colors.action} />
+      </Pressable>
+      {!disabled && menu.popup((position, close) => <ScrollView pointerEvents="auto" keyboardShouldPersistTaps="handled"
+        style={[selectStyles.popup, position]} contentContainerStyle={styles.popupContent} onAccessibilityEscape={close}>
+        {searchFields(close)}
+      </ScrollView>)}
+    </> : searchFields()}
     {selected && (!selected.email || !selected.phone) ? <Text style={styles.contact}>{t("Add the missing contact details below.")}</Text> : null}
     {error ? <Text accessibilityRole="alert" style={styles.error}>{translateLabel(error)}</Text> : null}
   </View>;
 }
 
 const styles = StyleSheet.create({
+  popupContent: { gap: theme.spacing[2], padding: theme.spacing[2] },
   wrap: { gap: theme.spacing[2] }, copy: { flex: 1, minWidth: 0, gap: theme.spacing[1] },
   selected: { flexDirection: "row", alignItems: "center", gap: theme.spacing[2], padding: theme.spacing[3], borderWidth: 1, borderColor: theme.colors.action, borderRadius: theme.radii.md, backgroundColor: theme.colors.actionTint },
   name: { ...theme.typography.bodySmallMedium, color: theme.colors.text }, contact: { ...theme.typography.caption, color: theme.colors.textSecondary },

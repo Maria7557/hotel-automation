@@ -1,13 +1,12 @@
-import { useCallback, useLayoutEffect, useRef, useState, type ComponentRef, type ReactNode, type Ref } from "react";
-import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import type { ComponentRef, Ref } from "react";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { Check, type LucideIcon } from "lucide-react-native";
 import { theme } from "@hotel/design";
 import { actionStyles } from "../components/actionStyles";
 import { selectStyles } from "../components/selectStyles";
 import { Tooltip } from "../components/Tooltip";
-import { CalendarPopupLayer } from "./CalendarPopupLayer";
+import { useDropdown } from "../components/useDropdown";
 import { Pressable } from "../monitoring/Pressable";
-import { pickerDropdown } from "./picker-dropdown";
 
 type ControlProps = {
   icon: LucideIcon;
@@ -16,53 +15,19 @@ type ControlProps = {
   active?: boolean;
 };
 
-type Dropdown = ReturnType<typeof pickerDropdown>;
-type CalendarPopup = (dropdown: Dropdown, close: () => void) => ReactNode;
-
-export function useCalendarDropdown({ menuWidth, offset = 0 }: { menuWidth?: number; offset?: number }) {
-  const trigger = useRef<ComponentRef<typeof Pressable>>(null);
-  const { width, height } = useWindowDimensions();
-  const [open, setOpen] = useState(false);
-  const [dropdown, setDropdown] = useState<Dropdown | null>(null);
-  useLayoutEffect(() => {
-    if (!open) return;
-    let active = true;
-    trigger.current?.measureInWindow((x, y, w, h) => {
-      if (active) setDropdown(pickerDropdown({ x, y: y + offset, width: w, height: h }, { width, height }, menuWidth));
-    });
-    return () => { active = false; };
-  }, [open, width, height, menuWidth, offset]);
-
-  const dismiss = useCallback(() => {
-    setOpen(false);
-    setDropdown(null);
-  }, []);
-  const close = useCallback(() => {
-    dismiss();
-    trigger.current?.focus();
-  }, [dismiss]);
-
-  function popup(render: CalendarPopup) {
-    if (!open || !dropdown) return null;
-    return <CalendarPopupLayer trigger={trigger} close={close} dismiss={dismiss}>
-      {render(dropdown, close)}
-    </CalendarPopupLayer>;
-  }
-
-  return { trigger, open, toggle: () => open ? close() : setOpen(true), popup };
-}
-
-export function CalendarIconButton({ icon: Icon, label, placement, active, expanded, onPress, ref }: ControlProps & {
-  expanded: boolean;
+export function CalendarIconButton({ icon: Icon, label, placement, active, expanded, selected, onPress, ref }: ControlProps & {
+  expanded?: boolean;
+  selected?: boolean;
   onPress: () => void;
   ref?: Ref<ComponentRef<typeof Pressable>>;
 }) {
   return <Tooltip content={label} preferBelow passive>{({ triggerProps, dismiss }) => <Pressable ref={ref}
     onHoverIn={expanded ? undefined : triggerProps.onHoverIn} onHoverOut={triggerProps.onHoverOut}
     signalPlacement={placement} accessibilityRole="button" accessibilityLabel={label}
-    accessibilityState={{ expanded }} aria-expanded={expanded} onPress={() => { dismiss(); onPress(); }}
-    style={({ pressed }) => [actionStyles.iconButton, styles.trigger, (expanded || active || pressed) && styles.active]}>
-    <Icon pointerEvents="none" size={theme.controls.actionIconSize} color={expanded || active ? theme.colors.actionPressed : theme.colors.text} />
+    accessibilityState={{ expanded, selected }} aria-expanded={expanded} {...(selected !== undefined && { "aria-pressed": selected })}
+    onPress={() => { dismiss(); onPress(); }}
+    style={({ pressed }) => [actionStyles.iconButton, styles.trigger, (expanded || selected || active || pressed) && styles.active]}>
+    <Icon pointerEvents="none" size={theme.controls.actionIconSize} color={expanded || selected || active ? theme.colors.actionPressed : theme.colors.text} />
   </Pressable>}</Tooltip>;
 }
 
@@ -71,7 +36,7 @@ export function CalendarMenu<T extends string>({ label, value, options, onChange
   options: { value: T; label: string }[];
   onChange: (choice: T) => void;
 }) {
-  const menu = useCalendarDropdown({ menuWidth: 240 });
+  const menu = useDropdown({ menuWidth: 240 });
   const multiple = Array.isArray(value);
   const selected = (choice: T) => multiple ? value.includes(choice) : value === choice;
   const summary = options.filter((option) => selected(option.value)).map((option) => option.label).join(", ");

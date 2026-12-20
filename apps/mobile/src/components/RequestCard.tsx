@@ -6,10 +6,11 @@ import { useEffect, useState, type ReactNode } from "react";
 import { ActivityIndicator, AppState, Linking, Modal, Platform, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { Pressable } from "@/monitoring/Pressable";
 import * as Clipboard from "expo-clipboard";
+import parsePhoneNumber, { isSupportedCountry } from "libphonenumber-js";
 import { ArrowRight, ArrowUpRight, Baby, BedDouble, Check, ChevronDown, ChevronUp, CircleAlert, Clock, Copy, CreditCard, Inbox, Info, Languages, Mail, MessageCircle, Minus, Phone, UserRound, X, type LucideIcon } from "lucide-react-native";
 import { theme, type StatusColors } from "@hotel/design";
 import { renderHotelEmailFooter, renderPaymentLinkEmailDraft, type HotelEmailProfile } from "@hotel/templates";
-import { guestDeliveryRecipient, guestEmailLanguageFor, internationalGuestPhoneSchema, requestStatusLabels, type TemplateLanguage } from "@hotel/contracts";
+import { AUTOMATIC_SENDING_TIMEOUT_REASON, guestDeliveryRecipient, guestEmailLanguageFor, internationalGuestPhoneSchema, requestStatusLabels, type TemplateLanguage } from "@hotel/contracts";
 import type { DeliverySummary, HotelRequest } from "@/api/types";
 import { DetailLink } from "./DetailLink";
 import { RoomLink } from "./RoomLink";
@@ -27,6 +28,8 @@ import { requestSourceLabels } from "../requests/sources";
 import { StayPriceDetails } from "../requests/OfferDetails";
 import { OfferDialog } from "../requests/OfferActionDialog";
 import { Button, Field, InlineState } from "./ui";
+
+const waitPillWidth = 92;
 
 type Props = {
   request: HotelRequest;
@@ -51,6 +54,7 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
   const appearance: StatusColors = requestAppearance(request);
   const sendingDetails = isStay ? [] : requestSendingDetails(request);
   const reviewReasons = isStay ? [] : automaticOfferReviewReasons(request);
+  const showNoteInReview = reviewReasons.length > 0 && request.automaticOfferIssues?.some((issue) => issue.type === "guest_note");
   const occupancy = formatOccupancyParts(request);
   const linkedRooms = roomsForRequest(request);
   const demoRoom = demo && linkedRooms.length === 0 ? demoRoomReference(request.roomLabel) : undefined;
@@ -71,6 +75,9 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
   const textPointerEvents = selectable ? "auto" : "none";
   const number = <CopyValue value={request.reservationNumber} label={isStay ? t("Reservation number") : t("Request number")}
     display={`#${request.reservationNumber}`} selectable={selectable} compact={isList && !narrow} />;
+  const guestNote = request.note ? <AdditionalDetail icon={MessageCircle}>
+    <Text selectable={selectable} style={styles.text}>{t("Guest note:")}{" "}{request.note}</Text>
+  </AdditionalDetail> : null;
   const confirmationNote = request.bookingConfirmationNote ? <AdditionalDetail icon={Check}>
     <Text selectable={selectable} style={styles.caption}>{t("Booking confirmation note")}{" · "}{request.bookingConfirmationNote}</Text>
   </AdditionalDetail> : null;
@@ -80,6 +87,7 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
       <AdditionalDetail icon={Inbox} tooltip={t("When the guest’s request arrived.")}><Text selectable={selectable} style={styles.caption}>{t("Received")}{" "}{formatTimestamp(request.receivedAt)}</Text></AdditionalDetail>
       {request.receivedVia ? <AdditionalDetail icon={Inbox}><Text selectable={selectable} style={styles.caption}>{t("Received via ·")}{" "}{t(requestSourceLabels[request.receivedVia])}</Text></AdditionalDetail> : null}
       <GuestDetails request={request} selectable={selectable} />
+      {showNoteInReview ? null : guestNote}
       {request.details?.alternativeDates?.map((dates, index) => <AdditionalDetail key={`dates-${index}`} icon={Clock}><Text selectable={selectable} style={styles.caption}>{t("Alternative dates")}{" "}{index + 1}: {formatStay(dates.checkIn, dates.checkOut)}</Text></AdditionalDetail>)}
       {request.details?.additionalRooms?.map((room, index) => <AdditionalDetail key={`room-${index}`} icon={BedDouble}><Text selectable={selectable} style={styles.caption}>{t("Room {{v0}}", { v0: index + 2 })}: {room.mealPlan ?? room.requestedMealPlan ?? t("Board needed")} · {t("{{v0}} adults", { v0: room.occupancy.adults })}{room.occupancy.childAges.length ? ` · ${t("Children’s ages:")} ${room.occupancy.childAges.join(", ")}` : ""}</Text></AdditionalDetail>)}
       {request.details?.consents ? <AdditionalDetail icon={Check}><Text selectable={selectable} style={styles.caption}>{t("Data processing consent")}: {request.details.consents.privacy ? t("Yes") : t("No")} · {t("Marketing consent")}: {request.details.consents.marketing ? t("Yes") : t("No")}</Text></AdditionalDetail> : null}
@@ -126,24 +134,28 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
     </View>
     {!isStay ? price : null}
   </View>;
+  const noOffer = request.roomLabel === "No offer created";
+  const noOfferInList = isList && noOffer && !rooms.length;
   const room = <View pointerEvents="box-none" style={isList ? styles.listRoom : [styles.row, styles.detailsInset]}>
-    <View pointerEvents={rooms.length ? "box-none" : textPointerEvents} style={[styles.entityLine, isList && styles.listEntity]}>
-      {!narrow ? <View pointerEvents="none"><BedDouble size={theme.controls.actionIconSize} style={actionStyles.icon} color={theme.colors.textMuted} /></View> : null}
+    <View pointerEvents={rooms.length || noOfferInList ? "box-none" : textPointerEvents} style={[styles.entityLine, isList && styles.listEntity]}>
+      {!isList ? <View pointerEvents="none"><BedDouble size={theme.controls.actionIconSize} style={actionStyles.icon} color={theme.colors.textMuted} /></View> : null}
       {rooms.length ? <View pointerEvents="box-none" style={[styles.roomLinks, isList && styles.listRoomLinks]}>
         {rooms.map(({ roomId, roomName, roomNameTranslations }) => <RoomLink key={roomId} roomId={roomId} name={roomName} nameTranslations={roomNameTranslations} lines={isList ? 1 : undefined} hideDecorations={narrow} alignedDecorations={isList && !narrow} style={styles.text} />)}
-      </View> : <RoomTitle matchName={request.roomLabel !== "No offer created"} selectable={selectable} lines={isList ? 1 : undefined} hideDecorations={narrow} alignedDecorations={isList && !narrow} style={styles.text}
-        name={request.roomLabel === "No offer created" ? t("No offer created") : request.roomLabel} />}
+      </View> : noOfferInList ? <NoOfferReason reasons={reviewReasons} attentionReason={request.attentionReason} />
+        : <RoomTitle matchName={!noOffer} selectable={selectable} lines={isList ? 1 : undefined} hideDecorations={narrow} alignedDecorations={isList && !narrow} style={styles.text}
+          name={noOffer ? t("No offer created") : request.roomLabel} />}
     </View>
   </View>;
   const toggle = <Pressable signalAction="ui.RequestCard.setExpanded.press" signalPlacement="RequestCard.setExpanded" accessibilityRole="button" accessibilityLabel={isList ? t(expanded ? "Hide details" : "Show details") : t(expanded ? "Hide contact details" : "Show contact details")} accessibilityState={{ expanded }} onPress={(event) => { event.stopPropagation(); setExpanded((value) => !value); }} style={({ pressed }) => [isList ? actionStyles.helperIconButton : styles.toggle, pressed && styles.pressed]}>
     {expanded ? <ChevronUp size={theme.controls.actionIconSize} color={theme.colors.textMuted} /> : <ChevronDown size={theme.controls.actionIconSize} color={theme.colors.textMuted} />}
   </Pressable>;
-  const guest = <View pointerEvents="box-none" style={isList ? styles.listName : [styles.nameRow, styles.detailsInset]}>
+  const guest = <View pointerEvents="box-none" style={isList ? [styles.listName, narrow && styles.listNameNarrow] : [styles.nameRow, styles.detailsInset]}>
     <View pointerEvents="box-none" style={[styles.clientDetails, isList && styles.listEntity]}>
       <View pointerEvents="box-none" style={[styles.inline, isList && styles.listEntity]}>
         <View pointerEvents="box-none" style={[styles.nameValue, isList && styles.listEntity]}>
           {!narrow ? <View pointerEvents="none"><UserRound size={theme.controls.actionIconSize} style={actionStyles.icon} color={theme.colors.textMuted} /></View> : null}
           {status === "present" && clientId ? <DetailLink kind="client" id={clientId} label={t("View client {{v0}}", { v0: request.guestName })} onOpen={() => onOpenClient(clientId)} style={[styles.nameButton, isList && styles.listNameText]}><Text selectable={selectable} numberOfLines={isList ? 1 : undefined} style={styles.nameLink}>{request.guestName}</Text></DetailLink> : <View pointerEvents={textPointerEvents} style={isList ? styles.listNameText : undefined}><Text selectable={selectable} numberOfLines={isList ? 1 : undefined} style={styles.name}>{request.guestName}</Text></View>}
+          {isList ? toggle : null}
           {showContactDetails && !isList ? <CopyValue value={request.guestName} label={t("Client name")} iconOnly /> : null}
         </View>
         {!isList && variant !== "page" ? toggle : null}
@@ -164,15 +176,12 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
         <View pointerEvents={textPointerEvents} style={[styles.listBoard, narrow && styles.listBoardNarrow]}>{board}</View>
         <View pointerEvents="box-none" style={[styles.listStay, narrow && styles.listStayNarrow]}>
           {narrow ? <Text numberOfLines={1} selectable={selectable} pointerEvents={textPointerEvents} style={styles.listDates}>{stay.dates}</Text> : staySummary}
+          {statusDot}
         </View>
-        {!narrow ? <>
-          <View pointerEvents="box-none" style={styles.listNumber}>{number}</View>
-          <View pointerEvents="box-none" style={styles.listWait}>{waitPill}</View>
-        </> : null}
-        {statusDot}
-        {room}
+        {!narrow ? <View pointerEvents="box-none" style={styles.listNumber}>{number}</View> : null}
         {guest}
-        {toggle}
+        {room}
+        {!narrow ? <View pointerEvents="box-none" style={styles.listWait}>{waitPill}</View> : null}
         {price}
       </View> : <>{summary}{room}</>}
       {isList && expanded ? <View pointerEvents="box-none" style={styles.listDetails}>
@@ -188,9 +197,11 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
           <Text selectable={selectable} style={styles.reviewHeading}>{t("Automatic offer needs review")}</Text>
         </View>
         {(isPage ? reviewReasons : reviewReasons.slice(0, 1)).map((reason) => <Text key={reason} selectable={selectable} style={styles.sendingLabel}>{reason}</Text>)}
+        {showNoteInReview ? guestNote : null}
       </View> : null}
       {isStay ? <View style={[styles.additionalDetails, styles.detailsInset]}>
         <GuestDetails request={request} selectable={selectable} showPhone={!showContactDetails} />
+        {guestNote}
         {confirmationNote}
       </View> : null}
       {isStay ? <StayPriceDetails request={request} /> : null}
@@ -210,7 +221,7 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
           paymentStay={paymentPending ? request : undefined} offerContext={paymentPending ? undefined : offerContext} />
         <ContactDetail channel="whatsapp" demo={demo} detail={request.whatsapp} fallbackPhone={request.details?.phoneWithoutCountryCode}
           phoneAction={!demo && onChanged && !request.whatsapp.recipient && request.details?.phoneWithoutCountryCode
-            ? <RequestPhoneEditor requestId={request.id} phone={request.details.phoneWithoutCountryCode} onSaved={onChanged} /> : undefined}
+            ? <RequestPhoneEditor requestId={request.id} phone={request.details.phoneWithoutCountryCode} countryCode={hotel.countryCode} onSaved={onChanged} /> : undefined}
           selectable={selectable} showDeliveryStatus={!isStay} offerContext={offerContext} />
       </View> : null}
       {additional}
@@ -222,9 +233,31 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
 function GuestDetails({ request, selectable, showPhone = false }: { request: HotelRequest; selectable: boolean; showPhone?: boolean }) {
   return <>
     {request.occupancy.childAges.length ? <AdditionalDetail icon={Baby}><Text selectable={selectable} style={styles.caption}>{t("Children’s ages:")}{" "}{request.occupancy.childAges.join(", ")}</Text></AdditionalDetail> : null}
-    {request.note ? <AdditionalDetail icon={MessageCircle}><Text selectable={selectable} style={styles.text}>{t("Guest note:")}{" "}{request.note}</Text></AdditionalDetail> : null}
     {showPhone && request.details?.phoneWithoutCountryCode ? <AdditionalDetail icon={Phone}><Text selectable={selectable} style={styles.caption}>{t("Phone")}{" · "}{request.details.phoneWithoutCountryCode}</Text></AdditionalDetail> : null}
   </>;
+}
+
+function NoOfferReason({ reasons, attentionReason }: { reasons: string[]; attentionReason: HotelRequest["attentionReason"] }) {
+  const label = t("No offer created");
+  const fallback = attentionReason === "manual_review" ? "This request needs staff review before an offer can be created."
+    : attentionReason === "invalid_guest_data" ? "The guest details need to be corrected before an offer can be created."
+    : attentionReason === AUTOMATIC_SENDING_TIMEOUT_REASON ? "Automatic sending did not complete within 15 minutes"
+    : "No reason was recorded.";
+  return <Tooltip content={reasons.length ? reasons.join("\n\n") : t(fallback)} verbatim>{({ triggerProps, visible, toggle }) =>
+    <Pressable
+      {...triggerProps}
+      signalAction="ui.NoOfferReason.toggle.press"
+      signalPlacement="NoOfferReason.toggle"
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ expanded: visible }}
+      onPress={(event) => { event.stopPropagation(); toggle(); }}
+      style={actionStyles.helperContent}
+    >
+      <Info aria-hidden size={theme.controls.helperIconSize} style={actionStyles.helperIcon} color={theme.colors.helperIcon} />
+      <Text numberOfLines={1} style={styles.text}>{label}</Text>
+    </Pressable>}
+  </Tooltip>;
 }
 
 function RequestStatusDot({ label, description, appearance }: { label: string; description: string; appearance: StatusColors }) {
@@ -275,7 +308,7 @@ function WaitPill({ since, description, selectable }: { since: string; descripti
     hitSlop={theme.controls.helperHitSlop}
     onPress={(event) => { event.stopPropagation(); toggle(); }}
   >
-    <StatusPill label={translateLabel(label)} icon={<Clock size={theme.controls.helperIconSize} color={theme.colors.textMuted} />} tone="neutral" selectable={selectable} />
+    <StatusPill label={translateLabel(label)} icon={<Clock size={theme.controls.helperIconSize} color={theme.colors.textMuted} />} tone="neutral" selectable={selectable} style={styles.waitPill} />
   </Pressable>}</Tooltip> : null;
 }
 
@@ -293,9 +326,9 @@ export function CopyValue({ value, label, display = value, iconOnly = false, sel
   });
   const title = label.charAt(0).toUpperCase() + label.slice(1);
   return <View pointerEvents="box-none" style={styles.copyWrap}>
-    <View pointerEvents="box-none" style={[styles.copyRow, compact && styles.copyCompact]}>
+    <View pointerEvents="box-none" style={styles.copyRow}>
       {selectable && !iconOnly ? <Text selectable numberOfLines={compact ? 1 : undefined} style={styles.text}>{display}</Text> : null}
-      <Pressable signalAction="ui.CopyValue.copy.press" signalPlacement="CopyValue.copy" accessibilityRole="button" accessibilityLabel={state === "copied" ? t("{{v0}} copied", { v0: title }) : t("Copy {{v0}}: {{v1}}", { v0: label.toLowerCase(), v1: value })} hitSlop={theme.controls.helperHitSlop} onPress={(event) => { event.stopPropagation(); void copy(); }} style={({ pressed }) => [styles.copy, (iconOnly || selectable) && styles.copyIconOnly, compact && !iconOnly && !selectable && styles.copyCompactButton, pressed && styles.pressed]}>
+      <Pressable signalAction="ui.CopyValue.copy.press" signalPlacement="CopyValue.copy" accessibilityRole="button" accessibilityLabel={state === "copied" ? t("{{v0}} copied", { v0: title }) : t("Copy {{v0}}: {{v1}}", { v0: label.toLowerCase(), v1: value })} hitSlop={theme.controls.helperHitSlop} onPress={(event) => { event.stopPropagation(); void copy(); }} style={({ pressed }) => [styles.copy, (iconOnly || selectable) && styles.copyIconOnly, pressed && styles.pressed]}>
         {!selectable && !iconOnly ? <Text numberOfLines={compact ? 1 : undefined} style={styles.text}>{display}</Text> : null}
         <View pointerEvents="none" style={actionStyles.helperIconButton}>{state === "copied" ? <Check size={theme.controls.helperIconSize} color={theme.colors.success} /> : <Copy size={theme.controls.helperIconSize} color={theme.colors.helperIcon} />}</View>
       </Pressable>
@@ -307,12 +340,26 @@ export function CopyValue({ value, label, display = value, iconOnly = false, sel
 type OfferContext = { inquiryId: string; demo: boolean; language: "en" | "it"; onManualSent?: ((request: HotelRequest) => void) | undefined };
 type PaymentStay = Pick<HotelRequest, "guestName" | "checkIn" | "checkOut" | "offers" | "paymentLinkExpiresAt" | "proposalLinks">;
 
-function RequestPhoneEditor({ requestId, phone, onSaved }: { requestId: string; phone: string; onSaved: (request: HotelRequest) => void }) {
+function RequestPhoneEditor({ requestId, phone, countryCode, onSaved }: {
+  requestId: string;
+  phone: string;
+  countryCode: string | undefined;
+  onSaved: (request: HotelRequest) => void;
+}) {
   const [value, setValue] = useState(phone);
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const parsed = internationalGuestPhoneSchema.safeParse(value);
+  const openEditor = () => {
+    const country = countryCode?.trim().toUpperCase();
+    const suggestedPhone = country && isSupportedCountry(country)
+      ? parsePhoneNumber(phone, { defaultCountry: country, extract: false })?.number
+      : undefined;
+    setValue(suggestedPhone ?? phone);
+    setError(null);
+    setOpen(true);
+  };
   const close = () => { if (!saving) setOpen(false); };
   const save = monitoredAction("action.RequestPhoneEditor.save", "RequestPhoneEditor.save", async (scope) => {
     if (!parsed.success || saving) return;
@@ -331,7 +378,7 @@ function RequestPhoneEditor({ requestId, phone, onSaved }: { requestId: string; 
   });
   return <>
     <Button variant="tertiary" size="compact" signalPlacement="RequestPhoneEditor.open"
-      onPress={() => { setValue(phone); setError(null); setOpen(true); }}>{t("Add country code")}</Button>
+      onPress={openEditor}>{t("Add country code")}</Button>
     {open ? <Modal visible transparent animationType="fade" onRequestClose={close}>
       <OfferDialog title={t("Add country code")} actions={<>
         <Button variant="secondary" disabled={saving} signalPlacement="RequestPhoneEditor.cancel" onPress={close}>{t("Cancel")}</Button>
@@ -516,16 +563,18 @@ const styles = StyleSheet.create({
   listRow: { flexDirection: "row", alignItems: "center", gap: theme.controls.actionGap },
   listRowNarrow: { gap: theme.controls.helperGap },
   // The three text columns share the space left by the fixed-width controls.
-  listStay: { flexGrow: 4, flexBasis: 0, minWidth: 0 },
+  listStay: { ...actionStyles.associated, flexGrow: 4, flexBasis: 0, minWidth: 0 },
   listStayNarrow: { flexGrow: 3.5 },
   listDates: { ...theme.typography.captionMedium, color: theme.colors.text, flexShrink: 1, minWidth: 0 },
   listBoard: { width: 40, flexShrink: 0, alignItems: "flex-start" },
   listBoardNarrow: { width: 29 },
   listNumber: { width: 82, flexShrink: 0 },
-  listWait: { width: 92, flexShrink: 0, flexDirection: "row", alignItems: "center" },
+  listWait: { width: waitPillWidth, flexShrink: 0, flexDirection: "row", alignItems: "center" },
+  waitPill: { minWidth: waitPillWidth },
   listRoom: { flexGrow: 4, flexBasis: 0, minWidth: 0 },
   listRoomLinks: { flexWrap: "nowrap", flex: 1, minWidth: 0 },
-  listName: { flexGrow: 2.5, flexBasis: 0, minWidth: 0 },
+  listName: { flexGrow: 3, flexShrink: 1, flexBasis: theme.controls.helperSize + theme.controls.actionIconSize, minWidth: 0, maxWidth: 200 },
+  listNameNarrow: { flexBasis: theme.controls.helperSize, maxWidth: 180 },
   listPrice: { width: 120, marginLeft: 0 },
   listPriceNarrow: { width: 86 },
   listPriceText: { ...theme.typography.captionMedium },
@@ -558,8 +607,6 @@ const styles = StyleSheet.create({
   deliveryIndicator: { ...actionStyles.helperContent },
   deliveryIcon: { ...actionStyles.icon, alignItems: "center", justifyContent: "center" },
   copyWrap: { flexShrink: 1, maxWidth: "100%" }, copyRow: { ...actionStyles.helperContent, flexShrink: 1 }, copy: { ...actionStyles.helperContent, flexShrink: 1 }, copyIconOnly: { width: theme.controls.helperSize, flexShrink: 0 },
-  copyCompact: { justifyContent: "space-between" },
-  copyCompactButton: { flex: 1, justifyContent: "space-between" },
   additional: { borderTopWidth: 1, borderTopColor: theme.colors.border, marginTop: theme.spacing[4], paddingTop: theme.spacing[4], gap: theme.spacing[1] },
   additionalDetails: { gap: theme.spacing[1] }, additionalRow: { ...actionStyles.associated, minHeight: theme.controls.helperSize }, additionalHint: { alignSelf: "flex-start", maxWidth: "100%" },
   caption: { ...theme.typography.caption, color: theme.colors.textMuted, flexShrink: 1 }, error: { ...theme.typography.caption, color: theme.colors.danger, flexShrink: 1 }, nextAction: { ...theme.typography.bodySmallMedium, color: theme.colors.textSecondary, flexShrink: 1 },

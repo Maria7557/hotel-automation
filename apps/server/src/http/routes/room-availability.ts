@@ -10,10 +10,13 @@ export async function registerRoomAvailabilityRoutes(
 ) {
   const preHandler = requireAuthentication(auth);
   app.get("/v1/room-availability", { preHandler }, async (request, reply) => {
-    const range = availabilityQuerySchema.parse(request.query);
+    const { near, ...range } = availabilityQuerySchema.parse(request.query);
     const hotel = await hotels.get(request.currentUser!.id);
     reply.header("Cache-Control", "private, no-store");
-    return { data: { rooms: await availability.list(hotel.id, range) } };
+    const [rooms, nearestDay] = await Promise.all([
+      availability.list(hotel.id, range), near ? availability.nearestDay(hotel.id, near) : undefined,
+    ]);
+    return { data: { rooms, ...(near ? { nearestDay } : {}) } };
   });
   app.put("/v1/room-availability", { preHandler }, async (request, reply) => {
     const input = availabilityUpdateSchema.parse(request.body);

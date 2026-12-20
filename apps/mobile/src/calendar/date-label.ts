@@ -10,7 +10,7 @@ export function hotelToday(timezone: string) {
   return new Intl.DateTimeFormat("sv-SE", { timeZone: timezone }).format(new Date());
 }
 
-export function periodLabel(view: CalendarView, start: string, last: string, today: string) {
-  const monthOnly = view === "month" ? "long" : view === "fourMonths" ? "short" : undefined;
+export function periodLabel(view: CalendarView, start: string, last: string, today: string, rollingMonth = false) {
+  const monthOnly = view === "month" && !rollingMonth ? "long" : view === "fourMonths" ? "short" : undefined;
   return formatStaffDateRange(start, last, { locale: locale(), today, monthOnly });
 }

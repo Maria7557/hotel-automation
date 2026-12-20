@@ -2,6 +2,8 @@ import { hotelGuestContact, hotelSenderEmail } from "../lib/hotel-guest-contact.
 import { withRoomTitleFeatures } from "../lib/room-title-snapshot.js";
 import { roomTitleFeaturesByRoom } from "@hotel/templates";
 import { createHash, randomUUID } from "node:crypto";
+import { getCountryCallingCode, isSupportedCountry, parsePhoneNumberFromString } from "libphonenumber-js/max";
+import { ZodError } from "zod";
 import { AUTOMATIC_SENDING_TIMEOUT_MS, AUTOMATIC_SENDING_TIMEOUT_REASON, automaticOfferIssueSchema, receivedEnquiryDetailsSchema, requestedDateRanges, guestEmailLanguageFor, type AvailabilityRoom, type AutomaticOfferIssue, type AutomaticOfferRules, type ReceivedEnquiryDetails, type TemplateLanguage } from "@hotel/contracts";
 import { inquiryDeletionBlock } from "../lib/request-deletion.js";
 import { DEFAULT_GUEST_LANGUAGE, DEFAULT_PROPOSAL_DEADLINE_HOURS, isoDateSchema, manualRequestSourceSchema, mealPlanSchema, occupancySchema, offerSettingsSchema, proposalExpiresAt, type BulkRequestDeletion, type RequestDeletionFilters, type DashboardQuery, type ExpirationSettings, type InquiryFormInput, type ManualInquiryInput, type MealPlan, type OfferEditorData, type OfferSettings, type OfferSettingsUpdate, type ReactivateReservationOfferInput, type ReservationOffer, type SendReservationOffersInput } from "@hotel/contracts";
@@ -57,6 +59,13 @@ export type PublicInquiryInput = {
   source: Record<string, unknown>;
   details?: ReceivedEnquiryDetails | undefined;
 };
+
+function phoneInHotelCountry(phone: string | null | undefined, countryCode: string) {
+  const country = countryCode.trim().toUpperCase();
+  if (!phone || !isSupportedCountry(country)) return null;
+  const number = parsePhoneNumberFromString(phone, { defaultCountry: country, extract: false });
+  return number?.countryCallingCode === getCountryCallingCode(country) && number.isValid() ? number.number : null;
+}
 
 function intakeReviewIssues(inquiry: Pick<InquiryRecord, "source" | "mealPlan" | "guestEmail" | "guestPhone">, details?: ReceivedEnquiryDetails | null) {
   const issues: AutomaticOfferIssue[] = [];
@@ -139,9 +148,13 @@ export class AutomationService {
     const now = new Date();
     const inquiryId = randomUUID();
     const { enquiryDetails: _untrustedDetails, consentRecordedAt: _untrustedTime, automationIssues: _untrustedIssues, roomEnquiryId: _untrustedRoomEnquiry, roomEnquiryCount: _untrustedCount, ...source } = input.source;
-    const guestPhone = clientIdentity(input.guest).normalizedPhone;
-    const details = input.guest.phone && !guestPhone
-      ? { ...input.details, phoneWithoutCountryCode: input.guest.phone } : input.details;
+    const internationalPhone = clientIdentity(input.guest).normalizedPhone;
+    const localPhone = internationalPhone ? null : input.guest.phone ?? input.details?.phoneWithoutCountryCode;
+    const guestPhone = internationalPhone ?? phoneInHotelCountry(localPhone, hotel.countryCode);
+    if (!input.guest.email && !guestPhone) {
+      throw new ZodError([{ code: "custom", path: ["guest", "phone"], message: "Enter a valid phone number with country code." }]);
+    }
+    const details = localPhone ? { ...input.details, phoneWithoutCountryCode: localPhone } : input.details;
     const inquiry: Omit<InquiryRecord, "reservationNumber"> = {
       id: inquiryId,
       hotelId: hotel.id,
@@ -565,7 +578,7 @@ export class AutomationService {
           options: result.draft.options.map(({ roomId, planCode }) => quote(roomId, planCode)),
         } };
       }
-      if (!ids || (rooms.length && !unrestricted.ok)) return result;
+      if (!ids || result.issues.some(({ type }) => type === "room_capacity_rule") || (rooms.length && !unrestricted.ok)) return result;
       rule = "availability";
       failure = { attentionReason: "no_matching_room" as const, issues: [{ type: "rooms_unavailable" as const }] };
     }
@@ -619,7 +632,11 @@ export class AutomationService {
     };
     if (facts.offers.some(({ id }) => id === revisionId(0))) return { inquiry: await this.request(userId, inquiryId), replayed: true };
     const sendNotifications = input.sendNotifications !== false;
-    const guestPhone = input.whatsappPhone ?? inquiry.guestPhone;
+    const details = receivedEnquiryDetailsSchema.safeParse(inquiry.source.enquiryDetails).data;
+    const inferredPhone = sendNotifications && !input.whatsappPhone && !inquiry.guestPhone
+      ? phoneInHotelCountry(details?.phoneWithoutCountryCode, facts.hotel.countryCode) : null;
+    const whatsappPhone = input.whatsappPhone ?? inferredPhone;
+    const guestPhone = whatsappPhone ?? inquiry.guestPhone;
     if (sendNotifications && !inquiry.guestEmail && !guestPhone) throw errors.offerContactRequired();
     const base = facts.offers.find(({ id }) => id === input.baseOfferId);
     const locale = input.language ?? inquiry.locale;
@@ -634,7 +651,6 @@ export class AutomationService {
     const now = new Date();
     const optionGroups = input.baseOfferId || input.groupOptions ? [draft.options] : draft.options.map((option) => [option]);
     const kind = base?.snapshot.kind === "alternative_stays" ? "alternative_stays" : undefined;
-    const details = receivedEnquiryDetailsSchema.safeParse(inquiry.source.enquiryDetails).data;
     const requestedStayOptions = !kind && (base?.snapshot.requestedStayOptions === true ||
       !!(input.groupOptions && details?.alternativeDates?.length && !details.additionalRooms?.length));
     const offers = optionGroups.map((options, index) => {
@@ -652,7 +668,7 @@ export class AutomationService {
     });
     const result = await this.repository.saveReservationOffers({
       userId, inquiryId, baseOfferId: input.baseOfferId, sendNotifications, locale, offers, now,
-      ...(input.whatsappPhone ? { whatsappPhone: input.whatsappPhone } : {}),
+      ...(whatsappPhone ? { whatsappPhone } : {}),
       deliveries: sendNotifications ? offers.flatMap((offer) => scheduledOfferDeliveries(offerInquiry, offer, now)) : [],
     });
     if (!result) throw errors.inquiryNotFound();

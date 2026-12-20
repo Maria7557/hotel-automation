@@ -13,6 +13,14 @@ const dropdownStyles = `
   }
   dialog.ospio-picker[data-dropdown] header { display:none }
   dialog.ospio-picker[data-dropdown] .panel { padding:8px }
+  .ospio-picker .following-title {
+    display:flex; align-items:center; justify-content:center; min-height:44px;
+    font:18px/24px Inter_600SemiBold,Inter,system-ui,sans-serif; text-transform:capitalize;
+  }
+  .ospio-picker .months.paired { display:grid; gap:12px }
+  @media (min-width: 680px) {
+    .ospio-picker .months.paired { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  }
 `;
 
 const desktopCellStyles = `
@@ -29,16 +37,16 @@ const desktopCellStyles = `
   }
 `;
 
-export function DatePicker({ label, value, today, initialDate, clearable = false, dropdown, onSelect, onClose }: AppDatePickerProps) {
+export function DatePicker({ label, value, today, initialDate, clearable = false, showNextMonth, dropdown, onSelect, onClose }: AppDatePickerProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const callbacks = useRef({ onSelect, onClose });
   callbacks.current = { onSelect, onClose };
   const language = locale();
   useLayoutEffect(() => openDatePicker(dialog.current!, {
-    label, value, today, initialDate, clearable,
+    label, value, today, initialDate, clearable, ...(showNextMonth && { showNextMonth }),
     onSelect: (date) => actions.run("ui.date.change", "DatePicker.select", () => callbacks.current.onSelect(date), "manual"),
     onClose: () => actions.run("ui.control.dismiss", "DatePicker.close", () => callbacks.current.onClose(), "manual"),
-  }, language, t), [label, value, today, initialDate, clearable, language]);
+  }, language, t), [label, value, today, initialDate, clearable, showNextMonth, language]);
   return <>
     <style>{desktopCellStyles}</style>
     {dropdown && <style>{dropdownStyles}</style>}

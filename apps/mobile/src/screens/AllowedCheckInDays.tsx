@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
+import { Pencil, X } from "lucide-react-native";
 import { hotelWeekdays, type HotelWeekday } from "@hotel/contracts";
 import { theme } from "@hotel/design";
 import { scopedApiClient } from "../api/client";
+import { actionStyles } from "../components/actionStyles";
 import { Button, InlineState } from "../components/ui";
 import { locale, t, translateLabel } from "../i18n";
 import { monitoredAction } from "../monitoring/actions";
@@ -19,6 +21,8 @@ export function AllowedCheckInDays({ days, demo, onSaved }: AllowedCheckInDaysPr
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const editing = draft !== null;
+  const daysDisabled = !editing || saving;
   const selectedDays = draft ?? days;
   const changed = hotelWeekdays.some((day) => selectedDays.includes(day) !== days.includes(day));
   const shortDay = new Intl.DateTimeFormat(locale(), { weekday: "short", timeZone: "UTC" });
@@ -43,7 +47,54 @@ export function AllowedCheckInDays({ days, demo, onSaved }: AllowedCheckInDaysPr
 
   return (
     <View style={styles.checkInSettings}>
-      <Text accessibilityRole="header" style={styles.settingTitle}>{t("Allowed check-in days")}</Text>
+      <View style={styles.heading}>
+        <Text accessibilityRole="header" style={styles.settingTitle}>{t("Allowed check-in days")}</Text>
+        <View style={styles.actions}>
+          {editing ? (
+            <>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t("Cancel")}
+                accessibilityState={{ disabled: saving }}
+                disabled={saving}
+                signalAction="ui.AllowedCheckInDays.cancelEdit.press"
+                signalPlacement="AllowedCheckInDays.cancelEdit"
+                onPress={() => {
+                  setDraft(null);
+                  setError(null);
+                }}
+                style={({ pressed }) => [actionStyles.iconButton, pressed && styles.pressed]}
+              >
+                <X size={theme.controls.actionIconSize} color={theme.colors.textSecondary} aria-hidden />
+              </Pressable>
+              <Button
+                size="compact"
+                signalAction="ui.AllowedCheckInDays.saveCheckInDays.press"
+                signalPlacement="AllowedCheckInDays.saveCheckInDays"
+                onPress={() => void save()}
+                loading={saving}
+                disabled={!changed}
+              >
+                {t("Save changes")}
+              </Button>
+            </>
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t("Edit")}
+              signalAction="ui.AllowedCheckInDays.editCheckInDays.press"
+              signalPlacement="AllowedCheckInDays.editCheckInDays"
+              onPress={() => {
+                setDraft(days);
+                setSaved(false);
+              }}
+              style={({ pressed }) => [actionStyles.iconButton, pressed && styles.pressed]}
+            >
+              <Pencil size={theme.controls.actionIconSize} color={theme.colors.action} aria-hidden />
+            </Pressable>
+          )}
+        </View>
+      </View>
       <View style={styles.weekdayRow}>
         {hotelWeekdays.map((day) => {
           const selected = selectedDays.includes(day);
@@ -53,17 +104,15 @@ export function AllowedCheckInDays({ days, demo, onSaved }: AllowedCheckInDaysPr
               key={day}
               accessibilityRole="checkbox"
               accessibilityLabel={fullDay.format(date)}
-              accessibilityState={{ checked: selected, disabled: saving }}
-              disabled={saving}
+              aria-checked={selected}
+              accessibilityState={{ disabled: daysDisabled }}
+              disabled={daysDisabled}
+              hitSlop={4}
               signalAction="ui.AllowedCheckInDays.toggleCheckInDay.press"
               signalPlacement="AllowedCheckInDays.allowedCheckInDays"
               onPress={() => {
-                setDraft((current) => {
-                  const active = current ?? days;
-                  return hotelWeekdays.filter((weekday) =>
-                    weekday === day ? !active.includes(weekday) : active.includes(weekday));
-                });
-                setSaved(false);
+                setDraft((current) => current && hotelWeekdays.filter((weekday) =>
+                  weekday === day ? !current.includes(weekday) : current.includes(weekday)));
                 setError(null);
               }}
               style={({ pressed }) => [styles.weekday, selected && styles.weekdaySelected, pressed && styles.pressed]}
@@ -75,30 +124,30 @@ export function AllowedCheckInDays({ days, demo, onSaved }: AllowedCheckInDaysPr
       </View>
       {error ? <InlineState tone="danger">{error}</InlineState> : null}
       {saved ? <Text accessibilityLiveRegion="polite" style={styles.settingSubtitle}>{t("Saved")}</Text> : null}
-      {changed ? <Button signalAction="ui.AllowedCheckInDays.saveCheckInDays.press" signalPlacement="AllowedCheckInDays.saveCheckInDays"
-        onPress={() => void save()} loading={saving} disabled={saving}>{t("Save changes")}</Button> : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   checkInSettings: { gap: theme.spacing[2] },
-  weekdayRow: { flexDirection: "row", flexWrap: "wrap", gap: theme.spacing[1] },
+  heading: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: theme.spacing[2] },
+  actions: { flexDirection: "row", alignItems: "center", gap: theme.spacing[1], marginLeft: "auto" },
+  weekdayRow: { flexDirection: "row", flexWrap: "wrap", gap: theme.spacing[2] },
   weekday: {
-    minWidth: theme.controls.minTarget,
-    minHeight: theme.controls.minTarget,
+    minWidth: 36,
+    minHeight: 36,
     paddingHorizontal: theme.spacing[1],
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: theme.radii.md,
+    borderRadius: theme.radii.sm,
     borderWidth: 1,
     borderColor: theme.colors.borderStrong,
     backgroundColor: theme.colors.surface,
   },
-  weekdaySelected: { borderColor: theme.colors.actionPressed, backgroundColor: theme.colors.actionPressed },
-  weekdayLabel: { ...theme.typography.button, color: theme.colors.textSecondary },
-  weekdayLabelSelected: { color: theme.colors.onStrong },
-  settingTitle: { ...theme.typography.bodySmallMedium, color: theme.colors.text },
+  weekdaySelected: { borderColor: theme.colors.actionAccent, backgroundColor: theme.colors.actionFill },
+  weekdayLabel: { ...theme.typography.captionMedium, color: theme.colors.textSecondary },
+  weekdayLabelSelected: { color: theme.colors.onAction },
+  settingTitle: { ...theme.typography.bodySmallMedium, color: theme.colors.text, flexShrink: 1 },
   settingSubtitle: { ...theme.typography.caption, color: theme.colors.textMuted, marginTop: 2 },
   pressed: { opacity: 0.7 },
 });

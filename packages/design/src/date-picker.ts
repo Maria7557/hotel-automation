@@ -5,6 +5,7 @@ export type DatePickerProps = {
   today?: string | undefined;
   initialDate?: string | undefined;
   clearable?: boolean;
+  showNextMonth?: boolean;
   onSelect: (date: string) => void;
   onClose: () => void;
 };
@@ -94,4 +95,13 @@ export function pickerPage(cursor: string, level: PickerLevel, locale: string) {
     nextLabel: days ? "Next month" : years ? "Next 12 years" : "Next year",
     up: days ? "month" : "year", down: years ? "month" : "day",
   } as const;
+}
+
+export function pickerView(cursor: string, level: PickerLevel, locale: string, showNextMonth = false) {
+  let primary = pickerPage(cursor, level, locale);
+  if (!showNextMonth || level !== "day") return { primary, following: null, next: primary.next };
+  // The last pair ends at the upper date limit.
+  if (!primary.next && primary.previous) primary = pickerPage(primary.previous, level, locale);
+  const following = primary.next ? pickerPage(primary.next, level, locale) : null;
+  return { primary, following, next: following?.next ? primary.next : null };
 }

@@ -11,7 +11,7 @@ export const enquiryPhoneSchema = z.string().trim().max(50)
   .transform((phone) => phone || null).nullable().default(null);
 
 export function enquiryHasContact({ email, phone }: { email: string | null; phone: string | null }): boolean {
-  return !!email || internationalGuestPhoneSchema.safeParse(phone).success;
+  return !!(email || phone);
 }
 
 export const enquiryDateRangeSchema = z.object({ checkIn: isoDateSchema, checkOut: isoDateSchema })

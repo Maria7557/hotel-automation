@@ -17,7 +17,8 @@ describe("automatic offer composer and extras", () => {
   let repositories: MemoryRepositories;
   beforeEach(async () => { repositories = createMemoryRepositories(); app = await createApp({ env, repositories, logger: false }); });
   afterEach(async () => { await app.close(); vi.useRealTimers(); });
-  async function setup(email = `owner-${randomUUID()}@example.com`) {
+  async function setup({ useDefaultCapacityRules = false } = {}) {
+    const email = `owner-${randomUUID()}@example.com`;
     const registered = await app.inject({ method: "POST", url: "/v1/auth/register", payload: { email, password: "a-strong-password", displayName: "Owner" } });
     const headers = { authorization: `Bearer ${registered.json().data.accessToken}` };
     const hotel = await app.inject({ method: "POST", url: "/v1/hotel", headers, payload: { name: "Composer Hotel", city: "Florence" } });
@@ -34,12 +35,55 @@ describe("automatic offer composer and extras", () => {
     }
     const save = (value = settings) => app.inject({ method: "PUT", url: "/v1/offer-settings", headers, payload: value });
     expect((await save()).statusCode).toBe(200);
+    if (!useDefaultCapacityRules) {
+      const rules = await app.inject({ method: "PATCH", url: "/v1/offer-settings/rules", headers, payload: { enabled: false } });
+      expect(rules.statusCode, rules.body).toBe(200);
+    }
     const intake = (note = "", checkOut = "2027-01-12", overrides: Record<string, unknown> = {}) => app.inject({ method: "POST", url: `/v1/public/hotels/${publicKey}/inquiries`, headers: { origin, "idempotency-key": randomUUID() }, payload: {
       guest: { name: "Anna", email: "anna@example.com", phone: "+393331234567", language: "en-GB" },
       checkIn: "2027-01-10", checkOut, occupancy: { adults: 2, childAges: [] }, mealPlan: "BB", note, ...overrides,
     } });
     return { headers, hotelId, roomId, save, intake };
   }
+
+  it("applies the default capacity rules until a hotel saves its own values", async () => {
+    vi.setSystemTime(new Date("2027-01-10T10:00:00Z"));
+    const { headers, intake } = await setup({ useDefaultCapacityRules: true });
+    const defaults = { enabled: true, allowLowerPriorityRooms: true, maxEmptyPlaces: 1, minDaysBeforeCheckIn: 0, shortArrivalRules: [] };
+    const readRules = async () => (await app.inject({ url: "/v1/offer-settings", headers })).json().data.settings.automaticRules.roomCapacity;
+    const patchRules = (payload: Partial<typeof defaults>) =>
+      app.inject({ method: "PATCH", url: "/v1/offer-settings/rules", headers, payload });
+
+    expect(await readRules()).toEqual(defaults);
+    expect((await intake()).json().data).toMatchObject({ automated: false });
+    expect((await intake("", "2027-01-12", { occupancy: { adults: 4, childAges: [] } })).json().data)
+      .toMatchObject({ automated: true });
+
+    expect((await patchRules({ maxEmptyPlaces: 0 })).statusCode).toBe(200);
+    expect(await readRules()).toEqual({ ...defaults, maxEmptyPlaces: 0 });
+    expect((await patchRules({ enabled: false, allowLowerPriorityRooms: false, minDaysBeforeCheckIn: 7 })).statusCode).toBe(200);
+    expect(await readRules()).toEqual({ enabled: false, allowLowerPriorityRooms: false, maxEmptyPlaces: 0, minDaysBeforeCheckIn: 7, shortArrivalRules: [] });
+  });
+
+  it("uses the shortest matching short arrival rule and applies the shared minimum lead time", async () => {
+    vi.setSystemTime(new Date("2027-01-03T10:00:00Z"));
+    const { headers, intake } = await setup({ useDefaultCapacityRules: true });
+    const shortArrivalRules = [{ daysBeforeArrival: 7, maxEmptyPlaces: 3 }, { daysBeforeArrival: 2, maxEmptyPlaces: 2 }];
+    const saveRules = (payload: object) => app.inject({ method: "PATCH", url: "/v1/offer-settings/rules", headers, payload });
+    expect((await saveRules({ shortArrivalRules: [shortArrivalRules[0], { daysBeforeArrival: 2 }], minDaysBeforeCheckIn: 1 })).json().data.rules.roomCapacity)
+      .toMatchObject({ shortArrivalRules, minDaysBeforeCheckIn: 1 });
+    expect((await saveRules({ shortArrivalRules: [...shortArrivalRules, { daysBeforeArrival: 2, maxEmptyPlaces: 1 }] })).statusCode).toBe(400);
+
+    const automated = async (checkIn: string, adults = 2) =>
+      (await intake("", "2027-01-12", { checkIn, occupancy: { adults } })).json().data.automated;
+    expect(await automated("2027-01-11")).toBe(false);
+    expect(await automated("2027-01-10")).toBe(true);
+    expect(await automated("2027-01-05")).toBe(false);
+    expect(await automated("2027-01-05", 3)).toBe(true);
+    expect(await automated("2027-01-03", 3)).toBe(false);
+    expect((await saveRules({ minDaysBeforeCheckIn: 0 })).json().data.rules.roomCapacity.shortArrivalRules).toEqual(shortArrivalRules);
+    expect(await automated("2027-01-03", 3)).toBe(true);
+  });
 
   it("automatically sends ordinary website requests with calculated rates and default extras, but holds guest notes", async () => {
     const owner = await setup();
@@ -155,10 +199,10 @@ describe("automatic offer composer and extras", () => {
     expect((await owner.intake("   ")).json().data).toMatchObject({ automated: true, deliveriesScheduled: 2 });
   });
 
-  it("prefers exact capacity and applies the configured lead time to each automatic stay and room", async () => {
+  it("prefers exact capacity, tries larger rooms within the limits, and stops when neither fits", async () => {
     // It is January 3 in Italy, seven calendar days before the requested arrival.
     vi.setSystemTime(new Date("2027-01-02T23:30:00Z"));
-    const { roomId, headers, intake, save } = await setup();
+    const { roomId, hotelId, headers, intake, save } = await setup();
     const roomUpdate = await app.inject({ method: "PATCH", url: `/v1/rooms/${roomId}`, headers,
       payload: { maxAdults: 3, maxChildren: 1, maxGuests: 4, bookingPreference: 20 } });
     expect(roomUpdate.statusCode, roomUpdate.body).toBe(200);
@@ -186,7 +230,7 @@ describe("automatic offer composer and extras", () => {
     expect((await app.inject({ url: "/v1/offer-settings", headers })).json().data.settings)
       .toMatchObject({ ...settings, automaticRules: { roomCapacity } });
     expect((await save()).json().data.settings.automaticRules).toEqual({
-      roomCapacity: { ...roomCapacity, allowLowerPriorityRooms: true },
+      roomCapacity: { ...roomCapacity, allowLowerPriorityRooms: true, shortArrivalRules: [] },
     });
 
     const submit = async (overrides: Record<string, unknown>) => {
@@ -207,13 +251,8 @@ describe("automatic offer composer and extras", () => {
       alternativeDates: [{ checkIn: "2027-01-10", checkOut: "2027-01-12" }],
     } });
     expect(tooEarly.options).toMatchObject([{ roomId, checkIn: "2027-01-10" }]);
-    expect(tooEarly.options).toHaveLength(1);
-    const oversized = await submit({ occupancy: { adults: 1, childAges: [] } });
-    expect(oversized.data).toMatchObject({ automated: false, deliveriesScheduled: 0 });
-    expect(oversized.inquiry.source.automationIssues).toEqual([{ type: "room_capacity_rule" }]);
-    const manualPreview = await app.inject({ method: "POST", url: `/v1/inquiries/${oversized.inquiry.id}/offers/preview`, headers,
-      payload: { roomId: exactRoomId, planCode: "standard" } });
-    expect(manualPreview.statusCode, manualPreview.body).toBe(200);
+    const smallerParty = { occupancy: { adults: 1, childAges: [] } };
+    expect((await submit(smallerParty)).data).toMatchObject({ automated: false });
     const additionalRoom = { ...fallback };
     expect((await submit({ occupancy, details: { additionalRooms: [additionalRoom] } })).data)
       .toMatchObject({ automated: true, roomProposalCount: 2 });
@@ -221,15 +260,31 @@ describe("automatic offer composer and extras", () => {
       .toMatchObject({ automated: false, deliveriesScheduled: 0 });
     expect((await saveRules({ ...roomCapacity, maxEmptyPlaces: 0 })).statusCode).toBe(200);
     expect((await submit(fallback)).data).toMatchObject({ automated: false, deliveriesScheduled: 0 });
-    const exactOnly = { ...roomCapacity, allowLowerPriorityRooms: false };
-    expect((await saveRules(exactOnly)).json().data.rules).toEqual({ roomCapacity: exactOnly });
-    expect((await submit(fallback)).data).toMatchObject({ automated: false, deliveriesScheduled: 0 });
+    const noFallback = { ...roomCapacity, allowLowerPriorityRooms: false };
+    expect((await saveRules(noFallback)).json().data.rules).toEqual({ roomCapacity: { ...noFallback, shortArrivalRules: [] } });
+    expect((await submit(fallback)).options).toMatchObject([{ roomId }]);
+    expect((await submit({ ...fallback, checkIn: "2027-01-09" })).data)
+      .toMatchObject({ automated: false, deliveriesScheduled: 0 });
     expect((await submit({ occupancy })).options).toMatchObject([{ roomId: exactRoomId }]);
+    const oversized = await submit(smallerParty);
+    expect(oversized.data).toMatchObject({ automated: false, deliveriesScheduled: 0 });
+    expect(oversized.inquiry.source.automationIssues).toEqual([{ type: "room_capacity_rule" }]);
+    const manualPreview = await app.inject({ method: "POST", url: `/v1/inquiries/${oversized.inquiry.id}/offers/preview`, headers,
+      payload: { roomId: exactRoomId, planCode: "standard" } });
+    expect(manualPreview.statusCode, manualPreview.body).toBe(200);
     expect((await saveRules({ ...roomCapacity, allowLowerPriorityRooms: true, maxEmptyPlaces: 2 })).statusCode).toBe(200);
     expect((await submit({ mealPlan: "HB" })).options).toMatchObject([{ roomId }]);
+    expect((await submit(smallerParty)).options).toMatchObject([{ roomId: exactRoomId }]);
     expect((await saveRules({ ...roomCapacity, enabled: false })).statusCode).toBe(200);
     expect((await submit({ occupancy })).options).toMatchObject([{ roomId: exactRoomId }]);
     expect((await submit(fallback)).options).toMatchObject([{ roomId }]);
+
+    expect((await saveRules({ ...roomCapacity, maxEmptyPlaces: 2 })).statusCode).toBe(200);
+    await repositories.roomAvailability.update(hotelId, {
+      roomId: exactRoomId, start: "2027-01-10", endExclusive: "2027-01-12", availableCount: 0,
+    });
+    expect((await submit({ occupancy })).options).toMatchObject([{ roomId, checkIn: "2027-01-10" }]);
+    expect((await submit(smallerParty)).data).toMatchObject({ automated: false, deliveriesScheduled: 0 });
   });
 
   it("enforces whole weeks for previews, automatic offers, manual offers and pending acceptances", async () => {

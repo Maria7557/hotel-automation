@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
 import { theme, type StatusColors } from "@hotel/design";
 
 type Tone = "action" | "success" | "warning" | "danger" | "neutral";
@@ -11,8 +11,8 @@ const appearances = {
   neutral: { color: theme.colors.textMuted, backgroundColor: theme.colors.surfaceMuted },
 } as const;
 
-export function StatusPill({ label, icon, tone = "neutral", appearance = appearances[tone], selectable = false }: { label: string; icon?: ReactNode; tone?: Tone; appearance?: StatusColors; selectable?: boolean }) {
-  return <View pointerEvents={selectable ? "auto" : "none"} style={[styles.pill, { borderColor: appearance.color, backgroundColor: appearance.backgroundColor }]}>
+export function StatusPill({ label, icon, tone = "neutral", appearance = appearances[tone], selectable = false, style }: { label: string; icon?: ReactNode; tone?: Tone; appearance?: StatusColors; selectable?: boolean; style?: StyleProp<ViewStyle> }) {
+  return <View pointerEvents={selectable ? "auto" : "none"} style={[styles.pill, { borderColor: appearance.color, backgroundColor: appearance.backgroundColor }, style]}>
     {icon}
     <Text selectable={selectable} style={[styles.label, { color: appearance.textColor ?? appearance.color }]}>{label.charAt(0).toUpperCase() + label.slice(1)}</Text>
   </View>;

@@ -34,6 +34,7 @@ import { theme } from "@hotel/design";
 import type { HotelProfile } from "@/api/types";
 import { actionStyles } from "@/components/actionStyles";
 import { Button, InlineState, uiStyles } from "@/components/ui";
+import { automationSettingsStyles } from "./automationSettingsStyles";
 
 export function SettingsScreen({
   profile,
@@ -96,19 +97,23 @@ export function SettingsScreen({
 
       <View style={styles.section}>
         <View style={styles.setupHeading}>
-          <Text accessibilityRole="header" aria-level={2} style={[uiStyles.h2, styles.setupTitle]}>{t("Hotel settings")}</Text>
+          <Text accessibilityRole="header" aria-level={2} style={[automationSettingsStyles.sectionTitle, styles.setupTitle]}>{t("Hotel settings")}</Text>
           {setupLoading ? <ActivityIndicator color={theme.colors.action} /> : <Text style={styles.progressCount}>{completedSteps}/{setupSteps.length}</Text>}
         </View>
-        <View style={styles.progressTrack}><View style={[styles.progressFill, { width: setupLoading ? "0%" : setupProgress }]} /></View>
+        {completedSteps < setupSteps.length && (
+          <View style={styles.progressTrack}>
+            <View style={[styles.progressFill, { width: setupLoading ? "0%" : setupProgress }]} />
+          </View>
+        )}
         <View style={styles.setupCard}>
           {setupSteps.map((step, index) => <SetupRow key={step.title} index={index + 1} {...step} onPress={() => navigate(step.target)} last={index === setupSteps.length - 1} />)}
         </View>
       </View>
 
       <View style={styles.section}>
-        <Text accessibilityRole="header" aria-level={2} style={uiStyles.h2}>{t("Automation settings")}</Text>
+        <Text accessibilityRole="header" aria-level={2} style={automationSettingsStyles.sectionTitle}>{t("Automation settings")}</Text>
         <View style={styles.automationGroup}>
-          <Text accessibilityRole="header" aria-level={3} style={styles.groupTitle}>{t("Automated Offers")}</Text>
+          <Text accessibilityRole="header" aria-level={3} style={automationSettingsStyles.ruleTitle}>{t("Automated Offers")}</Text>
           <View style={styles.menuCard}>
             <SettingRow icon={Plug} title={t("Messages Connections")} subtitle={t("Manage email and WhatsApp")} {...link("settings/messages/connections")} />
             <SettingRow icon={FileText} title={t("Messages")} subtitle={t("Message templates")} {...link("settings/messages")} />
@@ -116,7 +121,7 @@ export function SettingsScreen({
           </View>
         </View>
         <View style={styles.automationGroup}>
-          <Text accessibilityRole="header" aria-level={3} style={styles.groupTitle}>{t("Automated Payment")}</Text>
+          <Text accessibilityRole="header" aria-level={3} style={automationSettingsStyles.ruleTitle}>{t("Automated Payment")}</Text>
           <View style={styles.menuCard}>
             <SettingRow icon={CreditCard} title={t("Payment Connections")} {...link("settings/payment/connections")} />
             <SettingRow icon={SlidersHorizontal} title={t("Payment Rules")} subtitle={t("Send offers with payment automatically")} {...link("settings/payment/rules")} last />
@@ -125,7 +130,7 @@ export function SettingsScreen({
       </View>
 
       <View style={styles.section}>
-        <Text accessibilityRole="header" aria-level={2} style={uiStyles.h2}>{t("Platform settings")}</Text>
+        <Text accessibilityRole="header" aria-level={2} style={automationSettingsStyles.sectionTitle}>{t("Platform settings")}</Text>
         <View style={styles.menuCard}>
           <View style={styles.languageSetting}>
             <Text style={styles.settingTitle}>{t("App language")}</Text>
@@ -137,7 +142,7 @@ export function SettingsScreen({
       </View>
 
       <View style={styles.section}>
-        <Text accessibilityRole="header" aria-level={2} style={uiStyles.h2}>{t("Migration testing")}</Text>
+        <Text accessibilityRole="header" aria-level={2} style={automationSettingsStyles.sectionTitle}>{t("Migration testing")}</Text>
         <View style={styles.menuCard}>
           <SettingRow icon={FlaskConical} title={t("Migration testing")} subtitle={t("Redirects")} {...link("settings/migration-testing")} last />
         </View>
@@ -174,18 +179,18 @@ export function AutomationSettingsMenu({ page, navigate, onBack }: {
   const messageRules = page === "settings/messages/rules";
   const link = (target: MainPage) => ({ target, onPress: () => navigate(target) });
   return <ScrollView style={uiStyles.screen} contentContainerStyle={styles.content}>
-    <View style={styles.menuHeading}>
+    <View style={[automationSettingsStyles.heading, styles.menuHeading]}>
       <Pressable signalAction="ui.AutomationSettingsMenu.back.press" signalPlacement="AutomationSettingsMenu.back"
         accessibilityRole="button" accessibilityLabel={t("Back")} onPress={onBack} style={actionStyles.iconButton}>
-        <ArrowLeft size={20} color={theme.colors.text} />
+        <ArrowLeft size={theme.controls.helperIconSize} color={theme.colors.text} />
       </Pressable>
-      <Text accessibilityRole="header" style={uiStyles.h1}>{t(messageRules ? "Offer rules" : "Payment Connections")}</Text>
+      <Text accessibilityRole="header" style={[uiStyles.h2, automationSettingsStyles.grow]}>{t(messageRules ? "Offer rules" : "Payment Connections")}</Text>
     </View>
     <View style={styles.menuCard}>
       {messageRules ? <>
         <SettingRow icon={Clock} title={t("Expirations")} subtitle={t("Offer and payment links and reminders")} {...link("settings/messages/rules/expirations")} />
         <SettingRow icon={ListChecks} title={t("Rules for Automatic stop")} {...link("settings/messages/rules/decline-rules")} />
-        <SettingRow icon={SlidersHorizontal} title={t("Room Prefference Rules")} {...link("settings/messages/rules/offer-rules")} />
+        <SettingRow icon={SlidersHorizontal} title={t("Room Preference Rules")} {...link("settings/messages/rules/offer-rules")} />
         <SettingRow icon={CalendarRange} title={t("Rules for Alternative Proposition")} {...link("settings/messages/rules/alternative-rules")} last />
       </> : <>
         <SettingRow icon={CreditCard} title="PayPal" {...link("settings/payment/connections/paypal")} />
@@ -215,7 +220,9 @@ function SetupRow({
   last: boolean;
 }) {
   return <NavigationLink href={href(target)} signalAction="ui.SetupRow.onPress.press" signalPlacement="SetupRow.onPress" accessibilityRole="button" accessibilityLabel={`${title}. ${complete ? t("Completed") : t(detail)}`} onPress={onPress} style={({ pressed }) => [styles.setupRow, !last && styles.settingDivider, pressed && styles.rowPressed]}>
-    <View style={[styles.setupNumber, complete && styles.setupNumberComplete]}>{complete ? <Check size={18} color={theme.colors.onStrong} strokeWidth={3} /> : <Text style={styles.setupNumberText}>{index}</Text>}</View>
+    <View style={[styles.setupStatus, !complete && styles.setupNumber]}>
+      {complete ? <Check size={14} color={theme.colors.success} strokeWidth={2} /> : <Text style={styles.setupNumberText}>{index}</Text>}
+    </View>
     <View style={styles.settingIcon}><Icon size={20} color={complete ? theme.colors.success : theme.colors.action} /></View>
     <View style={{ flex: 1 }}><Text style={styles.settingTitle}>{translateLabel(title)}</Text><Text style={styles.settingSubtitle}>{complete ? t("Completed") : t(detail)}</Text></View>
     <ChevronRight size={18} color={theme.colors.textMuted} />
@@ -261,21 +268,20 @@ function SettingRow({
 
 const styles = StyleSheet.create({
   content: { paddingHorizontal: theme.controls.contentInset, paddingTop: theme.spacing[5], paddingBottom: theme.spacing[10] },
-  pageTitle: { ...uiStyles.h1, marginBottom: theme.spacing[2] },
-  section: { gap: theme.spacing[3], marginTop: theme.spacing[6] },
+  pageTitle: { ...uiStyles.h2, marginBottom: theme.spacing[2] },
+  section: { gap: theme.spacing[2], marginTop: theme.spacing[4] },
   setupHeading: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: theme.spacing[3] },
   setupTitle: { flexShrink: 1 },
   automationGroup: { gap: theme.spacing[2] },
-  groupTitle: { ...theme.typography.h4, color: theme.colors.text },
   languageSetting: { padding: theme.spacing[4], gap: theme.spacing[3] },
-  menuHeading: { minHeight: 42, flexDirection: "row", alignItems: "center", gap: theme.spacing[3], flexWrap: "wrap", marginBottom: theme.spacing[4] },
+  menuHeading: { marginBottom: theme.spacing[3] },
   progressCount: { ...theme.typography.bodySmallMedium, color: theme.colors.action },
   progressTrack: { height: 7, overflow: "hidden", borderRadius: theme.radii.pill, backgroundColor: theme.colors.border },
   progressFill: { height: "100%", borderRadius: theme.radii.pill, backgroundColor: theme.colors.actionAccent },
   setupCard: { overflow: "hidden", borderRadius: theme.radii.lg, backgroundColor: theme.colors.surface, borderWidth: 1, borderColor: theme.colors.border },
   setupRow: { minHeight: 78, flexDirection: "row", alignItems: "center", gap: theme.spacing[3], paddingHorizontal: theme.spacing[3], paddingVertical: theme.spacing[3] },
-  setupNumber: { width: 30, height: 30, borderRadius: 15, alignItems: "center", justifyContent: "center", backgroundColor: theme.colors.actionTint },
-  setupNumberComplete: { backgroundColor: theme.colors.success },
+  setupStatus: { width: 30, height: 30, alignItems: "center", justifyContent: "center" },
+  setupNumber: { borderRadius: 15, backgroundColor: theme.colors.actionTint },
   setupNumberText: { ...theme.typography.captionMedium, color: theme.colors.action },
   menuCard: { backgroundColor: theme.colors.surface, borderRadius: theme.radii.lg, borderWidth: 1, borderColor: theme.colors.border, overflow: "hidden" },
   settingRow: { minHeight: 78, flexDirection: "row", alignItems: "center", gap: theme.spacing[3], paddingHorizontal: theme.spacing[3], paddingVertical: theme.spacing[3] },
