@@ -62,6 +62,16 @@ In English, use Bed & Breakfast for `BB`, Half Board for `HB`, and All Inclusive
 for `FB`. Use the corresponding translations in other guest languages. Keep
 the codes for staff workflows, pricing, storage, and form submissions.
 
+# Guest payment consent
+
+Require explicit guest acceptance of the cancellation policy saved with the
+proposal before enabling any payment method or displaying bank transfer
+instructions. Treat legacy guest terms saved with the proposal as the policy
+when applicable. If the proposal has no policy, keep payment unavailable.
+Check consent on the server for every payment method and keep bank details
+out of unapproved page responses, including previews. Email and message links
+may take guests to the proposal to review the policy and continue.
+
 # Email action buttons
 
 Use up to three buttons for the main actions the recipient needs. Use a single

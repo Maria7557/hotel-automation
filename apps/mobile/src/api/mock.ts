@@ -17,6 +17,7 @@ export const mockProfile: HotelProfile = {
   description: "A small independent hotel in the heart of Florence.",
   logoUrl: "",
   photoUrls: [],
+  servicePhotoUrls: [],
   termsText: "Availability is confirmed by the hotel after the offer is accepted.",
   bookingMethod: "",
   cancellationPolicy: "",

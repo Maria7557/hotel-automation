@@ -159,6 +159,37 @@ const cancellationRequired: Record<TemplateLanguage, string> = {
   tr: "Ödemeye devam etmek için iptal koşullarını kabul edin.",
 };
 
+const cancellationUnavailable: Record<TemplateLanguage, string> = {
+  en: "Contact the hotel for cancellation terms before paying.",
+  it: "Contatta l’hotel per conoscere le condizioni di cancellazione prima di pagare.",
+  fr: "Contactez l’hôtel pour connaître les conditions d’annulation avant de payer.",
+  de: "Wenden Sie sich vor der Zahlung an das Hotel, um die Stornierungsbedingungen zu erfahren.",
+  es: "Consulta las condiciones de cancelación con el hotel antes de pagar.",
+  pt: "Contacte o hotel para conhecer as condições de cancelamento antes de pagar.",
+  nl: "Neem vóór betaling contact op met het hotel over de annuleringsvoorwaarden.",
+  pl: "Przed dokonaniem płatności skontaktuj się z hotelem w sprawie zasad anulowania.",
+  uk: "Перед оплатою зверніться до готелю, щоб дізнатися умови скасування.",
+  ru: "Перед оплатой свяжитесь с отелем, чтобы узнать условия отмены.",
+  ro: "Contactați hotelul pentru a afla condițiile de anulare înainte de a plăti.",
+  cs: "Před zaplacením se obraťte na hotel ohledně storno podmínek.",
+  el: "Επικοινωνήστε με το ξενοδοχείο για τους όρους ακύρωσης πριν πληρώσετε.",
+  hu: "Fizetés előtt kérdezze meg a szállodát a lemondási feltételekről.",
+  sv: "Kontakta hotellet om avbokningsvillkoren innan du betalar.",
+  da: "Kontakt hotellet om afbestillingsbetingelserne, inden du betaler.",
+  no: "Kontakt hotellet om avbestillingsvilkårene før du betaler.",
+  fi: "Kysy hotellilta peruutusehdoista ennen maksamista.",
+  bg: "Преди плащане се свържете с хотела за условията за анулиране.",
+  hr: "Prije plaćanja obratite se hotelu za informacije o uvjetima otkazivanja.",
+  sr: "Pre plaćanja obratite se hotelu za informacije o uslovima otkazivanja.",
+  sk: "Pred zaplatením kontaktujte hotel a zistite si storno podmienky.",
+  sl: "Pred plačilom se obrnite na hotel glede pogojev odpovedi.",
+  et: "Enne maksmist küsige hotellilt tühistamistingimusi.",
+  lv: "Pirms maksāšanas sazinieties ar viesnīcu, lai uzzinātu atcelšanas noteikumus.",
+  lt: "Prieš mokėdami kreipkitės į viešbutį dėl atšaukimo sąlygų.",
+  be: "Перад аплатай звяжыцеся з гатэлем, каб даведацца ўмовы скасавання.",
+  tr: "Ödeme yapmadan önce iptal koşullarını öğrenmek için otelle iletişime geçin.",
+};
+
 const otherOptions: Record<TemplateLanguage, string> = {
   en: "See other payment options",
   it: "Vedi altre opzioni di pagamento",
@@ -226,5 +257,5 @@ export function guestPaymentCopy(locale?: string) {
   const [bank, followUp, requested, paid, pending, paypalUnavailable] = copy[language];
   const [acceptCancellation, readPolicies] = cancellation[language];
   const [payWithPayPal, paypalInstructions] = paypalCheckout[language];
-  return { language, bank, followUp, requested, paid, pending, paypalUnavailable, acceptAndGoToPayment: acceptAndGoToPayment[language], confirmYourStay: confirmYourStay[language], acceptCancellation, readPolicies, cancellationRequired: cancellationRequired[language], otherOptions: otherOptions[language], payWithPayPal, paypalInstructions };
+  return { language, bank, followUp, requested, paid, pending, paypalUnavailable, acceptAndGoToPayment: acceptAndGoToPayment[language], confirmYourStay: confirmYourStay[language], acceptCancellation, readPolicies, cancellationRequired: cancellationRequired[language], cancellationUnavailable: cancellationUnavailable[language], otherOptions: otherOptions[language], payWithPayPal, paypalInstructions };
 }

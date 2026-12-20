@@ -1,9 +1,8 @@
-import { DEFAULT_BOOKING_PREFERENCE, type AvailabilityRoom, type CalendarRange, type RatePeriod } from "@hotel/contracts";
-import { enumerateNights, nearestCalendarDay } from "./dates.js";
+import { DEFAULT_BOOKING_PREFERENCE, type AvailabilityRoom, type CalendarRange, type CalendarRatePeriod } from "@hotel/contracts";
+import { dateToEpochDay, enumerateNights, epochDayToDate } from "./dates.js";
 
-export type AvailabilityInventory = Omit<AvailabilityRoom, "nights">;
+export type AvailabilityInventory = Omit<AvailabilityRoom, "nights" | "ratePeriods">;
 export type AvailabilityStay = { roomId: string | null; checkIn: string; checkOut: string };
-type AvailabilityRate = Pick<RatePeriod, "roomId" | "start" | "endExclusive" | "nightlyBaseCents" | "currency">;
 export type AvailabilityEntry = {
   roomId: string | null;
   roomUnitId: string | null;
@@ -17,17 +16,64 @@ export function sortRoomsByPriority<T extends Pick<AvailabilityRoom, "bookingPre
     || left.maxGuests - right.maxGuests);
 }
 
-export function nearestRatedDay(day: string, rates: readonly Pick<AvailabilityRate, "start" | "endExclusive">[]) {
-  return nearestCalendarDay(day, rates.map(({ start, endExclusive }) => ({
-    start, endInclusive: new Date(Date.parse(endExclusive) - 86_400_000).toISOString().slice(0, 10),
-  })));
+function remainingRooms(roomCount: number, limit: number | null, blocked: number, reserved: number) {
+  return Math.max(0, Math.min(limit ?? roomCount, roomCount - blocked) - reserved);
+}
+
+export function firstAvailableDay(start: string, inventory: AvailabilityInventory[], entries: AvailabilityEntry[],
+  stays: AvailabilityStay[], rates: readonly Pick<CalendarRatePeriod, "roomId" | "start" | "endExclusive">[]): string | null {
+  type Change = { rates: number; reserved: number; limit: number | null; blocked: number };
+  const rooms = new Map(inventory.map((room) => [room.roomId, { room, changes: new Map<number, Change>() }]));
+  const unitRooms = new Map(inventory.flatMap(({ roomId, units }) => units.map(({ id }) => [id, roomId] as const)));
+  const first = dateToEpochDay(start);
+  const endOfCalendar = dateToEpochDay("9999-12-31");
+  let earliest = endOfCalendar;
+
+  function changeAt(changes: Map<number, Change>, day: number) {
+    const change = changes.get(day) ?? { rates: 0, reserved: 0, limit: null, blocked: 0 };
+    changes.set(day, change);
+    return change;
+  }
+  function addSpan(roomId: string | null, start: string, endExclusive: string, field: "rates" | "reserved") {
+    const room = roomId ? rooms.get(roomId) : undefined;
+    const end = dateToEpochDay(endExclusive);
+    if (!room || end <= first) return;
+    changeAt(room.changes, Math.max(first, dateToEpochDay(start)))[field]++;
+    changeAt(room.changes, end)[field]--;
+  }
+  for (const rate of rates) addSpan(rate.roomId, rate.start, rate.endExclusive, "rates");
+  for (const stay of stays) addSpan(stay.roomId, stay.checkIn, stay.checkOut, "reserved");
+  for (const entry of entries) {
+    const room = rooms.get(entry.roomId ?? unitRooms.get(entry.roomUnitId ?? "") ?? "");
+    const night = dateToEpochDay(entry.night);
+    if (!room || night < first) continue;
+    const change = changeAt(room.changes, night);
+    if (entry.roomId) change.limit = entry.availableCount;
+    else change.blocked++;
+    // Limits and blocks last one night. Recheck when they expire.
+    changeAt(room.changes, night + 1);
+  }
+  for (const { room, changes } of rooms.values()) {
+    let activeRates = 0;
+    let reserved = 0;
+    for (const [day, change] of [...changes].sort(([a], [b]) => a - b)) {
+      if (day >= earliest) break;
+      activeRates += change.rates;
+      reserved += change.reserved;
+      if (activeRates > 0 && remainingRooms(room.roomCount, change.limit, change.blocked, reserved) > 0) {
+        earliest = day;
+        break;
+      }
+    }
+  }
+  return earliest < endOfCalendar ? epochDayToDate(earliest) : null;
 }
 
 // A category limit is an upper bound. Releasing a physical room never lifts
 // that limit, and increasing a limit never releases a physical room.
 export function roomAvailabilityForRange(
   inventory: AvailabilityInventory[], entries: AvailabilityEntry[], range: CalendarRange, stays: AvailabilityStay[],
-  activeRates?: readonly AvailabilityRate[],
+  activeRates?: readonly CalendarRatePeriod[],
 ): AvailabilityRoom[] {
   const limits = new Map<string, number>();
   const blocks = new Set<string>();
@@ -36,8 +82,9 @@ export function roomAvailabilityForRange(
     if (roomUnitId) blocks.add(roomUnitId + night);
   }
   const dates = enumerateNights(range.start, range.endExclusive);
-  const ratesByRoom = new Map<string, AvailabilityRate[]>();
+  const ratesByRoom = new Map<string, CalendarRatePeriod[]>();
   for (const rate of activeRates ?? []) {
+    if (rate.start >= range.endExclusive || rate.endExclusive <= range.start) continue;
     const rates = ratesByRoom.get(rate.roomId) ?? [];
     rates.push(rate);
     ratesByRoom.set(rate.roomId, rates);
@@ -58,15 +105,15 @@ export function roomAvailabilityForRange(
   }
   return inventory.map((room) => ({
     ...room,
+    ...(activeRates ? { ratePeriods: ratesByRoom.get(room.roomId) ?? [] } : {}),
     nights: dates.map((date) => {
       const limit = limits.get(room.roomId + date) ?? null;
       const blockedUnitIds = room.units.filter(({ id }) => blocks.has(id + date)).map(({ id }) => id);
       const reserved = reservations.get(room.roomId + date) ?? 0;
-      const capacity = Math.min(limit ?? room.roomCount, room.roomCount - blockedUnitIds.length);
       const rate = ratesByRoom.get(room.roomId)?.find(({ start, endExclusive }) => start <= date && date < endExclusive);
       const hasRate = activeRates && !!rate;
       return { date, limit, blockedUnitIds, reserved,
-        available: hasRate === false ? 0 : Math.max(0, capacity - reserved),
+        available: hasRate === false ? 0 : remainingRooms(room.roomCount, limit, blockedUnitIds.length, reserved),
         ...(hasRate === undefined ? {} : { hasRate }),
         ...(rate ? { nightlyRate: { amountCents: rate.nightlyBaseCents, currency: rate.currency } } : {}) };
     }),

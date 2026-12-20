@@ -1,0 +1,1 @@
+ALTER TABLE "deposit_payments" ADD COLUMN "bank_details_authorized_at" timestamp with time zone;

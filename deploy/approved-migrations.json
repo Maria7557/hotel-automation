@@ -160,6 +160,16 @@
       "created_at": 1797710184850,
       "sha256": "2f47b87fd92fff639bd13990da3f2d2afa61fdfeee5990c25b960299e3ea224b",
       "kind": "additive"
+    },
+    "0048_payment_policy_bank_details": {
+      "created_at": 1797763860182,
+      "sha256": "3c4aa53dbe72de8f1babe1d058f63c505fed8cb35b26d9133201cb642b7105a7",
+      "kind": "additive"
+    },
+    "0049_all_services_photos": {
+      "created_at": 1797770864786,
+      "sha256": "7304ce69ff7b20017baa2541a9df96a09c6b18eddc4c9ddf3e53616fe9424631",
+      "kind": "additive"
     }
   }
 }

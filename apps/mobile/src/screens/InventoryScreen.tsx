@@ -32,7 +32,6 @@ import {
   Minus,
   Plus,
   Settings,
-  SlidersHorizontal,
   Star,
   Trash2,
   Upload,
@@ -40,7 +39,7 @@ import {
 } from "lucide-react-native";
 import * as Clipboard from "expo-clipboard";
 import * as ImagePicker from "expo-image-picker";
-import { DEFAULT_BOOKING_PREFERENCE, DEFAULT_ROOM_COUNT, MAX_BOOKING_PREFERENCE_NOTE_LENGTH, MAX_ROOM_DISCOUNT_NOTE_LENGTH, MAX_ROOM_DISCOUNTS, bookingPreferenceSchema, mealPlanSchema, packagePricingSchema, roomChartImportSchema, roomCountSchema, roomDiscountReasonLabel, roomDiscountReasonSchema, roomDiscountsSchema, type PackagePricing, type RoomDiscount, type RoomNameTranslations } from "@hotel/contracts";
+import { DEFAULT_BOOKING_PREFERENCE, DEFAULT_ROOM_COUNT, MAX_BOOKING_PREFERENCE_NOTE_LENGTH, MAX_ROOM_DISCOUNT_NOTE_LENGTH, MAX_ROOM_DISCOUNTS, MAX_SERVICE_PHOTOS, bookingPreferenceSchema, mealPlanSchema, packagePricingSchema, roomChartImportSchema, roomCountSchema, roomDiscountReasonLabel, roomDiscountReasonSchema, roomDiscountsSchema, type PackagePricing, type RoomDiscount, type RoomNameTranslations } from "@hotel/contracts";
 import { RoomNameTranslationFields } from "@/components/RoomNameTranslationFields";
 import { RoomSummary, bedOptions, bedSummary } from "@/components/RoomSummary";
 import { RoomNumberFields, RoomNumberList, useRoomNumbers } from "@/components/RoomNumbers";
@@ -67,13 +66,15 @@ import { ChildAgeField } from "@/components/ChildAgeField";
 import { screenViewed } from "@/monitoring";
 
 import { AllowedCheckInDays, type AllowedCheckInDaysProps } from "./AllowedCheckInDays";
+import { pickProfileImages, readProfileImageFiles, type ProfileImage } from "./hotel-profile-images";
+import { ProfileImageInput } from "./ProfileImageInput";
 import { roomImportExample } from "./room-import-example";
 import { NavigationLink } from "../components/NavigationLink";
 import { CalendarMenu } from "../calendar/CalendarMenu";
 import { href, type InventoryPage, type Navigate, type RoomPage } from "../navigation/routes";
 
 type InventoryNavigation = { navigate: Navigate; onBack: () => void };
-type RoomSort = "priority" | "capacity" | "name";
+type RoomSort = "priority" | "capacity";
 type RoomPhotoDraft = {
   id: string;
   uri: string;
@@ -109,11 +110,12 @@ export function LinkedRoomScreen({ page, demo, onBack, navigate }: InventoryNavi
   </ScrollView>;
 }
 
-export function InventoryScreen({ initialRoom, onRoomChanged, checkInSettings, page, navigate, onBack }: InventoryNavigation & {
+export function InventoryScreen({ initialRoom, onRoomChanged, checkInSettings, servicePhotoSettings, page, navigate, onBack }: InventoryNavigation & {
   page: InventoryPage | RoomPage;
   initialRoom?: Room;
   onRoomChanged?: (room: Room) => void;
   checkInSettings?: AllowedCheckInDaysProps;
+  servicePhotoSettings?: ServicePhotoSettings;
 }) {
   const { width } = useWindowDimensions();
   const compactRoomCards = width < 420;
@@ -254,10 +256,11 @@ export function InventoryScreen({ initialRoom, onRoomChanged, checkInSettings, p
     );
   }
 
-  const sortedRooms = roomSort === "priority" ? sortRoomsByPriority(rooms)
-    : [...rooms].sort(roomSort === "capacity"
-      ? (left, right) => left.maxGuests - right.maxGuests
-      : (left, right) => staffRoomName(left).localeCompare(staffRoomName(right), uiLocale()));
+  const sortedRooms = sortRoomsByPriority(rooms);
+  if (roomSort === "capacity") {
+    // Stable sorting preserves priority order among rooms with the same capacity.
+    sortedRooms.sort((left, right) => left.maxGuests - right.maxGuests);
+  }
 
   return (
     <ScrollView
@@ -267,96 +270,209 @@ export function InventoryScreen({ initialRoom, onRoomChanged, checkInSettings, p
       showsVerticalScrollIndicator={false}
     >
       <ScreenHeader title={t("Rooms and rates")} onBack={onBack} />
-      <View style={[uiStyles.card, styles.bookingSettings]}>
-        <Text accessibilityRole="header" style={uiStyles.h3}>{t("Booking settings")}</Text>
-        {checkInSettings ? <AllowedCheckInDays {...checkInSettings} /> : null}
-        <NavigationLink
-          href={href("settings/offers")}
-          signalAction="ui.InventoryScreen.openOfferSettings.press"
-          signalPlacement="InventoryScreen.openOfferSettings"
-          accessibilityRole="link"
-          onPress={() => navigate("settings/offers")}
-          style={({ pressed }) => [styles.offerSettingsLink, pressed && styles.pressed]}
-        >
-          <SlidersHorizontal size={18} color={theme.colors.action} aria-hidden />
-          <Text style={styles.offerSettingsLabel}>{t("Extras & Deposit")}</Text>
-          <ChevronRight size={16} color={theme.colors.textMuted} aria-hidden />
-        </NavigationLink>
-      </View>
-      <View style={styles.roomsToolbar}>
-        <View style={styles.roomsHeading}>
-          <Text accessibilityRole="header" style={uiStyles.h3}>{t("Room categories")}</Text>
+      {checkInSettings ? <AllowedCheckInDays {...checkInSettings} /> : null}
+      <NavigationLink
+        href={href("settings/offers")}
+        signalAction="ui.InventoryScreen.openOfferSettings.press"
+        signalPlacement="InventoryScreen.openOfferSettings"
+        accessibilityRole="link"
+        onPress={() => navigate("settings/offers")}
+        style={({ pressed }) => [uiStyles.card, styles.offerSettingsLink, pressed && styles.pressed]}
+      >
+        <Text accessibilityRole="header" style={[uiStyles.h3, styles.offerSettingsLabel]}>{t("Extras & Deposit")}</Text>
+        <ChevronRight size={theme.controls.actionIconSize} color={theme.colors.textMuted} aria-hidden />
+      </NavigationLink>
+      <View style={[uiStyles.card, styles.list]}>
+        <View style={styles.roomsToolbar}>
+          <View style={styles.roomsHeading}>
+            <Text accessibilityRole="header" style={uiStyles.h3}>{t("Room & rates")}</Text>
+            {!loading && !error ? (
+              <Text style={uiStyles.caption}>{t("{{v0}} total", { v0: rooms.length })}</Text>
+            ) : null}
+          </View>
           {!loading && !error ? (
-            <Text style={uiStyles.caption}>{t("{{v0}} total", { v0: rooms.length })}</Text>
+            <View style={styles.roomsActions}>
+              <Button href={href("settings/rooms/import")} signalAction="ui.InventoryScreen.importChart.press" signalPlacement="InventoryScreen.importChart"
+                variant="tertiary" size="compact" icon={Upload} accessibilityHint={t("Import room categories")}
+                onPress={() => navigate("settings/rooms/import")}>{t("Import")}</Button>
+              <Button href={href("settings/rooms/new")} signalAction="ui.InventoryScreen.setSelectedRoom.press" signalPlacement="InventoryScreen.setSelectedRoom"
+                size="compact" icon={Plus}
+                onPress={() => navigate("settings/rooms/new")}>{t("Add room")}</Button>
+              <CalendarMenu<RoomSort> icon={Settings} label={t("Sort rooms")} placement="InventoryScreen.sortRooms"
+                value={roomSort} onChange={setRoomSort} options={[
+                  { value: "priority", label: t("Priority, then capacity") },
+                  { value: "capacity", label: t("Capacity, then priority") },
+                ]} />
+            </View>
           ) : null}
         </View>
-        {!loading && !error ? (
-          <View style={styles.roomsActions}>
-            <Button href={href("settings/rooms/import")} signalAction="ui.InventoryScreen.importChart.press" signalPlacement="InventoryScreen.importChart"
-              variant="tertiary" size="compact" icon={Upload} accessibilityHint={t("Import room categories")}
-              onPress={() => navigate("settings/rooms/import")}>{t("Import")}</Button>
-            <Button href={href("settings/rooms/new")} signalAction="ui.InventoryScreen.setSelectedRoom.press" signalPlacement="InventoryScreen.setSelectedRoom"
-              size="compact" icon={Plus}
-              onPress={() => navigate("settings/rooms/new")}>{t("Add room")}</Button>
-            <CalendarMenu<RoomSort> icon={Settings} label={t("Sort rooms")} placement="InventoryScreen.sortRooms"
-              value={roomSort} onChange={setRoomSort} options={[
-                { value: "priority", label: t("Priority, then capacity") },
-                { value: "capacity", label: t("Capacity, low to high") },
-                { value: "name", label: t("Name") },
-              ]} />
-          </View>
-        ) : null}
-      </View>
-      {importedCount > 0 ? <InlineState tone="success">{t("Imported categories · {{v0}}", { v0: importedCount })}</InlineState> : null}
+        {importedCount > 0 ? <InlineState tone="success">{t("Imported categories · {{v0}}", { v0: importedCount })}</InlineState> : null}
 
-      {error ? (
-        <View style={styles.stateGap}>
-          <InlineState tone="danger">{translateLabel(error)}</InlineState>
-          <Button signalAction="ui.InventoryScreen.loadRooms.press" signalPlacement="InventoryScreen.loadRooms" variant="secondary" onPress={() => void loadRooms()}>{t("Try again")}</Button>
-        </View>
-      ) : loading ? (
-        <LoadingState label={t("Loading rooms…")} />
-      ) : rooms.length === 0 ? (
-        <EmptyState title={t("Add your first room")} description={t("Set its capacity and beds, then add date-based rates.")} />
-      ) : (
-        <View style={styles.list}>
-          {sortedRooms.map((room) => (
-            <View key={room.id} style={[uiStyles.card, styles.roomCardShell, compactRoomCards && styles.roomCardCompact]}>
-              <NavigationLink href={href({ kind: "room", id: room.id })} signalAction="ui.InventoryScreen.setSelectedRoom.press" signalPlacement="InventoryScreen.setSelectedRoom"
-                accessibilityRole="button"
-                accessibilityLabel={t("{{v0}}, up to {{v1}} guests, {{v2}}", {
-                  v0: staffRoomName(room),
-                  v1: room.maxGuests,
-                  v2: t("{{count}} room", { count: room.roomCount }),
-                })}
-                onPress={() => navigate({ kind: "room", id: room.id })}
-                style={({ pressed }) => [styles.roomCardMain, !compactRoomCards && styles.roomCardMainWide, pressed && styles.pressed]}
-              >
-                <RoomPhoto uri={room.photoUrls[0]} variant="card" />
-                <View style={{ flex: 1 }}>
-                  <RoomTitle roomId={room.id} name={staffRoomName(room)} style={styles.roomName} />
-                  {room.description?.trim() ? (
-                    <Text numberOfLines={2} style={styles.roomDescription}>{room.description}</Text>
-                  ) : null}
-                  <RoomSummary room={room} />
-                  <RoomNumberList numbers={room.roomNumbers} />
-                </View>
-                <ChevronRight size={20} color={theme.colors.textMuted} />
-              </NavigationLink>
-              <NavigationLink href={href({ kind: "room", id: room.id, view: "rates" })} signalAction="ui.InventoryScreen.setSelectedRoom.press" signalPlacement="InventoryScreen.setSelectedRoom"
-                accessibilityRole="button"
-                accessibilityLabel={t("Open rates calendar for {{v0}}", { v0: staffRoomName(room) })}
-                onPress={() => navigate({ kind: "room", id: room.id, view: "rates" })}
-                style={({ pressed }) => [styles.roomRatesButton, compactRoomCards && styles.roomRatesButtonCompact, pressed && styles.pressed]}
-              >
-                <CalendarDays size={21} color={theme.colors.action} />
-                <Text style={styles.roomRatesButtonText}>{t("Rates")}</Text>
-              </NavigationLink>
-            </View>
-          ))}
-        </View>
-      )}
+        {error ? (
+          <View style={styles.stateGap}>
+            <InlineState tone="danger">{translateLabel(error)}</InlineState>
+            <Button signalAction="ui.InventoryScreen.loadRooms.press" signalPlacement="InventoryScreen.loadRooms" variant="secondary" onPress={() => void loadRooms()}>{t("Try again")}</Button>
+          </View>
+        ) : loading ? (
+          <LoadingState label={t("Loading rooms…")} />
+        ) : rooms.length === 0 ? (
+          <EmptyState title={t("Add your first room")} description={t("Set its capacity and beds, then add date-based rates.")} />
+        ) : (
+          <View style={styles.list}>
+            {sortedRooms.map((room) => (
+              <View key={room.id} style={[uiStyles.card, styles.roomCardShell, compactRoomCards && styles.roomCardCompact]}>
+                <NavigationLink href={href({ kind: "room", id: room.id })} signalAction="ui.InventoryScreen.setSelectedRoom.press" signalPlacement="InventoryScreen.setSelectedRoom"
+                  accessibilityRole="button"
+                  accessibilityLabel={t("{{v0}}, up to {{v1}} guests, {{v2}}", {
+                    v0: staffRoomName(room),
+                    v1: room.maxGuests,
+                    v2: t("{{count}} room", { count: room.roomCount }),
+                  })}
+                  onPress={() => navigate({ kind: "room", id: room.id })}
+                  style={({ pressed }) => [styles.roomCardMain, !compactRoomCards && styles.roomCardMainWide, pressed && styles.pressed]}
+                >
+                  <RoomPhoto uri={room.photoUrls[0]} variant="card" />
+                  <View style={{ flex: 1 }}>
+                    <RoomTitle roomId={room.id} name={staffRoomName(room)} style={styles.roomName} />
+                    {room.description?.trim() ? (
+                      <Text numberOfLines={2} style={styles.roomDescription}>{room.description}</Text>
+                    ) : null}
+                    <RoomSummary room={room} />
+                    <RoomNumberList numbers={room.roomNumbers} />
+                  </View>
+                  <ChevronRight size={20} color={theme.colors.textMuted} />
+                </NavigationLink>
+                <NavigationLink href={href({ kind: "room", id: room.id, view: "rates" })} signalAction="ui.InventoryScreen.setSelectedRoom.press" signalPlacement="InventoryScreen.setSelectedRoom"
+                  accessibilityRole="button"
+                  accessibilityLabel={t("Open rates calendar for {{v0}}", { v0: staffRoomName(room) })}
+                  onPress={() => navigate({ kind: "room", id: room.id, view: "rates" })}
+                  style={({ pressed }) => [styles.roomRatesButton, compactRoomCards && styles.roomRatesButtonCompact, pressed && styles.pressed]}
+                >
+                  <CalendarDays size={21} color={theme.colors.action} />
+                  <Text style={styles.roomRatesButtonText}>{t("Rates")}</Text>
+                </NavigationLink>
+              </View>
+            ))}
+          </View>
+        )}
+      </View>
+      {servicePhotoSettings ? <ServicePhotos {...servicePhotoSettings} /> : null}
     </ScrollView>
+  );
+}
+
+type ServicePhotoSettings = {
+  urls: readonly string[];
+  demo: boolean;
+  onSaved: (urls: string[]) => void;
+};
+
+function ServicePhotos({ urls, demo, onSaved }: ServicePhotoSettings) {
+  const [draft, setDraft] = useState<ProfileImage[] | null>(null);
+  const [picking, setPicking] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const busy = useRef(false);
+  const photoId = useRef(0);
+  const savedPhotos = () => urls.map((uri, index) => ({ id: `saved-${index}`, uri }));
+  const photos = draft ?? savedPhotos();
+
+  const pick = monitoredAction("action.ServicePhotos.pick", "ServicePhotos.pick", async (scope, files?: File[]) => {
+    const limit = MAX_SERVICE_PHOTOS - photos.length;
+    if (!draft || busy.current || limit <= 0) return;
+    busy.current = true;
+    setPicking(true);
+    setError(null);
+    try {
+      const selected = files ? await readProfileImageFiles(files, limit) : await pickProfileImages(true, limit);
+      if (!selected) return;
+      const added = selected.images.map((photo) => ({ ...photo, id: `picked-${photoId.current++}` }));
+      setDraft((current) => current && [...current, ...added]);
+      const messages = [];
+      if (selected.skipped) messages.push(t("Some images could not be added. Choose JPEG, PNG or WebP files up to 5 MB each."));
+      if (selected.overLimit) messages.push(t("You can add up to 20 photos"));
+      if (messages.length) setError(messages.join(" "));
+    } catch (cause) {
+      scope.fail(cause);
+      setError(t("Could not choose a photo. Try again."));
+    } finally {
+      busy.current = false;
+      setPicking(false);
+    }
+  });
+
+  const move = (from: number, to: number) => {
+    setDraft((current) => {
+      if (!current || to < 0 || to >= current.length) return current;
+      const photo = current[from];
+      if (!photo) return current;
+      const next = [...current];
+      next.splice(from, 1);
+      next.splice(to, 0, photo);
+      return next;
+    });
+  };
+
+  const save = monitoredAction("action.ServicePhotos.save", "ServicePhotos.save", async (scope) => {
+    if (!draft || busy.current) return;
+    busy.current = true;
+    setSaving(true);
+    setError(null);
+    try {
+      const api = scopedApiClient(scope);
+      const nextUrls: string[] = [];
+      for (const photo of draft) {
+        if (demo || !photo.readUpload) {
+          nextUrls.push(photo.uri);
+          continue;
+        }
+        const uri = await api.uploadImage(await photo.readUpload());
+        nextUrls.push(uri);
+        setDraft((current) => current?.map((item) => item.id === photo.id ? { id: item.id, uri } : item) ?? null);
+      }
+      onSaved(demo ? nextUrls : (await api.updateHotel({ servicePhotoUrls: nextUrls })).servicePhotoUrls);
+      setDraft(null);
+    } catch (cause) {
+      scope.fail(cause);
+      setError(authErrorMessage(cause));
+    } finally {
+      busy.current = false;
+      setSaving(false);
+    }
+  });
+
+  const disabled = picking || saving;
+  return (
+    <View style={[uiStyles.card, styles.list]}>
+      <View style={styles.photoHeading}>
+        <View style={{ flex: 1 }}>
+          <Text accessibilityRole="header" style={uiStyles.h3}>{t("All services photos")}</Text>
+          <Text style={styles.sectionHelper}>{t("These photos appear in every room offer alongside the room’s own photos.")}</Text>
+        </View>
+        {!draft ? <Button signalAction="ui.ServicePhotos.edit.press" signalPlacement="ServicePhotos.edit" variant="secondary" icon={Edit3}
+          onPress={() => setDraft(savedPhotos())}>{t("Edit photos")}</Button> : null}
+      </View>
+      {photos.length > 0 ? (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.photoStrip}>
+          {photos.map((photo, index) => draft ? (
+            <PhotoEditorCard key={photo.id} photo={photo} index={index} count={photos.length} disabled={disabled}
+              onMoveLeft={() => move(index, index - 1)} onMoveRight={() => move(index, index + 1)}
+              onRemove={() => setDraft((current) => current?.filter((item) => item.id !== photo.id) ?? null)} />
+          ) : <RoomPhoto key={photo.id} uri={photo.uri} variant="preview" />)}
+        </ScrollView>
+      ) : <Text style={styles.sectionHelper}>{t("No photos added yet")}</Text>}
+      {error ? <InlineState tone="danger">{error}</InlineState> : null}
+      {draft ? (
+        <View style={styles.servicePhotoActions}>
+          <ProfileImageInput label={t("Add photos")} placement="ServicePhotos.pick" multiple
+            disabled={disabled || photos.length >= MAX_SERVICE_PHOTOS} onSelect={pick} />
+          <Button signalAction="ui.ServicePhotos.cancel.press" signalPlacement="ServicePhotos.cancel" variant="tertiary" disabled={disabled}
+            onPress={() => { setDraft(null); setError(null); }}>{t("Cancel")}</Button>
+          <Button signalAction="ui.ServicePhotos.save.press" signalPlacement="ServicePhotos.save" icon={Check} disabled={disabled} loading={saving}
+            onPress={() => void save()}>{t("Save changes")}</Button>
+        </View>
+      ) : null}
+    </View>
   );
 }
 
@@ -847,11 +963,11 @@ function PhotoEditorCard({
   onMoveRight,
   onRemove,
 }: {
-  photo: RoomPhotoDraft;
+  photo: { uri: string };
   index: number;
   count: number;
   disabled: boolean;
-  onCover: () => void;
+  onCover?: () => void;
   onMoveLeft: () => void;
   onMoveRight: () => void;
   onRemove: () => void;
@@ -859,13 +975,13 @@ function PhotoEditorCard({
   return (
     <View style={styles.photoEditorCard}>
       <RoomPhoto uri={photo.uri} variant="preview" />
-      {index === 0 ? (
+      {onCover && (index === 0 ? (
         <View style={styles.coverBadge}><Star size={12} color={theme.colors.onAction} /><Text style={styles.coverBadgeText}>{t("Cover")}</Text></View>
       ) : (
         <Pressable signalAction="ui.PhotoEditorCard.onCover.press" signalPlacement="PhotoEditorCard.onCover" accessibilityRole="button" accessibilityLabel={t("Make photo {{v0}} the cover", { v0: index + 1 })} disabled={disabled} onPress={onCover} style={({ pressed }) => [styles.makeCover, pressed && styles.pressed]}>
           <Star size={14} color={theme.colors.action} /><Text style={styles.makeCoverText}>{t("Set cover")}</Text>
         </Pressable>
-      )}
+      ))}
       <Pressable signalAction="ui.PhotoEditorCard.onRemove.press" signalPlacement="PhotoEditorCard.onRemove" accessibilityRole="button" accessibilityLabel={t("Remove photo {{v0}}", { v0: index + 1 })} disabled={disabled} onPress={onRemove} style={({ pressed }) => [styles.removePhoto, pressed && styles.pressed]}>
         <Trash2 size={16} color={theme.colors.danger} />
       </Pressable>
@@ -1017,10 +1133,20 @@ function RoomRemoval({ room, onRemoved }: { room: Room; onRemoved: () => void })
 }
 
 function RoomOverview({ room }: { room: Room }) {
+  const { width } = useWindowDimensions();
   const language = getLanguage();
   const amenities = normalizeRoomAmenities(room.amenities);
+  const photos = room.photoUrls.slice(0, 4);
   return <View style={styles.detailHero}>
-    <RoomPhoto uri={room.photoUrls[0]} variant="hero" />
+    {photos.length <= 1 ? <RoomPhoto uri={photos[0]} variant="hero" /> : (
+      <View style={styles.roomGallery}>
+        {photos.map((uri, index) => (
+          <View key={`${index}-${uri}`} style={[styles.roomGalleryTile, width < 560 && styles.roomGalleryTileCompact]}>
+            <RoomPhoto uri={uri} variant="gallery" />
+          </View>
+        ))}
+      </View>
+    )}
     {room.description?.trim() ? <Text style={styles.detailDescription}>{room.description}</Text> : null}
     <View style={styles.detailMetaRow}>
       <View style={styles.detailMeta}><Text style={styles.detailMetaText}>{t("{{count}} room", { count: room.roomCount })}</Text></View>
@@ -1119,9 +1245,7 @@ function RoomRatePeriods({ rates, roomDiscounts, onEditRate }: { rates: RatePeri
     <>
       <Text style={styles.sectionHelper}>{t("Nightly prices in EUR. Highlighted dates or meal plans have no rate.")}</Text>
       <BoardFilter selected={selected} onToggle={toggleBoard} />
-      <RateCalendar rates={shownRates.map((rate) => ({
-        ...rate, nightlyBaseCents: applyRateDiscounts(rate.nightlyBaseCents, roomDiscounts),
-      }))} mealPlans={shownPlans} />
+      <RateCalendar rates={shownRates} mealPlans={shownPlans} roomDiscounts={roomDiscounts} />
       {shownRates.length > 0 ? (
         <RatePeriodsList rates={shownRates} roomDiscounts={roomDiscounts} onEditRate={onEditRate} />
       ) : rates.length > 0 ? (
@@ -1741,10 +1865,15 @@ function RateAmounts({ priceCents, totalCents, discounts, compact = false }: {
   </>;
 }
 
-function RoomPhoto({ uri, variant }: { uri?: string | undefined; variant: "card" | "hero" | "preview" }) {
+function RoomPhoto({ uri, variant }: { uri?: string | undefined; variant: "card" | "hero" | "gallery" | "preview" }) {
   const [failed, setFailed] = useState(false);
   useEffect(() => { setFailed(false); }, [uri]);
-  const imageStyle = variant === "card" ? styles.roomImage : variant === "hero" ? styles.roomHeroImage : styles.roomPreviewImage;
+  const imageStyle = {
+    card: styles.roomImage,
+    hero: styles.roomHeroImage,
+    gallery: styles.roomGalleryImage,
+    preview: styles.roomPreviewImage,
+  }[variant];
   if (!uri || failed) {
     return <View style={[imageStyle, styles.roomImageFallback]}><ImageIcon size={variant === "hero" ? 30 : 23} color={theme.colors.action} /></View>;
   }
@@ -1824,16 +1953,11 @@ const styles = StyleSheet.create({
   headerActionButton: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: theme.spacing[1], paddingHorizontal: theme.spacing[2] },
   headerActionLabel: { ...theme.typography.captionMedium, color: theme.colors.action },
   lead: { ...theme.typography.bodySmall, color: theme.colors.textSecondary, marginBottom: theme.spacing[2] },
-  bookingSettings: { gap: theme.spacing[3] },
-  offerSettingsLink: {
-    flexDirection: "row", alignItems: "center", gap: theme.spacing[2],
-    minHeight: theme.controls.minTarget, paddingHorizontal: theme.spacing[3], paddingVertical: theme.spacing[2],
-    backgroundColor: theme.colors.surfaceMuted, borderRadius: theme.radii.md,
-  },
-  offerSettingsLabel: { ...theme.typography.bodySmallMedium, color: theme.colors.text, flex: 1 },
+  offerSettingsLink: { flexDirection: "row", alignItems: "center", gap: theme.spacing[2] },
+  offerSettingsLabel: { flex: 1 },
   roomsToolbar: {
     flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between",
-    gap: theme.spacing[2], marginTop: theme.spacing[2],
+    gap: theme.spacing[2],
   },
   roomsHeading: { gap: theme.spacing[1], flexShrink: 1 },
   roomsActions: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: theme.spacing[2] },
@@ -1864,6 +1988,10 @@ const styles = StyleSheet.create({
   calendarRoomSummary: { flexDirection: "row", alignItems: "center", gap: theme.spacing[3], borderRadius: theme.radii.lg, borderWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.surface, padding: theme.spacing[3] },
   roomImage: { width: 72, height: 72, borderRadius: theme.radii.md, backgroundColor: theme.colors.actionTint },
   roomHeroImage: { width: "100%", height: 190, borderRadius: theme.radii.lg, backgroundColor: theme.colors.actionTint },
+  roomGallery: { flexDirection: "row", flexWrap: "wrap", gap: theme.spacing[2] },
+  roomGalleryTile: { flexBasis: 0, flexGrow: 1, height: 190 },
+  roomGalleryTileCompact: { flexBasis: "45%", height: 120 },
+  roomGalleryImage: { width: "100%", height: "100%", borderRadius: theme.radii.md, backgroundColor: theme.colors.actionTint },
   roomPreviewImage: { width: 120, height: 88, borderRadius: theme.radii.md, backgroundColor: theme.colors.actionTint },
   roomImageFallback: { alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: theme.colors.border },
   roomName: { ...theme.typography.h4, color: theme.colors.text },
@@ -1875,6 +2003,7 @@ const styles = StyleSheet.create({
   boardPriceNotice: { flexDirection: "row", alignItems: "center", gap: theme.spacing[2], padding: theme.spacing[3], borderRadius: theme.radii.sm, backgroundColor: theme.colors.actionTint },
   boardPriceNoticeText: { ...theme.typography.bodySmallMedium, color: theme.colors.text, flex: 1 },
   photoHeading: { flexDirection: "row", alignItems: "center", gap: theme.spacing[3] },
+  servicePhotoActions: { flexDirection: "row", flexWrap: "wrap", gap: theme.spacing[3] },
   photoStrip: { gap: theme.spacing[3], paddingRight: theme.spacing[2] },
   photoEmpty: { minHeight: 156, alignItems: "center", justifyContent: "center", gap: theme.spacing[2], backgroundColor: theme.colors.actionTint, borderWidth: 1, borderStyle: "dashed", borderColor: theme.colors.action, borderRadius: theme.radii.lg, padding: theme.spacing[4] },
   photoEmptyIcon: { width: 48, height: 48, alignItems: "center", justifyContent: "center", borderRadius: theme.radii.pill, backgroundColor: theme.colors.surface },

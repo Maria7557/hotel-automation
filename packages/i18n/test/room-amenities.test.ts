@@ -5,7 +5,8 @@ describe("room features", () => {
   it("provides an Italian hotel label for every option and keeps the English selection stable", () => {
     const labels = roomAmenityOptions.map((key) => roomAmenityLabel(key, "it"));
     expect(labels).toEqual([
-      "Wi-Fi", "Aria condizionata", "Bagno privato", "Colazione", "Balcone",
+      "Camera premium",
+      "Wi-Fi", "Aria condizionata", "Bagno privato", "Colazione", "Balcone", "Terrazza",
       "Vista mare", "Vista sulla città", "Vista sul cortile", "Cucina", "Minibar", "Macchina da caffè",
       "TV", "TV con canali Sky", "Servizio spiaggia", "Cassaforte", "Postazione di lavoro",
       "Camera insonorizzata", "Camera accessibile alle persone con disabilità", "Parcheggio",

@@ -44,7 +44,9 @@ describe("availability search", () => {
   });
 
   it("requires a single category to fit the adults, children and combined party", () => {
-    const search = (adults: number, children: number) => filterAvailability(rooms, { ...defaultAvailabilityFilters, adults, children });
+    const search = (adults: number, children: number) => filterAvailability(rooms, {
+      ...defaultAvailabilityFilters, adults, childAges: Array<number>(children).fill(0),
+    });
     expect(filterAvailability(rooms, defaultAvailabilityFilters)).toEqual(rooms);
     expect(search(1, 1)).toEqual([suite, family]);
     expect(search(3, 1)).toEqual([suite]);
@@ -57,7 +59,7 @@ describe("availability search", () => {
     const filters = { ...defaultAvailabilityFilters, features: ["Balcony", "Piano"] };
     expect(filterAvailability(rooms, filters)).toEqual([suite]);
     expect(filterAvailability(rooms, { ...filters, category: "double" })).toEqual([]);
-    expect(filterAvailability(rooms, { ...filters, children: 3 })).toEqual([]);
+    expect(filterAvailability(rooms, { ...filters, childAges: [0, 0, 0] })).toEqual([]);
     expect(filterAvailability(rooms, { ...filters, category: "suite" })[0]!.nights).toBe(suite.nights);
   });
 

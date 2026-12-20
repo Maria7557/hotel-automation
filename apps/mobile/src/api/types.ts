@@ -96,6 +96,7 @@ export type HotelProfile = {
   website: string;
   logoUrl: string;
   photoUrls: string[];
+  servicePhotoUrls: string[];
   termsText: string;
   bookingMethod: string;
   cancellationPolicy: string;
@@ -107,8 +108,8 @@ export type HotelProfile = {
 
 export type HotelProfileInput = Omit<
   HotelProfile,
-  "id" | "senderEmail" | "currency" | "timezone" | "publicKey" | "allowedOrigins" | "widgetCss" | "locationDescription" | "locationLink" | "bookingMethod" | "cancellationPolicy" | "allowedCheckInDays"
-> & Partial<Pick<HotelProfile, "locationDescription" | "locationLink" | "bookingMethod" | "cancellationPolicy">>;
+  "id" | "senderEmail" | "currency" | "timezone" | "publicKey" | "allowedOrigins" | "widgetCss" | "locationDescription" | "locationLink" | "bookingMethod" | "cancellationPolicy" | "allowedCheckInDays" | "servicePhotoUrls"
+> & Partial<Pick<HotelProfile, "locationDescription" | "locationLink" | "bookingMethod" | "cancellationPolicy" | "servicePhotoUrls">>;
 
 export type HotelIntakeSettings = Pick<HotelProfile, "publicKey" | "allowedOrigins" | "widgetCss">;
 

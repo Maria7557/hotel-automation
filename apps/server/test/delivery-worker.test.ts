@@ -382,6 +382,7 @@ function hotelRecord(): HotelProfile {
     website: null,
     logoUrl: null,
     photoUrls: [],
+    servicePhotoUrls: [],
     termsText: null,
     bookingMethod: null,
     createdAt: now,

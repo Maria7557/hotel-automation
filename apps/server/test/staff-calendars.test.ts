@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import type { AvailabilityRoom } from "@hotel/contracts";
+import type { AvailabilityRoom, MealPlan } from "@hotel/contracts";
+import { calendarNightlyRates } from "@hotel/domain";
 import { createApp } from "../src/app.js";
 import { createDatabase } from "../src/db/client.js";
 import { createPostgresRepositories } from "../src/repositories/postgres.js";
@@ -184,7 +185,7 @@ describe.each(databaseUrl ? ["memory", "postgres"] : ["memory"])("staff calendar
     expect((await nights())[1]).toMatchObject({ available: 0, hasRate: false });
   });
 
-  it("finds the nearest configured night and shows the lowest active rate even when sold out", async () => {
+  it("opens on the first available night from today and shows the lowest active rate even when sold out", async () => {
     const a = await owner(), b = await owner();
     const roomId = await a.create("Double", [], false);
     await b.create("Other hotel");
@@ -192,17 +193,67 @@ describe.each(databaseUrl ? ["memory", "postgres"] : ["memory"])("staff calendar
     await a.addRate(roomId, "2027-02-14", "2027-02-15");
     await a.addRate(roomId, "2027-08-01", "2027-08-03");
     await a.addRate(roomId, range.start, range.start, false);
-    expect(await a.nearest(availability, range.start)).toBe("2027-02-15");
+    expect(await a.nearest(availability, range.start)).toBe("2027-08-01");
     expect(await a.nearest(availability, "2027-08-02")).toBe("2027-08-02");
+    expect(await a.nearest(availability, "2027-08-04")).toBeNull();
 
     await a.addRate(roomId, "2027-03-26", "2027-03-26");
     await a.addRate(roomId, "2027-03-28", "2027-03-28");
     await a.addRate(roomId, "2027-03-28", "2027-03-28", true, 8_550, "budget");
     expect(await a.nearest(availability, range.start)).toBe("2027-03-28");
     expect(await a.change(roomId, 0)).toBe(204);
+    expect(await a.nearest(availability, range.start)).toBe("2027-08-01");
     const [room] = await a.rooms();
     expect(room!.nights[0]).not.toHaveProperty("nightlyRate");
     expect(room!.nights[1]).toMatchObject({ available: 0, nightlyRate: { amountCents: 8_550, currency: "EUR" } });
+  });
+
+  it("returns the active board rates and guest pricing needed for the calendar", async () => {
+    const a = await owner();
+    const roomId = await a.create("Family", [], false);
+    await a.edit(roomId, { maxChildren: 1, maxGuests: 3, rateDiscounts: [{ percent: 10 }] });
+    const dates = { start: "2027-03-28", endInclusive: "2027-04-30" };
+    const imported = await app.inject({ method: "POST", url: `/v1/rooms/${roomId}/rates/import-weekly`, headers: a.headers,
+      payload: { maxChildAge: 12, minNights: 7, periods: [{ ...dates, mealPlan: "HB", weeklyPrices: [
+        { listCents: 100_000, saleCents: 70_000 }, { listCents: 120_000, saleCents: 84_000 },
+        { listCents: 140_000, saleCents: 98_000 },
+      ] }] } });
+    expect(imported.statusCode, imported.body).toBe(201);
+    const tariffs = [
+      { mealPlan: "BB", extraAdultCents: 2_000, extraChildCents: 1_500, boardAdultCents: 500 },
+      { mealPlan: "FB", packagePricing: {
+        period: { type: "weekly" }, roomPriceCents: 140_000, guestsIncluded: 1, freeChildrenUnder: 3,
+        extraAdults: [35_000], extraChildren: [{ fromAge: 3, toAge: 12, priceCents: 14_000 }],
+        discounts: [{ reason: "Weekly discount", percent: 20 }],
+      } },
+    ];
+    for (const tariff of tariffs) {
+      const response = await app.inject({ method: "POST", url: `/v1/rooms/${roomId}/rates`, headers: a.headers,
+        payload: { planCode: "standard", planName: "Standard", ...dates,
+          nightlyBaseCents: 10_000, includedAdults: 1, maxChildAge: 12, ...tariff } });
+      expect(response.statusCode, response.body).toBe(201);
+    }
+    await a.addRate(roomId, "2027-04-01", "2027-04-05", true, 5_000, "future");
+    const [room] = await a.rooms();
+    expect(room!.ratePeriods).toHaveLength(3);
+    const prices = (date: string, adults: number, childAges: number[], boards: MealPlan[] = ["BB", "HB", "FB"]) =>
+      calendarNightlyRates(date, room!.ratePeriods!, boards, { adults, childAges }, room!.rateDiscounts)
+        .map(({ board, cents }) => [board, cents]);
+    expect(prices("2027-03-27", 1, [])).toEqual([["BB", undefined], ["HB", undefined], ["FB", undefined]]);
+    expect(prices("2027-03-28", 1, [])).toEqual([["BB", 9_450], ["HB", 9_000], ["FB", 14_400]]);
+    expect(prices("2027-03-28", 2, [8])).toEqual([["BB", 13_050], ["HB", 10_800], ["FB", 19_440]]);
+    expect(prices("2027-03-28", 2, [14], ["HB"])).toEqual([["HB", 12_600]]);
+  });
+
+  it("checks the next night after a room block ends and ignores other hotels' rooms", async () => {
+    const a = await owner(), b = await owner();
+    const roomId = await a.create("Single", ["01"], false);
+    await a.edit(roomId, { roomCount: 1 });
+    await a.addRate(roomId, range.start, "2027-03-30");
+    await b.create("Other hotel");
+    const roomUnitId = (await a.rooms())[0]!.units[0]!.id;
+    expect(await a.change(roomId, 0, { roomUnitId })).toBe(204);
+    expect(await a.nearest(availability, range.start)).toBe(range.endExclusive);
   });
 
   it("keeps a physical block when limits reset and the number changes category", async () => {
@@ -273,6 +324,8 @@ describe.each(databaseUrl ? ["memory", "postgres"] : ["memory"])("staff calendar
     expect(month).toHaveLength(31);
     expect(month.slice(7, 23).every((night) => night.available === 0 && night.reserved === 1 && night.limit === null)).toBe(true);
     expect(month[23]).toMatchObject({ date: "2026-12-24", available: 1, reserved: 0 });
+    expect(await a.change(other, 0, { start: "2026-12-20", endExclusive: "2026-12-25" })).toBe(204);
+    expect(await a.nearest(availability, "2026-12-20")).toBe("2026-12-24");
     expect(month.slice(27, 30).every((night) => night.available === 1 && night.reserved === 0)).toBe(true);
     expect((await a.rooms(december)).find((room) => room.roomId === other)!.nights[13]!.available).toBe(4);
     expect((await b.rooms(december))[0]!.nights[13]!.reserved).toBe(0);

@@ -67,7 +67,7 @@ export function renderPublicOfferPreview(
     actionPath,
     readOnly: true,
     paypalAvailable: hotel.paypalAvailable ?? false,
-    bankTransfer: hotel.bankTransfer ?? null,
+    bankTransferAvailable: Boolean(hotel.bankTransfer),
     reservationNumber: "12345",
     nexiRequested: false,
     outcome: null,

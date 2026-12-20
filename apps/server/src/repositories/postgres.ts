@@ -218,6 +218,7 @@ function mapHotel(row: typeof hotels.$inferSelect): HotelProfile {
     website: row.website,
     logoUrl: row.logoUrl,
     photoUrls: row.photoUrls,
+    servicePhotoUrls: row.servicePhotoUrls,
     termsText: row.termsText,
     bookingMethod: row.bookingMethod,
     bankTransfer: row.bankTransfer,
@@ -907,6 +908,7 @@ class PostgresAutomationRepository implements AutomationRepository {
           email: hotels.email,
           website: hotels.website,
           logoUrl: hotels.logoUrl,
+          servicePhotoUrls: hotels.servicePhotoUrls,
           allowedOrigins: hotels.allowedOrigins,
           timezone: hotels.timezone,
           bankTransfer: hotels.bankTransfer,
@@ -1343,6 +1345,12 @@ class PostgresAutomationRepository implements AutomationRepository {
         .where(eq(inquiries.id, payment.inquiryId));
       return true;
     });
+  }
+
+  async authorizeBankDetails(paymentId: string, now: Date) {
+    await this.db.update(depositPayments).set({ bankDetailsAuthorizedAt: now, updatedAt: now })
+      .where(and(eq(depositPayments.id, paymentId), isNull(depositPayments.bankDetailsAuthorizedAt),
+        isNull(depositPayments.paidAt), paymentLinkOpenAt(now)));
   }
 
   async requestNexiPayment(paymentId: string, now: Date) {

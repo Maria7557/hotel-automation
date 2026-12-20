@@ -1,4 +1,5 @@
 const featureArtwork = new Map<string, string>([
+  ["Premium room", `<path d="m8 1.5 2 4.1 4.5.6-3.25 3.2.75 4.5L8 11.8l-4 2.1.75-4.5L1.5 6.2 6 5.6Z"/>`],
   ["City view", `<path d="M1.5 13.5h13M2.5 13.5V4.5A1.5 1.5 0 0 1 4 3h2.5A1.5 1.5 0 0 1 8 4.5v9m0-5h4a1.5 1.5 0 0 1 1.5 1.5v3.5M4.6 6h1.3m-1.3 2.5h1.3M4.6 11h1.3m4.5 0h1.2"/>`],
   ["Sea view", `<circle cx="11.5" cy="4" r="2" fill="currentColor" stroke="none"/> <path d="M1 8.5q1.75-2 3.5 0t3.5 0t3.5 0t3.5 0M1 12.5q1.75-2 3.5 0t3.5 0t3.5 0t3.5 0"/>`],
   ["Accessible", `<circle cx="7" cy="2.5" r="1.5" fill="currentColor" stroke="none"/> <path d="m6.5 5 1 4h4l2 4h1M7.5 6.5H11M4.7 7.1a4 4 0 1 0 5.2 5"/>`],
@@ -9,7 +10,7 @@ const featureArtwork = new Map<string, string>([
   ["Minibar", `<path d="M3.5 2h2v3l1.5 2v6.5H2V7l1.5-2V2ZM2 9h5m2-5h5v3a2.5 2.5 0 0 1-5 0V4Zm2.5 5.5v4m-2 0h4"/>`],
   ["Wi-Fi", `<path d="M1.5 5.5a9.8 9.8 0 0 1 13 0M4 8a6 6 0 0 1 8 0m-5.8 2.4a2.8 2.8 0 0 1 3.6 0"/><circle cx="8" cy="13" r="1" fill="currentColor" stroke="none"/>`],
   ["Room area", `<path d="M3 6V3h3m4 0h3v3m0 4v3h-3m-4 0H3v-3m0 3L13 3"/>`],
-  ["Balcony", `<path d="M3 8V2h10v6M1.5 8h13m-12 0v5h11V8M6 8v5m4-5v5"/>`],
+  ["Balcony", `<path d="M4 8V5a4 4 0 0 1 8 0v3M8 2v6"/><path d="M3 14 1.5 8.5h13L13 14M6 8.5V14m4-5.5V14M1.5 14h13"/>`],
   ["Courtyard view", `<path d="M1.5 3v10h13V3M5 10l3-4 3 4H5Zm3 0v3"/>`],
   ["Kitchen", `<path d="M2 2v4a2 2 0 0 0 4 0V2M4 2v12m9 0V2c-3 1.5-4 4-4 7h4"/>`],
   ["Coffee machine", `<path d="M2 2h12v3H2zm6 3v2m-3 2h6v2a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2zm-3 5h12"/>`],

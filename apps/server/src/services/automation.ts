@@ -1,5 +1,5 @@
 import { hotelGuestContact, hotelSenderEmail } from "../lib/hotel-guest-contact.js";
-import { withRoomTitleFeatures } from "../lib/room-title-snapshot.js";
+import { withCurrentRoomDetails } from "../lib/offer-room-snapshot.js";
 import { roomTitleFeaturesByRoom } from "@hotel/templates";
 import { createHash, randomUUID } from "node:crypto";
 import { getCountryCallingCode, isSupportedCountry, parsePhoneNumberFromString } from "libphonenumber-js/max";
@@ -18,7 +18,7 @@ import { MAX_OFFER_STAY_NIGHTS, quoteReservationOffer } from "./reservation-offe
 import { toDomainHotel, toDomainInquiry, toDomainRatePeriod, toDomainRoom } from "../adapters/domain.js";
 import { AppError, errors } from "../lib/errors.js";
 import { snapshotRoomNameTranslations } from "../lib/room-name-translations.js";
-import { acceptedCancellationPolicy, acceptedDeposit, acceptedStay, checksStayAvailability, depositSummary, offerPriceFields } from "../lib/accepted-stay.js";
+import { acceptedCancellationPolicy, acceptedDeposit, acceptedStay, checksStayAvailability, depositSummary, offerPriceFields, requireCancellationPolicyAcceptance } from "../lib/accepted-stay.js";
 import { createPublicToken, hashPublicToken, sealPrivateValue, unsealPrivateValue } from "../lib/public-token.js";
 import { hotelDate } from "../lib/payment-availability.js";
 import type { PaymentAvailabilitySettings } from "@hotel/contracts";
@@ -739,7 +739,7 @@ export class AutomationService {
       : offer.state === "active" && !page.payment && offer.expiresAt <= new Date() ? "expired" : offer.state;
     const websiteUrl = hotel?.website || hotel?.allowedOrigins[0] || null;
     const [snapshot, email, selectableOptions] = await Promise.all([
-      this.currentRoomTitleSnapshot(offer),
+      this.currentRoomSnapshot(offer),
       hotel ? hotelSenderEmail(offer.hotelId, this.channels) : null,
       state === "active" && !page.payment && checksStayAvailability(offer.snapshot) && Array.isArray(offer.snapshot.options)
         ? Promise.all(offer.snapshot.options.map((_option, index) => this.offerStayAvailable(offer, index, new Date())))
@@ -785,9 +785,7 @@ export class AutomationService {
     if (payment) {
       const deposit = acceptedDeposit(current.snapshot, selectedOptionIndex, true);
       if (!deposit) throw new AppError(404, "PAYMENT_LINK_NOT_FOUND", "This payment link is unavailable.");
-      if (acceptedCancellationPolicy(current.snapshot, selectedOptionIndex) && !payment.cancellationPolicyAccepted) {
-        throw new AppError(400, "CANCELLATION_POLICY_NOT_ACCEPTED", "Accept the cancellation policy before choosing a payment method.");
-      }
+      requireCancellationPolicyAcceptance(acceptedCancellationPolicy(current.snapshot, selectedOptionIndex), payment.cancellationPolicyAccepted);
       if (payment.checkAvailability && !await payment.checkAvailability(current.hotelId, deposit)) {
         throw new AppError(409, "PAYPAL_NOT_CONFIGURED", "PayPal is unavailable.");
       }
@@ -1075,10 +1073,10 @@ export class AutomationService {
     });
   }
 
-  private async currentRoomTitleSnapshot(offer: Pick<OfferRecord, "hotelId" | "snapshot">): Promise<Record<string, unknown>> {
+  private async currentRoomSnapshot(offer: Pick<OfferRecord, "hotelId" | "snapshot">): Promise<Record<string, unknown>> {
     if (!Array.isArray(offer.snapshot.options) || !offer.snapshot.options.length) return offer.snapshot;
     const { rooms } = await this.repository.listCatalogForHotel(offer.hotelId);
-    return withRoomTitleFeatures(offer.snapshot, rooms);
+    return withCurrentRoomDetails(offer.snapshot, rooms);
   }
 
   private persistableInquiry(inquiry: Omit<InquiryRecord, "reservationNumber">) {

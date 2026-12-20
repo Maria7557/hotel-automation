@@ -79,6 +79,7 @@ type ApiHotel = {
   website?: string | null;
   logoUrl?: string | null;
   photoUrls?: string[];
+  servicePhotoUrls?: string[];
   termsText?: string | null;
   bookingMethod?: string | null;
   cancellationPolicy?: string;
@@ -268,6 +269,7 @@ function mapHotel(hotel: ApiHotel): HotelProfile {
     website: hotel.website ?? "",
     logoUrl: hotel.logoUrl ?? "",
     photoUrls: hotel.photoUrls ?? [],
+    servicePhotoUrls: hotel.servicePhotoUrls ?? [],
     termsText: hotel.termsText ?? "",
     bookingMethod: hotel.bookingMethod ?? "",
     cancellationPolicy: hotel.cancellationPolicy ?? "",

@@ -2,7 +2,8 @@ import { italian } from "./catalog.js";
 import type { Language } from "./index.js";
 
 export const roomAmenityOptions = [
-  "Wi-Fi", "Air conditioning", "Private bathroom", "Breakfast", "Balcony",
+  "Premium room",
+  "Wi-Fi", "Air conditioning", "Private bathroom", "Breakfast", "Balcony", "Terrace",
   "Sea view", "City view", "Courtyard view", "Kitchen", "Minibar", "Coffee machine",
   "TV", "Sky TV", "Beach service", "Safe", "Workspace", "Soundproofing", "Accessible", "Parking",
 ] as const satisfies readonly (keyof typeof italian)[];
@@ -10,7 +11,7 @@ export const roomAmenityOptions = [
 // Older rooms and offer snapshots can contain translated defaults or API codes.
 // Only match room features, so custom text never becomes a staff UI translation.
 const knownFeatures = [
-  ...roomAmenityOptions, "Terrace", "Garden view", "Heating", "Hair dryer", "Desk",
+  ...roomAmenityOptions, "Garden view", "Heating", "Hair dryer", "Desk",
   "Pool", "Pets allowed", "Breakfast included", "Flat-screen TV", "Free Wi-Fi",
 ] as const satisfies readonly (keyof typeof italian)[];
 type Feature = typeof knownFeatures[number];

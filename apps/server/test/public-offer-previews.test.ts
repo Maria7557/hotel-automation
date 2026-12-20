@@ -128,14 +128,13 @@ describe("public offer previews", () => {
       payload: { bankTransfer: { beneficiary: "Updated Hotel", iban: "IT18 E030 6978 5611 1257 0224 406", bic: "BCITITMM",
         bank: "Example branch", referencePrefix: "", businessDays: 3 } } });
     expect(savedBank.statusCode, savedBank.body).toBe(200);
-    const panel = (body: string) => body.match(/<div class="payment-form">[\s\S]*?<section class="bank-transfer-details"[\s\S]*?<\/section>/)?.[0];
-    const open = await app.inject(`${previewPath}/offer-with-payment/awaiting-payment/pending?lang=en`);
-    const approved = await app.inject(`${previewPath}/approved-offer-with-payment/awaiting-payment/pending?lang=en`);
-    expect(panel(open.body)).toContain("Updated Hotel");
-    expect(panel(approved.body)).toBe(panel(open.body));
-    expect(panel(open.body)).not.toContain("PayPal");
-    const legacy = await app.inject(`${previewPath}/approved-offer-with-payment/paypal-disabled/pending?lang=en`);
-    expect(panel(legacy.body)).toBe(panel(approved.body));
+    for (const state of ["offer-with-payment/awaiting-payment", "approved-offer-with-payment/awaiting-payment",
+      "approved-offer-with-payment/paypal-disabled"]) {
+      const preview = await app.inject(`${previewPath}/${state}/pending?lang=en`);
+      expect(preview.body).toContain('class="payment-method-primary" type="button" disabled');
+      expect(preview.body).not.toContain("Example branch");
+      expect(preview.body).not.toContain("IT18 E030 6978 5611 1257 0224 406");
+    }
   });
 
   it("renders each guest page with sample data, shared contact details and inactive actions", async () => {

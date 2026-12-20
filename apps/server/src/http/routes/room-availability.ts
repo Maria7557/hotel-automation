@@ -13,10 +13,16 @@ export async function registerRoomAvailabilityRoutes(
     const { near, ...range } = availabilityQuerySchema.parse(request.query);
     const hotel = await hotels.get(request.currentUser!.id);
     reply.header("Cache-Control", "private, no-store");
-    const [rooms, nearestDay] = await Promise.all([
-      availability.list(hotel.id, range), near ? availability.nearestDay(hotel.id, near) : undefined,
-    ]);
-    return { data: { rooms, ...(near ? { nearestDay } : {}) } };
+    const rooms = await availability.list(hotel.id, range);
+    if (!near) return { data: { rooms } };
+    let nearestDay: string | null = null;
+    if (near >= range.start && near < range.endExclusive) {
+      for (const room of rooms) {
+        const date = room.nights.find((night) => night.date >= near && night.available > 0)?.date;
+        if (date && (!nearestDay || date < nearestDay)) nearestDay = date;
+      }
+    }
+    return { data: { rooms, nearestDay: nearestDay ?? await availability.nearestDay(hotel.id, near) } };
   });
   app.put("/v1/room-availability", { preHandler }, async (request, reply) => {
     const input = availabilityUpdateSchema.parse(request.body);

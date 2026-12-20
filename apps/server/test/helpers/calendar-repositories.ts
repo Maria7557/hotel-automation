@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { enumerateNights, nearestCalendarDay, nearestRatedDay, roomAvailabilityForRange, type AvailabilityEntry } from "@hotel/domain";
+import { enumerateNights, firstAvailableDay, nearestCalendarDay, roomAvailabilityForRange, type AvailabilityEntry } from "@hotel/domain";
 import { snapshotRoomNameTranslations } from "../../src/lib/room-name-translations.js";
 import { stayPricing } from "../../src/lib/accepted-stay.js";
 import { AppError, errors } from "../../src/lib/errors.js";
@@ -28,8 +28,8 @@ export function memoryRoomAvailability(rooms: Map<string, RoomProfile>, reservat
   const units = new Map<string, string>();
   function inventory(hotelId: string) {
     return [...rooms.values()].filter((room) => room.active && room.hotelId === hotelId)
-      .map(({ id: roomId, name, nameTranslations, roomCount, maxAdults, maxChildren, maxGuests, bookingPreference, beds, amenities, roomNumbers }) => ({
-        roomId, name, ...(nameTranslations ? { nameTranslations } : {}), roomCount, maxAdults, maxChildren, maxGuests, bookingPreference, beds, amenities,
+      .map(({ id: roomId, name, nameTranslations, roomCount, maxAdults, maxChildren, maxGuests, bookingPreference, beds, amenities, roomNumbers, rateDiscounts }) => ({
+        roomId, name, ...(nameTranslations ? { nameTranslations } : {}), roomCount, maxAdults, maxChildren, maxGuests, bookingPreference, beds, amenities, rateDiscounts,
         units: roomNumbers.map((number) => {
           const key = hotelId + number.toLowerCase();
           if (!units.has(key)) units.set(key, randomUUID());
@@ -37,19 +37,21 @@ export function memoryRoomAvailability(rooms: Map<string, RoomProfile>, reservat
         }),
       }));
   }
+  function staysFor(hotelId: string, purpose: "calendar" | "automatic-offer") {
+    return heldStays(reservations, hotelId)
+      .filter(({ inquiry }) => purpose === "automatic-offer" || inquiry.bookingFinalisedAt)
+      .map(({ inquiry: { checkIn, checkOut }, roomId }) => ({ checkIn, checkOut, roomId }));
+  }
+  function ratesFor(hotelId: string) {
+    return [...ratePeriods.values()].filter((rate) => rate.hotelId === hotelId && rate.active);
+  }
   return {
     async list(hotelId, range, purpose = "calendar") {
-      const stays = heldStays(reservations, hotelId)
-        .filter(({ inquiry }) => purpose === "automatic-offer" || inquiry.bookingFinalisedAt)
-        .map(({ inquiry: { checkIn, checkOut }, roomId }) => ({ checkIn, checkOut, roomId }));
-      const rates = purpose === "calendar"
-        ? [...ratePeriods.values()].filter((rate) => rate.hotelId === hotelId && rate.active) : undefined;
-      return roomAvailabilityForRange(inventory(hotelId), [...entries.values()], range, stays, rates);
+      const rates = purpose === "calendar" ? ratesFor(hotelId) : undefined;
+      return roomAvailabilityForRange(inventory(hotelId), [...entries.values()], range, staysFor(hotelId, purpose), rates);
     },
     async nearestDay(hotelId, day) {
-      const activeRoomIds = new Set(inventory(hotelId).map(({ roomId }) => roomId));
-      return nearestRatedDay(day, [...ratePeriods.values()]
-        .filter((rate) => rate.hotelId === hotelId && rate.active && activeRoomIds.has(rate.roomId)));
+      return firstAvailableDay(day, inventory(hotelId), [...entries.values()], staysFor(hotelId, "calendar"), ratesFor(hotelId));
     },
     async update(hotelId, { roomId, roomUnitId, start, endExclusive, availableCount }) {
       const room = inventory(hotelId).find((row) => row.roomId === roomId);

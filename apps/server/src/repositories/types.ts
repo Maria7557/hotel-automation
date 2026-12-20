@@ -43,6 +43,7 @@ export type HotelProfile = {
   website: string | null;
   logoUrl: string | null;
   photoUrls: string[];
+  servicePhotoUrls: string[];
   termsText: string | null;
   bookingMethod: string | null;
   bankTransfer?: BankTransferSettings | null;
@@ -53,8 +54,8 @@ export type HotelProfile = {
 export type HotelProfileWithOfferSettings = HotelProfile & Pick<OfferSettings, "cancellationPolicy">;
 export type HotelCreate = Omit<
   HotelProfile,
-  "id" | "publicKey" | "allowedOrigins" | "widgetCss" | "createdAt" | "updatedAt" | "address" | "locationDescription" | "locationLink" | "bookingMethod" | "allowedCheckInDays"
-> & Partial<Pick<HotelProfileWithOfferSettings, "address" | "locationDescription" | "locationLink" | "bookingMethod" | "cancellationPolicy" | "allowedCheckInDays">>;
+  "id" | "publicKey" | "allowedOrigins" | "widgetCss" | "createdAt" | "updatedAt" | "address" | "locationDescription" | "locationLink" | "bookingMethod" | "allowedCheckInDays" | "servicePhotoUrls"
+> & Partial<Pick<HotelProfileWithOfferSettings, "address" | "locationDescription" | "locationLink" | "bookingMethod" | "cancellationPolicy" | "allowedCheckInDays" | "servicePhotoUrls">>;
 export type HotelUpdate = Partial<HotelCreate>;
 export type HotelIntakeUpdate = Partial<Pick<HotelProfile, "allowedOrigins" | "widgetCss">>;
 
@@ -241,7 +242,7 @@ export type OfferRecord = {
 
 export type OfferPageRecord = {
   offer: OfferRecord;
-  hotel: Pick<HotelProfile, "name" | "description" | "address" | "locationDescription" | "locationLink" | "city" | "countryCode" | "phone" | "email" | "website" | "logoUrl" | "allowedOrigins" | "timezone" | "bankTransfer"> | null;
+  hotel: Pick<HotelProfile, "name" | "description" | "address" | "locationDescription" | "locationLink" | "city" | "countryCode" | "phone" | "email" | "website" | "logoUrl" | "servicePhotoUrls" | "allowedOrigins" | "timezone" | "bankTransfer"> | null;
   guestLanguage: string;
   reservationNumber: string;
   bookingFinalised: boolean;
@@ -283,6 +284,7 @@ export type DepositPayment = {
   paypalApprovalUrl: string | null;
   paypalCaptureId: string | null;
   paidAt: Date | null;
+  bankDetailsAuthorizedAt: Date | null;
   bankRequestedAt: Date | null;
   nexiRequestedAt: Date | null;
 };
@@ -385,6 +387,7 @@ export interface PaymentRepository {
   savePaypalOrder(paymentId: string, attempt: number, orderId: string, approvalUrl: string, now: Date): Promise<boolean>;
   resetPaypalOrder(paymentId: string, orderId: string, now: Date): Promise<boolean>;
   recordPaypalDeposit(paymentId: string, orderId: string, captureId: string, now: Date): Promise<boolean>;
+  authorizeBankDetails(paymentId: string, now: Date): Promise<void>;
   requestNexiPayment(paymentId: string, now: Date): Promise<boolean>;
 }
 
@@ -606,7 +609,7 @@ export type ClaimedDelivery = {
 };
 
 export interface DeliveryWorkerRepository {
-  listRoomTitleCatalogue(hotelId: string): Promise<import("../lib/room-title-snapshot.js").RoomTitleCatalogue>;
+  listRoomTitleCatalogue(hotelId: string): Promise<import("../lib/offer-room-snapshot.js").RoomTitleCatalogue>;
   claimNextDelivery(now: Date): Promise<ClaimedDelivery | null>;
   settleClaimedDelivery(input: {
     deliveryId: string;
