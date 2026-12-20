@@ -26,7 +26,7 @@ import { Button, EmptyState, Field, InlineState, uiStyles } from "../components/
 import { getLanguage, t } from "../i18n";
 import { Pressable } from "../monitoring/Pressable";
 import { monitoredAction } from "../monitoring/actions";
-import { href } from "../navigation/routes";
+import { href, type AvailabilitySearch } from "../navigation/routes";
 
 type Night = AvailabilityRoom["nights"][number];
 type Edit = { room: AvailabilityRoom; night: Night; unit?: AvailabilityRoom["units"][number] };
@@ -103,7 +103,7 @@ function monthRoomLabel(layout: { webMonth: boolean; pinnedColumns: boolean }, l
   return layout.webMonth ? <View style={[styles.monthRoomLabel, layout.pinnedColumns && styles.pinnedRoomLabel]}>{label}</View> : label;
 }
 
-export function RoomAvailabilityScreen(props: CalendarProps) {
+export function RoomAvailabilityScreen({ search, ...props }: CalendarProps & { search?: AvailabilitySearch | undefined }) {
   const { width, height } = useWindowDimensions();
   const desktop = useDesktopCalendar();
   const compact = width < 700;
@@ -144,8 +144,10 @@ export function RoomAvailabilityScreen(props: CalendarProps) {
     };
   };
   const { roomOpen } = useRoomNavigation();
-  const [filters, setFilters] = useState(defaultAvailabilityFilters);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [filters, setFilters] = useState(() => search
+    ? { ...defaultAvailabilityFilters, ...search.occupancy, category: search.category }
+    : defaultAvailabilityFilters);
+  const [settingsOpen, setSettingsOpen] = useState(!!search);
   const [showRates, setShowRates] = useState(false);
   const [boards, setBoards] = useState<MealPlan[]>([]);
   const shownBoards = mealPlanSchema.options.filter((board) => boards.length === 0 || boards.includes(board));
@@ -190,7 +192,7 @@ export function RoomAvailabilityScreen(props: CalendarProps) {
       </View>
     </View>;
   };
-  return <StaffCalendar {...props} mode="availability" active={!roomOpen} load={apiClient.getRoomAvailability}
+  return <StaffCalendar {...props} mode="availability" initialDate={search?.date} active={!roomOpen} load={apiClient.getRoomAvailability}
     filters={(_, data) => {
       const rooms = data?.rooms ?? [];
       return <>

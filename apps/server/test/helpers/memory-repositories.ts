@@ -8,7 +8,7 @@ import { dashboardIncludesRequest, defaultMigrationTestingSettings, requestStatu
 import type { BulkRequestDeletion, BulkRequestDeletionResult, RequestDeletionFilters, DashboardQuery, OfferSettings, RequestStatus, RoomNameTranslationUpdate } from "@hotel/contracts";
 import { AUTOMATIC_SENDING_TIMEOUT_MS, proposalExpiresAt } from "@hotel/contracts";
 import { translate } from "@hotel/i18n";
-import { BANK_TRANSFER_CONFIRMATION_KIND, CONFIRMATION_SUPPRESSED_BY_PROPOSAL_STATES, HOTEL_PAYMENT_NOTICE_KIND, INQUIRY_CONFIRMATION_KIND, PAYMENT_LINK_KIND, PAYMENT_REMINDER_KIND, PENDING_PROPOSAL_DELIVERY_STATES } from "../../src/repositories/types.js";
+import { LEGACY_BANK_TRANSFER_CONFIRMATION_KIND, CONFIRMATION_SUPPRESSED_BY_PROPOSAL_STATES, HOTEL_PAYMENT_NOTICE_KIND, INQUIRY_CONFIRMATION_KIND, PAYMENT_LINK_KIND, PAYMENT_REMINDER_KIND, PENDING_PROPOSAL_DELIVERY_STATES } from "../../src/repositories/types.js";
 
 import type {
   AuthRepository,
@@ -1609,7 +1609,7 @@ class MemoryDeliveryWorkerRepository implements DeliveryWorkerRepository {
         }
         if (delivery.channel !== "email" && delivery.channel !== "whatsapp") return [];
         if (delivery.kind === PAYMENT_LINK_KIND || isGuestReminder(delivery.kind) ||
-          (delivery.channel === "email" && (delivery.kind === HOTEL_PAYMENT_NOTICE_KIND || delivery.kind === BANK_TRANSFER_CONFIRMATION_KIND))) {
+          (delivery.channel === "email" && (delivery.kind === HOTEL_PAYMENT_NOTICE_KIND || delivery.kind === LEGACY_BANK_TRANSFER_CONFIRMATION_KIND))) {
           return [{ delivery, suppressConfirmation: false }];
         }
         if (delivery.kind !== "offer") return [];

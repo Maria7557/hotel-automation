@@ -8,6 +8,8 @@ describe("Ospio web navigation", () => {
   const pages: Page[] = [
     "welcome", "register", "login", "forgot-password", "setup",
     "requests", "requests/new", "schedule", "availability", "clients", "clients/new", "settings",
+    { kind: "availabilitySearch", date: "2027-09-11", occupancy: { adults: 2, childAges: [0, 7] }, category: "r/1" },
+    { kind: "availabilitySearch", date: "2027-09-11", occupancy: { adults: 2, childAges: [] }, category: "", demo: true },
     "settings/rooms", "settings/rooms/import", "settings/rooms/new",
     "settings/profile", "settings/messages", "settings/messages/whatsapp", "settings/messages/public-offers",
     "settings/messages/connections", "settings/messages/rules", "settings/messages/rules/expirations",
@@ -62,13 +64,18 @@ describe("Ospio web navigation", () => {
     expect(basePage({ kind: "reservation", id: "r" })).toBe("requests");
     expect(basePage({ kind: "scheduleItem", id: "r" })).toBe("schedule");
     expect(parentPage({ kind: "scheduleItem", id: "r" })).toBe("schedule");
+    const search = fromHash("#/availability?date=2027-09-11&adults=2")!;
+    expect(basePage(search)).toBe("availability");
+    expect(parentPage(search)).toBe("availability");
     expect(basePage({ kind: "client", id: "c" })).toBe("clients");
     expect(parentPage("forgot-password")).toBe("login");
   });
 
   it("rejects unknown pages, malformed IDs and reset fragments", () => {
     for (const hash of ["#/settings/other", "#/rooms/%/copy", "#/rooms/a/rates/%/edit", "#/rooms/r/rates/p",
-      "#/rooms/r/rates/p/edit/extra", "#/rooms/r/edit?other", "#reset-password=secret", "#//other.example"]) {
+      "#/rooms/r/rates/p/edit/extra", "#/rooms/r/edit?other", "#reset-password=secret", "#//other.example",
+      "#/availability?date=2027-02-29&adults=2", "#/availability?date=2027-09-11&adults=0",
+      "#/availability?date=2027-09-11&adults=2&childAge=18"]) {
       expect(fromHash(hash)).toBeNull();
     }
   });

@@ -12,6 +12,7 @@ import {
   type OfferPageState,
   type OfferSnapshot,
 } from "../src/index.js";
+import { renderAlternativeStayTemplate } from "../src/alternative-stay-message.js";
 import { offerSnapshot } from "./fixtures.js";
 
 const messageContext = {
@@ -209,6 +210,18 @@ describe("message renderers", () => {
     expect(message.html).toContain(">Scopra la proposta</a>");
     expect(message.html).toContain('class="hotel-contact-footer"');
     expect(message.html).not.toContain("All Inclusive");
+    const preview = renderAlternativeStayTemplate(snapshot.hotelSnapshot, "it");
+    expect(preview.whatsapp).toBe(message.whatsapp
+      .replace("Anna", "{{guest_name}}")
+      .replace(messageContext.publicOfferUrl, "{{offer_url}}"));
+    expect(preview.html).toContain(">Scopra la proposta</span>");
+  });
+
+  it("shows a proposed stay in the English alternative offer previews", () => {
+    const preview = renderAlternativeStayTemplate({ name: "Hotel Sole" }, "en");
+    expect(preview.whatsapp).toContain("Hello {{guest_name}},\nWe’ve prepared alternative dates for your stay.");
+    expect(preview.whatsapp).toContain("{{offer_url}}");
+    expect(preview.text).toContain("We’ve prepared alternative dates for your stay.");
   });
 
   it("uses the availability explanation only for unavailable rooms in WhatsApp", () => {

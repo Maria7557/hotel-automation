@@ -7,7 +7,6 @@ export const hotelEmailTemplateKinds = [
   "offer_review_reminder",
   "payment_link",
   "payment_reminder",
-  "bank_transfer_confirmation",
   "hotel_payment_request",
   "new_request_notification",
 ] as const;

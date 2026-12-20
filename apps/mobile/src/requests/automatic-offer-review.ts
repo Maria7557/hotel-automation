@@ -20,6 +20,7 @@ const issueLabels = {
   no_active_rooms: "There are no active room categories to offer.",
   room_capacity: "No active room category fits the guest counts and children’s ages.",
   room_capacity_rule: "No available room meets the hotel’s offer rule for capacity and advance notice.",
+  custom_room_case_unavailable: "The matching custom case could not produce an offer.",
   rooms_unavailable: "No suitable room is available for the full stay.",
   weekly_stay_required: "Automatic offers require a stay of one or more full weeks.",
   stay_weekdays: "The requested arrival or departure falls outside the allowed weekdays.",
@@ -48,6 +49,12 @@ type RuleSection = {
 };
 
 export const declineRuleSections: readonly RuleSection[] = [
+  {
+    title: "Custom Cases",
+    icon: BedDouble,
+    description: "The first matching custom case controls room selection. If it cannot produce an offer, send the request to staff review.",
+    link: { page: "settings/messages/rules/offer-rules", label: "Manage Custom Cases" },
+  },
   {
     title: "Request details",
     reasons: [

@@ -53,8 +53,10 @@ async function readAvailabilityInputs(
   // rates during pricing. The staff calendar follows the confirmed schedule.
   const stayStatus = purpose === "calendar" ? confirmed : or(confirmed, isNotNull(offerVersions.acceptedAt),
     isNotNull(depositPayments.paidAt), gt(depositPayments.expiresAt, new Date()));
+  const option = sql`${offerVersions.snapshot}->'options'->coalesce(${offerVersions.selectedOptionIndex}, 0)`;
   const stayQuery = tx.select({
-    roomId: sql<string | null>`${offerVersions.snapshot}->'options'->coalesce(${offerVersions.selectedOptionIndex}, 0)->>'roomId'`,
+    roomId: sql<string | null>`${option}->>'roomId'`,
+    roomUnitId: sql<string | null>`${option}->>'roomUnitId'`,
     checkIn: inquiries.checkIn, checkOut: inquiries.checkOut,
   }).from(inquiries)
     .innerJoin(offerVersions, and(eq(offerVersions.id, inquiries.currentOfferId),

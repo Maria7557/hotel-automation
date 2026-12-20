@@ -3,7 +3,8 @@ import { z } from "zod";
 import { AppError } from "./errors.js";
 import type { DepositPayment } from "../repositories/types.js";
 
-const staySchema = z.object({ roomId: z.string().optional(), checkIn: isoDateSchema, checkOut: isoDateSchema, occupancy: occupancySchema, mealPlan: mealPlanSchema })
+const staySchema = z.object({ roomId: z.string().optional(), roomUnitId: z.uuid().optional(),
+  checkIn: isoDateSchema, checkOut: isoDateSchema, occupancy: occupancySchema, mealPlan: mealPlanSchema })
   .refine(({ checkIn, checkOut }) => checkIn < checkOut);
 
 export function acceptedStay(snapshot: Record<string, unknown>, index: number) {
@@ -87,5 +88,5 @@ export function requireCancellationPolicyAcceptance(policy: string, accepted: bo
 }
 
 export function checksStayAvailability(snapshot: Record<string, unknown>): boolean {
-  return snapshot.kind === "alternative_stays" || snapshot.requestedStayOptions === true;
+  return snapshot.kind === "alternative_stays" || snapshot.requestedStayOptions === true || snapshot.customRoomCaseApplied === true;
 }

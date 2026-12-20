@@ -33,6 +33,7 @@ const navigationLabels = {
 
 type StaffCalendarProps<T> = CalendarProps & {
   mode: "availability" | "schedule";
+  initialDate?: string | undefined;
   active?: boolean;
   filters?: (view: CalendarView, data: T | undefined) => ReactNode;
   belowToolbar?: (data: T | undefined) => ReactNode;
@@ -41,13 +42,13 @@ type StaffCalendarProps<T> = CalendarProps & {
   children: (data: T, calendar: CalendarDaysProps, refresh: () => void) => ReactNode;
 };
 
-export function StaffCalendar<T extends { nearestDay?: string | null }>({ timezone, demo, mode, active = true, filters, belowToolbar, load, pinned, children, reloadVersion }: StaffCalendarProps<T>) {
+export function StaffCalendar<T extends { nearestDay?: string | null }>({ timezone, demo, mode, initialDate, active = true, filters, belowToolbar, load, pinned, children, reloadVersion }: StaffCalendarProps<T>) {
   const { width, height } = useWindowDimensions();
   const availability = mode === "availability";
   const stacked = width < 640;
   const today = hotelToday(timezone);
-  const [requestedPeriod, show] = useState(() => availability ? periodFor("month", today) : rollingMonthPeriod(today));
-  const findOpeningDay = useRef(availability);
+  const [requestedPeriod, show] = useState(() => availability ? periodFor("month", initialDate ?? today) : rollingMonthPeriod(today));
+  const findOpeningDay = useRef(availability && !initialDate);
   function navigate(nextPeriod: typeof requestedPeriod) {
     findOpeningDay.current = false;
     show(nextPeriod);

@@ -15,7 +15,7 @@ import {
   varchar,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import { hotelWeekdays, type HotelWeekday } from "@hotel/contracts";
+import { DEFAULT_ROOM_CATEGORY, hotelWeekdays, roomCategories, type HotelWeekday } from "@hotel/contracts";
 import type { BankTransferSettings, HotelLocationLink, MessageTemplates, MigrationTestingSettings, RoomDiscount, RoomNameTranslations, TemplateLanguage } from "@hotel/contracts";
 import type { StoredOfferSettings } from "../repositories/types.js";
 
@@ -188,6 +188,8 @@ export const pushDevices = pgTable(
   ],
 );
 
+export const roomCategory = pgEnum("room_category", roomCategories);
+
 export const rooms = pgTable(
   "rooms",
   {
@@ -199,6 +201,7 @@ export const rooms = pgTable(
     description: text("description"),
     internalDescriptionNote: text("internal_description_note"),
     roomCount: integer("room_count").notNull().default(1),
+    category: roomCategory("category").notNull().default(DEFAULT_ROOM_CATEGORY),
     bookingPreference: integer("booking_preference").notNull().default(0),
     bookingPreferenceNote: text("booking_preference_note"),
     nameTranslations: jsonb("name_translations").$type<RoomNameTranslations>().notNull().default({}),

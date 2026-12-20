@@ -7,7 +7,7 @@ import { ActivityIndicator, AppState, Linking, Modal, Platform, StyleSheet, Text
 import { Pressable } from "@/monitoring/Pressable";
 import * as Clipboard from "expo-clipboard";
 import parsePhoneNumber, { isSupportedCountry } from "libphonenumber-js";
-import { ArrowRight, ArrowUpRight, Baby, BedDouble, Check, ChevronDown, ChevronUp, CircleAlert, Clock, Copy, CreditCard, Inbox, Info, Languages, Mail, MessageCircle, Minus, Phone, UserRound, X, type LucideIcon } from "lucide-react-native";
+import { ArrowRight, ArrowUpRight, Baby, BedDouble, Check, ChevronDown, ChevronUp, CircleAlert, Clock, Copy, CreditCard, Inbox, Info, Languages, Mail, MessageCircle, Minus, Phone, Search, UserRound, X, type LucideIcon } from "lucide-react-native";
 import { theme, type StatusColors } from "@hotel/design";
 import { renderHotelEmailFooter, renderPaymentLinkEmailDraft, type HotelEmailProfile } from "@hotel/templates";
 import { AUTOMATIC_SENDING_TIMEOUT_REASON, guestDeliveryRecipient, guestEmailLanguageFor, internationalGuestPhoneSchema, requestStatusLabels, type TemplateLanguage } from "@hotel/contracts";
@@ -28,6 +28,7 @@ import { requestSourceLabels } from "../requests/sources";
 import { StayPriceDetails } from "../requests/OfferDetails";
 import { OfferDialog } from "../requests/OfferActionDialog";
 import { Button, Field, InlineState } from "./ui";
+import { href, type AvailabilitySearch } from "../navigation/routes";
 
 const waitPillWidth = 92;
 
@@ -36,13 +37,14 @@ type Props = {
   hotel: HotelEmailProfile;
   demo?: boolean;
   onOpen?: () => void;
+  onOpenAvailability?: (search: AvailabilitySearch) => void;
   onOpenClient: (clientId: string) => void;
   onChanged?: (request: HotelRequest) => void;
   children?: ReactNode;
   variant?: "card" | "list" | "page" | "stay";
 };
 
-export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient, variant, onChanged, children }: Props) {
+export function RequestCard({ request, hotel, demo = false, onOpen, onOpenAvailability, onOpenClient, variant, onChanged, children }: Props) {
   const [expanded, setExpanded] = useState(false);
   const [showOriginalStay, setShowOriginalStay] = useState(false);
   const { width } = useWindowDimensions();
@@ -56,6 +58,7 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
   const sendingDetails = isStay ? [] : requestSendingDetails(request);
   const reviewReasons = isStay ? [] : automaticOfferReviewReasons(request);
   const showNoteInReview = reviewReasons.length > 0 && request.automaticOfferIssues?.some((issue) => issue.type === "guest_note");
+  const reviewNote = isList && showNoteInReview && request.note ? `${t("Guest note:")} ${request.note}` : undefined;
   const occupancy = formatOccupancyParts(request);
   const linkedRooms = roomsForRequest(request);
   const demoRoom = demo && linkedRooms.length === 0 ? demoRoomReference(request.roomLabel) : undefined;
@@ -124,17 +127,24 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
     selectable={selectable} pointerEvents={textPointerEvents} singleLine={isList && !narrow}>
     {isPage || request.occupancy.childAges.length > 0 ? <Text selectable={selectable} style={styles.text} numberOfLines={isList && !narrow ? 1 : undefined}>{occupancy.breakdown}</Text> : null}
   </StaySummary>;
+  const availability = onOpenAvailability ? <AvailabilityLink onOpen={onOpenAvailability} search={{
+    kind: "availabilitySearch", date: request.checkIn, occupancy: request.occupancy,
+    category: rooms.length === 1 ? rooms[0]!.roomId : "", ...(demo ? { demo: true } : {}),
+  }} /> : null;
   const price = <View pointerEvents={textPointerEvents} style={[styles.priceWrap, isList && styles.listPrice, narrow && styles.listPriceNarrow]}>
     <Text selectable={selectable} numberOfLines={isList ? 1 : undefined} style={[styles.price, narrow && styles.listPriceText]}>
       {request.totalLabel === "—" ? "—" : new Intl.NumberFormat(locale(), { style: "currency", currency: request.currency }).format(request.totalCents / 100)}
     </Text>
   </View>;
   const board = <BoardBadge mealPlan={request.mealPlan} requestedMealPlan={request.details?.requestedMealPlan} selectable={selectable} singleLine={isList} />;
-  const statusDot = <RequestStatusDot label={translateLabel(request.statusLabel)} description={requestStatusHelp(request)} appearance={appearance} />;
+  const statusHelp = requestStatusHelp(request);
+  const statusDot = <RequestStatusDot label={translateLabel(request.statusLabel)}
+    description={statusHelp} appearance={appearance} reviewNote={reviewNote} />;
   const summary = <View pointerEvents="box-none" style={styles.summary}>
     <View pointerEvents={textPointerEvents} style={request.mealPlan ? styles.boardSlot : undefined}>{board}</View>
     <View pointerEvents="box-none" style={styles.stayDetails}>
       {staySummary}
+      {availability}
       {isStay ? null : number}
       {variant === "page" ? <View style={styles.statusSummary}><Text selectable style={styles.statusLabel}>{t("Status")}</Text><StatusPill label={translateLabel(request.statusLabel)} appearance={appearance} selectable={selectable} /></View> : null}
       {waitPill}
@@ -149,7 +159,7 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
       {!isList ? <View pointerEvents="none"><BedDouble size={theme.controls.actionIconSize} style={actionStyles.icon} color={theme.colors.textMuted} /></View> : null}
       {rooms.length ? <View pointerEvents="box-none" style={[styles.roomLinks, isList && styles.listRoomLinks]}>
         {rooms.map(({ roomId, roomName, roomNameTranslations }) => <RoomLink key={roomId} roomId={roomId} name={roomName} nameTranslations={roomNameTranslations} lines={isList ? 1 : undefined} hideDecorations={narrow} alignedDecorations={isList && !narrow} style={styles.text} />)}
-      </View> : noOfferInList ? <NoOfferReason reasons={reviewReasons} attentionReason={request.attentionReason} />
+      </View> : noOfferInList ? <NoOfferReason reasons={reviewReasons} attentionReason={request.attentionReason} reviewNote={reviewNote} />
         : <RoomTitle matchName={!noOffer} selectable={selectable} lines={isList ? 1 : undefined} hideDecorations={narrow} alignedDecorations={isList && !narrow} style={styles.text}
           name={noOffer ? t("No offer created") : request.roomLabel} />}
     </View>
@@ -184,12 +194,13 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
         <View pointerEvents={textPointerEvents} style={[styles.listBoard, narrow && styles.listBoardNarrow]}>{board}</View>
         <View pointerEvents="box-none" style={[styles.listStay, narrow && styles.listStayNarrow]}>
           {narrow ? <Text numberOfLines={2} selectable={selectable} pointerEvents={textPointerEvents} style={styles.listDates}>{stay.dates}</Text> : staySummary}
+          {availability}
           {statusDot}
         </View>
-        {!narrow ? <View pointerEvents="box-none" style={styles.listNumber}>{number}</View> : null}
-        {guest}
         {room}
+        {guest}
         {!narrow ? <View pointerEvents="box-none" style={styles.listWait}>{waitPill}</View> : null}
+        {!narrow ? <View pointerEvents="box-none" style={styles.listNumber}>{number}</View> : null}
         {price}
       </View> : <>{summary}{room}</>}
       {isList && expanded ? <View pointerEvents="box-none" style={styles.listDetails}>
@@ -238,6 +249,17 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
   </View>;
 }
 
+function AvailabilityLink({ search, onOpen }: { search: AvailabilitySearch; onOpen: (search: AvailabilitySearch) => void }) {
+  const web = Platform.OS === "web";
+  const linkProps = web ? { href: href(search), hrefAttrs: { target: "_blank", rel: "noopener noreferrer" } } : {};
+  return <Pressable {...linkProps} signalPlacement="RequestCard.openAvailability" accessibilityRole="link"
+    accessibilityLabel={t("Open availability")} hitSlop={theme.controls.helperHitSlop}
+    onPress={(event) => { event.stopPropagation(); if (!web) onOpen(search); }}
+    style={({ pressed }) => [actionStyles.helperIconButton, pressed && styles.pressed]}>
+    <Search aria-hidden size={theme.controls.helperIconSize} color={theme.colors.action} />
+  </Pressable>;
+}
+
 function GuestDetails({ request, selectable, showPhone = false }: { request: HotelRequest; selectable: boolean; showPhone?: boolean }) {
   return <>
     {request.occupancy.childAges.length ? <AdditionalDetail icon={Baby}><Text selectable={selectable} style={styles.caption}>{t("Children’s ages:")}{" "}{request.occupancy.childAges.join(", ")}</Text></AdditionalDetail> : null}
@@ -245,13 +267,16 @@ function GuestDetails({ request, selectable, showPhone = false }: { request: Hot
   </>;
 }
 
-function NoOfferReason({ reasons, attentionReason }: { reasons: string[]; attentionReason: HotelRequest["attentionReason"] }) {
+function NoOfferReason({ reasons, attentionReason, reviewNote }: {
+  reasons: string[]; attentionReason: HotelRequest["attentionReason"]; reviewNote?: string | undefined;
+}) {
   const label = t("No offer created");
   const fallback = attentionReason === "manual_review" ? "This request needs staff review before an offer can be created."
     : attentionReason === "invalid_guest_data" ? "The guest details need to be corrected before an offer can be created."
     : attentionReason === AUTOMATIC_SENDING_TIMEOUT_REASON ? "Automatic sending did not complete within 15 minutes"
     : "No reason was recorded.";
-  return <Tooltip content={reasons.length ? reasons.join("\n\n") : t(fallback)} verbatim>{({ triggerProps, visible, toggle }) =>
+  const description = reasons.length ? reasons.join("\n\n") : t(fallback);
+  return <Tooltip content={reviewNote ? `${description}\n\n${reviewNote}` : description} verbatim scrollable={!!reviewNote}>{({ triggerProps, visible, toggle }) =>
     <Pressable
       {...triggerProps}
       signalAction="ui.NoOfferReason.toggle.press"
@@ -268,12 +293,15 @@ function NoOfferReason({ reasons, attentionReason }: { reasons: string[]; attent
   </Tooltip>;
 }
 
-function RequestStatusDot({ label, description, appearance }: { label: string; description: string; appearance: StatusColors }) {
-  return <Tooltip content={`${label}. ${description}`}>{({ triggerProps, visible, toggle }) => <Pressable signalAction="ui.RequestStatusDot.toggle.press" signalPlacement="RequestStatusDot.toggle"
+function RequestStatusDot({ label, description, appearance, reviewNote }: {
+  label: string; description: string; appearance: StatusColors; reviewNote?: string | undefined;
+}) {
+  const help = reviewNote ? `${description}\n\n${reviewNote}` : description;
+  return <Tooltip content={`${label}. ${help}`} verbatim scrollable={!!reviewNote}>{({ triggerProps, visible, toggle }) => <Pressable signalAction="ui.RequestStatusDot.toggle.press" signalPlacement="RequestStatusDot.toggle"
     {...triggerProps}
     accessibilityRole="button"
     accessibilityLabel={t("Status: {{v0}}", { v0: label })}
-    accessibilityHint={translateLabel(description)}
+    accessibilityHint={help}
     accessibilityState={{ expanded: visible }}
     hitSlop={theme.controls.helperHitSlop}
     onPress={(event) => { event.stopPropagation(); toggle(); }}

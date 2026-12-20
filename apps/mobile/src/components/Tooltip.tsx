@@ -1,6 +1,6 @@
 import { t, getLanguage } from "../i18n";
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ComponentRef, type ReactNode } from "react";
-import { Platform, StyleSheet, Text, View, type PressableProps } from "react-native";
+import { Platform, ScrollView, StyleSheet, Text, View, type PressableProps } from "react-native";
 import { Pressable } from "@/monitoring/Pressable";
 import { theme } from "@hotel/design";
 
@@ -9,6 +9,7 @@ type ActiveTooltip = {
   id: string;
   content: string;
   verbatim: boolean;
+  scrollable: boolean;
   preferBelow: boolean;
   passive: boolean;
   anchor: ViewRef;
@@ -59,15 +60,19 @@ export function TooltipProvider({ children }: { children: ReactNode }) {
       const target = event.target as Node;
       if (!document.getElementById(`${active.id}-anchor`)?.contains(target) && !document.getElementById(active.id)?.contains(target)) dismiss();
     };
+    const onScroll = (event: Event) => {
+      if (active.scrollable && document.getElementById(active.id)?.contains(event.target as Node)) return;
+      dismiss();
+    };
     const onViewportChange = () => dismiss();
     document.addEventListener("keydown", onKeyDown);
     document.addEventListener("pointerdown", onPointerDown);
-    document.addEventListener("scroll", onViewportChange, true);
+    document.addEventListener("scroll", onScroll, true);
     window.addEventListener("resize", onViewportChange);
     return () => {
       document.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("pointerdown", onPointerDown);
-      document.removeEventListener("scroll", onViewportChange, true);
+      document.removeEventListener("scroll", onScroll, true);
       window.removeEventListener("resize", onViewportChange);
     };
   }, [active, dismiss]);
@@ -79,6 +84,7 @@ export function TooltipProvider({ children }: { children: ReactNode }) {
   const fitsBelow = (active?.anchorBottom ?? 0) + height <= bounds.height - gutter;
   const above = bounds.y - height >= gutter && !(active?.preferBelow && fitsBelow);
   const top = above ? bounds.y - height : Math.min(active?.anchorBottom ?? 0, bounds.height - height - gutter);
+  const content = active ? <Text style={styles.text}>{active.verbatim ? active.content : t(active.content)}</Text> : null;
 
   return <Context.Provider value={value}>
     <View ref={host} style={styles.host} onLayout={() => dismiss()}>
@@ -97,7 +103,9 @@ export function TooltipProvider({ children }: { children: ReactNode }) {
           onLayout={(event) => { const { width, height } = event.nativeEvent.layout; setSize({ width, height }); }}
           style={[styles.anchor, { maxWidth, left: Math.max(gutter, Math.min(bounds.x - width / 2, bounds.width - width - gutter)), top: Math.max(gutter, top), paddingBottom: above ? gap : 0, paddingTop: above ? 0 : gap, opacity: height ? 1 : 0 }]}
         >
-          <View style={styles.bubble}><Text style={styles.text}>{active.verbatim ? active.content : t(active.content)}</Text></View>
+          <View style={styles.bubble}>
+            {active.scrollable ? <ScrollView style={{ maxHeight: Math.max(0, bounds.height - 2 * gutter - gap - 2 * theme.spacing[2] - 2) }}>{content}</ScrollView> : content}
+          </View>
         </View>
       </View> : null}
     </View>
@@ -107,11 +115,12 @@ export function TooltipProvider({ children }: { children: ReactNode }) {
 type PositionedTooltip = ActiveTooltip & { anchorBottom: number };
 type TriggerProps = Pick<PressableProps, "accessibilityHint" | "onHoverIn" | "onHoverOut" | "onFocus" | "onBlur" | "onAccessibilityEscape"> & { "aria-describedby": string | undefined };
 
-export function Tooltip({ content, children, preferBelow = false, passive = false, verbatim = false }: {
+export function Tooltip({ content, children, preferBelow = false, passive = false, verbatim = false, scrollable = false }: {
   content: string;
   preferBelow?: boolean;
   passive?: boolean;
   verbatim?: boolean;
+  scrollable?: boolean;
   children: (props: { triggerProps: TriggerProps; visible: boolean; toggle: () => void; dismiss: () => void }) => ReactNode;
 }) {
   const context = useContext(Context);
@@ -134,7 +143,7 @@ export function Tooltip({ content, children, preferBelow = false, passive = fals
   const leave = () => { interaction.current.hovered = false; scheduleDismiss(); };
   const open = () => {
     clearTimer();
-    if (anchor.current) show({ id, content, verbatim, preferBelow, passive, anchor: anchor.current, onDismiss: reset, onEnter: enter, onLeave: leave });
+    if (anchor.current) show({ id, content, verbatim, scrollable, preferBelow, passive, anchor: anchor.current, onDismiss: reset, onEnter: enter, onLeave: leave });
   };
   useEffect(() => () => { clearTimeout(timer.current); dismiss(id); }, [dismiss, id]);
   const visible = activeId === id;

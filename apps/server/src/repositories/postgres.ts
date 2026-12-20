@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { roomStayAvailable } from "@hotel/domain";
 import { PostgresRoomAvailabilityRepository, activeRooms, readRoomAvailability } from "./room-availability.js";
 import { PostgresReservationScheduleRepository } from "./reservation-schedule.js";
 import { MailConnectionLostError, MailConnectionBusyError, mailKinds, selectMailConnection } from "./mail-selection.js";
@@ -28,7 +29,7 @@ import {
   rooms,
   users,
 } from "../db/schema.js";
-import { BANK_TRANSFER_CONFIRMATION_KIND, CONFIRMATION_SUPPRESSED_BY_PROPOSAL_STATES, HOTEL_PAYMENT_NOTICE_KIND, INQUIRY_CONFIRMATION_KIND, OFFER_REMINDER_KIND, PAYMENT_LINK_KIND, PAYMENT_REMINDER_KIND, PENDING_PROPOSAL_DELIVERY_STATES } from "./types.js";
+import { LEGACY_BANK_TRANSFER_CONFIRMATION_KIND, CONFIRMATION_SUPPRESSED_BY_PROPOSAL_STATES, HOTEL_PAYMENT_NOTICE_KIND, INQUIRY_CONFIRMATION_KIND, OFFER_REMINDER_KIND, PAYMENT_LINK_KIND, PAYMENT_REMINDER_KIND, PENDING_PROPOSAL_DELIVERY_STATES } from "./types.js";
 import type {
   AutomationRepository,
   AuthRepository,
@@ -315,6 +316,7 @@ function mapRoom(row: typeof rooms.$inferSelect): RoomProfile {
     description: row.description,
     internalDescriptionNote: row.internalDescriptionNote,
     roomCount: row.roomCount,
+    category: row.category,
     bookingPreference: row.bookingPreference,
     bookingPreferenceNote: row.bookingPreferenceNote,
     roomNumbers: row.roomNumbers,
@@ -1166,7 +1168,8 @@ class PostgresAutomationRepository implements AutomationRepository {
           const inventory = room ? await readRoomAvailability(transaction, current.hotelId, {
             start: stay.checkIn, endExclusive: stay.checkOut,
           }, "automatic-offer") : [];
-          if (!inventory.some(({ roomId, nights }) => roomId === stay.roomId && nights.length && nights.every(({ available }) => available > 0))) {
+          const nights = (Date.parse(stay.checkOut) - Date.parse(stay.checkIn)) / 86_400_000;
+          if (!inventory.some((room) => room.roomId === stay.roomId && roomStayAvailable(room, nights, stay.roomUnitId))) {
             throw errors.offerStayUnavailable();
           }
         }
@@ -2399,7 +2402,7 @@ class PostgresDeliveryWorkerRepository implements DeliveryWorkerRepository {
                 or(isNull(proposalOutcome.state), inArray(proposalOutcome.state, CONFIRMATION_SUPPRESSED_BY_PROPOSAL_STATES))),
               and(inArray(deliveries.kind, [PAYMENT_LINK_KIND, OFFER_REMINDER_KIND, PAYMENT_REMINDER_KIND]),
                 inArray(deliveries.channel, ["email", "whatsapp"])),
-              and(inArray(deliveries.kind, [HOTEL_PAYMENT_NOTICE_KIND, BANK_TRANSFER_CONFIRMATION_KIND]), eq(deliveries.channel, "email")),
+              and(inArray(deliveries.kind, [HOTEL_PAYMENT_NOTICE_KIND, LEGACY_BANK_TRANSFER_CONFIRMATION_KIND]), eq(deliveries.channel, "email")),
               and(
                 eq(deliveries.kind, "offer"),
                 inArray(deliveries.channel, ["email", "whatsapp"]),

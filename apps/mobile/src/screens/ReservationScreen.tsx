@@ -21,8 +21,12 @@ import { ReservationOffers } from "../requests/ReservationOffers";
 import { ManualRequestModal } from "../requests/ManualRequestModal";
 import { OfferDialog } from "../requests/OfferActionDialog";
 import { groupOfferOptions } from "../requests/offer-format";
+import type { AvailabilitySearch } from "../navigation/routes";
 
-export function ReservationScreen({ id, hotel, demo, onBack, onOpenClient, onOpenRequest, onOpenMessageTemplate, onChanged }: { id: string; hotel: HotelProfile; demo: boolean; onBack: () => void; onOpenClient: (id: string) => void; onOpenRequest: (id: string) => void; onOpenMessageTemplate: (id: string) => void; onChanged: () => void }) {
+export function ReservationScreen({ id, hotel, demo, onBack, onOpenClient, onOpenRequest, onOpenMessageTemplate, onOpenAvailability, onChanged }: {
+  id: string; hotel: HotelProfile; demo: boolean; onBack: () => void; onOpenClient: (id: string) => void; onOpenRequest: (id: string) => void;
+  onOpenMessageTemplate: (id: string) => void; onOpenAvailability: (search: AvailabilitySearch) => void; onChanged: () => void;
+}) {
   const { request, setRequest, loading, error, setError, reload } = useReservation(id, demo);
   const offerCount = request ? groupOfferOptions(request).size : 0;
   const [saving, setSaving] = useState(false);
@@ -146,7 +150,8 @@ export function ReservationScreen({ id, hotel, demo, onBack, onOpenClient, onOpe
     {error ? <InlineState tone="danger">{translateLabel(error)}</InlineState> : null}
     {paymentMessage ? <InlineState tone="success">{paymentMessage}</InlineState> : null}
     {!loading && !request ? <><EmptyState title={t("Request unavailable")} description={t("Try again or go back to the request list.")} /><Button signalAction="ui.ReservationScreen.setReload.press" signalPlacement="ReservationScreen.setReload" onPress={reload}>{t("Try again")}</Button></> : null}
-    {request ? <RequestCard request={request} hotel={hotel} demo={demo} onOpenClient={onOpenClient} variant="page" onChanged={(updated) => { setRequest(updated); onChanged(); }}>
+    {request ? <RequestCard request={request} hotel={hotel} demo={demo} onOpenClient={onOpenClient} onOpenAvailability={onOpenAvailability}
+      variant="page" onChanged={(updated) => { setRequest(updated); onChanged(); }}>
       {paymentLinkExpired ? <View>
         <InlineState tone="warning">{t("The payment link has expired.")}</InlineState>
         <Button signalAction="ui.ReservationScreen.renewPaymentLink.press" signalPlacement="ReservationScreen.updatePaymentLink"

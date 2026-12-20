@@ -2,7 +2,7 @@ import { DEFAULT_BOOKING_PREFERENCE, type AvailabilityRoom, type CalendarRange, 
 import { dateToEpochDay, enumerateNights, epochDayToDate } from "./dates.js";
 
 export type AvailabilityInventory = Omit<AvailabilityRoom, "nights" | "ratePeriods">;
-export type AvailabilityStay = { roomId: string | null; checkIn: string; checkOut: string };
+export type AvailabilityStay = { roomId: string | null; roomUnitId?: string | null; checkIn: string; checkOut: string };
 export type AvailabilityEntry = {
   roomId: string | null;
   roomUnitId: string | null;
@@ -22,7 +22,7 @@ function remainingRooms(roomCount: number, limit: number | null, blocked: number
 
 export function firstAvailableDay(start: string, inventory: AvailabilityInventory[], entries: AvailabilityEntry[],
   stays: AvailabilityStay[], rates: readonly Pick<CalendarRatePeriod, "roomId" | "start" | "endExclusive">[]): string | null {
-  type Change = { rates: number; reserved: number; limit: number | null; blocked: number };
+  type Change = { rates: number; reserved: number; limit: number | null; blocked: string[]; units: Map<string, number> };
   const rooms = new Map(inventory.map((room) => [room.roomId, { room, changes: new Map<number, Change>() }]));
   const unitRooms = new Map(inventory.flatMap(({ roomId, units }) => units.map(({ id }) => [id, roomId] as const)));
   const first = dateToEpochDay(start);
@@ -30,37 +30,52 @@ export function firstAvailableDay(start: string, inventory: AvailabilityInventor
   let earliest = endOfCalendar;
 
   function changeAt(changes: Map<number, Change>, day: number) {
-    const change = changes.get(day) ?? { rates: 0, reserved: 0, limit: null, blocked: 0 };
+    const change: Change = changes.get(day) ?? { rates: 0, reserved: 0, limit: null, blocked: [], units: new Map() };
     changes.set(day, change);
     return change;
   }
-  function addSpan(roomId: string | null, start: string, endExclusive: string, field: "rates" | "reserved") {
+  function addSpan(roomId: string | null, start: string, endExclusive: string, field: "rates" | "reserved", roomUnitId?: string | null) {
     const room = roomId ? rooms.get(roomId) : undefined;
     const end = dateToEpochDay(endExclusive);
     if (!room || end <= first) return;
-    changeAt(room.changes, Math.max(first, dateToEpochDay(start)))[field]++;
-    changeAt(room.changes, end)[field]--;
+    const arrival = changeAt(room.changes, Math.max(first, dateToEpochDay(start)));
+    const departure = changeAt(room.changes, end);
+    arrival[field]++;
+    departure[field]--;
+    if (roomUnitId && unitRooms.get(roomUnitId) === roomId) {
+      arrival.units.set(roomUnitId, (arrival.units.get(roomUnitId) ?? 0) + 1);
+      departure.units.set(roomUnitId, (departure.units.get(roomUnitId) ?? 0) - 1);
+    }
   }
   for (const rate of rates) addSpan(rate.roomId, rate.start, rate.endExclusive, "rates");
-  for (const stay of stays) addSpan(stay.roomId, stay.checkIn, stay.checkOut, "reserved");
+  for (const { roomId, roomUnitId, checkIn, checkOut } of stays) {
+    addSpan((roomUnitId && unitRooms.get(roomUnitId)) || roomId, checkIn, checkOut, "reserved", roomUnitId);
+  }
   for (const entry of entries) {
     const room = rooms.get(entry.roomId ?? unitRooms.get(entry.roomUnitId ?? "") ?? "");
     const night = dateToEpochDay(entry.night);
     if (!room || night < first) continue;
     const change = changeAt(room.changes, night);
     if (entry.roomId) change.limit = entry.availableCount;
-    else change.blocked++;
+    else if (entry.roomUnitId) change.blocked.push(entry.roomUnitId);
     // Limits and blocks last one night. Recheck when they expire.
     changeAt(room.changes, night + 1);
   }
   for (const { room, changes } of rooms.values()) {
     let activeRates = 0;
     let reserved = 0;
+    const reservedUnits = new Map<string, number>();
     for (const [day, change] of [...changes].sort(([a], [b]) => a - b)) {
       if (day >= earliest) break;
       activeRates += change.rates;
       reserved += change.reserved;
-      if (activeRates > 0 && remainingRooms(room.roomCount, change.limit, change.blocked, reserved) > 0) {
+      for (const [id, delta] of change.units) {
+        const count = (reservedUnits.get(id) ?? 0) + delta;
+        if (count) reservedUnits.set(id, count);
+        else reservedUnits.delete(id);
+      }
+      const blocked = change.blocked.filter((id) => !reservedUnits.has(id)).length;
+      if (activeRates > 0 && remainingRooms(room.roomCount, change.limit, blocked, reserved) > 0) {
         earliest = day;
         break;
       }
@@ -92,15 +107,19 @@ export function roomAvailabilityForRange(
   for (const rates of ratesByRoom.values()) {
     rates.sort((a, b) => a.nightlyBaseCents - b.nightlyBaseCents || a.currency.localeCompare(b.currency));
   }
-  // Count each reservation once per occupied night, even on a same-day turnover.
-  // A stay reserves a category and does not assign a physical room number.
-  const reservations = new Map<string, number>();
-  for (const { roomId, checkIn, checkOut } of stays) {
+  const reservations = new Map<string, { count: number; unitIds: Set<string> }>();
+  const unitRooms = new Map(inventory.flatMap(({ roomId, units }) => units.map(({ id }) => [id, roomId] as const)));
+  for (const { roomId: bookedRoomId, roomUnitId, checkIn, checkOut } of stays) {
+    const assignedRoomId = roomUnitId && unitRooms.get(roomUnitId);
+    const roomId = assignedRoomId || bookedRoomId;
     if (!roomId) continue;
     for (const date of dates) {
       if (date < checkIn || date >= checkOut) continue;
       const key = roomId + date;
-      reservations.set(key, (reservations.get(key) ?? 0) + 1);
+      const held = reservations.get(key) ?? { count: 0, unitIds: new Set<string>() };
+      held.count++;
+      if (roomUnitId && assignedRoomId) held.unitIds.add(roomUnitId);
+      reservations.set(key, held);
     }
   }
   return inventory.map((room) => ({
@@ -109,15 +128,25 @@ export function roomAvailabilityForRange(
     nights: dates.map((date) => {
       const limit = limits.get(room.roomId + date) ?? null;
       const blockedUnitIds = room.units.filter(({ id }) => blocks.has(id + date)).map(({ id }) => id);
-      const reserved = reservations.get(room.roomId + date) ?? 0;
+      const held = reservations.get(room.roomId + date);
+      const reserved = held?.count ?? 0;
+      const unoccupiedBlocks = blockedUnitIds.filter((id) => !held?.unitIds.has(id)).length;
       const rate = ratesByRoom.get(room.roomId)?.find(({ start, endExclusive }) => start <= date && date < endExclusive);
       const hasRate = activeRates && !!rate;
       return { date, limit, blockedUnitIds, reserved,
-        available: hasRate === false ? 0 : remainingRooms(room.roomCount, limit, blockedUnitIds.length, reserved),
+        ...(held?.unitIds.size ? { reservedUnitIds: [...held.unitIds] } : {}),
+        available: hasRate === false ? 0 : remainingRooms(room.roomCount, limit, unoccupiedBlocks, reserved),
         ...(hasRate === undefined ? {} : { hasRate }),
         ...(rate ? { nightlyRate: { amountCents: rate.nightlyBaseCents, currency: rate.currency } } : {}) };
     }),
   }));
+}
+
+export function roomStayAvailable(room: AvailabilityRoom, nightCount: number, roomUnitId?: string | null) {
+  return nightCount > 0 && room.nights.length === nightCount &&
+    (!roomUnitId || room.units.some(({ id }) => id === roomUnitId)) &&
+    room.nights.every(({ available, blockedUnitIds, reservedUnitIds }) => available > 0 &&
+      (!roomUnitId || (!blockedUnitIds.includes(roomUnitId) && !reservedUnitIds?.includes(roomUnitId))));
 }
 
 export function roomInventorySlots(

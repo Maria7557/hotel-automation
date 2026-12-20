@@ -138,6 +138,7 @@ export type Room = {
   description: string | null;
   internalDescriptionNote?: string | null;
   roomCount: number;
+  category?: import("@hotel/contracts").RoomCategory;
   bookingPreference: number;
   bookingPreferenceNote?: string | null;
   roomNumbers?: string[] | undefined;

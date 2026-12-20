@@ -1,5 +1,5 @@
 import { DEFAULT_PROPOSAL_DEADLINE_HOURS, expirationSettingsSchema, guestEmailLanguageFor, hotelSchema, inquirySchema, offerSettingsSchema, paymentAvailabilitySettingsSchema, requestedDateRanges, proposalExpiresAt, ratePeriodSchema, roomSchema, type AvailabilityRoom, type CalendarRange, type ExpirationSettings, type OfferEditorData, type OfferMessageHistoryEntry, type OfferQuote, type OfferSettings, type OfferSettingsUpdate, type PaymentAvailabilitySettings, type SendReservationOffersInput } from "@hotel/contracts";
-import { buildOfferDraft, calculateOfferTotal, matchRequestedRooms, roomInventorySlots, type RoomCapacityPreference } from "@hotel/domain";
+import { buildOfferDraft, calculateOfferTotal, matchCustomRoomSlots, matchingRoomCase, matchRequestedRooms, roomInventorySlots, type RoomCapacityPreference } from "@hotel/domain";
 import type { AutomaticOfferRules } from "@hotel/contracts";
 import { demoOfferSnapshot } from "@hotel/templates";
 import { hasAcceptedOffer } from "../requests/status";
@@ -14,12 +14,13 @@ let paymentAvailability = paymentAvailabilitySettingsSchema.parse({});
 const timestamp = "2026-01-01T00:00:00Z";
 const hotel = hotelSchema.parse({ id: "demo", ownerUserId: "demo", name: "Casa Aurelia", currency: "EUR", createdAt: timestamp, updatedAt: timestamp });
 const rooms = [
-  { name: "Deluxe Room", roomCount: 4, maxAdults: 2, maxChildren: 1, maxGuests: 3, amenities: ["Wi-Fi", "Air conditioning", "Balcony"] },
-  { name: "Junior Suite", roomCount: 2, maxAdults: 3, maxChildren: 2, maxGuests: 4, amenities: ["Wi-Fi", "Minibar", "Balcony"] },
-  { name: "Family Room", roomCount: 3, maxAdults: 4, maxChildren: 3, maxGuests: 6, amenities: ["Wi-Fi", "Air conditioning", "Kitchen"] },
+  { name: "Deluxe Room", category: "deluxe", roomCount: 4, maxAdults: 2, maxChildren: 1, maxGuests: 3, amenities: ["Wi-Fi", "Air conditioning", "Balcony"] },
+  { name: "Junior Suite", category: "premium", roomCount: 2, maxAdults: 3, maxChildren: 2, maxGuests: 4, amenities: ["Wi-Fi", "Minibar", "Balcony"] },
+  { name: "Family Room", category: "superior", roomCount: 3, maxAdults: 4, maxChildren: 3, maxGuests: 6, amenities: ["Wi-Fi", "Air conditioning", "Kitchen"] },
   { name: "Classic Double", roomCount: 6, maxAdults: 2, maxChildren: 1, maxGuests: 3, amenities: ["Wi-Fi"] },
 ].map((room, index) => roomSchema.parse({
   id: `00000000-0000-4000-8000-00000000000${index + 1}`, hotelId: hotel.id, ...room,
+  roomNumbers: index > 1 ? [] : Array.from({ length: room.roomCount }, (_, offset) => String((index + 1) * 100 + offset + 1)),
   beds: [{ type: "double", count: 1 }], createdAt: timestamp, updatedAt: timestamp,
 }));
 export { rooms as demoRooms };
@@ -77,8 +78,8 @@ function demoCapacityRule() {
     requestDate: new Intl.DateTimeFormat("en-CA", { timeZone: hotel.timezone }).format(new Date()) };
 }
 
-function draftFor(request: RequestStay, choice?: SendReservationOffersInput["offers"][number], selectPreferredRoom = false, capacityRule?: RoomCapacityPreference) {
-  return buildOfferDraft({ hotel, rooms: choice ? rooms.filter(({ id }) => id === choice.roomId) : rooms, ratePeriods: demoRates, weeklyStaysOnly: settings.weeklyStaysOnly, selectPreferredRoom, capacityRule,
+function draftFor(request: RequestStay, choice?: SendReservationOffersInput["offers"][number], selectPreferredRoom = false, capacityRule?: RoomCapacityPreference, multiCategoryOffer?: OfferSettings["multiCategoryOffer"]) {
+  return buildOfferDraft({ hotel, rooms: choice ? rooms.filter(({ id }) => id === choice.roomId) : rooms, ratePeriods: demoRates, weeklyStaysOnly: settings.weeklyStaysOnly, selectPreferredRoom, capacityRule, ...(multiCategoryOffer && { multiCategoryOffer }),
     inquiry: inquirySchema.parse({ id: request.id, hotelId: hotel.id, guest: { name: request.guestName, email: "guest@example.com" },
       checkIn: choice?.checkIn ?? request.checkIn, checkOut: choice?.checkOut ?? request.checkOut,
       occupancy: choice?.occupancy ?? request.occupancy, mealPlan: choice?.mealPlan ?? request.mealPlan, createdAt: timestamp }) });
@@ -115,32 +116,52 @@ export function demoOfferEditor(request: RequestStay, selectPreferredRoom = fals
   const capacityRule = selectPreferredRoom ? demoCapacityRule() : undefined;
   const suggestions = requestedDateRanges(request, request.details).flatMap((range) => {
     const stay = { ...request, ...range };
-    const result = draftFor(stay, undefined, selectPreferredRoom || alternativeDates, capacityRule);
+    const result = draftFor(stay, undefined, selectPreferredRoom || alternativeDates, capacityRule,
+      selectPreferredRoom && !alternativeDates ? settings.multiCategoryOffer : undefined);
     return result.ok ? result.draft.options.map(({ roomId, planCode }) => quoteDemoOffer(stay, { roomId, planCode, note: "" })) : [];
   });
   return { settings: getDemoOfferSettings(), rooms, plans: demoRates.map(({ roomId, planCode, planName, mealPlan }) => ({ roomId, planCode, planName, mealPlan })), suggestions };
 }
+export function demoHasCustomRoomCase(request: RequestStay) {
+  const parties = [request, ...(request.details?.additionalRooms ?? [])];
+  return requestedDateRanges(request, request.details).some((stay) =>
+    parties.some((party) => matchingRoomCase(settings.customRoomCases, { ...party, ...stay })));
+}
+
 export function quoteDemoRoomStays(request: RequestStay, availabilityFor: (range: CalendarRange) => AvailabilityRoom[]): OfferQuote[][] {
   const capacityRule = demoCapacityRule();
   const requestedRooms = [request, ...(request.details?.additionalRooms ?? [])];
   const capacities = new Map(rooms.map(({ id, maxGuests }) => [id, maxGuests]));
   const preferences = new Map(rooms.map(({ id, bookingPreference }) => [id, bookingPreference]));
   const partySizes = requestedRooms.map(({ occupancy }) => occupancy.adults + occupancy.childAges.length);
-  const matches = requestedDateRanges(request, request.details).flatMap(({ checkIn, checkOut }) => {
+  const primaryCases = requestedRooms.map((party) =>
+    matchingRoomCase(settings.customRoomCases, { ...party, checkIn: request.checkIn, checkOut: request.checkOut }));
+  const primaryCustom = primaryCases.some(Boolean);
+  const dates = requestedDateRanges(request, request.details).filter((stay) => !primaryCustom ||
+    primaryCases.every((rule, index) => !rule || matchingRoomCase([rule], { ...requestedRooms[index]!, ...stay })));
+  const matches = dates.flatMap(({ checkIn, checkOut }) => {
     const inventory = availabilityFor({ start: checkIn, endExclusive: checkOut });
     const nights = (Date.parse(checkOut) - Date.parse(checkIn)) / 86_400_000;
     const slots = roomInventorySlots(inventory, nights, requestedRooms.length)
       .sort((left, right) => (preferences.get(right) ?? 0) - (preferences.get(left) ?? 0));
     const stays = requestedRooms.map(({ occupancy, mealPlan }) => ({ ...request, checkIn, checkOut, occupancy, mealPlan }));
-    const candidates = stays.map((stay) => new Map(rooms.flatMap(({ id: roomId }) => {
-      const result = draftFor(stay, { roomId, note: "" }, false, capacityRule);
+    const cases = primaryCustom ? primaryCases : stays.map((stay) => matchingRoomCase(settings.customRoomCases, stay));
+    const candidates = stays.map((stay, index) => new Map(rooms.flatMap(({ id: roomId }) => {
+      if (cases[index]?.rooms.some((room) => room.roomId === roomId && room.excluded)) return [];
+      const result = draftFor(stay, { roomId, note: "" }, false, cases[index] ? undefined : capacityRule);
       const option = result.ok && result.draft.options[0];
       return option ? [[roomId, option.planCode] as const] : [];
     })));
-    const roomIds = matchRequestedRooms(slots, candidates, partySizes, capacities);
-    return roomIds ? [stays.map((stay, index) => {
-      const roomId = roomIds[index]!;
-      return quoteDemoOffer(stay, { roomId, planCode: candidates[index]!.get(roomId)!, note: "" });
+    const assigned = cases.some(Boolean) ? matchCustomRoomSlots(inventory, 0, nights, candidates.map((options, index) => ({
+      roomIds: [...options.keys()].sort((a, b) => cases[index] ? 0
+        : Number(capacities.get(b) === partySizes[index]) - Number(capacities.get(a) === partySizes[index]) ||
+          (preferences.get(b) ?? 0) - (preferences.get(a) ?? 0)),
+      rule: cases[index],
+    }))) : matchRequestedRooms(slots, candidates, partySizes, capacities)?.map((roomId) => ({ roomId, unit: undefined }));
+    return assigned ? [stays.map((stay, index) => {
+      const { roomId, unit } = assigned[index]!;
+      return { ...quoteDemoOffer(stay, { roomId, planCode: candidates[index]!.get(roomId)!, note: "" }),
+        ...(unit ? { assignedRoomNumber: unit.number } : {}) };
     })] : [];
   });
   return matches.length ? requestedRooms.map((_, index) => matches.map((match) => match[index]!)) : [];

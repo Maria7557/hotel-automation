@@ -37,6 +37,7 @@ export type AvailabilityRoom = Pick<Room, "name" | "nameTranslations" | "roomCou
   rateDiscounts?: Room["rateDiscounts"];
   nights: Array<{
     date: string; available: number; reserved: number; limit: number | null; blockedUnitIds: string[];
+    reservedUnitIds?: string[];
     hasRate?: boolean; nightlyRate?: { amountCents: number; currency: string };
   }>;
 };
@@ -57,6 +58,7 @@ export type ScheduledStay = {
   roomName: string | null;
   roomNameTranslations?: RoomNameTranslations;
   categoryRoomNumbers?: string[];
+  assignedRoomNumber?: string;
   checkIn: string;
   checkOut: string;
   guestCounts?: { adults: number; children: number };

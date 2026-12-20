@@ -1,3 +1,5 @@
+import { occupancySchema, type Occupancy } from "@hotel/contracts";
+import { isPickerDay } from "@hotel/design";
 import { detailFromHash, detailHref, type DetailPage } from "./detail-href";
 
 const authPages = ["welcome", "login", "register", "forgot-password", "setup"] as const;
@@ -6,7 +8,7 @@ const pages = [
   "requests", "requests/new", "schedule", "availability", "clients", "clients/new", "settings",
   "settings/profile", ...inventoryPages, "settings/offers",
   "settings/messages", "settings/messages/whatsapp", "settings/messages/public-offers",
-  "settings/messages/connections", "settings/messages/rules", "settings/messages/rules/expirations", "settings/messages/rules/decline-rules", "settings/messages/rules/offer-rules", "settings/messages/rules/alternative-rules",
+  "settings/messages/connections", "settings/messages/rules", "settings/messages/rules/expirations", "settings/messages/rules/decline-rules", "settings/messages/rules/offer-rules", "settings/messages/rules/options", "settings/messages/rules/alternative-rules",
   "settings/payment/connections", "settings/payment/connections/paypal", "settings/payment/connections/bank-transfer",
   "settings/payment/rules",
   "settings/website", "settings/notifications", "settings/migration-testing", "settings/support",
@@ -20,7 +22,8 @@ export type RoomPage = { kind: "room"; id: string } & (
   | { view: "preview" | "rate-edit"; rateId: string }
 );
 export type Detail = Exclude<DetailPage, { kind: "room" }> | RoomPage;
-export type Page = AuthPage | MainPage | Detail;
+export type AvailabilitySearch = { kind: "availabilitySearch"; date: string; occupancy: Occupancy; category: string; demo?: true };
+export type Page = AuthPage | MainPage | Detail | AvailabilitySearch;
 export type Navigate = (page: Page, replace?: boolean) => void;
 
 export function isAuthPage(page: Page): page is AuthPage {
@@ -33,6 +36,13 @@ export function isInventoryPage(page: MainPage): page is InventoryPage {
 
 export function href(page: Page): string {
   if (typeof page === "string") return "#/" + page;
+  if (page.kind === "availabilitySearch") {
+    const params = new URLSearchParams({ date: page.date, adults: String(page.occupancy.adults) });
+    for (const age of page.occupancy.childAges) params.append("childAge", String(age));
+    if (page.category) params.set("category", page.category);
+    if (page.demo) params.set("demo", "1");
+    return `#/availability?${params}`;
+  }
   const path = detailHref(page.kind, page.id);
   if (page.kind !== "room" || !page.view || page.view === "detail") return path;
   if ("rateId" in page) return path + "/rates/" + encodeURIComponent(page.rateId) + (page.view === "preview" ? "/preview" : "/edit");
@@ -40,6 +50,17 @@ export function href(page: Page): string {
 }
 
 export function fromHash(hash: string): Page | null {
+  if (hash.startsWith("#/availability?")) {
+    const params = new URLSearchParams(hash.slice("#/availability?".length));
+    const date = params.get("date");
+    const occupancy = occupancySchema.safeParse({
+      adults: Number(params.get("adults")),
+      childAges: params.getAll("childAge").map((age) => age === "" ? NaN : Number(age)),
+    });
+    if (!date || !isPickerDay(date) || !occupancy.success || occupancy.data.adults > 50 || occupancy.data.childAges.length > 20) return null;
+    return { kind: "availabilitySearch", date, occupancy: occupancy.data, category: params.get("category") ?? "",
+      ...(params.get("demo") === "1" ? { demo: true } : {}) };
+  }
   if (hash === "#/settings/rooms/translations") return "settings/rooms";
   if (hash === "#/settings/connections") return "settings/messages/connections";
   if (hash === "#/requests/all") return "requests";
@@ -61,6 +82,7 @@ export function fromHash(hash: string): Page | null {
 // The in-app Back button on a pasted link must stay inside the hotel.
 export function parentPage(page: Page): Page {
   if (typeof page !== "string") {
+    if (page.kind === "availabilitySearch") return "availability";
     if (page.kind === "client") return "clients";
     if (page.kind === "reservation") return "requests";
     if (page.kind === "scheduleItem") return "schedule";
@@ -83,6 +105,7 @@ export function parentPage(page: Page): Page {
 export function basePage(page: Page): MainPage {
   if (isAuthPage(page)) return "requests";
   if (typeof page === "string") return page;
+  if (page.kind === "availabilitySearch") return "availability";
   if (page.kind === "room") return "settings/rooms";
   if (page.kind === "scheduleItem") return "schedule";
   if (page.kind === "messageTemplate") return "settings/messages";

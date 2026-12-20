@@ -5,11 +5,10 @@ import { mockDashboard } from "./mock";
 import type { HotelRequest } from "./types";
 
 const entries = new Map<string, AvailabilityEntry>();
-const inventory = demoRooms.filter(({ active }) => active).map(({ id, name, roomCount, maxAdults, maxChildren, maxGuests, bookingPreference, beds, amenities, rateDiscounts }, index) => {
+const inventory = demoRooms.filter(({ active }) => active).map(({ id, name, roomCount, maxAdults, maxChildren, maxGuests, bookingPreference, beds, amenities, rateDiscounts, roomNumbers }) => {
   return {
     roomId: id, name, roomCount, maxAdults, maxChildren, maxGuests, bookingPreference, beds, amenities, rateDiscounts,
-    units: index > 1 ? [] : Array.from({ length: roomCount }, (_, offset) => {
-      const number = String((index + 1) * 100 + offset + 1);
+    units: (roomNumbers ?? []).map((number) => {
       return { id: "00000000-0000-4000-8000-000000000" + number, number };
     }),
   };
@@ -25,9 +24,12 @@ export function demoCategoryRoomNumbers(request: HotelRequest) {
 }
 
 export function demoRoomAvailability(range: CalendarRange, near?: string | undefined) {
-  const stays = mockDashboard.requests.filter((item) => item.status === "booked").map((request) => ({
-    checkIn: request.checkIn, checkOut: request.checkOut, roomId: demoStayRoomId(request),
-  }));
+  const stays = mockDashboard.requests.filter((item) => item.status === "booked").map((request) => {
+    const roomId = demoStayRoomId(request);
+    const assigned = request.offers?.find(({ status }) => status === "accepted")?.assignedRoomNumber;
+    const roomUnitId = inventory.find((room) => room.roomId === roomId)?.units.find((unit) => unit.number === assigned)?.id;
+    return { checkIn: request.checkIn, checkOut: request.checkOut, roomId, ...(roomUnitId ? { roomUnitId } : {}) };
+  });
   const rates = demoRates.filter(({ active, roomId }) => active && inventory.some((room) => room.roomId === roomId));
   const overrides = [...entries.values()];
   return {

@@ -57,6 +57,10 @@ export function localizedRoomName(name: string, translations: Readonly<RoomNameT
 
 export const DEFAULT_ROOM_COUNT = 1;
 export const roomCountSchema = z.int32().positive();
+export const roomCategories = ["standard", "superior", "deluxe", "premium"] as const;
+export const roomCategorySchema = z.enum(roomCategories);
+export type RoomCategory = z.infer<typeof roomCategorySchema>;
+export const DEFAULT_ROOM_CATEGORY: RoomCategory = "standard";
 export const DEFAULT_BOOKING_PREFERENCE = 0;
 export const bookingPreferenceSchema = z.int32();
 export const MAX_BOOKING_PREFERENCE_NOTE_LENGTH = 240;
@@ -75,6 +79,7 @@ export const roomSchema = z
     nameTranslations: roomNameTranslationsSchema.optional(),
     description: z.string().trim().max(3_000).default(""),
     roomCount: roomCountSchema.default(DEFAULT_ROOM_COUNT),
+    category: roomCategorySchema.default(DEFAULT_ROOM_CATEGORY),
     bookingPreference: bookingPreferenceSchema.default(DEFAULT_BOOKING_PREFERENCE),
     roomNumbers: roomNumbersSchema.optional(),
     rateDiscounts: roomDiscountsSchema.optional(),

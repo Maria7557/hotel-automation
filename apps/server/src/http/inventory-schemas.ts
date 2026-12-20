@@ -1,4 +1,4 @@
-import { DEFAULT_BOOKING_PREFERENCE, DEFAULT_ROOM_COUNT, MAX_BOOKING_PREFERENCE_NOTE_LENGTH, bedTypeSchema, bookingPreferenceSchema, childAgeSchema, isoDateSchema, mealPlanSchema, occupancySchema, packagePricingSchema, roomCountSchema, roomDiscountsSchema, roomNameTranslationsSchema, roomNumbersSchema, weeklyPricesSchema } from "@hotel/contracts";
+import { DEFAULT_BOOKING_PREFERENCE, DEFAULT_ROOM_COUNT, DEFAULT_ROOM_CATEGORY, roomCategorySchema, MAX_BOOKING_PREFERENCE_NOTE_LENGTH, bedTypeSchema, bookingPreferenceSchema, childAgeSchema, isoDateSchema, mealPlanSchema, occupancySchema, packagePricingSchema, roomCountSchema, roomDiscountsSchema, roomNameTranslationsSchema, roomNumbersSchema, weeklyPricesSchema } from "@hotel/contracts";
 import { dateToEpochDay, epochDayToDate } from "@hotel/domain";
 import { z } from "zod";
 
@@ -15,6 +15,7 @@ const roomFields = {
   description: z.string().trim().max(3_000).nullable(),
   internalDescriptionNote: z.string().trim().max(3_000).nullable(),
   roomCount: roomCountSchema,
+  category: roomCategorySchema,
   bookingPreference: bookingPreferenceSchema,
   bookingPreferenceNote: z.string().trim().max(MAX_BOOKING_PREFERENCE_NOTE_LENGTH).nullable()
     .transform((note) => note || null),
@@ -37,6 +38,7 @@ export const createRoomSchema = z
     description: roomFields.description.default(null),
     internalDescriptionNote: roomFields.internalDescriptionNote.default(null),
     roomCount: roomFields.roomCount.default(DEFAULT_ROOM_COUNT),
+    category: roomFields.category.default(DEFAULT_ROOM_CATEGORY),
     bookingPreference: roomFields.bookingPreference.default(DEFAULT_BOOKING_PREFERENCE),
     bookingPreferenceNote: roomFields.bookingPreferenceNote.default(null),
     roomNumbers: roomFields.roomNumbers.default([]),

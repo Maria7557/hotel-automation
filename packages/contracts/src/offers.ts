@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { RoomDiscountLine } from "./room-discounts.js";
 import { isoDateSchema } from "./common.js";
 import { templateLanguages } from "./languages.js";
-import { mealPlanSchema, occupancySchema, type OfferNight, type RateDiscountLine, type Room, type RoomNameTranslations } from "./entities.js";
+import { MAX_ROOM_NUMBERS, roomCategories, mealPlanSchema, occupancySchema, roomNumberSchema, type OfferNight, type RateDiscountLine, type Room, type RoomNameTranslations } from "./entities.js";
 
 export const MAX_RESERVATION_OFFERS = 10;
 export const MAX_OFFER_OPTIONS = 10;
@@ -103,6 +103,28 @@ export const automaticOfferRulesSchema = z.object({
   }).prefault({}),
 }).strict();
 export type AutomaticOfferRules = z.infer<typeof automaticOfferRulesSchema>;
+const rangeInOrder = ({ from, to }: { from: string | number; to: string | number }) => from <= to;
+const nightCount = z.int().min(1).max(730);
+const childAge = z.int().min(0).max(17);
+const caseUnitSchema = z.object({ number: roomNumberSchema, excluded: z.boolean() }).strict();
+const caseRoomSchema = z.object({
+  roomId: z.uuid(),
+  excluded: z.boolean(),
+  units: z.array(caseUnitSchema).max(MAX_ROOM_NUMBERS).refine(
+    (units) => new Set(units.map(({ number }) => number.toLowerCase())).size === units.length),
+}).strict();
+export const customRoomCaseSchema = z.object({
+  name: z.string().trim().max(100).default(""),
+  nights: z.object({ from: nightCount, to: nightCount }).strict().refine(rangeInOrder).nullable(),
+  dates: z.object({ from: isoDateSchema, to: isoDateSchema }).strict().refine(rangeInOrder).nullable(),
+  adults: z.int().min(1).max(50),
+  children: z.int().min(0).max(20),
+  childAges: z.object({ from: childAge, to: childAge }).strict().refine(rangeInOrder).nullable(),
+  mealPlans: z.array(mealPlanSchema).min(1).max(3).refine((plans) => new Set(plans).size === plans.length),
+  rooms: z.array(caseRoomSchema).refine((rooms) => new Set(rooms.map(({ roomId }) => roomId)).size === rooms.length),
+}).strict().refine(({ children, childAges }) => children > 0 || !childAges, { path: ["childAges"] });
+export type CustomRoomCase = z.infer<typeof customRoomCaseSchema>;
+export const MAX_CUSTOM_ROOM_CASES = 50;
 export const alternativeStayReasons = ["weekdays", "availability", "minimum", "weekly", "combined"] as const;
 export const alternativeStayReasonSchema = z.object({
   kind: z.enum(alternativeStayReasons),
@@ -116,13 +138,19 @@ const alternativeStayMessagesSchema = z.partialRecord(z.enum(templateLanguages),
 export type AlternativeStayMessages = z.infer<typeof alternativeStayMessagesSchema>;
 const offerExtrasSchema = z.array(offerExtraSchema).max(50);
 const defaultDepositPercentSchema = z.number().min(0).max(100);
+export const multiCategoryOfferSchema = z.object({
+  enabled: z.boolean(),
+  maxOptions: z.number().int().min(2).max(roomCategories.length),
+}).strict();
 export const offerSettingsUpdateSchema = z.object({
   extras: offerExtrasSchema.optional(),
   defaultDepositPercent: defaultDepositPercentSchema.optional(),
   cancellationPolicy: cancellationPolicySchema.optional(),
   weeklyStaysOnly: z.boolean().optional(),
+  multiCategoryOffer: multiCategoryOfferSchema.optional(),
   proposalDeadlineHours: proposalDeadlineHoursSchema.optional(),
   automaticRules: automaticOfferRulesSchema.optional(),
+  customRoomCases: z.array(customRoomCaseSchema).max(MAX_CUSTOM_ROOM_CASES).optional(),
   alternativeStayMessages: alternativeStayMessagesSchema.optional(),
 }).strict().refine(({ extras = [] }) => new Set(extras.map(({ id }) => id)).size === extras.length, {
   message: "Each extra must have a unique ID.", path: ["extras"],
@@ -134,7 +162,9 @@ export const offerSettingsSchema = offerSettingsUpdateSchema.safeExtend({
   cancellationPolicy: cancellationPolicySchema.default(""),
   proposalDeadlineHours: proposalDeadlineHoursSchema.default(DEFAULT_PROPOSAL_DEADLINE_HOURS),
   weeklyStaysOnly: z.boolean().default(false),
+  multiCategoryOffer: multiCategoryOfferSchema.default(() => ({ enabled: false, maxOptions: 2 })),
   automaticRules: automaticOfferRulesSchema.prefault({}),
+  customRoomCases: z.array(customRoomCaseSchema).max(MAX_CUSTOM_ROOM_CASES).default(() => []),
 });
 export type OfferSettings = z.infer<typeof offerSettingsSchema>;
 export const offerExtraLineSchema = z.object({
@@ -145,6 +175,7 @@ export const offerExtraLineSchema = z.object({
 export type OfferExtraLine = z.infer<typeof offerExtraLineSchema>;
 export type OfferQuote = {
   roomId: string; roomName: string; planCode: string; planName: string;
+  assignedRoomNumber?: string;
   checkIn: string; checkOut: string; occupancy: { adults: number; childAges: number[] };
   mealPlan: "BB" | "HB" | "FB"; currency: string; description: string; note: string;
   pricingSource: "rates" | "staff";

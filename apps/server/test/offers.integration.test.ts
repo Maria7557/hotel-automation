@@ -614,6 +614,45 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
     expect((await patchRules({ maxEmptyPlaces: -1 })).statusCode).toBe(400);
   });
 
+  it("serializes competing acceptances for the same custom-case room number", async () => {
+    const { headers, roomId, hotelId } = await setup();
+    const year = new Date().getUTCFullYear() + 1;
+    const checkIn = `${year}-06-01`;
+    const checkOut = `${year}-06-03`;
+    expect((await app.inject({ method: "PATCH", url: `/v1/rooms/${roomId}`, headers,
+      payload: { roomNumbers: ["101", "102"] } })).statusCode).toBe(200);
+    expect((await app.inject({ method: "POST", url: `/v1/rooms/${roomId}/rates`, headers, payload: {
+      planCode: "standard", planName: "Standard", mealPlan: "BB", start: checkIn, endInclusive: checkOut, nightlyBaseCents: 15000,
+    } })).statusCode).toBe(201);
+    const customRoomCases = [{ name: "Numbered doubles", adults: 2, children: 0, childAges: null, nights: null, dates: null,
+      mealPlans: ["BB"], rooms: [{ roomId, excluded: false, units: [
+        { number: "102", excluded: false }, { number: "101", excluded: false },
+      ] }] }];
+    const saved = await app.inject({ method: "PUT", url: "/v1/offer-settings", headers, payload: { customRoomCases } });
+    expect(saved.json().data.settings.customRoomCases).toEqual(customRoomCases);
+    expect((await app.inject({ method: "PATCH", url: "/v1/offer-settings/rules", headers, payload: { maxEmptyPlaces: 0 } })).statusCode).toBe(200);
+    const submit = async () => {
+      const response = await app.inject({ method: "POST", url: "/v1/inquiries", headers: { ...headers, "idempotency-key": randomUUID() }, payload: {
+        guest: { name: "Guest", email: "guest@example.com" }, checkIn, checkOut,
+        occupancy: { adults: 2 }, mealPlan: "BB", receivedVia: "phone", sendOffer: true,
+      } });
+      expect(response.statusCode, response.body).toBe(201);
+      const data = response.json().data;
+      const detail = await app.inject({ url: `/v1/inquiries/${data.inquiryId}`, headers });
+      return { data, number: detail.json().data.inquiry.offers[0].assignedRoomNumber };
+    };
+    const first = await submit();
+    const second = await submit();
+    expect([first.number, second.number]).toEqual(["102", "102"]);
+    const accept = ({ data }: typeof first) =>
+      app.inject({ method: "POST", url: `/v1/public/offers/${data.proposalUrl.split("/").at(-1)}/accept`, payload: { option: 0 } });
+    const responses = await Promise.all([accept(first), accept(second)]);
+    expect(responses.map(({ statusCode }) => statusCode).sort()).toEqual([200, 409]);
+    expect((await submit()).number).toBe("101");
+    const [persisted] = await core.client`select settings from hotel_offer_settings where hotel_id = ${hotelId}`;
+    expect(persisted!.settings.customRoomCases).toEqual(customRoomCases);
+  });
+
   it("persists extras and defaults and freezes a calculated alternative stay on the same reservation", async () => {
     const context = await setup();
     const extraId = randomUUID();

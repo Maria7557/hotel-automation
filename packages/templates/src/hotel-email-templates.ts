@@ -1,7 +1,6 @@
 import { renderAlternativeStayTemplate } from "./alternative-stay-message.js";
 import { hotelEmailTemplateKinds, hotelWhatsAppTemplateKinds, type HotelEmailTemplate, type HotelEmailTemplateKind, type HotelWhatsAppTemplate, type MessageTemplateSettings, type TemplateLanguage } from "@hotel/contracts";
 import { resolveLanguage, translate, type Language } from "@hotel/i18n";
-import { renderBankTransferConfirmation } from "./bank-transfer-confirmation.js";
 import { renderHotelEmailFooter, type HotelEmailProfile } from "./hotel-email-footer.js";
 import { guestPaymentCopy } from "./guest-payment-copy.js";
 import { renderGuestReminderTemplate } from "./guest-reminder.js";
@@ -74,7 +73,6 @@ const renderTemplate: Record<HotelEmailTemplateKind, (context: TemplateContext) 
     hotel, locale: language, templates: settings?.translations?.[language]?.paymentLink,
   }),
   payment_reminder: ({ hotel, language }) => renderGuestReminderTemplate({ hotel, locale: language, payment: true }),
-  bank_transfer_confirmation: ({ hotel, language }) => renderBankTransferConfirmation({ hotel, locale: language }),
   hotel_payment_request: ({ hotel }) => renderHotelPaymentRequest(hotel),
   new_request_notification: ({ hotel, staffLanguage }) => renderNewRequestNotification(hotel, staffLanguage),
 };

@@ -13,16 +13,17 @@ type PaymentMessage = GuestPaymentDetails & {
   locale?: string;
 };
 
+const paymentDetailPlaceholder = /\{\{\s*(?:deposit|stay|check_in|check_out|payment_link_expires_at)\s*\}\}/;
+
 export function renderPaymentLinkEmailDraft(hotel: HotelEmailProfile, locale?: string, details?: GuestPaymentDetails & { guestName: string; url?: string; proposalAccepted?: boolean }) {
   const language = guestEmailLanguageFor(locale);
   const copy = guestPaymentMessageCopy(language);
-  const { rows } = guestPaymentDetails(details ?? {}, language);
   return {
     subject: guestMessageSubject(copy.title, hotel.name),
     text: renderGuestEmailText({
       language, hotel, introduction: guestIntroduction(language, details?.guestName ?? "", details?.proposalAccepted === false ? copy.reminderIntroduction : copy.introduction),
       actions: details?.url ? [{ label: copy.action, url: paymentOptionsUrl(details.url) }] : [],
-      details: [paymentDetailsText(rows), copy.help].filter(Boolean).join("\n\n"),
+      details: copy.help,
     }),
   };
 }
@@ -39,14 +40,15 @@ export function renderPaymentLinkMessage(input: PaymentMessage & {
   const url = input.url === undefined ? undefined : paymentOptionsUrl(input.url);
   const title = reminder ? copy.reminderTitle : copy.title;
   const defaultIntroduction = guestIntroduction(language, guestName, reminder || input.proposalAccepted === false ? copy.reminderIntroduction : copy.introduction);
-  const { deposit, stay, deadline, rows } = guestPaymentDetails(input, language);
+  const { deposit, stay, deadline, rows } = guestPaymentDetails(reminder ? input : {}, language);
   const values = {
     hotel_name: hotel.name, guest_name: guestName, deposit, stay, payment_url: url ?? "", payment_link_expires_at: deadline,
-    check_in: input.checkIn ? formatDate(input.checkIn, language) : "",
-    check_out: input.checkOut ? formatDate(input.checkOut, language) : "",
+    check_in: reminder && input.checkIn ? formatDate(input.checkIn, language) : "",
+    check_out: reminder && input.checkOut ? formatDate(input.checkOut, language) : "",
   };
-  const subject = templates?.emailSubjectTemplate && standaloneEmailSubject(
-    renderMessageTemplate(stripReservationReference(templates.emailSubjectTemplate, false), values),
+  const subjectTemplate = templates?.emailSubjectTemplate;
+  const subject = subjectTemplate && (reminder || !paymentDetailPlaceholder.test(subjectTemplate)) && standaloneEmailSubject(
+    renderMessageTemplate(stripReservationReference(subjectTemplate, false), values),
   ) || guestMessageSubject(title, hotel.name);
   const action = { label: copy.action, url };
   const summaryAndHelp = (customCopy: string) => [
@@ -54,7 +56,9 @@ export function renderPaymentLinkMessage(input: PaymentMessage & {
   ].filter(Boolean).join("\n\n");
   const parts = (template?: string) => {
     if (!template) return { introduction: defaultIntroduction, details: summaryAndHelp("") };
-    const bodyTemplate = stripReservationReference(template)
+    const bodyWithoutDetails = reminder ? template : template.split(/\r?\n/)
+      .filter((line) => !paymentDetailPlaceholder.test(line)).join("\n");
+    const bodyTemplate = stripReservationReference(bodyWithoutDetails)
       .replace(/^[^{}\r\n]+[:：][ \t]*\{\{\s*payment_url\s*\}\}[ \t]*$/gm, "");
     const body = renderMessageTemplate(bodyTemplate, values);
     const sections = splitTemplatedEmailBody(body, action);

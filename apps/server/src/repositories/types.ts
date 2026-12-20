@@ -1,4 +1,4 @@
-import type { BankTransferSettings, BulkRequestDeletion, BulkRequestDeletionResult, RequestDeletionFilters, RequestDeletionPreview, DashboardCounts, DashboardPagination, DashboardQuery, ExpirationSettings, HotelLocationLink, MealPlan, MessageTemplateSettings, OfferSettings, OfferSettingsUpdate, PackagePricing, PaymentAvailabilitySettings, RoomNameTranslationUpdate, RoomNameTranslations, TemplateLanguage, WeeklyPrices } from "@hotel/contracts";
+import type { BankTransferSettings, BulkRequestDeletion, BulkRequestDeletionResult, RequestDeletionFilters, RequestDeletionPreview, DashboardCounts, DashboardPagination, DashboardQuery, ExpirationSettings, HotelLocationLink, MealPlan, MessageTemplateSettings, OfferSettings, OfferSettingsUpdate, PackagePricing, PaymentAvailabilitySettings, RoomCategory, RoomNameTranslationUpdate, RoomNameTranslations, TemplateLanguage, WeeklyPrices } from "@hotel/contracts";
 import type { HotelWeekday, MigrationTestingSettings, RoomCapacityRuleUpdate } from "@hotel/contracts";
 
 export type StoredOfferSettings = Omit<Partial<OfferSettingsUpdate>, "automaticRules"> & {
@@ -72,6 +72,7 @@ export type RoomProfile = {
   description: string | null;
   internalDescriptionNote: string | null;
   roomCount: number;
+  category: RoomCategory;
   bookingPreference: number;
   bookingPreferenceNote: string | null;
   roomNumbers: string[];
@@ -267,7 +268,8 @@ export const PAYMENT_LINK_KIND = "payment_link";
 export const OFFER_REMINDER_KIND = "offer_review_reminder";
 export const PAYMENT_REMINDER_KIND = "payment_reminder";
 export const HOTEL_PAYMENT_NOTICE_KIND = "hotel_payment_notice";
-export const BANK_TRANSFER_CONFIRMATION_KIND = "bank_transfer_confirmation";
+// The worker claims older queued acknowledgments to cancel them.
+export const LEGACY_BANK_TRANSFER_CONFIRMATION_KIND = "bank_transfer_confirmation";
 
 export type ManualPaymentMethod = "bank" | "nexi";
 export type DepositPayment = {

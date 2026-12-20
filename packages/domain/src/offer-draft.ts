@@ -2,6 +2,7 @@ import type {
   AutomaticOfferRules,
   Hotel,
   Inquiry,
+  OfferSettings,
   RateDiscountLine,
   RatePeriod,
   Room,
@@ -114,6 +115,7 @@ export type BuildOfferDraftInput = {
   readonly inquiry: Inquiry;
   readonly maxOptions?: number;
   readonly selectPreferredRoom?: boolean;
+  readonly multiCategoryOffer?: OfferSettings["multiCategoryOffer"];
   readonly weeklyStaysOnly?: boolean;
   readonly capacityRule?: RoomCapacityPreference | undefined;
 };
@@ -123,6 +125,7 @@ type Candidate = {
   capacityPriority: number;
   spareCapacity: number;
   bookingPreference: number;
+  category: Room["category"];
 };
 
 function deepFreeze<T>(value: T): DeepReadonly<T> {
@@ -151,7 +154,8 @@ export function buildOfferDraft(input: BuildOfferDraftInput): BuildOfferDraftRes
   if (input.weeklyStaysOnly && !isWholeWeekStay(input.inquiry.checkIn, input.inquiry.checkOut)) {
     return deepFreeze({ ok: false as const, attentionReason: "manual_review" as const, issues: [{ type: "weekly_stay_required" as const }] });
   }
-  const optionLimit = input.selectPreferredRoom ? 1
+  const categoryLimit = input.selectPreferredRoom && input.multiCategoryOffer?.enabled ? input.multiCategoryOffer.maxOptions : undefined;
+  const optionLimit = input.selectPreferredRoom ? categoryLimit ?? 1
     : Math.max(1, Math.min(MAX_OFFER_OPTIONS, input.maxOptions ?? DEFAULT_AUTOMATIC_OFFER_OPTIONS));
   const guestCount =
     input.inquiry.occupancy.adults + input.inquiry.occupancy.childAges.length;
@@ -237,6 +241,7 @@ export function buildOfferDraft(input: BuildOfferDraftInput): BuildOfferDraftRes
         capacityPriority,
         spareCapacity: room.maxGuests - guestCount,
         bookingPreference: room.bookingPreference,
+        category: room.category,
         option: {
           roomId: room.id,
           roomName: room.name,
@@ -278,8 +283,15 @@ export function buildOfferDraft(input: BuildOfferDraftInput): BuildOfferDraftRes
 
   candidates.sort((left, right) => left.capacityPriority - right.capacityPriority ||
     (input.selectPreferredRoom ? right.bookingPreference - left.bookingPreference : 0) || candidateOrder(left, right));
+  const categories = new Set<Room["category"]>();
   const options = candidates
-    .filter(({ capacityPriority }) => capacityPriority === candidates[0]!.capacityPriority)
+    .filter(({ capacityPriority, category }) => {
+      if (capacityPriority !== candidates[0]!.capacityPriority) return false;
+      if (categoryLimit === undefined) return true;
+      if (categories.has(category)) return false;
+      categories.add(category);
+      return true;
+    })
     .slice(0, optionLimit)
     .map(({ option }) => option);
 

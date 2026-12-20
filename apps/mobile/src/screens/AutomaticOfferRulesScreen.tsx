@@ -1,8 +1,8 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { ArrowDownWideNarrow, ArrowLeft, ChevronRight, Filter, ShieldAlert, type LucideIcon } from "lucide-react-native";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { theme } from "@hotel/design";
-import { apiClient } from "@/api/client";
+import type { Room } from "@/api/types";
 import { actionStyles } from "@/components/actionStyles";
 import { NavigationLink } from "@/components/NavigationLink";
 import { uiStyles } from "@/components/ui";
@@ -10,6 +10,7 @@ import { t } from "@/i18n";
 import { Pressable } from "@/monitoring/Pressable";
 import { href, type Navigate, type Page } from "@/navigation/routes";
 import { automationSettingsStyles as shared } from "./automationSettingsStyles";
+import { CustomRoomCases } from "./CustomRoomCases";
 
 const automaticStopPage = "settings/messages/rules/decline-rules";
 const priorities = { exactCapacity: 1, largerRoom: 2, roomScore: 1 };
@@ -43,18 +44,11 @@ function RuleLink({ page, label, signalAction, navigate }: { page: Page; label: 
 }
 
 export function AutomaticOfferRulesScreen({ demo, onBack, navigate }: { demo: boolean; onBack: () => void; navigate: Navigate }) {
-  const [firstRoomId, setFirstRoomId] = useState<string>();
-  useEffect(() => {
-    if (demo) return;
-    let active = true;
-    void apiClient.listRooms().then(([room]) => {
-      if (active) setFirstRoomId(room?.id);
-    }).catch(() => { if (active) setFirstRoomId(undefined); });
-    return () => { active = false; };
-  }, [demo]);
+  const [rooms, setRooms] = useState<Room[]>([]);
+  const firstRoomId = rooms[0]?.id;
   const roomSettingsPage: Page = !demo && firstRoomId ? { kind: "room", id: firstRoomId, view: "edit" } : "settings/rooms";
 
-  return <ScrollView style={uiStyles.screen} contentContainerStyle={[uiStyles.content, shared.content]}>
+  return <ScrollView style={uiStyles.screen} contentContainerStyle={[uiStyles.content, shared.content]} keyboardShouldPersistTaps="handled">
     <View style={shared.heading}>
       <Pressable signalAction="ui.AutomaticOfferRulesScreen.onBack.press" signalPlacement="AutomaticOfferRulesScreen"
         accessibilityRole="button" accessibilityLabel={t("Back")} onPress={onBack} style={actionStyles.iconButton}>
@@ -62,6 +56,8 @@ export function AutomaticOfferRulesScreen({ demo, onBack, navigate }: { demo: bo
       </Pressable>
       <Text accessibilityRole="header" style={[uiStyles.h3, shared.grow]}>{t("Room Preference Rules")}</Text>
     </View>
+    <CustomRoomCases demo={demo} onRooms={setRooms} stopLink={<RuleLink page={automaticStopPage}
+      label="Custom cases in Automatic Stop" signalAction="ui.AutomaticOfferRulesScreen.customCasesStop.press" navigate={navigate} />} />
     <View style={[uiStyles.card, shared.section]}>
       <SectionHeading title="Filter rooms" icon={Filter} />
       <Rule priority={priorities.exactCapacity} title="Exact capacity"
