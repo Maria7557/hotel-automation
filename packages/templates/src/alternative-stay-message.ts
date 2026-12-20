@@ -8,6 +8,9 @@ import { snapshotForOption } from "./offer-details.js";
 import { requirePublicOfferUrl } from "./security.js";
 import type { MessageRenderContext, OfferSnapshot } from "./types.js";
 
+const italianDateRulesWhatsApp = "Le date che ci ha indicato non rientrano nelle condizioni di soggiorno previste per quel periodo. Ci farebbe piacere accoglierla e abbiamo preparato una proposta alternativa per lei.";
+const italianDateRulesWhatsAppAction = "*Scopra la proposta*";
+
 export function renderAlternativeStayMessage(snapshot: OfferSnapshot, context: MessageRenderContext) {
   const language = guestEmailLanguageFor(context.locale ?? snapshot.guestSnapshot.language);
   const hotel = context.hotel ?? { name: snapshot.hotelSnapshot.name, website: snapshot.hotelSnapshot.websiteUrl ?? null };
@@ -32,15 +35,14 @@ function alternativeStayMessage(hotel: HotelEmailProfile, language: TemplateLang
   const subject = guestMessageSubject(hasOptions ? title : message, hotel.name);
   const introduction = [greeting, message].filter(Boolean).join("\n");
   const actions = hasOptions ? [{ label: copyFor(language).emailCta, url }] : [];
-  const whatsappMessage = hasOptions && language === "it"
-    ? "Abbiamo trovato date alternative per il suo soggiorno e ci farebbe piacere accoglierla."
-    : message;
-  const whatsappIntroduction = [greeting, whatsappMessage].filter(Boolean).join("\n");
+  const whatsapp = (language === "it" && forDateRules && hasOptions && url
+    ? [greeting, italianDateRulesWhatsApp, `${italianDateRulesWhatsAppAction}\n${url}`, hotel.name]
+    : [introduction, hasOptions ? url : undefined, hotel.name]).filter(Boolean).join("\n\n");
   return {
     subject,
     text: renderGuestEmailText({ language, hotel, introduction, actions, details }),
     html: renderGuestEmailLayout({ language, title: subject, heading, hotel, introductionHtml: emailParagraphHtml(introduction),
       actions, detailsHtml: details ? `<p>${emailParagraphHtml(details)}</p>` : "" }),
-    whatsapp: [whatsappIntroduction, details, hasOptions ? url : undefined, hotel.name].filter(Boolean).join("\n\n"),
+    whatsapp,
   };
 }

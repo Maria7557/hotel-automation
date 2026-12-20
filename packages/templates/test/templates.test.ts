@@ -197,13 +197,23 @@ describe("message renderers", () => {
       options: [{ ...snapshot.options[0]!, checkIn: "2027-07-25", checkOut: "2027-08-01", mealPlan: "FB" }],
     }, messageContext);
     expect(message.whatsapp).toBe([
-      "Gentile Anna,\nAbbiamo trovato date alternative per il suo soggiorno e ci farebbe piacere accoglierla.",
-      "Soggiorno: 25 luglio 2027 – 26 luglio 2027",
-      "• 25 luglio 2027 – 1 agosto 2027 · All Inclusive",
-      messageContext.publicOfferUrl,
+      "Gentile Anna,",
+      "Le date che ci ha indicato non rientrano nelle condizioni di soggiorno previste per quel periodo. Ci farebbe piacere accoglierla e abbiamo preparato una proposta alternativa per lei.",
+      `*Scopra la proposta*\n${messageContext.publicOfferUrl}`,
       snapshot.hotelSnapshot.name,
     ].join("\n\n"));
     expect(message.text).toContain("Abbiamo preparato date alternative per il suo soggiorno.");
+    expect(message.text).toContain("1 agosto 2027 · All Inclusive");
+  });
+
+  it("uses the availability explanation only for unavailable rooms in WhatsApp", () => {
+    const snapshot = offerSnapshot();
+    const message = renderAlternativeStayMessage({ ...snapshot, kind: "alternative_stays" }, messageContext);
+    expect(message.whatsapp).toBe([
+      "Gentile Anna,\nCi dispiace, non ci sono camere disponibili per le date richieste.",
+      messageContext.publicOfferUrl,
+      snapshot.hotelSnapshot.name,
+    ].join("\n\n"));
   });
 
   it("localizes guest emails and falls back to Italian for unsupported languages", () => {
