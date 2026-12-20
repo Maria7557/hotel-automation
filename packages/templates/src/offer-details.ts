@@ -1,6 +1,6 @@
 import { guestEmailLanguageFor, roomDiscountReasonLabel } from "@hotel/contracts";
 import { copyFor, formatGuests, formatMoney, formatStay } from "./content.js";
-import { averagePerNightLabels } from "./guest-offer-copy.js";
+import { averagePerNightLabels, roomDetailsLabels } from "./guest-offer-copy.js";
 import type { OfferSnapshot } from "./types.js";
 
 type Option = OfferSnapshot["options"][number];
@@ -87,6 +87,7 @@ export function hasAlternativeStay(snapshot: OfferSnapshot, option: Option): boo
 function offerPricing(option: PricingOption, locale?: string, rateDisplay?: RateDisplay) {
   const copy = copyFor(locale);
   const money = (cents: number) => formatMoney(cents, locale, option.currency);
+  const deposit = option.depositCents ?? 0;
   const discount = option.discountCents ?? 0;
   const rateDiscount = option.rateDiscountCents ?? 0;
   const roomDiscounts = option.roomDiscountLines ?? [];
@@ -121,18 +122,11 @@ function offerPricing(option: PricingOption, locale?: string, rateDisplay?: Rate
     })),
     adjustments,
     total: money(option.totalCents),
-    payments: offerPaymentRows(option, locale),
+    payments: option.depositPercent === undefined ? [] : [
+      { label: `${copy.deposit} (${option.depositPercent}%)`, amount: money(deposit) },
+      { label: copy.dueAtCheckIn, amount: money(option.totalCents - deposit) },
+    ],
   };
-}
-
-function offerPaymentRows(option: PricingOption, locale?: string) {
-  if (option.depositPercent === undefined) return [];
-  const copy = copyFor(locale);
-  const deposit = option.depositCents ?? 0;
-  return [
-    { label: `${copy.deposit} (${option.depositPercent}%)`, amount: formatMoney(deposit, locale, option.currency) },
-    { label: copy.dueAtCheckIn, amount: formatMoney(option.totalCents - deposit, locale, option.currency) },
-  ];
 }
 
 export function offerPriceBreakdown(option: PricingOption, locale?: string, rateDisplay?: RateDisplay) {
@@ -152,10 +146,19 @@ export function offerDetailsText(snapshot: OfferSnapshot, option: Option, board:
   const stay = snapshotForOption(snapshot, option);
   const ages = stay.guestSnapshot.occupancy.childAges;
   const guests = `${formatGuests(stay, locale)}${ages.length ? ` (${copy.ages(ages.join(", "))})` : ""}`;
+  const { accommodation, extras, adjustments, payments, total } = offerPricing(option, locale, "guest");
+  const descriptions = roomDescriptions(option);
   const stayNights = (Date.parse(stay.guestSnapshot.checkOut) - Date.parse(stay.guestSnapshot.checkIn)) / 86_400_000;
   return [
-    snapshot.requestedStayOptions || hasAlternativeStay(snapshot, option) ? `${copy.stay}: ${formatStay(stay, locale)} · ${copy.nights(stayNights)} · ${guests} · ${board}` : board,
-    option.note,
-    ...(option.depositCents ? offerPaymentRows(option, locale).map(({ label, amount }) => `${label}: ${amount}`) : []),
-  ].filter(Boolean).join("\n");
+    snapshot.requestedStayOptions || hasAlternativeStay(snapshot, option) ? `${copy.stay}: ${formatStay(stay, locale)} · ${copy.nights(stayNights)} · ${guests} · ${board}\n` : `${board}\n`,
+    option.note ? `${option.note}\n` : null,
+    ...(descriptions.length ? [roomDetailsLabels[guestEmailLanguageFor(locale)], ...descriptions, ""] : []),
+    copy.priceBreakdown,
+    ...accommodation.map(({ label, amount, calculation }) => `${label}: ${amount}${calculation ? ` (${calculation})` : ""}`),
+    ...extras.map(({ label, amount, calculation, chargeMode, description }) => `${copy.extras} · ${label}: ${calculation} = ${amount} (${chargeMode})${description ? ` · ${description}` : ""}`),
+    ...adjustments.map(({ label, amount, description }) => `${label}: ${amount}${description ? ` · ${description}` : ""}`),
+    `${copy.perStay}: ${total}`,
+    ...payments.map(({ label, amount }) => `${label}: ${amount}`),
+    option.cancellationPolicy ? `\n${copy.cancellationPolicy}\n${option.cancellationPolicy}` : null,
+  ].filter((line): line is string => line !== null).join("\n");
 }

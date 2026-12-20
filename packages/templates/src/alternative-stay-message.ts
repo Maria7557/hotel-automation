@@ -32,11 +32,15 @@ function alternativeStayMessage(hotel: HotelEmailProfile, language: TemplateLang
   const subject = guestMessageSubject(hasOptions ? title : message, hotel.name);
   const introduction = [greeting, message].filter(Boolean).join("\n");
   const actions = hasOptions ? [{ label: copyFor(language).emailCta, url }] : [];
+  const whatsappMessage = hasOptions && language === "it"
+    ? "Abbiamo trovato date alternative per il suo soggiorno e ci farebbe piacere accoglierla."
+    : message;
+  const whatsappIntroduction = [greeting, whatsappMessage].filter(Boolean).join("\n");
   return {
     subject,
     text: renderGuestEmailText({ language, hotel, introduction, actions, details }),
     html: renderGuestEmailLayout({ language, title: subject, heading, hotel, introductionHtml: emailParagraphHtml(introduction),
       actions, detailsHtml: details ? `<p>${emailParagraphHtml(details)}</p>` : "" }),
-    whatsapp: [introduction, details, hasOptions ? url : undefined, hotel.name].filter(Boolean).join("\n\n"),
+    whatsapp: [whatsappIntroduction, details, hasOptions ? url : undefined, hotel.name].filter(Boolean).join("\n\n"),
   };
 }

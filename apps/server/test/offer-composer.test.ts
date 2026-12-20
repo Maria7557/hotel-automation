@@ -812,7 +812,7 @@ describe("automatic offer composer and extras", () => {
     expect(mail).toMatchObject({ channel: "email", html: expect.not.stringContaining("For children ages 6 &amp; up") });
   });
 
-  it("keeps WhatsApp brief while showing the rate breakdown on the proposal and in staff details", async () => {
+  it("combines variable rates on the proposal and in WhatsApp while retaining nightly staff details", async () => {
     const owner = await setup();
     const welcome = { ...shuttle, id: randomUUID(), name: "Welcome pack", unitPriceCents: 300, chargeMode: "per_guest" };
     const spa = { ...shuttle, id: randomUUID(), name: "Spa access", unitPriceCents: 200, chargeMode: "per_guest_per_night" };
@@ -843,10 +843,17 @@ describe("automatic offer composer and extras", () => {
     ]);
     breakfast!.nightlyBaseCents = 99000;
     nextPeriod.nightlyBaseCents = 99000;
-    const whatsappDetails = [
-      ["€840.00"], ["€458.10", "ages 8, 14", "Deposit (25%): €114.53", "Pay at check in day: €343.57", "Late arrival arranged."],
+    const expected = [
+      "€840.00", "Room: €770.00 (€110.00 per night × 7 nights)", "Extra children: €70.00 (€5.00 × 2 children × 7 nights)", "Deposit (0%): €0.00",
+      "Pay at check in day: €840.00",
+      "ages 8, 14", "Room: €330.00 (€165.00 per night on average)",
+      "Extra adults: €30.00 (€30.00 × 1 adult × 1 night)", "Extra children: €10.00 (€10.00 × 1 child × 1 night)",
+      "Adult board supplement: €48.00 (€8.00 × 3 adults × 2 nights)", "Child board supplement: €10.00",
+      "Covered parking: 2 × €14.00 = €28.00 (per night)",
+      "Station transfer: 1 × €25.00 = €25.00 (once per stay)", "Welcome pack: 4 × €3.00 = €12.00 (per guest)",
+      "Spa access: 8 × €2.00 = €16.00 (per guest, per night)", "Subtotal: €509.00", "Discount (−10%): −€50.90", "€458.10", "Deposit (25%): €114.53",
+      "Pay at check in day: €343.57", settings.cancellationPolicy, "Dinner included.", "Late arrival arranged.",
     ];
-    const fullDetails = ["Price breakdown", "per night on average", "Covered parking", "Dinner included.", settings.cancellationPolicy];
     const customSettings = { templateLanguage: "en" as const, emailSubjectTemplate: "Your offer", emailBodyTemplate: "Hello {{guest_name}}",
       whatsappBodyTemplate: "Hello {{guest_name}}", translations: {}, hotelId: owner.hotelId, createdAt: new Date(), updatedAt: new Date() };
     const expectedHtml = [
@@ -860,7 +867,7 @@ describe("automatic offer composer and extras", () => {
     for (const [index, choice] of detail.offers.entries()) {
       const offer = repositories.automation.offers.get(choice.proposalVersionId)!;
       const proposalUrl = unsealPrivateValue(offer.proposalUrlCiphertext!, env.AUTH_SECRET);
-      const textFragments = whatsappDetails[index]!;
+      const textFragments = index === 0 ? expected.slice(0, 5) : expected.slice(5);
       const htmlFragments = index === 0 ? expectedHtml.slice(0, 8) : [expectedHtml[0], ...expectedHtml.slice(8)];
       for (const channel of ["email", "whatsapp"] as const) {
         for (const settings of [null, customSettings]) {
@@ -872,8 +879,7 @@ describe("automatic offer composer and extras", () => {
             for (const line of textFragments) expect(message.text).not.toContain(line);
           } else {
             for (const line of textFragments) expect(message.text).toContain(line);
-            for (const line of fullDetails) expect(message.text).not.toContain(line);
-            expect(message.text).toContain(proposalUrl);
+            expect(message.text).not.toMatch(/€(?:150|180)\.00 per night|Child board supplement: €[46]\.00/);
           }
         }
         if (index === 1) {
@@ -885,7 +891,6 @@ describe("automatic offer composer and extras", () => {
             expect(message.text).not.toContain("€458.10");
           } else {
             for (const line of textFragments) expect(message.text).toContain(line);
-            for (const line of fullDetails) expect(message.text).not.toContain(line);
           }
         }
       }

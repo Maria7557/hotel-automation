@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   formatMoney,
   offerPriceBreakdown,
+  renderAlternativeStayMessage,
   renderEmailHtml,
   renderEmailSubject,
   renderEmailText,
@@ -184,6 +185,25 @@ describe("message renderers", () => {
       html: renderEmailHtml(snapshot, messageContext).replace(/^[ \t]+$/gm, ""),
       whatsapp: renderWhatsAppText(snapshot, messageContext),
     }).toMatchSnapshot();
+  });
+
+  it("keeps the Italian alternative offer brief in WhatsApp", () => {
+    const snapshot = offerSnapshot();
+    const message = renderAlternativeStayMessage({
+      ...snapshot,
+      kind: "alternative_stays",
+      alternativeForDateRules: true,
+      guestSnapshot: { ...snapshot.guestSnapshot, checkIn: "2027-07-25", checkOut: "2027-07-26" },
+      options: [{ ...snapshot.options[0]!, checkIn: "2027-07-25", checkOut: "2027-08-01", mealPlan: "FB" }],
+    }, messageContext);
+    expect(message.whatsapp).toBe([
+      "Gentile Anna,\nAbbiamo trovato date alternative per il suo soggiorno e ci farebbe piacere accoglierla.",
+      "Soggiorno: 25 luglio 2027 – 26 luglio 2027",
+      "• 25 luglio 2027 – 1 agosto 2027 · All Inclusive",
+      messageContext.publicOfferUrl,
+      snapshot.hotelSnapshot.name,
+    ].join("\n\n"));
+    expect(message.text).toContain("Abbiamo preparato date alternative per il suo soggiorno.");
   });
 
   it("localizes guest emails and falls back to Italian for unsupported languages", () => {
