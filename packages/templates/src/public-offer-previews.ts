@@ -29,15 +29,17 @@ export type PublicOfferPreviewHotel = GuestPageHotel & {
   allowedOrigins?: readonly string[];
   termsText?: string | null;
   bookingMethod?: string | null;
-  cancellationPolicy?: string;
+  cancellationPolicy: string;
   bankTransfer?: BankTransferSettings | null;
   paypalAvailable?: boolean;
+  photoUrls?: readonly string[];
 };
 
 export const demoPublicOfferPreviewHotel: PublicOfferPreviewHotel = {
   ...demoHotelContact,
   currency: "EUR",
   timezone: "Europe/Rome",
+  cancellationPolicy: "Free cancellation up to 7 days before arrival. Later cancellations are charged the deposit.",
   paypalAvailable: true,
 };
 
@@ -57,9 +59,7 @@ export function renderPublicOfferPreview(
   const hasDeposit = page === "offer-with-payment" || page === "approved-offer-with-payment";
   const depositPercent = 30;
   const depositAmount = (total: number) => Math.round(total * depositPercent / 100);
-  const cancellationPolicy = hotel.cancellationPolicy || (language === "it"
-    ? "Cancellazione gratuita fino a 7 giorni prima dell’arrivo."
-    : "Free cancellation up to 7 days before arrival.");
+  const cancellationPolicy = hotel.cancellationPolicy.trim();
   const actionPath = `${PUBLIC_OFFER_PREVIEW_PATH}/sample-action`;
   const payment: OfferPaymentControls | undefined = hasDeposit ? {
     amountCents: depositAmount(demoOfferSnapshot.options[0]!.totalCents),
@@ -91,7 +91,7 @@ export function renderPublicOfferPreview(
       ...(hotel.bookingMethod ? { bookingMethod: hotel.bookingMethod } : {}),
     },
     guestSnapshot: stay,
-    ...(alternative ? { kind: "alternative_stays" } : {}),
+    ...(alternative ? { kind: "alternative_stays", alternativeReason: { kind: "availability" } } : {}),
     options: (alternative ? [demoOfferSnapshot.options[0]!, demoOfferSnapshot.options[0]!] : demoOfferSnapshot.options).map((option, index) => {
       const arrival = alternative ? (index === 0 ? 28 : 32) : 30;
       return {
@@ -100,8 +100,8 @@ export function renderPublicOfferPreview(
         currency: hotel.currency,
         nights: option.nights.map((night, index) => ({ ...night, date: stayDate(arrival + index) })),
         ...(alternative ? { checkIn: stayDate(arrival), checkOut: stayDate(arrival + 2) } : {}),
-        ...(hasDeposit ? { depositPercent, depositCents: depositAmount(option.totalCents), attachPayment: true, cancellationPolicy }
-          : hotel.cancellationPolicy ? { cancellationPolicy: hotel.cancellationPolicy } : {}),
+        ...(hasDeposit ? { depositPercent, depositCents: depositAmount(option.totalCents), attachPayment: true } : {}),
+        ...(cancellationPolicy ? { cancellationPolicy } : {}),
       };
     }),
   };

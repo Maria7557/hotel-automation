@@ -68,8 +68,9 @@ function contactAction(url: string, label: string, icon: string, external = fals
 
 export function renderHotelEmailFooter(hotel: HotelEmailProfile, locale?: string, {
   guestPage = false,
+  addressShownAbove = false,
   afterContactHtml = "",
-}: { guestPage?: boolean; afterContactHtml?: string } = {}) {
+}: { guestPage?: boolean; addressShownAbove?: boolean; afterContactHtml?: string } = {}) {
   const address = hotelMailingAddress(hotel);
   const phone = hotel.phone?.trim();
   const dialNumber = phone?.replace(/[\s().-]/g, "").replace(/^00/, "+") ?? "";
@@ -92,7 +93,7 @@ export function renderHotelEmailFooter(hotel: HotelEmailProfile, locale?: string
   if (guestPage) {
     const description = hotel.description?.trim();
     const rows = [
-      address && guestContactRow(addressHtml),
+      address && !addressShownAbove && guestContactRow(addressHtml),
       email && guestContactRow(`${labels.email}: ${emailLink(email)}`),
     ].filter(Boolean).join("");
     const actions = [

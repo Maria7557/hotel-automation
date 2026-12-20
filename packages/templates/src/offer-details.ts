@@ -1,11 +1,12 @@
 import { guestEmailLanguageFor, roomDiscountReasonLabel } from "@hotel/contracts";
 import { copyFor, formatGuests, formatMoney, formatStay } from "./content.js";
-import { roomDetailsLabels } from "./guest-offer-copy.js";
+import { averagePerNightLabels, roomDetailsLabels } from "./guest-offer-copy.js";
 import type { OfferSnapshot } from "./types.js";
 
 type Option = OfferSnapshot["options"][number];
 type PricingOption = Pick<Option, "currency" | "totalCents" | "accommodationCents" | "extras" |
   "discountPercent" | "discountCents" | "rateDiscountCents" | "rateDiscountLines" | "roomDiscountLines" | "depositPercent" | "depositCents"> & Partial<Pick<Option, "nights">>;
+type RateDisplay = number | "guest";
 
 export type OfferPriceRow = { label: string; amount: string; calculation?: string | undefined; description?: string };
 
@@ -16,7 +17,7 @@ export function roomDescriptions(option: Option): string[] {
 export function offerAccommodationLines(
   option: Pick<Option, "accommodationCents" | "currency"> & Partial<Pick<Option, "nights">>,
   locale?: string,
-  stayNightsAlreadyShown?: number,
+  rateDisplay?: RateDisplay,
 ): { label: string; cents: number; calculation?: string }[] {
   const copy = copyFor(locale);
   if (!option.nights?.length) {
@@ -50,9 +51,16 @@ export function offerAccommodationLines(
       if (group) group.nights++;
       else groups.set(key, { ...charge, nights: 1 });
     }
+    if (rateDisplay === "guest" && groups.size > 1) {
+      const cents = [...groups.values()].reduce((total, { unitCents, guests, nights }) => total + unitCents * (guests ?? 1) * nights, 0);
+      const average = category === "room"
+        ? `${money(Math.round(cents / charges.length))} ${averagePerNightLabels[guestEmailLanguageFor(locale)]}`
+        : undefined;
+      return [{ label: copy[category], cents, ...(average ? { calculation: average } : {}) }];
+    }
     return [...groups.values()].map(({ unitCents, guests, nights }) => {
       const guestCount = category === "extraChild" || category === "boardChild" ? copy.children : copy.adults;
-      const allNightsShown = nights === stayNightsAlreadyShown;
+      const allNightsShown = nights === rateDisplay;
       const rate = guests === undefined || allNightsShown ? `${money(unitCents)} ${copy.perNight}` : money(unitCents);
       const calculation = allNightsShown && nights === 1 && guests === undefined ? undefined
         : [rate, guests === undefined ? null : guestCount(guests), allNightsShown ? null : copy.nights(nights)].filter(Boolean).join(" × ");
@@ -76,7 +84,7 @@ export function hasAlternativeStay(snapshot: OfferSnapshot, option: Option): boo
     || offered.occupancy.childAges.join(",") !== requested.occupancy.childAges.join(",");
 }
 
-function offerPricing(option: PricingOption, locale?: string, stayNightsAlreadyShown?: number) {
+function offerPricing(option: PricingOption, locale?: string, rateDisplay?: RateDisplay) {
   const copy = copyFor(locale);
   const money = (cents: number) => formatMoney(cents, locale, option.currency);
   const deposit = option.depositCents ?? 0;
@@ -102,12 +110,12 @@ function offerPricing(option: PricingOption, locale?: string, stayNightsAlreadyS
     ...(option.discountPercent ? [{ label: discountLabel(copy.discount, option.discountPercent), amount: `−${money(discount - rateDiscount)}` }] : []),
   ] : [];
   return {
-    accommodation: offerAccommodationLines(option, locale, stayNightsAlreadyShown)
+    accommodation: offerAccommodationLines(option, locale, rateDisplay)
       .map(({ label, cents, calculation }) => ({ label, amount: money(cents), calculation })),
     extras: (option.extras ?? []).map((extra) => ({
       label: extra.name,
       amount: money(extra.totalCents),
-      calculation: stayNightsAlreadyShown !== undefined && extra.quantity === 1 && extra.unitPriceCents === extra.totalCents
+      calculation: typeof rateDisplay === "number" && extra.quantity === 1 && extra.unitPriceCents === extra.totalCents
         ? null : `${extra.quantity} × ${money(extra.unitPriceCents)}`,
       chargeMode: copy.extraChargeModes[extra.chargeMode],
       description: extra.description,
@@ -121,9 +129,9 @@ function offerPricing(option: PricingOption, locale?: string, stayNightsAlreadyS
   };
 }
 
-export function offerPriceBreakdown(option: PricingOption, locale?: string, stayNightsAlreadyShown?: number) {
+export function offerPriceBreakdown(option: PricingOption, locale?: string, rateDisplay?: RateDisplay) {
   const copy = copyFor(locale);
-  const { accommodation, extras, adjustments, total, payments } = offerPricing(option, locale, stayNightsAlreadyShown);
+  const { accommodation, extras, adjustments, total, payments } = offerPricing(option, locale, rateDisplay);
   const charges: OfferPriceRow[] = [
     ...accommodation,
     ...extras.map(({ chargeMode, ...extra }) => ({ ...extra, label: `${copy.extras} · ${extra.label}`,
@@ -138,7 +146,7 @@ export function offerDetailsText(snapshot: OfferSnapshot, option: Option, board:
   const stay = snapshotForOption(snapshot, option);
   const ages = stay.guestSnapshot.occupancy.childAges;
   const guests = `${formatGuests(stay, locale)}${ages.length ? ` (${copy.ages(ages.join(", "))})` : ""}`;
-  const { accommodation, extras, adjustments, payments, total } = offerPricing(option, locale);
+  const { accommodation, extras, adjustments, payments, total } = offerPricing(option, locale, "guest");
   const descriptions = roomDescriptions(option);
   const stayNights = (Date.parse(stay.guestSnapshot.checkOut) - Date.parse(stay.guestSnapshot.checkIn)) / 86_400_000;
   return [

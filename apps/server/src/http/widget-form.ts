@@ -32,6 +32,26 @@ export const widgetFormScript = String.raw`
     '.date-field svg{color:#1769ff}.date-field[aria-invalid=true]{border-color:#a45255}.date-field:focus-visible{outline:2px solid #1769ff}</style>' +
     '<form class="box grid"><div class="grid two"><label>' + t("First name") + '<input required autocomplete="given-name" name="firstName" maxlength="80" autocapitalize="words"></label><label>' + t("Last name") + '<input required autocomplete="family-name" name="lastName" maxlength="80" autocapitalize="words"></label></div><div class="grid two"><label>' + t("Email") + '<input type="email" inputmode="email" autocomplete="email" name="email" maxlength="320" autocapitalize="none"></label><label>' + t("Phone / WhatsApp") + '<input aria-label="' + t("Phone / WhatsApp") + '" type="tel" inputmode="tel" autocomplete="tel" name="phone" maxlength="50"><span class="hint">' + t("Include the country code, e.g. +39.") + '</span></label></div>' + dateHtml(false) + '<div class="alternative-ranges grid"></div><button type="button" class="link add-dates">+ ' + t("Add alternative dates") + '</button><div class="rooms grid">' + roomHtml(false) + '</div><button type="button" class="link add-room">+ ' + t("Add room") + '</button><label>' + t("Message (optional)") + '<textarea name="note" autocomplete="off" maxlength="2000"></textarea></label>' + selectHtml("language", t("Guest language"), guestLanguageOptions) + '<label class="consent"><input type="checkbox" name="marketingConsent">' + t("I agree to receive offers and news (optional)") + '</label><label class="consent"><input required type="checkbox" name="privacyConsent">' + t("I consent to the processing of my data") + '</label><a class="privacy-policy" target="_blank" rel="noopener noreferrer">' + t("Privacy Policy") + '</a><label class="hp" aria-hidden="true">' + t("Website") + '<input tabindex="-1" autocomplete="off" name="website"></label><button type="submit">' + t("Request availability") + '</button><p class="message" role="status" aria-live="polite"></p></form>';
   const form = root.querySelector("form");
+  const loadCancellationPolicy = async () => {
+    try {
+      const response = await fetch(apiBase + "/v1/public/hotels/" + encodeURIComponent(publicKey) + "/cancellation-policy");
+      if (!response.ok) return;
+      const { data } = await response.json();
+      if (!data.cancellationPolicy) return;
+      const details = document.createElement("details");
+      const summary = document.createElement("summary");
+      const policy = document.createElement("div");
+      details.className = "cancellation-policy";
+      summary.textContent = t("Cancellation policy");
+      policy.style.whiteSpace = "pre-wrap";
+      policy.textContent = data.cancellationPolicy;
+      details.append(summary, policy);
+      form.querySelector('button[type="submit"]').before(details);
+    } catch {
+      // Policy lookup must not block submitting an availability enquiry.
+    }
+  };
+  void loadCancellationPolicy();
   const message = root.querySelector(".message");
   const rooms = form.querySelector(".rooms");
   const alternatives = form.querySelector(".alternative-ranges");

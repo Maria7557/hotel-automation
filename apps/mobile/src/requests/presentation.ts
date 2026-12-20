@@ -5,9 +5,15 @@ const dayMs = 86_400_000;
 const dateParts = (value: string) => new Date(`${value}T00:00:00Z`);
 const month = (date: Date) => new Intl.DateTimeFormat(uiLocale(), { month: "short", timeZone: "UTC" }).format(date);
 
-export function formatStay(checkIn: string, checkOut: string): string {
+export function formatStay(checkIn: string, checkOut: string, weekdays = false): string {
   const start = dateParts(checkIn), end = dateParts(checkOut);
   if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime())) return t("Dates unavailable");
+  if (weekdays) {
+    const formatter = new Intl.DateTimeFormat(uiLocale(), { weekday: "short", day: "numeric", month: "short", timeZone: "UTC",
+      ...(start.getUTCFullYear() !== end.getUTCFullYear() ? { year: "numeric" } : {}),
+    });
+    return `${formatter.format(start)} – ${formatter.format(end)}`;
+  }
   if (start.getUTCFullYear() !== end.getUTCFullYear()) return `${start.getUTCDate()} ${month(start)} ${start.getUTCFullYear()} - ${end.getUTCDate()} ${month(end)} ${end.getUTCFullYear()}`;
   if (start.getUTCMonth() !== end.getUTCMonth()) return `${start.getUTCDate()} ${month(start)} - ${end.getUTCDate()} ${month(end)}`;
   return `${start.getUTCDate()} - ${end.getUTCDate()} ${month(start)}`;
@@ -17,8 +23,8 @@ function stayNights(checkIn: string, checkOut: string) {
   return Math.max(0, Math.round((dateParts(checkOut).getTime() - dateParts(checkIn).getTime()) / dayMs));
 }
 
-export function formatStaySummary(checkIn: string, checkOut: string) {
-  const dates = formatStay(checkIn, checkOut);
+export function formatStaySummary(checkIn: string, checkOut: string, weekdays = false) {
+  const dates = formatStay(checkIn, checkOut, weekdays);
   const nights = stayNights(checkIn, checkOut);
   const nightUnit = nights === 1 ? t("night") : t("nights");
   return { dates, nights: Number.isFinite(nights) ? nights : null, nightUnit };

@@ -242,7 +242,7 @@ export type OfferRecord = {
 
 export type OfferPageRecord = {
   offer: OfferRecord;
-  hotel: Pick<HotelProfile, "name" | "description" | "address" | "locationDescription" | "locationLink" | "city" | "countryCode" | "phone" | "email" | "website" | "logoUrl" | "servicePhotoUrls" | "allowedOrigins" | "timezone" | "bankTransfer"> | null;
+  hotel: Pick<HotelProfile, "name" | "description" | "address" | "locationDescription" | "locationLink" | "city" | "countryCode" | "phone" | "email" | "website" | "logoUrl" | "photoUrls" | "servicePhotoUrls" | "allowedOrigins" | "timezone" | "bankTransfer"> | null;
   guestLanguage: string;
   reservationNumber: string;
   bookingFinalised: boolean;

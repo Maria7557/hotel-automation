@@ -19,6 +19,7 @@ export function OfferSettingsScreen({ demo, currency, onBack }: { demo: boolean;
   const [extras, setExtras] = useState<ExtraDraft[]>([]);
   const [deposit, setDeposit] = useState("30");
   const [policy, setPolicy] = useState("");
+  const [savedPolicy, setSavedPolicy] = useState("");
   const [weeklyStaysOnly, setWeeklyStaysOnly] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loaded, setLoaded] = useState(false);
@@ -30,6 +31,7 @@ export function OfferSettingsScreen({ demo, currency, onBack }: { demo: boolean;
     setExtras(value.extras.map((extra) => ({ ...extra, price: (extra.unitPriceCents / 100).toFixed(2) })));
     setDeposit(String(value.defaultDepositPercent));
     setPolicy(value.cancellationPolicy);
+    setSavedPolicy(value.cancellationPolicy);
     setWeeklyStaysOnly(value.weeklyStaysOnly);
   };
   useEffect(() => {
@@ -45,7 +47,7 @@ export function OfferSettingsScreen({ demo, currency, onBack }: { demo: boolean;
     const result = offerSettingsUpdateSchema.safeParse({
       extras: extras.map(({ price, ...extra }) => ({ ...extra, unitPriceCents: priceCents(price) })),
       defaultDepositPercent: deposit.trim() ? Number(deposit.replace(",", ".")) : NaN,
-      cancellationPolicy: policy,
+      ...(policy.trim() !== savedPolicy ? { cancellationPolicy: policy } : {}),
       weeklyStaysOnly,
     });
     if (!result.success) {

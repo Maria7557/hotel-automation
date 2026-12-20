@@ -81,8 +81,35 @@ describe("branded website form CSS", () => {
     const preventDefault = vi.fn();
     await widget.submit({ preventDefault });
     expect(preventDefault).toHaveBeenCalledOnce();
-    expect(widget.context.fetch).not.toHaveBeenCalled();
+    expect(widget.context.fetch).toHaveBeenCalledExactlyOnceWith(`https://api.example/v1/public/hotels/${widget.publicKey}/cancellation-policy`);
     expect(widget.message.textContent).toBe("Preview only. No enquiry was sent.");
+  });
+
+  it("shows the current cancellation policy as text and hides it when cleared", async () => {
+    const { headers, publicKey } = await owner("widget-policy@example.com");
+    const policy = "Free cancellation up to 48 hours before arrival.\nAsk about <special rates>.";
+    const save = (cancellationPolicy: string) => app.inject({ method: "PATCH", url: "/v1/hotel", headers, payload: { cancellationPolicy } });
+    const script = await app.inject("/embed.js");
+    const render = async () => {
+      const widget = widgetEnvironment({ publicKey, lang: "it" });
+      widget.context.fetch.mockImplementation(async (url: string) => {
+        const response = await app.inject({ url: new URL(url).pathname, headers: { origin: "https://hotel.example" } });
+        expect(response.headers["cache-control"]).toBe("no-store");
+        expect(response.headers["access-control-allow-origin"]).toBe("https://hotel.example");
+        return { ok: response.statusCode === 200, json: () => response.json() };
+      });
+      runInNewContext(script.body, widget.context);
+      await widget.context.fetch.mock.results[0]!.value;
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      return widget;
+    };
+    expect((await save(policy)).statusCode).toBe(200);
+    expect((await render()).policySections).toEqual([expect.objectContaining({
+      className: "cancellation-policy",
+      children: [expect.objectContaining({ textContent: "Condizioni di cancellazione" }), expect.objectContaining({ textContent: policy })],
+    })]);
+    expect((await save("")).statusCode).toBe(200);
+    expect((await render()).policySections).toEqual([]);
   });
 
   it("serves a saved preview without putting custom CSS into executable HTML", async () => {
@@ -102,6 +129,7 @@ describe("branded website form CSS", () => {
 function widgetEnvironment(dataset: Record<string, string> = {}) {
   const publicKey = "11111111-1111-4111-8111-111111111111";
   const styles: Array<Record<string, unknown>> = [];
+  const policySections: unknown[] = [];
   const message = { textContent: "" };
   let submit: (event: { preventDefault(): void }) => Promise<void> = async () => {};
   let receiveMessage: (event: { source: unknown; data: unknown }) => void = () => {};
@@ -109,7 +137,7 @@ function widgetEnvironment(dataset: Record<string, string> = {}) {
   const form = {
     scrollHeight: 600,
     getBoundingClientRect: () => ({ height: 600 }),
-    querySelector: () => ({ addEventListener() {} }),
+    querySelector: () => ({ addEventListener() {}, before: (section: unknown) => policySections.push(section) }),
     addEventListener(name: string, listener: typeof submit) { if (name === "submit") submit = listener; },
   };
   const root = {
@@ -123,10 +151,12 @@ function widgetEnvironment(dataset: Record<string, string> = {}) {
     document: {
       currentScript: { src: "https://api.example/embed.js", dataset: { publicKey, lang: "en", ...dataset }, insertAdjacentElement() {} },
       documentElement: { lang: "en" },
-      createElement: (tag: string) => tag === "div" ? host : { tag },
+      createElement: (tag: string) => tag === "div" ? { ...host, style: {} } : {
+        tag, style: {}, append(...children: unknown[]) { Object.assign(this, { children }); },
+      },
     },
     window: { parent, addEventListener(_name: string, listener: typeof receiveMessage) { receiveMessage = listener; } },
     fetch: vi.fn(),
   };
-  return { publicKey, styles, root, parent, message, context, receiveMessage: (event: Parameters<typeof receiveMessage>[0]) => receiveMessage(event), submit: (event: Parameters<typeof submit>[0]) => submit(event) };
+  return { publicKey, styles, policySections, root, parent, message, context, receiveMessage: (event: Parameters<typeof receiveMessage>[0]) => receiveMessage(event), submit: (event: Parameters<typeof submit>[0]) => submit(event) };
 }

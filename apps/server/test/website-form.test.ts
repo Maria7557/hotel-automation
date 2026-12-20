@@ -38,7 +38,7 @@ describe("website multipart enquiries", () => {
     await app.inject({ method: "PUT", url: "/v1/hotel/intake-settings", headers: { authorization }, payload: { allowedOrigins: [origin] } });
   });
 
-  it("sends one branded confirmation with all requested rooms, even when the enquiry needs review", async () => {
+  it("sends one informational confirmation with all requested rooms, even when the enquiry needs review", async () => {
     const profile = {
       name: "Hotel & Spa", address: "Via Roma 10, Roma", email: "reception@hotel.example",
       phone: "+39 06 1234567", website: origin, logoUrl: `${origin}/hotel-logo.png`,
@@ -84,18 +84,17 @@ describe("website multipart enquiries", () => {
     expect(headers).toContain(`To: ${fields.email}`);
     expect(headers).toContain(`Reply-To: ${senderEmail}`);
     expect(headers).toContain("Content-Type: multipart/alternative");
-    expect(text).toContain(`Click here to answer: ${senderEmail}`);
+    expect(text).not.toContain("Click here to answer");
     expect(text).toContain("é".repeat(900));
     for (const fragment of [
-      "Thank you for your request!", `href="mailto:${senderEmail}" style="display:inline-block`, ">Click here to answer</a>",
-      profile.logoUrl, "Hotel &amp; Spa", profile.address, profile.phone, profile.website,
+      "Thank you for your request!", "Hotel &amp; Spa", profile.address, profile.phone, profile.website, senderEmail,
       'scope="row" width="38%"', ">Sample</td>", ">Guest</td>", `>${fields.email}</td>`, fields.telefono,
       "13 June 2027", "20 June 2027", "Total Adults</th><td", ">5</td>", "Total Children</th><td", ">1</td>",
       "All Inclusive", ">Half Board</td>", ">Room 1</h3>", ">Room 2</h3>", ">Age</th>", ">0</td>",
       "&lt;script&gt;guest note&lt;/script&gt;<br>", "é".repeat(900),
     ]) expect(html).toContain(fragment);
     expect(html).not.toContain("\u200B");
-    expect(html.match(/href="[^"]*"/g)).toEqual([`href="mailto:${senderEmail}"`]);
+    expect(html).not.toMatch(/<img\b|<a\b/);
     expect(html).not.toContain("<script>");
     expect(html).not.toContain(profile.email);
 

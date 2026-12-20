@@ -6,9 +6,9 @@ import { theme } from "@hotel/design";
 import { apiClient, scopedApiClient } from "@/api/client";
 import { Button, Field, InlineState, uiStyles } from "@/components/ui";
 import { t, translateLabel } from "@/i18n";
+import { Pressable } from "@/monitoring/Pressable";
 import { monitoredAction } from "@/monitoring/actions";
 import { Switch } from "@/monitoring/controls";
-import { href, type Navigate } from "@/navigation/routes";
 import { automationSettingsStyles } from "./automationSettingsStyles";
 
 const placement = "RoomCapacityRuleForm";
@@ -38,22 +38,21 @@ function ruleFields({ roomCapacity }: AutomaticOfferRules): LimitDraft {
   };
 }
 
-function LimitField({ label, value, helper, saving, onChange }: {
-  label: string; value: string; helper?: string; saving: boolean; onChange: ((value: string) => void) | undefined;
-}) {
-  return <View style={styles.field}>
-    {onChange ? <Field label={t(label)} value={value} keyboardType="number-pad" helper={helper ? t(helper) : undefined}
-      editable={!saving} onChangeText={onChange} /> : <View style={styles.previewField}>
-      <Text style={styles.previewLabel}>{t(label)}</Text>
-      <Text style={automationSettingsStyles.ruleTitle}>{value}</Text>
-      {helper ? <Text style={styles.previewHint}>{t(helper)}</Text> : null}
-    </View>}
+function SummaryRow({ label, value }: { label: string; value: string }) {
+  return <View style={styles.summaryRow}>
+    <Text style={[automationSettingsStyles.ruleTitle, styles.summaryLabel]}>{label}</Text>
+    <Text style={[automationSettingsStyles.body, styles.summaryValue]}>{value}</Text>
   </View>;
 }
 
-export function RoomCapacityRuleForm({ demo, navigate }: { demo: boolean; navigate: Navigate }) {
+function emptyPlacesSummary(value: string) {
+  return value === "0" ? t("Exact capacity only") : t(value === "1" ? "Up to 1 empty place per room" : "Up to {{number}} empty places per room", { number: Number(value) });
+}
+
+export function RoomCapacityRuleForm({ demo }: { demo: boolean }) {
   const [fields, setFields] = useState<LimitDraft | null>(null);
   const [limitDraft, setLimitDraft] = useState<LimitDraft | null>(null);
+  const [editMode, setEditMode] = useState<"all" | "short" | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -66,6 +65,7 @@ export function RoomCapacityRuleForm({ demo, navigate }: { demo: boolean; naviga
     setLoading(true);
     setFields(null);
     setLimitDraft(null);
+    setEditMode(null);
     setSaved(false);
     setError(null);
     void apiClient.getOfferSettings({ demo })
@@ -88,9 +88,11 @@ export function RoomCapacityRuleForm({ demo, navigate }: { demo: boolean; naviga
   const save = monitoredAction("action.RoomCapacityRuleForm.save", "RoomCapacityRuleForm.save", async (scope) => {
     if (saving || !limitDraft) return;
     const result = roomCapacityRuleUpdateSchema.safeParse({
-      enabled: limitDraft.enabled,
-      maxEmptyPlaces: wholeNumber(limitDraft.maxEmptyPlaces),
-      minDaysBeforeCheckIn: wholeNumber(limitDraft.minDaysBeforeCheckIn),
+      ...(editMode === "all" ? {
+        enabled: limitDraft.enabled,
+        maxEmptyPlaces: wholeNumber(limitDraft.maxEmptyPlaces),
+        minDaysBeforeCheckIn: wholeNumber(limitDraft.minDaysBeforeCheckIn),
+      } : {}),
       shortArrivalRules: limitDraft.shortArrivalRules.map(({ daysBeforeArrival, maxEmptyPlaces }) => ({
         daysBeforeArrival: wholeNumber(daysBeforeArrival), maxEmptyPlaces: wholeNumber(maxEmptyPlaces),
       })),
@@ -106,6 +108,7 @@ export function RoomCapacityRuleForm({ demo, navigate }: { demo: boolean; naviga
     try {
       setFields(ruleFields(await scopedApiClient(scope).saveRoomCapacityRule(result.data, { demo })));
       setLimitDraft(null);
+      setEditMode(null);
       setSaved(true);
     } catch (cause) {
       scope.fail(cause);
@@ -116,94 +119,100 @@ export function RoomCapacityRuleForm({ demo, navigate }: { demo: boolean; naviga
   });
 
   const values = limitDraft ?? fields;
-  const editing = limitDraft !== null;
+  const editingAll = editMode === "all";
   return <View style={[uiStyles.card, automationSettingsStyles.section]}>
     <View style={automationSettingsStyles.heading}>
-      <Text accessibilityRole="header" style={[automationSettingsStyles.sectionTitle, automationSettingsStyles.grow]}>{t("Room capacity limits")}</Text>
-      {fields && !limitDraft ? <Button variant="secondary" size="compact" icon={Pencil}
-        signalAction="ui.RoomCapacityRuleForm.editLimits.press" signalPlacement={placement}
+      <Text accessibilityRole="header" style={[automationSettingsStyles.ruleTitle, automationSettingsStyles.grow]}>{t("Room capacity limits")}</Text>
+      {values && !editingAll ? <Text style={styles.status}>{t(values.enabled ? "On" : "Off")}</Text> : null}
+      {fields && !limitDraft ? <Pressable accessibilityRole="button" accessibilityLabel={t("Edit room capacity limits")}
+        signalAction="ui.RoomCapacityRuleForm.editLimits.press" signalPlacement={placement} style={styles.textAction}
         onPress={() => {
           setLimitDraft(fields);
+          setEditMode("all");
           setSaved(false);
-        }}>{t("Edit")}</Button> : null}
+        }}>
+        <Pencil aria-hidden size={15} color={theme.colors.action} />
+        <Text style={styles.actionLabel}>{t("Edit")}</Text>
+      </Pressable> : null}
     </View>
     {loading ? <ActivityIndicator color={theme.colors.action} /> : values ? <>
-      <Text style={automationSettingsStyles.body}>{t("These limits apply when proposing a larger room at priority level 2.")}</Text>
-      <View style={automationSettingsStyles.heading}>
-        <Text style={[automationSettingsStyles.body, automationSettingsStyles.grow]}>{t("Apply room capacity limits")}</Text>
-        {editing ? <Switch signalPlacement={placement} accessibilityLabel={t("Apply room capacity limits")}
-          value={values.enabled} disabled={saving} onValueChange={(enabled) => updateDraft((draft) => ({ ...draft, enabled }))} />
-          : <Text style={styles.previewLabel}>{t(values.enabled ? "On" : "Off")}</Text>}
-      </View>
-      <View style={styles.fields}>
-        <LimitField label="Minimum days before check-in" value={values.minDaysBeforeCheckIn} saving={saving}
-          helper="Applies to standard and short arrival rules. Set 0 to allow same-day requests."
-          onChange={editing ? (minDaysBeforeCheckIn) => updateDraft((draft) => ({ ...draft, minDaysBeforeCheckIn })) : undefined} />
-      </View>
-      <View style={styles.ruleSection}>
+      <Text style={automationSettingsStyles.body}>{t("Applies when offering a room with spare places.")}</Text>
+      {editingAll ? <View style={styles.editor}>
         <View style={automationSettingsStyles.heading}>
-          <View aria-hidden style={automationSettingsStyles.icon}>
-            <CalendarDays size={theme.controls.helperIconSize} color={theme.colors.action} />
-          </View>
-          <Text accessibilityRole="header" style={[automationSettingsStyles.ruleTitle, automationSettingsStyles.grow]}>{t("Standard rules")}</Text>
+          <Text style={[automationSettingsStyles.body, automationSettingsStyles.grow]}>{t("Apply room capacity limits")}</Text>
+          <Switch signalPlacement={placement} accessibilityLabel={t("Apply room capacity limits")}
+            value={values.enabled} disabled={saving} onValueChange={(enabled) => updateDraft((draft) => ({ ...draft, enabled }))} />
         </View>
         <View style={styles.fields}>
-          <LimitField label={emptyPlacesLabel} value={values.maxEmptyPlaces} saving={saving}
-            helper="Set 0 to skip larger rooms at priority level 2."
-            onChange={editing ? (maxEmptyPlaces) => updateDraft((draft) => ({ ...draft, maxEmptyPlaces })) : undefined} />
-        </View>
-      </View>
-      <View style={styles.ruleSection}>
-        <View style={styles.actions}>
-          <View style={[automationSettingsStyles.heading, styles.shortArrivalHeading]}>
-            <View aria-hidden style={automationSettingsStyles.icon}>
-              <CalendarClock size={theme.controls.helperIconSize} color={theme.colors.action} />
-            </View>
-            <Text accessibilityRole="header" style={[automationSettingsStyles.ruleTitle, styles.shortArrivalTitle]}>{t("Short arrival rules")}</Text>
+          <View style={styles.field}>
+            <Field label={t("Minimum days before check-in")} value={values.minDaysBeforeCheckIn} keyboardType="number-pad"
+              helper={t("Shared by both rules. Use 0 for same-day arrivals.")} editable={!saving}
+              onChangeText={(minDaysBeforeCheckIn) => updateDraft((draft) => ({ ...draft, minDaysBeforeCheckIn }))} />
           </View>
-          <Button variant="secondary" size="compact" icon={Plus} disabled={saving}
-            signalAction="ui.RoomCapacityRuleForm.addShortArrival.press" signalPlacement={placement}
-            onPress={() => {
+          <View style={styles.field}>
+            <Field label={t("Standard rule: maximum empty places")} value={values.maxEmptyPlaces} keyboardType="number-pad"
+              editable={!saving} onChangeText={(maxEmptyPlaces) => updateDraft((draft) => ({ ...draft, maxEmptyPlaces }))} />
+          </View>
+        </View>
+      </View> : <View style={styles.summary}>
+        <SummaryRow label={t("Minimum notice")} value={values.minDaysBeforeCheckIn === "0" ? t("Same-day arrivals allowed") :
+          t(values.minDaysBeforeCheckIn === "1" ? "1 day before check-in" : "{{number}} days before check-in", { number: Number(values.minDaysBeforeCheckIn) })} />
+        <SummaryRow label={t("Standard rules")} value={emptyPlacesSummary(values.maxEmptyPlaces)} />
+      </View>}
+      <View style={styles.shortSection}>
+        <View style={automationSettingsStyles.heading}>
+          <CalendarClock aria-hidden size={16} color={theme.colors.textMuted} />
+          <Text accessibilityRole="header" style={[automationSettingsStyles.ruleTitle, automationSettingsStyles.grow]}>{t("Short arrival rules")}</Text>
+          <Pressable accessibilityRole="button" accessibilityLabel={t("Add short arrival rule")}
+            signalAction="ui.RoomCapacityRuleForm.addShortArrival.press" signalPlacement={placement} style={styles.textAction}
+            disabled={saving} onPress={() => {
               const rule = { id: --nextRuleId.current, daysBeforeArrival: "", maxEmptyPlaces: String(DEFAULT_SHORT_ARRIVAL_MAX_EMPTY_PLACES) };
-              setLimitDraft((current) => ({ ...(current ?? values), shortArrivalRules: [...(current ?? values).shortArrivalRules, rule] }));
+              setLimitDraft((current) => {
+                const draft = current ?? values;
+                return { ...draft, shortArrivalRules: [...draft.shortArrivalRules, rule] };
+              });
+              setEditMode((current) => current ?? "short");
               setError(null);
               setSaved(false);
-            }}>{t("Add short arrival rule")}</Button>
+            }}>
+            <Plus aria-hidden size={16} color={theme.colors.action} />
+            <Text style={styles.actionLabel}>{t("Add")}</Text>
+          </Pressable>
         </View>
-        <Text style={styles.previewHint}>{t("A rule applies when check-in is this many days away or sooner. If several rules match, use the shortest cutoff.")}</Text>
-        {values.shortArrivalRules.length === 0 ? <Text style={automationSettingsStyles.body}>{t("No short arrival rules added.")}</Text> : null}
-        {values.shortArrivalRules.map((rule) => <View key={rule.id} style={styles.shortArrivalRule}>
-          <View style={styles.fields}>
-            <LimitField label="Days before arrival" value={rule.daysBeforeArrival} saving={saving}
-              onChange={editing ? (daysBeforeArrival) => updateShortArrival(rule.id, { daysBeforeArrival }) : undefined} />
-            <LimitField label={emptyPlacesLabel} value={rule.maxEmptyPlaces} saving={saving}
-              onChange={editing ? (maxEmptyPlaces) => updateShortArrival(rule.id, { maxEmptyPlaces }) : undefined} />
+        {limitDraft ? values.shortArrivalRules.map((rule) => <View key={rule.id} style={styles.shortEditRow}>
+          <View style={[styles.fields, automationSettingsStyles.grow]}>
+            <View style={styles.field}>
+              <Field label={t("Check-in within (days)")} value={rule.daysBeforeArrival} keyboardType="number-pad"
+                editable={!saving} onChangeText={(daysBeforeArrival) => updateShortArrival(rule.id, { daysBeforeArrival })} />
+            </View>
+            <View style={styles.field}>
+              <Field label={t(emptyPlacesLabel)} value={rule.maxEmptyPlaces} keyboardType="number-pad"
+                editable={!saving} onChangeText={(maxEmptyPlaces) => updateShortArrival(rule.id, { maxEmptyPlaces })} />
+            </View>
           </View>
-          {editing ? <View style={styles.link}>
-            <Button variant="secondary" size="compact" icon={Trash2} disabled={saving}
-              signalAction="ui.RoomCapacityRuleForm.removeShortArrival.press" signalPlacement={placement}
-              onPress={() => updateDraft((draft) => ({ ...draft, shortArrivalRules: draft.shortArrivalRules.filter(({ id }) => id !== rule.id) }))}>
-              {t("Remove short arrival rule")}
-            </Button>
-          </View> : null}
-        </View>)}
+          <Pressable accessibilityRole="button" accessibilityLabel={t("Remove short arrival rule")} disabled={saving}
+            signalAction="ui.RoomCapacityRuleForm.removeShortArrival.press" signalPlacement={placement}
+            style={styles.remove} onPress={() => updateDraft((draft) => ({
+              ...draft, shortArrivalRules: draft.shortArrivalRules.filter(({ id }) => id !== rule.id),
+            }))}>
+            <Trash2 aria-hidden size={16} color={theme.colors.textMuted} />
+          </Pressable>
+        </View>) : [...values.shortArrivalRules].sort((left, right) => Number(left.daysBeforeArrival) - Number(right.daysBeforeArrival))
+          .map((rule) => <SummaryRow key={rule.id} label={rule.daysBeforeArrival === "0" ? t("Same-day check-in") :
+            t(rule.daysBeforeArrival === "1" ? "Check-in within 1 day" : "Check-in within {{number}} days", { number: Number(rule.daysBeforeArrival) })} value={emptyPlacesSummary(rule.maxEmptyPlaces)} />)}
       </View>
       {error ? <InlineState tone="danger">{translateLabel(error)}</InlineState> : null}
-      {saved ? <InlineState tone="success">{demo ? t("Demo mode · changes stay in this preview.") : t("Offer rules saved.")}</InlineState> : null}
+      {saved ? <Text accessibilityLiveRegion="polite" style={automationSettingsStyles.body}>{t("Offer rules saved.")}</Text> : null}
       {limitDraft ? <View style={styles.actions}>
-        <Button signalAction="ui.RoomCapacityRuleForm.save.press" signalPlacement={placement}
-          loading={saving} onPress={() => void save()}>{t("Save capacity limits")}</Button>
-        <Button signalAction="ui.RoomCapacityRuleForm.cancelEdit.press" signalPlacement={placement}
-          variant="secondary" disabled={saving} onPress={() => {
+        <Pressable accessibilityRole="button" signalAction="ui.RoomCapacityRuleForm.cancelEdit.press" signalPlacement={placement}
+          style={styles.textAction} disabled={saving} onPress={() => {
             setLimitDraft(null);
+            setEditMode(null);
             setError(null);
-          }}>{t("Cancel")}</Button>
+          }}><Text style={styles.actionLabel}>{t("Cancel")}</Text></Pressable>
+        <Button signalAction="ui.RoomCapacityRuleForm.save.press" signalPlacement={placement} size="compact"
+          loading={saving} onPress={() => void save()}>{t("Save")}</Button>
       </View> : null}
-      <View style={styles.link}>
-        <Button href={href("settings/messages/rules/offer-rules")} variant="secondary" size="compact"
-          signalAction="ui.RoomCapacityRuleForm.openRelatedRules.press" signalPlacement="RoomCapacityRuleForm.openRelatedRules"
-          onPress={() => navigate("settings/messages/rules/offer-rules")}>{t("Room Preference Rules")}</Button>
-      </View>
     </> : <>
       {error ? <InlineState tone="danger">{error}</InlineState> : null}
       <Button signalAction="ui.RoomCapacityRuleForm.reload.press" signalPlacement={placement}
@@ -213,15 +222,18 @@ export function RoomCapacityRuleForm({ demo, navigate }: { demo: boolean; naviga
 }
 
 const styles = StyleSheet.create({
-  ruleSection: { borderTopWidth: 1, borderTopColor: theme.colors.border, paddingTop: theme.spacing[3], gap: theme.spacing[3] },
-  shortArrivalRule: { borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.radii.sm, padding: theme.spacing[3], gap: theme.spacing[3] },
-  fields: { flexDirection: "row", flexWrap: "wrap", gap: theme.spacing[4] },
-  field: { flexGrow: 1, flexShrink: 1, flexBasis: 250, minWidth: 0 },
-  previewField: { gap: theme.spacing[1] },
-  previewLabel: { ...theme.typography.bodySmallMedium, color: theme.colors.text },
-  previewHint: { ...theme.typography.bodySmall, color: theme.colors.textMuted },
-  shortArrivalHeading: { flexGrow: 1, maxWidth: "100%" },
-  shortArrivalTitle: { flexShrink: 1 },
-  actions: { flexDirection: "row", flexWrap: "wrap", gap: theme.spacing[2] },
-  link: { alignSelf: "flex-start" },
+  status: { ...theme.typography.captionMedium, color: theme.colors.textMuted },
+  summary: { gap: theme.spacing[1] },
+  summaryRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", columnGap: theme.spacing[3], rowGap: theme.spacing[1] },
+  summaryLabel: { width: 155, maxWidth: "100%" },
+  summaryValue: { flexShrink: 1 },
+  shortSection: { borderTopWidth: 1, borderTopColor: theme.colors.border, paddingTop: theme.spacing[2], gap: theme.spacing[2] },
+  editor: { gap: theme.spacing[2] },
+  shortEditRow: { flexDirection: "row", alignItems: "flex-end", gap: theme.spacing[2] },
+  fields: { flexDirection: "row", flexWrap: "wrap", gap: theme.spacing[2] },
+  field: { flexGrow: 1, flexBasis: 175, minWidth: 0 },
+  textAction: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: theme.spacing[1], minHeight: 32, paddingHorizontal: theme.spacing[2] },
+  actionLabel: { ...theme.typography.bodySmallMedium, color: theme.colors.action },
+  remove: { width: 32, height: 40, alignItems: "center", justifyContent: "center" },
+  actions: { flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: theme.spacing[2] },
 });

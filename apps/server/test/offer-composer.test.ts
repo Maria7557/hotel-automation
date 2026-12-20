@@ -88,12 +88,15 @@ describe("automatic offer composer and extras", () => {
   it("automatically sends ordinary website requests with calculated rates and default extras, but holds guest notes", async () => {
     const owner = await setup();
     const profileTerms = { termsText: "Check-in starts at 15:00.", bookingMethod: "Reply to the hotel to make a booking." };
-    expect((await app.inject({ method: "PATCH", url: "/v1/hotel", headers: owner.headers, payload: profileTerms })).statusCode).toBe(200);
+    const cancellationPolicy = "Cancel up to 48 hours before arrival.";
+    expect((await app.inject({ method: "PATCH", url: "/v1/hotel", headers: owner.headers, payload: { ...profileTerms, cancellationPolicy } })).statusCode).toBe(200);
+    const saved = await app.inject({ method: "PUT", url: "/v1/offer-settings", headers: owner.headers, payload: { proposalDeadlineHours: 72 } });
+    expect(saved.json().data.settings).toMatchObject({ ...settings, cancellationPolicy, proposalDeadlineHours: 72 });
     const created = await owner.intake();
     expect(created.json().data).toMatchObject({ automated: true, deliveriesScheduled: 2, attentionReason: null });
     const offer = [...repositories.automation.offers.values()][0]!;
     expect(offer.snapshot.hotelSnapshot).toMatchObject(profileTerms);
-    expect((offer.snapshot.options as object[])[0]).toMatchObject({ accommodationCents: 20000, totalCents: 22800, pricingSource: "rates", extras: [{ name: "Covered parking", quantity: 2, totalCents: 2800 }], depositCents: 6840, cancellationPolicy: settings.cancellationPolicy });
+    expect((offer.snapshot.options as object[])[0]).toMatchObject({ accommodationCents: 20000, totalCents: 22800, pricingSource: "rates", extras: [{ name: "Covered parking", quantity: 2, totalCents: 2800 }], depositCents: 6840, cancellationPolicy });
     const before = repositories.automation.offers.size;
     const noted = await owner.intake("Please check if our dog can stay.");
     expect(noted.json().data).toMatchObject({ automated: false, deliveriesScheduled: 0, attentionReason: "manual_review" });
@@ -418,6 +421,7 @@ describe("automatic offer composer and extras", () => {
       { checkIn: "2027-01-06", checkOut: "2027-01-08", totalCents: 22_800, mealPlan: "BB" },
       { checkIn: "2027-01-13", checkOut: "2027-01-15", totalCents: 22_800, mealPlan: "BB" },
     ] });
+    expect(repositories.automation.offers.size).toBe(1);
     const message = renderOfferDelivery({ snapshot: offer.snapshot, proposalUrl: result.proposalUrl, channel: "email",
       hotel: { name: "Composer Hotel", phone: "+393331234567", website: origin }, settings: null });
     expect(message).toMatchObject({ subject: "Alternative stay dates — Composer Hotel" });
@@ -427,6 +431,9 @@ describe("automatic offer composer and extras", () => {
     expect(message.text.replaceAll("\u200b", "")).toContain("+393331234567");
     const path = new URL(result.proposalUrl).pathname;
     const page = await app.inject(path);
+    expect(page.body).toContain("The dates you requested");
+    expect(page.body.match(/class="alternative-stay alternative-proposed"/g)).toHaveLength(2);
+    expect(page.body.match(/id="alternative-reason-title"/g)).toHaveLength(1);
     expect(page.body).toContain('name="option" value="0"');
     expect(page.body).toContain('name="option" value="1"');
     const acceptPath = `/v1/public/offers/${path.split("/").at(-1)}/accept`;
@@ -436,7 +443,8 @@ describe("automatic offer composer and extras", () => {
     expect(results.map(({ statusCode }) => statusCode).sort()).toEqual([200, 410]);
     const choice = results.findIndex(({ statusCode }) => statusCode === 200);
     const staff = (await app.inject({ url: `/v1/inquiries/${result.inquiryId}`, headers: owner.headers })).json().data.inquiry;
-    expect(staff).toMatchObject({ checkIn: choice === 0 ? "2027-01-06" : "2027-01-13", proposals: [{ kind: "alternative_stays" }] });
+    expect(staff).toMatchObject({ checkIn: choice === 0 ? "2027-01-06" : "2027-01-13",
+      originalStay: { checkIn: "2027-01-10", checkOut: "2027-01-12" }, proposals: [{ kind: "alternative_stays" }] });
   });
 
   it("moves both dates to allowed weekdays and sends one localized alternative", async () => {
@@ -449,15 +457,30 @@ describe("automatic offer composer and extras", () => {
     const offer = [...repositories.automation.offers.values()][0]!;
     expect(offer.snapshot).toMatchObject({
       kind: "alternative_stays", alternativeForDateRules: true,
+      alternativeReason: { kind: "weekdays", weekdays: [1, 3] },
       options: [{ checkIn: "2027-01-11", checkOut: "2027-01-13" }],
     });
     const message = renderOfferDelivery({ snapshot: offer.snapshot, proposalUrl: result.proposalUrl, channel: "email",
       hotel: { name: "Composer Hotel" }, settings: null });
     expect(message.text).toContain("We’ve prepared alternative dates for your stay.");
     expect(message.text).toContain(result.proposalUrl);
-    const page = await app.inject(new URL(result.proposalUrl).pathname);
-    expect(page.body).toContain("We’ve prepared alternative dates for your stay.");
+    const path = new URL(result.proposalUrl).pathname;
+    const page = await app.inject(path);
+    expect(page.body).toContain("check-in and check-out are available on Monday and Wednesday");
+    expect(page.body).toContain("Accept alternative proposal");
+    expect(page.body).toMatch(/<s>Sun,? 10 Jan 2027<\/s>/);
     expect([...page.body.matchAll(/name="option" value="(\d+)"/g)]).toHaveLength(1);
+    const saveMessages = (alternativeStayMessages: object) => app.inject({
+      method: "PUT", url: "/v1/offer-settings", headers: owner.headers, payload: { alternativeStayMessages },
+    });
+    expect((await saveMessages({ en: { weekdays: "Arrivals on <selected days> only.", availability: "A different reason." } })).statusCode).toBe(200);
+    expect((await saveMessages({ it: { weekdays: "Testo italiano." } })).statusCode).toBe(200);
+    const custom = await app.inject(path);
+    expect(custom.body).toContain("Arrivals on &lt;selected days&gt; only.");
+    expect(custom.body).not.toContain("A different reason.");
+    expect((await app.inject(`${path}?lang=it`)).body).toContain("Testo italiano.");
+    expect((await saveMessages({ en: { weekdays: "  " } })).statusCode).toBe(200);
+    expect((await app.inject(path)).body).toContain("available on Monday and Wednesday");
   });
 
   it("keeps arrival fixed and offers both a shorter and a longer stay around a rate minimum", async () => {
@@ -789,7 +812,7 @@ describe("automatic offer composer and extras", () => {
     expect(mail).toMatchObject({ channel: "email", html: expect.not.stringContaining("For children ages 6 &amp; up") });
   });
 
-  it("shows the complete calculation on the proposal and in WhatsApp", async () => {
+  it("combines variable rates on the proposal and in WhatsApp while retaining nightly staff details", async () => {
     const owner = await setup();
     const welcome = { ...shuttle, id: randomUUID(), name: "Welcome pack", unitPriceCents: 300, chargeMode: "per_guest" };
     const spa = { ...shuttle, id: randomUUID(), name: "Spa access", unitPriceCents: 200, chargeMode: "per_guest_per_night" };
@@ -815,17 +838,18 @@ describe("automatic offer composer and extras", () => {
     const detail = sent.json().data.inquiry;
     expect(detail.offers).toMatchObject([
       { totalCents: 84000, cancellationPolicy: settings.cancellationPolicy, nights: Array.from({ length: 7 }, () => ({ baseCents: 11000, guestCharges: { extraChild: { guestCount: 2, unitPriceCents: 500 } } })) },
-      { totalCents: 45810, depositCents: 11453, cancellationPolicy: settings.cancellationPolicy },
+      { totalCents: 45810, depositCents: 11453, cancellationPolicy: settings.cancellationPolicy,
+        nights: [{ baseCents: 15000 }, { baseCents: 18000 }] },
     ]);
     breakfast!.nightlyBaseCents = 99000;
     nextPeriod.nightlyBaseCents = 99000;
     const expected = [
       "€840.00", "Room: €770.00 (€110.00 per night × 7 nights)", "Extra children: €70.00 (€5.00 × 2 children × 7 nights)", "Deposit (0%): €0.00",
       "Pay at check in day: €840.00",
-      "ages 8, 14", "Room: €150.00 (€150.00 per night × 1 night)", "Room: €180.00 (€180.00 per night × 1 night)",
+      "ages 8, 14", "Room: €330.00 (€165.00 per night on average)",
       "Extra adults: €30.00 (€30.00 × 1 adult × 1 night)", "Extra children: €10.00 (€10.00 × 1 child × 1 night)",
-      "Adult board supplement: €48.00 (€8.00 × 3 adults × 2 nights)", "Child board supplement: €4.00 (€4.00 × 1 child × 1 night)",
-      "Child board supplement: €6.00 (€6.00 × 1 child × 1 night)", "Covered parking: 2 × €14.00 = €28.00 (per night)",
+      "Adult board supplement: €48.00 (€8.00 × 3 adults × 2 nights)", "Child board supplement: €10.00",
+      "Covered parking: 2 × €14.00 = €28.00 (per night)",
       "Station transfer: 1 × €25.00 = €25.00 (once per stay)", "Welcome pack: 4 × €3.00 = €12.00 (per guest)",
       "Spa access: 8 × €2.00 = €16.00 (per guest, per night)", "Subtotal: €509.00", "Discount (−10%): −€50.90", "€458.10", "Deposit (25%): €114.53",
       "Pay at check in day: €343.57", settings.cancellationPolicy, "Dinner included.", "Late arrival arranged.",
@@ -834,8 +858,8 @@ describe("automatic offer composer and extras", () => {
       whatsappBodyTemplate: "Hello {{guest_name}}", translations: {}, hotelId: owner.hotelId, createdAt: new Date(), updatedAt: new Date() };
     const expectedHtml = [
       'class="price-breakdown"', "€840.00", "€770.00", "€110.00 per night × 7 nights", "€70.00", "€5.00 × 2 children × 7 nights",
-      "Deposit (0%)", "€0.00", "Pay at check in day", "Half Board", "ages 8, 14", "€150.00 per night × 1 night", "€180.00 per night × 1 night",
-      "€30.00 × 1 adult × 1 night", "€10.00 × 1 child × 1 night", "€8.00 × 3 adults × 2 nights", "€4.00 × 1 child × 1 night", "€6.00 × 1 child × 1 night",
+      "Deposit (0%)", "€0.00", "Pay at check in day", "Half Board", "ages 8, 14", "€330.00", "€165.00 per night on average",
+      "€30.00 × 1 adult × 1 night", "€10.00 × 1 child × 1 night", "€8.00 × 3 adults × 2 nights", "€10.00",
       "Covered parking", "2 × €14.00 · per night", "€28.00", "Station transfer", "1 × €25.00 · once per stay", "Welcome pack", "4 × €3.00 · per guest",
       "Spa access", "8 × €2.00 · per guest, per night", "Subtotal", "€509.00", "Discount (−10%)", "−€50.90", "€458.10", "Deposit (25%)", "€114.53",
       "€343.57", settings.cancellationPolicy, "Dinner included.", "Late arrival arranged.",
@@ -855,6 +879,7 @@ describe("automatic offer composer and extras", () => {
             for (const line of textFragments) expect(message.text).not.toContain(line);
           } else {
             for (const line of textFragments) expect(message.text).toContain(line);
+            expect(message.text).not.toMatch(/€(?:150|180)\.00 per night|Child board supplement: €[46]\.00/);
           }
         }
         if (index === 1) {
@@ -871,6 +896,7 @@ describe("automatic offer composer and extras", () => {
       }
       const page = await app.inject({ method: "GET", url: new URL(proposalUrl).pathname });
       for (const fragment of htmlFragments) expect(page.body).toContain(fragment);
+      expect(page.body).not.toMatch(/€(?:150|180)\.00 per night|€[46]\.00 × 1 child/);
       expect(page.body).toMatch(/<article class="option-card"[^>]*>.*?<details class="offer-section guest-rules cancellation-section".*?Cancellation policy<\/summary>.*?<\/article>/s);
     }
   });

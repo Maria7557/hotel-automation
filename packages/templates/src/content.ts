@@ -157,14 +157,15 @@ export function formatMoney(cents: number, locale?: string, currency = "EUR"): s
   }).format(cents / 100);
 }
 
-export function formatDate(date: string, locale?: string): string {
+export function formatDate(date: string, locale?: string, weekday = false): string {
   const value = new Date(`${date}T00:00:00.000Z`);
   if (Number.isNaN(value.getTime()) || value.toISOString().slice(0, 10) !== date) {
     throw new Error(`Invalid calendar date: ${date}`);
   }
   return new Intl.DateTimeFormat(localeFor(locale), {
     day: "numeric",
-    month: "long",
+    month: weekday ? "short" : "long",
+    ...(weekday ? { weekday: "short" } : {}),
     year: "numeric",
     timeZone: "UTC",
   }).format(value);

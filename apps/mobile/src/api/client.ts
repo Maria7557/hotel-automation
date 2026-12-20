@@ -123,6 +123,7 @@ type ApiDashboard = {
     checkIn: string;
     checkOut: string;
     occupancy: { adults: number; childAges: number[] };
+    originalStay?: HotelRequest["originalStay"];
     details?: import("@hotel/contracts").ReceivedEnquiryDetails | null;
     offerSummary: { roomName: string; totalCents: number; currency: string } | null;
     currentOfferId?: string | null;
@@ -1445,6 +1446,7 @@ function mapRequest(inquiry: ApiDashboard["inquiries"][number]): HotelRequest {
     checkIn: inquiry.checkIn,
     checkOut: inquiry.checkOut,
     occupancy: inquiry.occupancy,
+    ...(inquiry.originalStay ? { originalStay: inquiry.originalStay } : {}),
     details: inquiry.details ?? null,
     locale: inquiry.locale,
     note: inquiry.note,

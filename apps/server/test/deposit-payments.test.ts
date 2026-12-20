@@ -137,9 +137,11 @@ describe("deposit payment links", () => {
     for (const page of [path, `${path}/preview`, alternativePath]) {
       const response = await app.inject(`${page}?lang=en`);
       expect(response.statusCode, response.body).toBe(200);
+      expect(response.body).toContain('<span class="gallery-count" aria-live="polite">1/3</span>');
       expect(response.body).toContain(`href="#photo-0-0" aria-label="Open photo 1 of 3"><img src="${cover}"`);
       expect(response.body).toContain(`href="#photo-0-1" aria-label="Open photo 2 of 3"><img src="${pool}"`);
       expect(response.body).toContain(`href="#photo-0-2" aria-label="Open photo 3 of 3"><img src="${dining}"`);
+      expect(response.body).toContain('class="photo-nav photo-next photo-finish" href="#option-0"');
     }
 
     const accepted = await app.inject({ method: "POST", url: `${path}/accept`, payload: { offerId, option: 0, lang: "en" } });

@@ -28,6 +28,7 @@ export type HotelRequest = {
   checkIn: string;
   checkOut: string;
   occupancy: { adults: number; childAges: number[] };
+  originalStay?: { checkIn: string; checkOut: string };
   details?: ReceivedEnquiryDetails | null;
   stayLabel: string;
   guestLabel: string;

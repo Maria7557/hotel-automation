@@ -261,6 +261,16 @@ export const roomDetailsLabels = {
   lv: "Numura informācija", lt: "Kambario informacija", be: "Інфармацыя пра нумар", tr: "Oda bilgileri",
 } satisfies Record<TemplateLanguage, string>;
 
+export const averagePerNightLabels = {
+  en: "per night on average", it: "in media a notte", fr: "par nuit en moyenne", de: "durchschnittlich pro Nacht",
+  es: "de media por noche", pt: "em média por noite", nl: "gemiddeld per nacht", pl: "średnio za noc",
+  uk: "у середньому за ніч", ru: "в среднем за ночь", ro: "în medie pe noapte", cs: "v průměru za noc",
+  el: "κατά μέσο όρο ανά διανυκτέρευση", hu: "átlagosan éjszakánként", sv: "i genomsnitt per natt", da: "i gennemsnit pr. nat",
+  no: "i gjennomsnitt per natt", fi: "keskimäärin yöltä", bg: "средно на нощувка", hr: "prosječno po noćenju",
+  sr: "просечно по ноћењу", sk: "v priemere za noc", sl: "v povprečju na noč", et: "keskmiselt öö kohta",
+  lv: "vidēji par nakti", lt: "vidutiniškai už naktį", be: "у сярэднім за ноч", tr: "gecelik ortalama",
+} satisfies Record<TemplateLanguage, string>;
+
 type RoomFactLabels = readonly [capacity: string, single: string, double: string, queen: string, king: string, sofaBed: string, bunk: string, crib: string];
 
 export const guestRoomFactLabels: Record<TemplateLanguage, RoomFactLabels> = {

@@ -60,6 +60,20 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
       headers: { ...context.headers, "idempotency-key": key }, payload: { offerId, channel: "email", language: "en", ...overrides } });
   }
 
+  it("keeps alternative messages for other languages when saving a language", async () => {
+    const owner = await setup();
+    const save = (alternativeStayMessages: object) => app.inject({
+      method: "PUT", url: "/v1/offer-settings", headers: owner.headers, payload: { alternativeStayMessages },
+    });
+    expect((await save({ en: { weekdays: "Custom English reason" } })).statusCode).toBe(200);
+    expect((await save({ it: { availability: "Motivo personalizzato" } })).statusCode).toBe(200);
+    const updated = await save({ en: { weekdays: "" } });
+    expect(updated.statusCode, updated.body).toBe(200);
+    expect(updated.json().data.settings.alternativeStayMessages).toEqual({
+      en: { weekdays: "" }, it: { availability: "Motivo personalizzato" },
+    });
+  });
+
   it("resolves the original All Inclusive selection on a legacy website request", async () => {
     const owner = await setup();
     await core.client`update inquiries set meal_plan = null, source = ${JSON.stringify({
@@ -456,12 +470,14 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
     expect((await loadProfile()).json().data.hotel).toMatchObject({ termsText, bookingMethod, cancellationPolicy });
     const loadSettings = () => app.inject({ method: "GET", url: "/v1/offer-settings", headers: context.headers });
     expect((await loadSettings()).json().data.settings).toMatchObject({ ...settings, cancellationPolicy });
+    const depositChange = await app.inject({ method: "PUT", url: "/v1/offer-settings", headers: context.headers, payload: { defaultDepositPercent: 25 } });
+    expect(depositChange.json().data.settings).toMatchObject({ ...settings, defaultDepositPercent: 25, cancellationPolicy });
 
     const sent = await context.send(null);
     expect(sent.statusCode, sent.body).toBe(201);
     const token = await context.tokenFor(sent.json().data.inquiry.currentOfferId);
     expect((await editProfile({ termsText: "Quiet hours start at 23:00.", bookingMethod: null, cancellationPolicy: "" })).statusCode).toBe(200);
-    expect((await loadSettings()).json().data.settings).toMatchObject({ ...settings, cancellationPolicy: "" });
+    expect((await loadSettings()).json().data.settings).toMatchObject({ ...settings, defaultDepositPercent: 25, cancellationPolicy: "" });
     const proposal = await app.inject({ method: "GET", url: `/proposal/${token}?lang=en` });
     expect(proposal.statusCode, proposal.body).toBe(200);
     expect(proposal.body).toMatch(/<article class="option-card"[^>]*>.*?<details class="offer-section guest-rules guest-terms".*?Guest terms<\/summary>\s*<div class="guest-rule-content"><ul class="guest-terms-list"><li><strong>Quiet hours<\/strong> start at 22:00\.<\/li><\/ul><ul class="guest-terms-list"><li>Keep noise down<\/li><li>Use the side entrance<\/li><\/ul><\/div>.*?<\/article>/s);
