@@ -31,6 +31,7 @@ import {
   Info,
   Minus,
   Plus,
+  Settings,
   SlidersHorizontal,
   Star,
   Trash2,
@@ -43,7 +44,7 @@ import { DEFAULT_BOOKING_PREFERENCE, DEFAULT_ROOM_COUNT, MAX_BOOKING_PREFERENCE_
 import { RoomNameTranslationFields } from "@/components/RoomNameTranslationFields";
 import { RoomSummary, bedOptions, bedSummary } from "@/components/RoomSummary";
 import { RoomNumberFields, RoomNumberList, useRoomNumbers } from "@/components/RoomNumbers";
-import { applyRateDiscounts, dateToEpochDay, epochDayToDate, ratePackageNights, ratePackagePrice, weeklyChartPricing } from "@hotel/domain";
+import { applyRateDiscounts, dateToEpochDay, epochDayToDate, ratePackageNights, ratePackagePrice, sortRoomsByPriority, weeklyChartPricing } from "@hotel/domain";
 import { SelectField } from "@/components/SelectField";
 import { theme } from "@hotel/design";
 import { ApiError, apiClient, authErrorMessage } from "@/api/client";
@@ -68,9 +69,11 @@ import { screenViewed } from "@/monitoring";
 import { AllowedCheckInDays, type AllowedCheckInDaysProps } from "./AllowedCheckInDays";
 import { roomImportExample } from "./room-import-example";
 import { NavigationLink } from "../components/NavigationLink";
+import { CalendarMenu } from "../calendar/CalendarMenu";
 import { href, type InventoryPage, type Navigate, type RoomPage } from "../navigation/routes";
 
 type InventoryNavigation = { navigate: Navigate; onBack: () => void };
+type RoomSort = "priority" | "capacity" | "name";
 type RoomPhotoDraft = {
   id: string;
   uri: string;
@@ -121,6 +124,7 @@ export function InventoryScreen({ initialRoom, onRoomChanged, checkInSettings, p
       detail: "Room", rates: "Rates", "rates/new": "RateEditor", "rate-edit": "RateEditor", preview: "RatePreview" } as const)[view]);
   }, [view]);
   const [rooms, setRooms] = useState<Room[]>([]);
+  const [roomSort, setRoomSort] = useState<RoomSort>("priority");
   const refreshRoomTitles = useRefreshRoomTitles();
   const selectedRoom = initialRoom ?? null;
   const selectedRoomId = selectedRoom?.id;
@@ -250,6 +254,11 @@ export function InventoryScreen({ initialRoom, onRoomChanged, checkInSettings, p
     );
   }
 
+  const sortedRooms = roomSort === "priority" ? sortRoomsByPriority(rooms)
+    : [...rooms].sort(roomSort === "capacity"
+      ? (left, right) => left.maxGuests - right.maxGuests
+      : (left, right) => staffRoomName(left).localeCompare(staffRoomName(right), uiLocale()));
+
   return (
     <ScrollView
       style={uiStyles.screen}
@@ -258,24 +267,27 @@ export function InventoryScreen({ initialRoom, onRoomChanged, checkInSettings, p
       showsVerticalScrollIndicator={false}
     >
       <ScreenHeader title={t("Rooms and rates")} onBack={onBack} />
-      <NavigationLink
-        href={href("settings/offers")}
-        signalAction="ui.InventoryScreen.openOfferSettings.press"
-        signalPlacement="InventoryScreen.openOfferSettings"
-        accessibilityRole="link"
-        onPress={() => navigate("settings/offers")}
-        style={({ pressed }) => [styles.offerSettingsLink, pressed && styles.pressed]}
-      >
-        <SlidersHorizontal size={18} color={theme.colors.textSecondary} aria-hidden />
-        <Text style={styles.offerSettingsLabel}>{t("Extras & Deposit")}</Text>
-        <ChevronRight size={16} color={theme.colors.textMuted} aria-hidden />
-      </NavigationLink>
-      {checkInSettings ? <AllowedCheckInDays {...checkInSettings} /> : null}
+      <View style={[uiStyles.card, styles.bookingSettings]}>
+        <Text accessibilityRole="header" style={uiStyles.h3}>{t("Booking settings")}</Text>
+        {checkInSettings ? <AllowedCheckInDays {...checkInSettings} /> : null}
+        <NavigationLink
+          href={href("settings/offers")}
+          signalAction="ui.InventoryScreen.openOfferSettings.press"
+          signalPlacement="InventoryScreen.openOfferSettings"
+          accessibilityRole="link"
+          onPress={() => navigate("settings/offers")}
+          style={({ pressed }) => [styles.offerSettingsLink, pressed && styles.pressed]}
+        >
+          <SlidersHorizontal size={18} color={theme.colors.action} aria-hidden />
+          <Text style={styles.offerSettingsLabel}>{t("Extras & Deposit")}</Text>
+          <ChevronRight size={16} color={theme.colors.textMuted} aria-hidden />
+        </NavigationLink>
+      </View>
       <View style={styles.roomsToolbar}>
         <View style={styles.roomsHeading}>
-          <Text accessibilityRole="header" style={uiStyles.h3}>{t("Rooms")}</Text>
+          <Text accessibilityRole="header" style={uiStyles.h3}>{t("Room categories")}</Text>
           {!loading && !error ? (
-            <Text style={uiStyles.caption}>{rooms.length} {rooms.length === 1 ? t("room category") : t("room categories")}</Text>
+            <Text style={uiStyles.caption}>{t("{{v0}} total", { v0: rooms.length })}</Text>
           ) : null}
         </View>
         {!loading && !error ? (
@@ -286,6 +298,12 @@ export function InventoryScreen({ initialRoom, onRoomChanged, checkInSettings, p
             <Button href={href("settings/rooms/new")} signalAction="ui.InventoryScreen.setSelectedRoom.press" signalPlacement="InventoryScreen.setSelectedRoom"
               size="compact" icon={Plus}
               onPress={() => navigate("settings/rooms/new")}>{t("Add room")}</Button>
+            <CalendarMenu<RoomSort> icon={Settings} label={t("Sort rooms")} placement="InventoryScreen.sortRooms"
+              value={roomSort} onChange={setRoomSort} options={[
+                { value: "priority", label: t("Priority, then capacity") },
+                { value: "capacity", label: t("Capacity, low to high") },
+                { value: "name", label: t("Name") },
+              ]} />
           </View>
         ) : null}
       </View>
@@ -302,7 +320,7 @@ export function InventoryScreen({ initialRoom, onRoomChanged, checkInSettings, p
         <EmptyState title={t("Add your first room")} description={t("Set its capacity and beds, then add date-based rates.")} />
       ) : (
         <View style={styles.list}>
-          {rooms.map((room) => (
+          {sortedRooms.map((room) => (
             <View key={room.id} style={[uiStyles.card, styles.roomCardShell, compactRoomCards && styles.roomCardCompact]}>
               <NavigationLink href={href({ kind: "room", id: room.id })} signalAction="ui.InventoryScreen.setSelectedRoom.press" signalPlacement="InventoryScreen.setSelectedRoom"
                 accessibilityRole="button"
@@ -1739,7 +1757,7 @@ function ScreenHeader({ title, roomId, titleLines, onBack, action, backDisabled 
     <View style={styles.header}>
       <Pressable signalAction="ui.ScreenHeader.onBack.press" signalPlacement="ScreenHeader.onBack" accessibilityRole="button" accessibilityLabel={t("Back")} disabled={backDisabled} onPress={onBack} style={({ pressed }) => [styles.back, (pressed || backDisabled) && styles.pressed]}><ArrowLeft size={22} color={theme.colors.text} /></Pressable>
       {roomId ? <View style={styles.headerTitle}><RoomTitle roomId={roomId} name={title} lines={lines} style={styles.headerTitle} /></View>
-        : <Text numberOfLines={lines} style={styles.headerTitle}>{translateLabel(title)}</Text>}
+        : <Text accessibilityRole="header" numberOfLines={lines} style={styles.headerTitle}>{translateLabel(title)}</Text>}
       {action ? <View style={styles.headerAction}>{action}</View> : null}
     </View>
   );
@@ -1806,19 +1824,19 @@ const styles = StyleSheet.create({
   headerActionButton: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: theme.spacing[1], paddingHorizontal: theme.spacing[2] },
   headerActionLabel: { ...theme.typography.captionMedium, color: theme.colors.action },
   lead: { ...theme.typography.bodySmall, color: theme.colors.textSecondary, marginBottom: theme.spacing[2] },
+  bookingSettings: { gap: theme.spacing[3] },
   offerSettingsLink: {
-    alignSelf: "flex-start", maxWidth: "100%", flexDirection: "row", alignItems: "center",
-    gap: theme.spacing[2], minHeight: theme.controls.minTarget, paddingHorizontal: theme.spacing[3],
-    backgroundColor: theme.colors.surface, borderRadius: theme.radii.md,
-    borderWidth: 1, borderColor: theme.colors.border,
+    flexDirection: "row", alignItems: "center", gap: theme.spacing[2],
+    minHeight: theme.controls.minTarget, paddingHorizontal: theme.spacing[3], paddingVertical: theme.spacing[2],
+    backgroundColor: theme.colors.surfaceMuted, borderRadius: theme.radii.md,
   },
-  offerSettingsLabel: { ...theme.typography.bodySmallMedium, color: theme.colors.text, flexShrink: 1 },
+  offerSettingsLabel: { ...theme.typography.bodySmallMedium, color: theme.colors.text, flex: 1 },
   roomsToolbar: {
     flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between",
-    gap: theme.spacing[2], paddingTop: theme.spacing[3], borderTopWidth: 1, borderTopColor: theme.colors.border,
+    gap: theme.spacing[2], marginTop: theme.spacing[2],
   },
-  roomsHeading: { gap: theme.spacing[1] },
-  roomsActions: { flexDirection: "row", flexWrap: "wrap", gap: theme.spacing[2] },
+  roomsHeading: { gap: theme.spacing[1], flexShrink: 1 },
+  roomsActions: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: theme.spacing[2] },
   pressed: { opacity: 0.65 },
   stateGap: { gap: theme.spacing[3] },
   loading: { minHeight: 320, alignItems: "center", justifyContent: "center", gap: theme.spacing[3] },

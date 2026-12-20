@@ -1,6 +1,7 @@
 import { hotelWeekdays, defaultMigrationTestingSettings, type BankTransferSettings, type MigrationTestingSettings, type PayPalSetupInput, type PaymentMethodsSettings } from "@hotel/contracts";
 import type { ActionScope } from "@hotel/monitoring/actions";
-import { cancelBookingSchema, finaliseBookingSchema, type AvailabilityRoom, type AvailabilityUpdate, type CalendarRange, type ReservationSchedule } from "@hotel/contracts";
+import { cancelBookingSchema, finaliseBookingSchema, type AvailabilityRoom, type AvailabilityUpdate, type CalendarQuery, type ReservationSchedule } from "@hotel/contracts";
+import { nearestCalendarDay, sortRoomsByPriority } from "@hotel/domain";
 import { demoCategoryRoomNumbers, demoRoomAvailability, demoStayRoomId, updateDemoRoomAvailability } from "./demo-availability";
 import { refreshActionContext } from "@hotel/monitoring/actions";
 import { actions } from "../monitoring/actions";
@@ -499,20 +500,20 @@ return {
     return response.data;
   },
 
-  async getRoomAvailability(range: CalendarRange, demo: boolean): Promise<AvailabilityRoom[]> {
-    if (demo) return demoRoomAvailability(range);
-    const response = await apiRequest<{ data: { rooms: AvailabilityRoom[] } }>(
-      `/v1/room-availability?${new URLSearchParams(range)}`, {}, await requireToken());
-    return response.data.rooms;
+  async getRoomAvailability({ near, ...range }: CalendarQuery, demo: boolean): Promise<{ rooms: AvailabilityRoom[]; nearestDay?: string | null }> {
+    const data = demo ? demoRoomAvailability(range, near)
+      : (await apiRequest<{ data: { rooms: AvailabilityRoom[]; nearestDay?: string | null } }>(
+        `/v1/room-availability?${new URLSearchParams({ ...range, ...(near ? { near } : {}) })}`, {}, await requireToken())).data;
+    return { ...data, rooms: sortRoomsByPriority(data.rooms) };
   },
   async updateRoomAvailability(input: AvailabilityUpdate, demo: boolean): Promise<void> {
     if (demo) return updateDemoRoomAvailability(input);
     await apiRequest<void>("/v1/room-availability", { method: "PUT", body: JSON.stringify(input) }, await requireToken());
   },
-  async getReservationSchedule(range: CalendarRange, demo: boolean): Promise<ReservationSchedule> {
+  async getReservationSchedule({ near, ...range }: CalendarQuery, demo: boolean): Promise<ReservationSchedule> {
     if (demo) {
-      const stays = mockDashboard.requests.filter((item) => item.status === "booked" &&
-        item.checkIn < range.endExclusive && item.checkOut >= range.start)
+      const booked = mockDashboard.requests.filter((item) => item.status === "booked");
+      const stays = booked.filter((item) => item.checkIn < range.endExclusive && item.checkOut >= range.start)
         .map((request) => {
           const { id, reservationNumber, guestName, checkIn, checkOut, roomLabel, occupancy } = request;
           return { id, reservationNumber, guestName, checkIn, checkOut, roomName: roomLabel,
@@ -521,10 +522,12 @@ return {
             categoryRoomNumbers: demoCategoryRoomNumbers(request), pricing: stayPricingForRequest(request) };
         });
       const roomCapacity = demoRooms.reduce((total, room) => total + (room.active ? room.roomCount : 0), 0);
-      return { stays, roomCapacity };
+      return { stays, roomCapacity, ...(near ? {
+        nearestDay: nearestCalendarDay(near, booked.map(({ checkIn, checkOut }) => ({ start: checkIn, endInclusive: checkOut }))),
+      } : {}) };
     }
     const response = await apiRequest<{ data: ReservationSchedule }>(
-      `/v1/reservation-schedule?${new URLSearchParams(range)}`, {}, await requireToken());
+      `/v1/reservation-schedule?${new URLSearchParams({ ...range, ...(near ? { near } : {}) })}`, {}, await requireToken());
     return response.data;
   },
 
@@ -823,7 +826,7 @@ return {
         occupancy: input.occupancy, mealPlan: input.mealPlan, details };
       const multipleRooms = !!details?.additionalRooms?.length;
       const roomQuotes = multipleRooms
-        ? input.sendOffer ? quoteDemoRoomStays(offerContext, demoRoomAvailability) : []
+        ? input.sendOffer ? quoteDemoRoomStays(offerContext, (range) => demoRoomAvailability(range).rooms) : []
         : [input.offers?.map((offer) => quoteDemoOffer(offerContext, offer)) ??
           (input.sendOffer ? demoOfferEditor(offerContext, true).suggestions : [])];
       const requests = (roomQuotes.length ? roomQuotes : [[]]).map((quotes, index): HotelRequest => {

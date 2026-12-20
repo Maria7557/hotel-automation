@@ -1,14 +1,15 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ActivityIndicator, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react-native";
 import { theme } from "@hotel/design";
-import type { CalendarRange } from "@hotel/contracts";
+import type { CalendarQuery } from "@hotel/contracts";
 import { enumerateNights } from "@hotel/domain";
-import { adjacentPeriod, isWeeklyView, periodFor, type CalendarView } from "../calendar/period";
-import { CalendarMenu, useCalendarDropdown } from "../calendar/CalendarMenu";
+import { adjacentPeriod, isWeeklyView, periodFor, rollingMonthPeriod, type CalendarView } from "../calendar/period";
+import { CalendarMenu } from "../calendar/CalendarMenu";
+import { useDropdown } from "./useDropdown";
 import { DatePicker } from "./DatePicker";
 import { hotelToday, periodLabel } from "../calendar/date-label";
-import { t } from "../i18n";
+import { locale, t } from "../i18n";
 import { Pressable } from "../monitoring/Pressable";
 import { actionStyles } from "./actionStyles";
 import { Button, InlineState, uiStyles } from "./ui";
@@ -35,17 +36,22 @@ type StaffCalendarProps<T> = CalendarProps & {
   active?: boolean;
   filters?: (view: CalendarView, data: T | undefined) => ReactNode;
   belowToolbar?: (data: T | undefined) => ReactNode;
-  load: (range: CalendarRange, demo: boolean) => Promise<T>;
+  load: (range: CalendarQuery, demo: boolean) => Promise<T>;
   pinned?: (data: T, calendar: CalendarDaysProps) => ReactNode;
   children: (data: T, calendar: CalendarDaysProps, refresh: () => void) => ReactNode;
 };
 
-export function StaffCalendar<T>({ timezone, demo, mode, active = true, filters, belowToolbar, load, pinned, children, reloadVersion }: StaffCalendarProps<T>) {
+export function StaffCalendar<T extends { nearestDay?: string | null }>({ timezone, demo, mode, active = true, filters, belowToolbar, load, pinned, children, reloadVersion }: StaffCalendarProps<T>) {
   const { width, height } = useWindowDimensions();
   const availability = mode === "availability";
   const stacked = width < 640;
   const today = hotelToday(timezone);
-  const [requestedPeriod, show] = useState(() => periodFor("month", today));
+  const [requestedPeriod, show] = useState(() => availability ? periodFor("month", today) : rollingMonthPeriod(today));
+  const findOpeningDay = useRef(availability);
+  function navigate(nextPeriod: typeof requestedPeriod) {
+    findOpeningDay.current = false;
+    show(nextPeriod);
+  }
   const request = useMemo(() => ({ period: requestedPeriod, demo, reloadVersion }), [requestedPeriod, demo, reloadVersion]);
   const [result, setResult] = useState<{ request: typeof request; day: string; data: T }>();
   const [failure, setFailure] = useState<{ request: typeof request; message: string }>();
@@ -56,9 +62,16 @@ export function StaffCalendar<T>({ timezone, demo, mode, active = true, filters,
   const period = { ...requestedPeriod, day: selectedDay };
   const { view, start, endExclusive, day } = period;
   const requestedDates = enumerateNights(start, endExclusive);
-  const rangeLabel = periodLabel(view, start, requestedDates[requestedDates.length - 1]!, today);
+  const rangeLabel = periodLabel(view, start, requestedDates[requestedDates.length - 1]!, today, !!period.monthAnchor);
+  const calendarLocale = locale();
+  const year = Number(start.slice(0, 4));
+  const monthHeadings = useMemo(() => {
+    const format = new Intl.DateTimeFormat(calendarLocale, { month: "long", year: "numeric", timeZone: "UTC" });
+    return Array.from({ length: 12 }, (_, month) => format.format(Date.UTC(year, month, 1)));
+  }, [calendarLocale, year]);
+  const headingStyle = [styles.heading, width < 360 && styles.smallHeading];
   // Keep the second row of actions accessible while the picker is open.
-  const heading = useCalendarDropdown({ offset: stacked ? theme.controls.actionSize + theme.spacing[2] : 0 });
+  const heading = useDropdown({ menuWidth: width >= 680 ? 660 : 336, offset: stacked ? theme.controls.actionSize + theme.spacing[2] : 0 });
   const previous = adjacentPeriod(period, -1);
   const next = adjacentPeriod(period, 1);
 
@@ -66,12 +79,19 @@ export function StaffCalendar<T>({ timezone, demo, mode, active = true, filters,
     if (!active) return;
     let current = true;
     const { start, endExclusive, day } = request.period;
-    void load({ start, endExclusive }, request.demo)
+    const near = findOpeningDay.current ? day : undefined;
+    void load({ start, endExclusive, ...(near ? { near } : {}) }, request.demo)
       .then((data) => {
         if (!current) return;
+        const openingDay = near && findOpeningDay.current ? data.nearestDay ?? day : day;
+        findOpeningDay.current = false;
+        if (openingDay < start || openingDay >= endExclusive) {
+          show(periodFor(request.period.view, openingDay));
+          return;
+        }
         setResult((previous) => ({
           request, data,
-          day: previous?.request.period === request.period && previous.request.demo === request.demo ? previous.day : day,
+          day: previous?.request.period === request.period && previous.request.demo === request.demo ? previous.day : openingDay,
         }));
         setFailure(undefined);
       })
@@ -109,30 +129,32 @@ export function StaffCalendar<T>({ timezone, demo, mode, active = true, filters,
       <View style={styles.pager}>
         <Pressable signalPlacement="Calendar.previous" accessibilityRole="button"
           accessibilityLabel={t(navigationLabels[view][0])}
-          disabled={!previous} onPress={() => previous && show(previous)} style={actionStyles.iconButton}>
+          disabled={!previous} onPress={() => previous && navigate(previous)} style={actionStyles.iconButton}>
           <ChevronLeft size={20} color={theme.colors.text} />
         </Pressable>
         <Pressable ref={heading.trigger} signalPlacement="Calendar.heading" accessibilityRole="button"
           accessibilityLabel={rangeLabel} accessibilityHint={t("Select date")} accessibilityState={{ expanded: heading.open }}
           onPress={heading.toggle}
           style={({ pressed }) => [styles.dateButton, (pressed || heading.open) && styles.dateActive]}>
-          <Text accessibilityRole="header" accessibilityLiveRegion="polite"
-            style={[styles.heading, width < 360 && styles.smallHeading]}>
+          <View aria-hidden importantForAccessibility="no-hide-descendants" style={styles.headingSizer}>
+            {monthHeadings.map((label) => <Text key={label} style={headingStyle} numberOfLines={1}>{label}</Text>)}
+          </View>
+          <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={headingStyle}>
             {rangeLabel}
           </Text>
         </Pressable>
         <Pressable signalPlacement="Calendar.next" accessibilityRole="button"
           accessibilityLabel={t(navigationLabels[view][1])}
-          disabled={!next} onPress={() => next && show(next)} style={actionStyles.iconButton}>
+          disabled={!next} onPress={() => next && navigate(next)} style={actionStyles.iconButton}>
           <ChevronRight size={20} color={theme.colors.text} />
         </Pressable>
       </View>
-      {heading.popup((dropdown, close) => <DatePicker dropdown={dropdown}
+      {heading.popup((dropdown, close) => <DatePicker dropdown={dropdown} showNextMonth
         label={t("Select date")} value={day} today={today}
-        onSelect={(date) => { close(); show(periodFor(view, date)); }} onClose={close} />)}
+        onSelect={(date) => { close(); navigate(period.monthAnchor ? rollingMonthPeriod(date) : periodFor(view, date)); }} onClose={close} />)}
       <View style={[actionStyles.content, stacked && styles.stackedActions]}>
         <CalendarMenu icon={CalendarDays} placement="Calendar.view" label={t("View")} value={view} options={views}
-          onChange={(choice) => show(periodFor(choice, day))} />
+          onChange={(choice) => navigate(!availability && choice === "month" ? rollingMonthPeriod(today) : periodFor(choice, day))} />
         {filters?.(view, loaded?.data)}
       </View>
     </View>
@@ -182,6 +204,8 @@ const styles = StyleSheet.create({
   dateButton: { minHeight: theme.controls.minTarget, flexShrink: 1, justifyContent: "center",
     paddingHorizontal: theme.spacing[2], borderRadius: theme.radii.sm },
   dateActive: { backgroundColor: theme.colors.surfaceMuted },
+  // Let the widest localized heading size the button without taking up any height.
+  headingSizer: { height: 0, overflow: "hidden" },
   heading: { ...theme.typography.h3, fontFamily: theme.typography.bodyMedium.fontFamily,
     color: theme.colors.text, textAlign: "center", fontVariant: ["tabular-nums"] },
   smallHeading: { fontSize: theme.typography.bodyMedium.fontSize },

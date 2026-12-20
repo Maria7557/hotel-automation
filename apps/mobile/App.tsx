@@ -325,9 +325,9 @@ function HotelApp() {
               ) : base === "settings/migration-testing" ? (
                 <MigrationTestingScreen demo={appState.status === "demo"} onBack={back} />
               ) : base === "settings/messages/rules/decline-rules" || base === "settings/messages/rules/alternative-rules" ? (
-                <OfferRuleGuideScreen alternative={base === "settings/messages/rules/alternative-rules"} demo={appState.status === "demo"} onBack={back} />
+                <OfferRuleGuideScreen alternative={base === "settings/messages/rules/alternative-rules"} demo={appState.status === "demo"} onBack={back} navigate={navigate} />
               ) : base === "settings/messages/rules/offer-rules" ? (
-                <AutomaticOfferRulesScreen demo={appState.status === "demo"} onBack={back} />
+                <AutomaticOfferRulesScreen demo={appState.status === "demo"} onBack={back} navigate={navigate} />
               ) : base === "settings/messages/connections" ? (
                 <ConnectionsScreen onBack={back} demo={appState.status === "demo"} />
               ) : base.startsWith("settings/messages") ? (

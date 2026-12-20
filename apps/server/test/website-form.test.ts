@@ -15,7 +15,7 @@ const secret = "website-form-test-secret-123456789012";
 const capturedFields = {
   id_sito: "9000", idsito: "9000", action: "send", hotel: "Another hotel", captcha: "", REMOTE_ADDR: "192.0.2.10",
   CLIENT_ID: "analytics-example", urlback: "https://hotel.example/en/rooms/?res=sent",
-  nome: "Sample", cognome: "Guest", email: "guest@example.test", telefono: "02079460958", language: "en",
+  nome: "Sample", cognome: "Guest", email: "guest@example.test", telefono: "1234567", language: "en",
   data_arrivo: "2027-06-13", data_partenza: "2027-06-20", DataArrivo: "", DataPartenza: "",
   adulti: "5", bambini: "1", TipoSoggiorno_1: " All Inclusive", NumAdulti_1: "2", NumBambini_1: "1",
   EtaB1_1: "0", EtaB2_1: "", TipoSoggiorno_3: " Half Board", NumAdulti_3: "3", NumBambini_3: "", EtaB1_3: "",
@@ -317,7 +317,7 @@ describe("website multipart enquiries", () => {
   });
 
   it.each([
-    { board: " All Inclusive", mealPlan: "FB", phone: "02079460958", email: capturedFields.email, whatsappRecipient: null },
+    { board: " All Inclusive", mealPlan: "FB", phone: "06 12345678", email: capturedFields.email, whatsappRecipient: "+390612345678" },
     { board: "Half Board", mealPlan: "HB", phone: "0044 20 7946 0958", email: capturedFields.email, whatsappRecipient: "+442079460958" },
     { board: "Half Board", mealPlan: "HB", phone: "0044 20 7946 0958", email: "", whatsappRecipient: "+442079460958" },
     { board: "Half Board", mealPlan: "HB", phone: "", email: capturedFields.email, whatsappRecipient: null },
@@ -352,6 +352,45 @@ describe("website multipart enquiries", () => {
     ]);
   });
 
+  it.each([true, false])("checks a phone-only local enquiry and sends WhatsApp when registered (%s)", async (numberExists) => {
+    await setRoomRates(1);
+    const profile = await app.inject({ method: "PATCH", url: "/v1/hotel", headers: { authorization }, payload: { countryCode: "GB" } });
+    expect(profile.statusCode, profile.body).toBe(200);
+    const response = await submit({
+      ...capturedFields, email: "", telefono: "020 7946 0958", TipoSoggiorno_1: "Half Board",
+      TipoSoggiorno_3: "", NumAdulti_3: "", messaggio: "",
+    });
+    expect(response.statusCode, response.body).toBe(202);
+    expect(response.json().data).toMatchObject({ automated: true, deliveriesScheduled: 1 });
+    const [delivery] = repositories.automation.deliveries.values();
+    const recipient = "+442079460958";
+    expect(delivery).toMatchObject({ kind: "offer", channel: "whatsapp", recipient });
+
+    const { hotelId, id } = delivery!;
+    const now = new Date();
+    repositories.channels.connections.set(`${hotelId}:waha`, {
+      id: randomUUID(), hotelId, kind: "waha", state: "connected", lastCheckedAt: now, lastErrorCode: null, createdAt: now, updatedAt: now,
+      metadata: { baseUrl: "https://waha.example", sessionName: "test-hotel" },
+      encryptedCredentials: sealPrivateValue(JSON.stringify({ apiKey: "test-waha" }), secret),
+    });
+    const chatId = `${recipient.slice(1)}@c.us`;
+    const fetcher = vi.fn(async (input: string | URL, _init?: RequestInit) =>
+      new URL(input).pathname.endsWith("/check-exists") ? Response.json({ numberExists, chatId }) : Response.json({ id: "test-message" }));
+    const worker = new DeliveryWorker(repositories.deliveryWorker, repositories.channels, secret, {}, new GoogleProvider(fetcher), new WahaProvider(fetcher));
+    expect(await worker.processNext(now)).toBe(true);
+    const [lookup] = fetcher.mock.calls;
+    expect(new URL(lookup![0]).searchParams.get("phone")).toBe(recipient.slice(1));
+    if (numberExists) {
+      const [endpoint, init] = fetcher.mock.calls[1]!;
+      expect(new URL(endpoint).pathname).toBe("/api/sendText");
+      expect(JSON.parse(String(init?.body))).toMatchObject({ chatId });
+      expect(repositories.automation.deliveries.get(id)).toMatchObject({ state: "provider_accepted" });
+    } else {
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      expect(repositories.automation.deliveries.get(id)).toMatchObject({ lastErrorCode: "WAHA_PHONE_NOT_REGISTERED" });
+    }
+  });
+
   it("uses a staff-confirmed international number when sending the offer and saves it on the request", async () => {
     const room = await app.inject({
       method: "POST", url: "/v1/rooms", headers: { authorization },
@@ -383,6 +422,33 @@ describe("website multipart enquiries", () => {
       expect.objectContaining({ channel: "email", recipient: capturedFields.email }),
       expect.objectContaining({ channel: "whatsapp", recipient: "+442079460958" }),
     ]);
+  });
+
+  it("uses the hotel country when sending an offer for a request with only a stored local phone", async () => {
+    const headers = { authorization };
+    const setCountry = (countryCode: string) => app.inject({
+      method: "PATCH", url: "/v1/hotel", headers, payload: { countryCode },
+    });
+    expect((await setCountry("FR")).statusCode).toBe(200);
+    const created = await submit({ ...capturedFields, telefono: "333 1234567" });
+    expect(created.statusCode, created.body).toBe(202);
+    const { inquiryId } = created.json().data;
+    expect(repositories.automation.inquiries.get(inquiryId)?.guestPhone).toBeNull();
+
+    expect((await setCountry("IT")).statusCode).toBe(200);
+    const room = await app.inject({
+      method: "POST", url: "/v1/rooms", headers, payload: { name: "Family room", maxAdults: 2, maxChildren: 1, maxGuests: 3 },
+    });
+    expect(room.statusCode, room.body).toBe(201);
+    const result = await app.inject({
+      method: "POST", url: `/v1/inquiries/${inquiryId}/offers`, headers: { ...headers, "idempotency-key": "send-local-phone" },
+      payload: { baseOfferId: null, offers: [{ roomId: room.json().data.room.id, pricingMode: "manual", totalCents: 20_000 }] },
+    });
+    expect(result.statusCode, result.body).toBe(201);
+    expect(result.json().data.inquiry).toMatchObject({ guestPhone: "+393331234567" });
+    expect([...repositories.automation.deliveries.values()]).toContainEqual(
+      expect.objectContaining({ kind: "offer", channel: "whatsapp", recipient: "+393331234567" }),
+    );
   });
 
   it("uses the confirmed request phone for WhatsApp and redirects both test deliveries", async () => {

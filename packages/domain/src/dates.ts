@@ -22,6 +22,22 @@ export function isWholeWeekStay(checkIn: string, checkOut: string): boolean {
   return nights >= 7 && nights % 7 === 0;
 }
 
+export function nearestCalendarDay(day: string, spans: Iterable<{ start: string; endInclusive: string }>): string | null {
+  const anchor = Date.parse(day);
+  let nearest: string | null = null;
+  let distance = Infinity;
+  for (const { start, endInclusive } of spans) {
+    const candidate = day < start ? start : day > endInclusive ? endInclusive : day;
+    if (candidate < "0100-01-01" || candidate > "9999-12-30") continue;
+    const gap = Math.abs(Date.parse(candidate) - anchor);
+    if (gap < distance || (gap === distance && nearest !== null && candidate > nearest)) {
+      nearest = candidate;
+      distance = gap;
+    }
+  }
+  return nearest;
+}
+
 export function enumerateNights(start: string, endExclusive: string): string[] {
   const first = dateToEpochDay(start);
   const end = dateToEpochDay(endExclusive);

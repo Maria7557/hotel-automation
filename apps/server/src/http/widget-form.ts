@@ -139,7 +139,7 @@ export const widgetFormScript = String.raw`
     const data = new FormData(form);
     const email = String(data.get("email") || "").trim();
     const phone = String(data.get("phone") || "").trim();
-    if (!email && !/^\+[1-9]\d{6,14}$/.test(phone.replace(/[\s().-]/g, "").replace(/^00/, "+"))) {
+    if (!email && !phone) {
       message.className = "message error";
       message.textContent = t("Add an email or WhatsApp number.");
       if (signal) signal.finish(form, new Error("Validation rejected"));

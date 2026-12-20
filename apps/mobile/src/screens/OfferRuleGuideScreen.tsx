@@ -2,44 +2,57 @@ import { ArrowLeft } from "lucide-react-native";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { theme } from "@hotel/design";
 import { actionStyles } from "@/components/actionStyles";
-import { uiStyles } from "@/components/ui";
+import { Button, uiStyles } from "@/components/ui";
 import { t } from "@/i18n";
 import { Pressable } from "@/monitoring/Pressable";
+import { href, type Navigate } from "@/navigation/routes";
 import { alternativeRuleSections, declineRuleSections } from "@/requests/automatic-offer-review";
 import { RoomCapacityRuleForm } from "./RoomCapacityRuleForm";
+import { automationSettingsStyles } from "./automationSettingsStyles";
 
-export function OfferRuleGuideScreen({ alternative, demo, onBack }: { alternative: boolean; demo: boolean; onBack: () => void }) {
+export function OfferRuleGuideScreen({ alternative, demo, onBack, navigate }: {
+  alternative: boolean; demo: boolean; onBack: () => void; navigate: Navigate;
+}) {
   const sections = alternative ? alternativeRuleSections : declineRuleSections;
-  return <ScrollView style={uiStyles.screen} contentContainerStyle={[uiStyles.content, styles.content]} keyboardShouldPersistTaps="handled">
-    <View style={styles.heading}>
+  return <ScrollView style={uiStyles.screen} contentContainerStyle={[uiStyles.content, automationSettingsStyles.content]} keyboardShouldPersistTaps="handled">
+    <View style={automationSettingsStyles.heading}>
       <Pressable signalAction="ui.OfferRuleGuideScreen.onBack.press" signalPlacement="OfferRuleGuideScreen.onBack"
         accessibilityRole="button" accessibilityLabel={t("Back")} onPress={onBack} style={actionStyles.iconButton}>
-        <ArrowLeft size={20} color={theme.colors.text} />
+        <ArrowLeft size={theme.controls.helperIconSize} color={theme.colors.text} />
       </Pressable>
-      <Text accessibilityRole="header" style={[uiStyles.h1, styles.reasonText]}>{t(alternative ? "Rules for Alternative Proposition" : "Rules for Automatic stop")}</Text>
+      <Text accessibilityRole="header" style={[uiStyles.h2, automationSettingsStyles.grow]}>{t(alternative ? "Rules for Alternative Proposition" : "Rules for Automatic stop")}</Text>
     </View>
     {alternative ? null : <>
-      <Text style={uiStyles.body}>{t("Ospio flags a request for staff review when it cannot prepare an offer or confirm that it was sent automatically.")}</Text>
-      <RoomCapacityRuleForm demo={demo} section="limits" />
+      <Text style={automationSettingsStyles.body}>{t("Ospio flags a request for staff review when it cannot prepare an offer or confirm that it was sent automatically.")}</Text>
+      <RoomCapacityRuleForm demo={demo} navigate={navigate} />
     </>}
-    {sections.map(({ title, description, reasons }) => <View key={title} style={[uiStyles.card, styles.section]}>
-      <Text accessibilityRole="header" style={uiStyles.h3}>{t(title)}</Text>
-      {description ? <Text style={uiStyles.body}>{t(description)}</Text> : null}
+    {sections.map(({ title, icon: SectionIcon, description, reasons, link }) => <View key={title} style={[uiStyles.card, automationSettingsStyles.section]}>
+      <View style={automationSettingsStyles.heading}>
+        {SectionIcon ? <View aria-hidden style={automationSettingsStyles.icon}>
+          <SectionIcon size={theme.controls.helperIconSize} color={theme.colors.action} />
+        </View> : null}
+        <Text accessibilityRole="header" style={[automationSettingsStyles.sectionTitle, automationSettingsStyles.grow]}>{t(title)}</Text>
+      </View>
+      {description ? <Text style={automationSettingsStyles.body}>{t(description)}</Text> : null}
       {reasons ? <View accessibilityRole="list" style={styles.reasons}>
-        {reasons.map((reason) => <View key={reason} accessibilityRole="listitem" style={styles.reason}>
-          <Text aria-hidden style={uiStyles.body}>•</Text>
-          <Text style={[uiStyles.body, styles.reasonText]}>{t(reason)}</Text>
+        {reasons.map(({ label, icon: Icon }) => <View key={label} accessibilityRole="listitem" style={styles.reason}>
+          <View aria-hidden style={automationSettingsStyles.icon}>
+            <Icon size={theme.controls.helperIconSize} color={theme.colors.action} />
+          </View>
+          <Text style={[automationSettingsStyles.body, automationSettingsStyles.grow]}>{t(label)}</Text>
         </View>)}
+      </View> : null}
+      {link ? <View style={styles.link}>
+        <Button href={href(link.page)} variant="secondary" size="compact"
+          signalAction="ui.OfferRuleGuideScreen.openRule.press" signalPlacement="OfferRuleGuideScreen.openRule"
+          onPress={() => navigate(link.page)}>{t(link.label)}</Button>
       </View> : null}
     </View>)}
   </ScrollView>;
 }
 
 const styles = StyleSheet.create({
-  content: { width: "100%", maxWidth: 920, alignSelf: "center", paddingTop: theme.spacing[6], gap: theme.spacing[4] },
-  heading: { flexDirection: "row", alignItems: "center", gap: theme.spacing[3] },
-  section: { gap: theme.spacing[3] },
   reasons: { gap: theme.spacing[2] },
-  reason: { flexDirection: "row", gap: theme.spacing[2] },
-  reasonText: { flex: 1 },
+  reason: { flexDirection: "row", alignItems: "center", gap: theme.spacing[2] },
+  link: { alignSelf: "flex-start" },
 });

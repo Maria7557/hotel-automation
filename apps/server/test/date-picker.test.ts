@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { firstPickerDay, formatPickerDay, isPickerDay, lastPickerDay, movePicker, pickerPage, pickerStart } from "@hotel/design";
+import { firstPickerDay, formatPickerDay, isPickerDay, lastPickerDay, movePicker, pickerPage, pickerStart, pickerView } from "@hotel/design";
 import { calendarQuerySchema } from "@hotel/contracts";
 import { periodFor } from "../../mobile/src/calendar/period.js";
-import { pickerDropdown } from "../../mobile/src/calendar/picker-dropdown.js";
+import { fieldDropdown, pickerDropdown } from "../../mobile/src/calendar/picker-dropdown.js";
 
 describe("shared date picker", () => {
   it("centers the dropdown just below the date title", () => {
@@ -26,6 +26,13 @@ describe("shared date picker", () => {
     expect(box.top + box.maxHeight).toBe(352);
     const right = pickerDropdown({ ...anchor, x: 600 }, { width: 800, height: 700 });
     expect(right.left + right.width).toBe(792);
+  });
+
+  it("matches a select field's width and opens above it when the space below is too short", () => {
+    const viewport = { width: 320, height: 480 };
+    const field = { x: 16, y: 64, width: 200, height: 54 };
+    expect(fieldDropdown(field, viewport, 240)).toEqual({ left: 16, top: 124, width: 200, maxHeight: 240 });
+    expect(fieldDropdown({ ...field, y: 390 }, viewport, 240)).toEqual({ left: 16, bottom: 96, width: 200, maxHeight: 240 });
   });
 
   it("opens on the selection, then the paired date, then the hotel's today", () => {
@@ -58,6 +65,19 @@ describe("shared date picker", () => {
     const years = pickerPage("2028-02-29", "year", "en-GB");
     expect(years.cells.find((cell) => cell?.text === "2029")?.value).toBe("2029-02-28");
     expect(years.next).toBe("2040-02-29");
+  });
+
+  it("pairs consecutive day grids across New Year and at the upper date limit", () => {
+    const december = pickerView("2026-12-20", "day", "en-GB", true);
+    expect(december.primary.title).toBe("December 2026");
+    expect(december.following?.title).toBe("January 2027");
+    expect(december.next).toBe("2027-01-20");
+    const last = pickerView(lastPickerDay, "day", "en-GB", true);
+    expect(last.primary.title).toBe("November 9999");
+    expect(last.following?.title).toBe("December 9999");
+    expect(last.next).toBeNull();
+    expect(pickerView("2026-12-20", "month", "en-GB", true).following).toBeNull();
+    expect(pickerView("2026-12-20", "day", "en-GB").following).toBeNull();
   });
 
   it("keeps all boundary dates selectable by the calendar API", () => {

@@ -1,13 +1,13 @@
 import type { AvailabilityUpdate, CalendarRange } from "@hotel/contracts";
-import { enumerateNights, roomAvailabilityForRange, type AvailabilityEntry } from "@hotel/domain";
+import { enumerateNights, nearestRatedDay, roomAvailabilityForRange, type AvailabilityEntry } from "@hotel/domain";
 import { demoRates, demoRoomReference, demoRooms } from "./demo-offers";
 import { mockDashboard } from "./mock";
 import type { HotelRequest } from "./types";
 
 const entries = new Map<string, AvailabilityEntry>();
-const inventory = demoRooms.map(({ id, name, roomCount, maxAdults, maxChildren, maxGuests, beds, amenities }, index) => {
+const inventory = demoRooms.filter(({ active }) => active).map(({ id, name, roomCount, maxAdults, maxChildren, maxGuests, bookingPreference, beds, amenities }, index) => {
   return {
-    roomId: id, name, roomCount, maxAdults, maxChildren, maxGuests, beds, amenities,
+    roomId: id, name, roomCount, maxAdults, maxChildren, maxGuests, bookingPreference, beds, amenities,
     units: index > 1 ? [] : Array.from({ length: roomCount }, (_, offset) => {
       const number = String((index + 1) * 100 + offset + 1);
       return { id: "00000000-0000-4000-8000-000000000" + number, number };
@@ -24,11 +24,15 @@ export function demoCategoryRoomNumbers(request: HotelRequest) {
   return inventory.find((room) => room.roomId === roomId)?.units.map(({ number }) => number) ?? [];
 }
 
-export function demoRoomAvailability(range: CalendarRange) {
+export function demoRoomAvailability(range: CalendarRange, near?: string | undefined) {
   const stays = mockDashboard.requests.filter((item) => item.status === "booked").map((request) => ({
     checkIn: request.checkIn, checkOut: request.checkOut, roomId: demoStayRoomId(request),
   }));
-  return roomAvailabilityForRange(inventory, [...entries.values()], range, stays, demoRates.filter(({ active }) => active));
+  const rates = demoRates.filter(({ active, roomId }) => active && inventory.some((room) => room.roomId === roomId));
+  return {
+    rooms: roomAvailabilityForRange(inventory, [...entries.values()], range, stays, rates),
+    ...(near ? { nearestDay: nearestRatedDay(near, rates) } : {}),
+  };
 }
 
 export function updateDemoRoomAvailability({ roomId, roomUnitId, start, endExclusive, availableCount }: AvailabilityUpdate) {

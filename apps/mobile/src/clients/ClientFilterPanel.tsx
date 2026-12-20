@@ -11,6 +11,8 @@ import { clientFiltersSchema } from "@hotel/contracts/clients";
 import { theme } from "@hotel/design";
 import type { ClientFilterOptions, ClientFilters } from "../api/types";
 import { Button, Field, InlineState } from "../components/ui";
+import { selectStyles } from "../components/selectStyles";
+import { useDropdown } from "../components/useDropdown";
 import { boardOptions, statusOptions } from "./filter-summary";
 import { FilterDateField } from "./FilterDateField";
 
@@ -87,16 +89,26 @@ function languageLabel(locale: string) {
 }
 
 function ChoiceField({ label, value, options, onChange, roomTitles }: { roomTitles?: boolean; label: string; value: string; options: Array<{ value: string; label: string }>; onChange: (value: string) => void }) {
-  const [open, setOpen] = useState(false);
+  const menu = useDropdown({ fieldHeight: 240 });
   const items = [{ value: "", label: t("Any") }, ...options];
+  const selectedLabel = t(items.find((item) => item.value === value)?.label ?? value);
   return <View style={styles.choice}>
     <Text style={styles.label}>{translateLabel(label)}</Text>
-    <Pressable signalAction="ui.ChoiceField.setOpen.press" signalPlacement="ChoiceField.setOpen" accessibilityRole="button" accessibilityLabel={`${label}: ${t(items.find((item) => item.value === value)?.label ?? value)}`} accessibilityState={{ expanded: open }} onPress={() => setOpen((current) => !current)} style={styles.select}>
-      <RoomTitle roomId={roomTitles ? value : undefined} name={t(items.find((item) => item.value === value)?.label ?? value)} style={[styles.selectText, !value && styles.hint]} /><ChevronDown size={18} color={theme.colors.textMuted} />
+    <Pressable ref={menu.trigger} signalAction="ui.ChoiceField.setOpen.press" signalPlacement="ChoiceField.setOpen" accessibilityRole="button"
+      accessibilityLabel={`${label}: ${selectedLabel}`} accessibilityState={{ expanded: menu.open }} onPress={menu.toggle} style={styles.select}>
+      <RoomTitle roomId={roomTitles ? value : undefined} name={selectedLabel} style={[styles.selectText, !value && styles.hint]} />
+      <ChevronDown size={18} color={theme.colors.textMuted} />
     </Pressable>
-    {open ? <ScrollView nestedScrollEnabled style={styles.options} keyboardShouldPersistTaps="handled">{items.map((item) => <Pressable signalAction="ui.ChoiceField.onChange.press" signalPlacement="ChoiceField.onChange" key={item.value} accessibilityRole="button" accessibilityState={{ selected: item.value === value }} accessibilityLabel={`${t(label)}: ${t(item.label)}`} onPress={() => { onChange(item.value); setOpen(false); }} style={[styles.option, item.value === value && styles.optionSelected]}>
-      <RoomTitle roomId={roomTitles ? item.value : undefined} name={translateLabel(item.label)} style={styles.selectText} />{item.value === value ? <Check size={18} color={theme.colors.action} /> : null}
-    </Pressable>)}</ScrollView> : null}
+    {menu.popup((position, close) =>
+      <ScrollView pointerEvents="auto" style={[selectStyles.popup, position]} keyboardShouldPersistTaps="handled" onAccessibilityEscape={close}>
+        {items.map((item) => <Pressable signalAction="ui.ChoiceField.onChange.press" signalPlacement="ChoiceField.onChange"
+          key={item.value} accessibilityRole="radio" accessibilityState={{ checked: item.value === value }}
+          accessibilityLabel={`${label}: ${t(item.label)}`} onPress={() => { close(); onChange(item.value); }}
+          style={[styles.option, item.value === value && styles.optionSelected]}>
+          <RoomTitle roomId={roomTitles ? item.value : undefined} name={translateLabel(item.label)} style={styles.selectText} />
+          {item.value === value && <Check size={18} color={theme.colors.action} />}
+        </Pressable>)}
+      </ScrollView>)}
   </View>;
 }
 
@@ -107,7 +119,7 @@ const styles = StyleSheet.create({
   sectionText: { ...theme.typography.bodySmallMedium, color: theme.colors.text }, hint: { ...theme.typography.caption, color: theme.colors.textMuted },
   row: { flexDirection: "row", gap: 12 }, column: { flex: 1, minWidth: 0 }, range: { gap: 10 }, label: { ...theme.typography.bodySmallMedium, color: theme.colors.text },
   choice: { gap: 8 }, select: { minHeight: theme.controls.inputHeight, borderWidth: 1, borderColor: theme.colors.borderStrong, borderRadius: theme.radii.md, paddingHorizontal: 12, flexDirection: "row", alignItems: "center", gap: 8 },
-  selectText: { ...theme.typography.bodySmall, color: theme.colors.text, flex: 1 }, options: { maxHeight: 240, borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.radii.md },
+  selectText: { ...theme.typography.bodySmall, color: theme.colors.text, flex: 1 },
   option: { minHeight: theme.controls.minTarget, paddingHorizontal: 12, paddingVertical: 10, flexDirection: "row", alignItems: "center", gap: 8 }, optionSelected: { backgroundColor: theme.colors.actionTint },
   loading: { flexDirection: "row", alignItems: "center", gap: 8 }, footer: { gap: 10, borderTopWidth: 1, borderColor: theme.colors.border, paddingTop: 16 }, error: { ...theme.typography.caption, color: theme.colors.danger },
 });

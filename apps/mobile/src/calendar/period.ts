@@ -3,7 +3,7 @@ import { firstPickerDay as firstDay, lastPickerDay as lastDay, movePicker } from
 import { dateToEpochDay, epochDayToDate } from "@hotel/domain";
 
 export type CalendarView = "day" | "week" | "twoWeeks" | "month" | "fourMonths";
-export type Period = CalendarRange & { view: CalendarView; day: string };
+export type Period = CalendarRange & { view: CalendarView; day: string; monthAnchor?: { date: string; offset: number } };
 export { firstDay, lastDay };
 
 export function isWeeklyView(view: CalendarView) {
@@ -28,6 +28,14 @@ function monthPeriod(view: "month" | "fourMonths", start: string, day: string): 
   return { view, start, endExclusive, day };
 }
 
+export function rollingMonthPeriod(date: string, offset = 0): Period {
+  // Keep paging from the original date so a short month does not shift later starts.
+  const start = movePicker(date, "month", offset);
+  const end = movePicker(date, "month", offset + 1);
+  const endExclusive = end === lastDay ? shiftDate(lastDay, 1) : end;
+  return { view: "month", start, endExclusive, day: start, monthAnchor: { date, offset } };
+}
+
 export function periodFor(view: CalendarView, day: string): Period {
   if (view === "month" || view === "fourMonths") return monthPeriod(view, monthStart(day), day);
   if (view === "day") return { view, day, start: day, endExclusive: shiftDate(day, 1) };
@@ -38,7 +46,14 @@ export function periodFor(view: CalendarView, day: string): Period {
   return { view, day, start, endExclusive: shiftDate(saturday, 1) };
 }
 
-export function adjacentPeriod({ start, endExclusive, view, day }: Period, direction: -1 | 1): Period | null {
+export function adjacentPeriod({ start, endExclusive, view, day, monthAnchor }: Period, direction: -1 | 1): Period | null {
+  if (monthAnchor) {
+    if (direction === 1 ? endExclusive > lastDay : start <= firstDay) return null;
+    const target = rollingMonthPeriod(monthAnchor.date, monthAnchor.offset + direction);
+    const dayOffset = dateToEpochDay(day) - dateToEpochDay(start);
+    const targetDay = Math.min(dateToEpochDay(target.start) + dayOffset, dateToEpochDay(target.endExclusive) - 1);
+    return { ...target, day: epochDayToDate(targetDay) };
+  }
   if (view === "twoWeeks") {
     if (direction === -1 && start <= firstDay) return null;
     // At the earliest date the grid can start midweek. Step from its Sunday.

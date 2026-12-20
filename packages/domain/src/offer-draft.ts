@@ -86,6 +86,27 @@ export type BuildOfferDraftResult =
       readonly issues: readonly DeepReadonly<OfferDraftIssue>[];
     };
 
+export type RoomCapacityPreference = { rule: AutomaticOfferRules["roomCapacity"]; requestDate: string };
+
+function roomCapacityPriority(emptyPlaces: number, checkIn: string, preference: RoomCapacityPreference) {
+  if (emptyPlaces < 0) return undefined;
+  if (emptyPlaces === 0) return 1;
+  const { rule, requestDate } = preference;
+  if (!rule.enabled) return 2;
+  const daysBeforeArrival = dateToEpochDay(checkIn) - dateToEpochDay(requestDate);
+  if (daysBeforeArrival < rule.minDaysBeforeCheckIn) return undefined;
+
+  let maxEmptyPlaces = rule.maxEmptyPlaces;
+  let nearestCutoff = Infinity;
+  for (const shortArrival of rule.shortArrivalRules) {
+    if (shortArrival.daysBeforeArrival >= daysBeforeArrival && shortArrival.daysBeforeArrival < nearestCutoff) {
+      nearestCutoff = shortArrival.daysBeforeArrival;
+      maxEmptyPlaces = shortArrival.maxEmptyPlaces;
+    }
+  }
+  return emptyPlaces <= maxEmptyPlaces ? 2 : undefined;
+}
+
 export type BuildOfferDraftInput = {
   readonly hotel: Hotel;
   readonly rooms: readonly Room[];
@@ -94,11 +115,12 @@ export type BuildOfferDraftInput = {
   readonly maxOptions?: number;
   readonly selectPreferredRoom?: boolean;
   readonly weeklyStaysOnly?: boolean;
-  readonly capacityRule?: { rule: AutomaticOfferRules["roomCapacity"]; requestDate: string } | undefined;
+  readonly capacityRule?: RoomCapacityPreference | undefined;
 };
 
 type Candidate = {
   option: OfferDraftOption;
+  capacityPriority: number;
   spareCapacity: number;
   bookingPreference: number;
 };
@@ -148,12 +170,11 @@ export function buildOfferDraft(input: BuildOfferDraftInput): BuildOfferDraftRes
     });
   }
 
-  const capacityRule = input.capacityRule?.rule.enabled ? input.capacityRule : undefined;
-  const suitableRooms = capacityRule ? fittingRooms.filter((room) => {
-    const emptyPlaces = room.maxGuests - guestCount;
-    return emptyPlaces === 0 || (capacityRule.rule.allowLowerPriorityRooms && emptyPlaces <= capacityRule.rule.maxEmptyPlaces &&
-      dateToEpochDay(input.inquiry.checkIn) - dateToEpochDay(capacityRule.requestDate) >= capacityRule.rule.minDaysBeforeCheckIn);
-  }) : fittingRooms;
+  const suitableRooms = fittingRooms.flatMap((room) => {
+    const capacityPriority = input.capacityRule
+      ? roomCapacityPriority(room.maxGuests - guestCount, input.inquiry.checkIn, input.capacityRule) : 1;
+    return capacityPriority === undefined ? [] : [{ room, capacityPriority }];
+  });
   if (!suitableRooms.length) {
     return deepFreeze({
       ok: false as const, attentionReason: "no_matching_room" as const, issues: [{ type: "room_capacity_rule" as const }],
@@ -161,14 +182,14 @@ export function buildOfferDraft(input: BuildOfferDraftInput): BuildOfferDraftRes
   }
 
   if (!input.ratePeriods.some((period) => period.active && period.hotelId === input.hotel.id &&
-    period.mealPlan === input.inquiry.mealPlan && suitableRooms.some((room) => room.id === period.roomId))) {
+    period.mealPlan === input.inquiry.mealPlan && suitableRooms.some(({ room }) => room.id === period.roomId))) {
     return deepFreeze({ ok: false as const, attentionReason: "meal_plan_unavailable" as const, issues: [] });
   }
 
   const candidates: Candidate[] = [];
   const failedIssues: OfferDraftIssue[] = [];
 
-  for (const room of suitableRooms) {
+  for (const { room, capacityPriority } of suitableRooms) {
     const roomRates = input.ratePeriods.filter(
       (period) =>
         period.active &&
@@ -213,6 +234,7 @@ export function buildOfferDraft(input: BuildOfferDraftInput): BuildOfferDraftRes
       const metadata = stayRates[0];
       if (!metadata) continue;
       candidates.push({
+        capacityPriority,
         spareCapacity: room.maxGuests - guestCount,
         bookingPreference: room.bookingPreference,
         option: {
@@ -254,11 +276,10 @@ export function buildOfferDraft(input: BuildOfferDraftInput): BuildOfferDraftRes
     });
   }
 
+  candidates.sort((left, right) => left.capacityPriority - right.capacityPriority ||
+    (input.selectPreferredRoom ? right.bookingPreference - left.bookingPreference : 0) || candidateOrder(left, right));
   const options = candidates
-    .sort((left, right) =>
-      (input.capacityRule ? Number(left.spareCapacity > 0) - Number(right.spareCapacity > 0) : 0) ||
-      (input.selectPreferredRoom ? right.bookingPreference - left.bookingPreference : 0) || candidateOrder(left, right),
-    )
+    .filter(({ capacityPriority }) => capacityPriority === candidates[0]!.capacityPriority)
     .slice(0, optionLimit)
     .map(({ option }) => option);
 

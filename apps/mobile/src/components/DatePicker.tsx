@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Modal, ScrollView, StyleSheet, Text, View } from "react-native";
 import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, X } from "lucide-react-native";
-import { localToday, pickerPage, pickerStart, theme, type PickerLevel } from "@hotel/design";
+import { localToday, pickerStart, pickerView, theme, type PickerLevel } from "@hotel/design";
 import type { AppDatePickerProps } from "../calendar/picker-dropdown";
 import { locale, t } from "../i18n";
 import { Pressable } from "../monitoring/Pressable";
@@ -9,41 +9,27 @@ import { actionStyles } from "./actionStyles";
 import { Button } from "./ui";
 
 export function DatePicker(props: AppDatePickerProps) {
-  const { label, value, today = localToday(), clearable, dropdown, onSelect, onClose } = props;
+  const { label, value, today = localToday(), clearable, dropdown, showNextMonth, onSelect, onClose } = props;
   const [cursor, setCursor] = useState(() => pickerStart(props));
   const [level, setLevel] = useState<PickerLevel>("day");
-  const page = pickerPage(cursor, level, locale());
+  const { primary, following, next: nextDate } = pickerView(cursor, level, locale(), showNextMonth);
+  const sideBySide = Boolean(following && dropdown && dropdown.width >= 640);
   const arrow = (next: boolean) => {
-    const target = next ? page.next : page.previous;
+    const target = next ? nextDate : primary.previous;
     const Icon = next ? ChevronRight : ChevronLeft;
     return <Pressable signalPlacement={next ? "DatePicker.next" : "DatePicker.previous"} accessibilityRole="button"
-      disabled={!target} accessibilityLabel={t(next ? page.nextLabel : page.previousLabel)}
+      disabled={!target} accessibilityLabel={t(next ? primary.nextLabel : primary.previousLabel)}
       onPress={() => target && setCursor(target)} style={[actionStyles.iconButton, !target && styles.disabled]}>
       <Icon size={20} color={theme.colors.text} />
     </Pressable>;
   };
-  const panel = <ScrollView onAccessibilityEscape={onClose} style={[styles.panel, dropdown && styles.dropdown, dropdown]} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-    {!dropdown && <View style={[styles.row, styles.header]}>
-      <CalendarDays size={18} color={theme.colors.action} />
-      <Text accessibilityRole="header" style={styles.label}>{label}</Text>
-      <Pressable accessibilityRole="button" signalPlacement="DatePicker.close" accessibilityLabel={t("Close")}
-        onPress={onClose} style={actionStyles.iconButton}><X size={20} color={theme.colors.textSecondary} /></Pressable>
-    </View>}
-    <View style={styles.row}>
-      {arrow(false)}
-      <Pressable signalPlacement="DatePicker.level" accessibilityRole="button" accessibilityLabel={page.title}
-        style={styles.title} onPress={() => setLevel(level === "year" ? "day" : page.up)}>
-        <Text accessibilityLiveRegion="polite" style={styles.titleText}>{page.title}</Text>
-        {level !== "year" && <ChevronDown size={16} color={theme.colors.text} />}
-      </Pressable>
-      {arrow(true)}
-    </View>
+  const renderGrid = (page: typeof primary) => <>
     {level === "day" && <View style={styles.row}>
       {page.weekdays.map((day) => <Text style={styles.weekday} key={day}>{day}</Text>)}
     </View>}
     {Array.from({ length: page.cells.length / page.columns }, (_, row) => <View style={styles.row} key={row}>
       {page.cells.slice(row * page.columns, (row + 1) * page.columns).map((cell, index) => {
-        if (!cell) return <View style={styles.cell} key={index} />;
+        if (!cell || (following && cell.outside)) return <View style={styles.cell} key={index} />;
         const selected = page.matches(cell.value, value);
         const current = page.matches(cell.value, today);
         return <Pressable key={cell.value} accessibilityRole="button" signalPlacement="DatePicker.select"
@@ -57,6 +43,34 @@ export function DatePicker(props: AppDatePickerProps) {
         </Pressable>;
       })}
     </View>)}
+  </>;
+  const panel = <ScrollView onAccessibilityEscape={onClose} style={[styles.panel, sideBySide && styles.widePanel, dropdown && styles.dropdown, dropdown]} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+    {!dropdown && <View style={[styles.row, styles.header]}>
+      <CalendarDays size={18} color={theme.colors.action} />
+      <Text accessibilityRole="header" style={styles.label}>{label}</Text>
+      <Pressable accessibilityRole="button" signalPlacement="DatePicker.close" accessibilityLabel={t("Close")}
+        onPress={onClose} style={actionStyles.iconButton}><X size={20} color={theme.colors.textSecondary} /></Pressable>
+    </View>}
+    <View style={following && (sideBySide ? styles.sideBySide : styles.stackedMonths)}>
+      <View style={sideBySide && styles.month}>
+        <View style={styles.row}>
+          {arrow(false)}
+          <Pressable signalPlacement="DatePicker.level" accessibilityRole="button" accessibilityLabel={primary.title}
+            style={styles.title} onPress={() => setLevel(level === "year" ? "day" : primary.up)}>
+            <Text accessibilityLiveRegion="polite" style={styles.titleText}>{primary.title}</Text>
+            {level !== "year" && <ChevronDown size={16} color={theme.colors.text} />}
+          </Pressable>
+          {arrow(true)}
+        </View>
+        {renderGrid(primary)}
+      </View>
+      {following && <View style={sideBySide && styles.month}>
+        <View style={[styles.row, styles.followingTitle]}>
+          <Text accessibilityRole="header" style={styles.titleText}>{following.title}</Text>
+        </View>
+        {renderGrid(following)}
+      </View>}
+    </View>
     <View style={[styles.row, styles.footer]}>
       {clearable && value ? <Button signalPlacement="DatePicker.clear" size="compact" variant="tertiary" onPress={() => onSelect("")}>{t("Clear date")}</Button> : null}
       <View style={styles.space} />
@@ -77,7 +91,12 @@ const styles = StyleSheet.create({
     elevation: 5, shadowColor: "#142132", shadowOpacity: 0.14, shadowRadius: 12, shadowOffset: { width: 0, height: 6 } },
   backdrop: { flex: 1, alignItems: "center", justifyContent: "center", padding: 8, backgroundColor: "rgba(20,30,50,.32)" },
   panel: { flexGrow: 0, width: "100%", maxWidth: 384, maxHeight: "94%", borderRadius: theme.radii.xl, backgroundColor: theme.colors.surface },
+  widePanel: { maxWidth: 660 },
   content: { padding: 12, paddingTop: 8 },
+  sideBySide: { flexDirection: "row", gap: 12 },
+  stackedMonths: { gap: 12 },
+  month: { flex: 1 },
+  followingTitle: { minHeight: theme.controls.minTarget, justifyContent: "center" },
   row: { flexDirection: "row", alignItems: "center" },
   header: { gap: 8, paddingLeft: 8, paddingBottom: 6, marginBottom: 8, borderBottomWidth: 1, borderColor: theme.colors.border },
   label: { ...theme.typography.bodySmallMedium, flex: 1, color: theme.colors.textSecondary },

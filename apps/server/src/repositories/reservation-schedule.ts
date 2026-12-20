@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, isNotNull, isNull, lt, sql } from "drizzle-orm";
+import { and, asc, eq, gte, isNotNull, isNull, lt, lte, sql } from "drizzle-orm";
 import type { CalendarRange, ScheduledStay } from "@hotel/contracts";
 import type { Database } from "../db/client.js";
 import { depositPayments, inquiries, offerVersions, rooms } from "../db/schema.js";
@@ -8,7 +8,17 @@ import { activeRooms } from "./room-availability.js";
 
 export interface ReservationScheduleRepository {
   list(hotelId: string, range: CalendarRange): Promise<ScheduledStay[]>;
+  nearestDay(hotelId: string, day: string): Promise<string | null>;
   roomCapacity(hotelId: string): Promise<number>;
+}
+
+function confirmedStay(hotelId: string) {
+  return and(eq(inquiries.hotelId, hotelId), isNotNull(inquiries.bookingFinalisedAt), isNull(inquiries.bookingCancelledAt));
+}
+
+function currentScheduleOffer(hotelId: string) {
+  return and(eq(offerVersions.id, inquiries.currentOfferId),
+    eq(offerVersions.inquiryId, inquiries.id), eq(offerVersions.hotelId, hotelId));
 }
 
 export class PostgresReservationScheduleRepository implements ReservationScheduleRepository {
@@ -18,6 +28,16 @@ export class PostgresReservationScheduleRepository implements ReservationSchedul
     const [row] = await this.db.select({ total: sql`sum(${rooms.roomCount})`.mapWith(Number) })
       .from(rooms).where(activeRooms(hotelId));
     return row?.total ?? 0;
+  }
+
+  async nearestDay(hotelId: string, day: string) {
+    const anchor = sql`${day}::date`;
+    const candidate = sql`greatest(${inquiries.checkIn}, least(${anchor}, ${inquiries.checkOut}))`;
+    const [row] = await this.db.select({ day: sql<string>`to_char(${candidate}, 'YYYY-MM-DD')` })
+      .from(inquiries).innerJoin(offerVersions, currentScheduleOffer(hotelId))
+      .where(and(confirmedStay(hotelId), gte(inquiries.checkOut, "0100-01-01"), lte(inquiries.checkIn, "9999-12-30")))
+      .orderBy(sql`abs(${candidate} - ${anchor})`, sql`${candidate} desc`).limit(1);
+    return row?.day ?? null;
   }
 
   async list(hotelId: string, { start, endExclusive }: CalendarRange) {
@@ -40,13 +60,11 @@ export class PostgresReservationScheduleRepository implements ReservationSchedul
         bankRequestedAt: depositPayments.bankRequestedAt, nexiRequestedAt: depositPayments.nexiRequestedAt,
       },
     }).from(inquiries)
-      .innerJoin(offerVersions, and(eq(offerVersions.id, inquiries.currentOfferId),
-        eq(offerVersions.inquiryId, inquiries.id), eq(offerVersions.hotelId, hotelId)))
+      .innerJoin(offerVersions, currentScheduleOffer(hotelId))
       .leftJoin(depositPayments, and(eq(depositPayments.inquiryId, inquiries.id), eq(depositPayments.offerVersionId, offerVersions.id)))
       .leftJoin(rooms, and(eq(rooms.hotelId, hotelId), isNull(rooms.deletedAt),
         sql`${rooms.id}::text = ${option}->>'roomId'`))
-      .where(and(eq(inquiries.hotelId, hotelId), isNotNull(inquiries.bookingFinalisedAt), isNull(inquiries.bookingCancelledAt),
-        lt(inquiries.checkIn, endExclusive), gte(inquiries.checkOut, start)))
+      .where(and(confirmedStay(hotelId), lt(inquiries.checkIn, endExclusive), gte(inquiries.checkOut, start)))
       .orderBy(asc(inquiries.checkIn), asc(inquiries.reservationNumber));
     return rows.map(({ selected, payment, categoryRoomNumbers, currentTranslations, roomSnapshot, occupancies, ...stay }) => {
       const translations = currentTranslations ?? snapshotRoomNameTranslations(roomSnapshot);

@@ -1,5 +1,5 @@
 import { DEFAULT_PROPOSAL_DEADLINE_HOURS, expirationSettingsSchema, guestEmailLanguageFor, hotelSchema, inquirySchema, offerSettingsSchema, paymentAvailabilitySettingsSchema, requestedDateRanges, proposalExpiresAt, ratePeriodSchema, roomSchema, type AvailabilityRoom, type CalendarRange, type ExpirationSettings, type OfferEditorData, type OfferMessageHistoryEntry, type OfferQuote, type OfferSettings, type OfferSettingsUpdate, type PaymentAvailabilitySettings, type SendReservationOffersInput } from "@hotel/contracts";
-import { buildOfferDraft, calculateOfferTotal, matchRequestedRooms, roomInventorySlots } from "@hotel/domain";
+import { buildOfferDraft, calculateOfferTotal, matchRequestedRooms, roomInventorySlots, type RoomCapacityPreference } from "@hotel/domain";
 import type { AutomaticOfferRules } from "@hotel/contracts";
 import { demoOfferSnapshot } from "@hotel/templates";
 import { hasAcceptedOffer } from "../requests/status";
@@ -69,11 +69,12 @@ export function newDemoProposalExpiry(): string {
 }
 
 type RequestStay = Pick<HotelRequest, "id" | "guestName" | "checkIn" | "checkOut" | "occupancy" | "mealPlan" | "details">;
-function draftFor(request: RequestStay, choice?: SendReservationOffersInput["offers"][number], selectPreferredRoom = false, automatic = false) {
-  const capacityRule = automatic
-    ? { rule: settings.automaticRules.roomCapacity,
-        requestDate: new Intl.DateTimeFormat("en-CA", { timeZone: hotel.timezone }).format(new Date()) }
-    : undefined;
+function demoCapacityRule() {
+  return { rule: settings.automaticRules.roomCapacity,
+    requestDate: new Intl.DateTimeFormat("en-CA", { timeZone: hotel.timezone }).format(new Date()) };
+}
+
+function draftFor(request: RequestStay, choice?: SendReservationOffersInput["offers"][number], selectPreferredRoom = false, capacityRule?: RoomCapacityPreference) {
   return buildOfferDraft({ hotel, rooms: choice ? rooms.filter(({ id }) => id === choice.roomId) : rooms, ratePeriods: demoRates, weeklyStaysOnly: settings.weeklyStaysOnly, selectPreferredRoom, capacityRule,
     inquiry: inquirySchema.parse({ id: request.id, hotelId: hotel.id, guest: { name: request.guestName, email: "guest@example.com" },
       checkIn: choice?.checkIn ?? request.checkIn, checkOut: choice?.checkOut ?? request.checkOut,
@@ -108,24 +109,28 @@ export function quoteDemoOffer(request: RequestStay, choice: SendReservationOffe
 }
 export function demoOfferEditor(request: RequestStay, selectPreferredRoom = false): OfferEditorData {
   const alternativeDates = !!request.details?.alternativeDates?.length;
+  const capacityRule = selectPreferredRoom ? demoCapacityRule() : undefined;
   const suggestions = requestedDateRanges(request, request.details).flatMap((range) => {
     const stay = { ...request, ...range };
-    const result = draftFor(stay, undefined, selectPreferredRoom || alternativeDates, selectPreferredRoom);
+    const result = draftFor(stay, undefined, selectPreferredRoom || alternativeDates, capacityRule);
     return result.ok ? result.draft.options.map(({ roomId, planCode }) => quoteDemoOffer(stay, { roomId, planCode, note: "" })) : [];
   });
   return { settings: getDemoOfferSettings(), rooms, plans: demoRates.map(({ roomId, planCode, planName, mealPlan }) => ({ roomId, planCode, planName, mealPlan })), suggestions };
 }
 export function quoteDemoRoomStays(request: RequestStay, availabilityFor: (range: CalendarRange) => AvailabilityRoom[]): OfferQuote[][] {
+  const capacityRule = demoCapacityRule();
   const requestedRooms = [request, ...(request.details?.additionalRooms ?? [])];
   const capacities = new Map(rooms.map(({ id, maxGuests }) => [id, maxGuests]));
+  const preferences = new Map(rooms.map(({ id, bookingPreference }) => [id, bookingPreference]));
   const partySizes = requestedRooms.map(({ occupancy }) => occupancy.adults + occupancy.childAges.length);
   const matches = requestedDateRanges(request, request.details).flatMap(({ checkIn, checkOut }) => {
     const inventory = availabilityFor({ start: checkIn, endExclusive: checkOut });
     const nights = (Date.parse(checkOut) - Date.parse(checkIn)) / 86_400_000;
-    const slots = roomInventorySlots(inventory, nights, requestedRooms.length);
+    const slots = roomInventorySlots(inventory, nights, requestedRooms.length)
+      .sort((left, right) => (preferences.get(right) ?? 0) - (preferences.get(left) ?? 0));
     const stays = requestedRooms.map(({ occupancy, mealPlan }) => ({ ...request, checkIn, checkOut, occupancy, mealPlan }));
     const candidates = stays.map((stay) => new Map(rooms.flatMap(({ id: roomId }) => {
-      const result = draftFor(stay, { roomId, note: "" }, false, true);
+      const result = draftFor(stay, { roomId, note: "" }, false, capacityRule);
       const option = result.ok && result.draft.options[0];
       return option ? [[roomId, option.planCode] as const] : [];
     })));

@@ -1,8 +1,8 @@
 import { useLayoutEffect, useRef } from "react";
-import type { CalendarPopupProps } from "./CalendarPopupLayer";
+import type { DropdownLayerProps } from "./DropdownLayer";
 
 // A modal backdrop would consume the first click on the next toolbar control.
-export function CalendarPopupLayer({ trigger, close, dismiss, children }: CalendarPopupProps) {
+export function DropdownLayer({ trigger, close, dismiss, children }: DropdownLayerProps) {
   const layer = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const panel = layer.current!;
@@ -15,19 +15,24 @@ export function CalendarPopupLayer({ trigger, close, dismiss, children }: Calend
       dismiss();
     };
     const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") close();
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.type === "keyup") close();
     };
-    const selected = panel.querySelector<HTMLElement>('[aria-checked="true"], [autofocus]');
+    const selected = panel.querySelector<HTMLElement>('[aria-checked="true"], [aria-selected="true"], [autofocus]');
     selected?.focus({ preventScroll: true });
     document.addEventListener("pointerdown", outside, true);
     document.addEventListener("focusin", outside);
     document.addEventListener("scroll", outside, true);
-    document.addEventListener("keydown", escape);
+    document.addEventListener("keydown", escape, true);
+    document.addEventListener("keyup", escape, true);
     return () => {
       document.removeEventListener("pointerdown", outside, true);
       document.removeEventListener("focusin", outside);
       document.removeEventListener("scroll", outside, true);
-      document.removeEventListener("keydown", escape);
+      document.removeEventListener("keydown", escape, true);
+      document.removeEventListener("keyup", escape, true);
       panel.hidePopover?.();
     };
   }, [trigger, close, dismiss]);

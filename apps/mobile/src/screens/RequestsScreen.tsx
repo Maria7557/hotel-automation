@@ -10,12 +10,12 @@ import { actionStyles } from "@/components/actionStyles";
 import { PAYMENT_LINK_POLL_INTERVAL_MS, PaymentLinkActions, paymentLinkQueued } from "@/components/PaymentLinkActions";
 import { Tooltip } from "@/components/Tooltip";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, FlatList, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
-import { useCalendarDropdown } from "../calendar/CalendarMenu";
+import { ActivityIndicator, FlatList, Image, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { useDropdown } from "../components/useDropdown";
 import { NavigationLink } from "../components/NavigationLink";
 import { href, type Navigate, type MainPage } from "../navigation/routes";
 import { Pressable } from "@/monitoring/Pressable";
-import { ArrowDown, ArrowUp, BedDouble, Building2, Check, ChevronRight, Code2, Mail, MessageCircle, Search, Settings, SlidersHorizontal, Trash2, X } from "lucide-react-native";
+import { ArrowDown, ArrowUp, BedDouble, Building2, Check, ChevronLeft, ChevronRight, Code2, Mail, MessageCircle, Search, Settings, SlidersHorizontal, Trash2, X } from "lucide-react-native";
 import { requestStatusAppearance, theme, type StatusColors } from "@hotel/design";
 import { apiClient } from "@/api/client";
 import type { ConnectionStatus, DashboardSnapshot, HotelProfile, HotelRequest, RequestStatus } from "@/api/types";
@@ -247,7 +247,7 @@ export function RequestsScreen({ page: route, navigate, onBack, profile, demo, r
   return <><View style={[uiStyles.screen, styles.requestsScreen]}>
     <View style={styles.listHeader}>
       <DashboardHeader
-        hotelName={profile.name}
+        hotel={profile}
         dashboard={dashboard}
         connectionIssues={connectionIssues}
         status={status}
@@ -352,7 +352,7 @@ function SetupPath(props: {
     keyExtractor={(item) => item.title}
     refreshControl={<RefreshControl signalPlacement="RequestsScreen" refreshing={refreshing} onRefresh={onRefresh} tintColor={theme.colors.action} />}
     ListHeaderComponent={<>
-      <RequestsHeader hotelName={profile.name} greeting={t("Welcome to")} onCreateRequest={onCreateRequest} />
+      <RequestsHeader hotel={profile} greeting={t("Welcome to")} onCreateRequest={onCreateRequest} />
       <View style={styles.setupIntro}>
         <Text style={styles.setupTitle}>{completed === steps.length ? t("Ready for your first request") : t("Set up your hotel")}</Text>
         <Text style={styles.setupSubtitle}>{completed === steps.length ? t("Your form and sending channels are ready.") : t("Complete these steps to receive and send offers automatically.")}</Text>
@@ -377,7 +377,7 @@ function SetupStep({ index, title, detail, complete, icon: Icon, target, onPress
 }
 
 function DashboardHeader(props: {
-  hotelName: string; dashboard: DashboardSnapshot; connectionIssues: ConnectionStatus[];
+  hotel: Pick<HotelProfile, "name" | "logoUrl">; dashboard: DashboardSnapshot; connectionIssues: ConnectionStatus[];
   status: AllFilter; onFilter: (filter: RequestStatus) => void;
   searchQuery: string; setSearchQuery: (value: string) => void;
   sort: DashboardQuery["sort"]; setSort: (value: DashboardQuery["sort"]) => void;
@@ -385,9 +385,9 @@ function DashboardHeader(props: {
   onBulkDelete: (() => void) | undefined;
   bulkDeleteDisabled: boolean;
 }) {
-  const { hotelName, dashboard, connectionIssues, status, onFilter, searchQuery, setSearchQuery, sort, setSort, onBulkDelete, bulkDeleteDisabled, onCreateRequest } = props;
+  const { hotel, dashboard, connectionIssues, status, onFilter, searchQuery, setSearchQuery, sort, setSort, onBulkDelete, bulkDeleteDisabled, onCreateRequest } = props;
   const [searchFocused, setSearchFocused] = useState(false);
-  const settings = useCalendarDropdown({ menuWidth: 164 });
+  const settings = useDropdown({ menuWidth: 164 });
   const { width } = useWindowDimensions();
   const inlineSearch = width >= 768;
   const { statusCounts } = dashboard;
@@ -395,7 +395,7 @@ function DashboardHeader(props: {
   const connectionNames = [...new Set(connectionIssues.map((connection) => connection.kind === "mail" ? t("Mail") : "WhatsApp"))];
 
   return <View>
-    <RequestsHeader hotelName={hotelName} greeting={t("Today at")} onCreateRequest={onCreateRequest} />
+    <RequestsHeader hotel={hotel} greeting={t("Today at")} onCreateRequest={onCreateRequest} />
     <View style={[styles.searchFilters, inlineSearch && styles.searchFiltersInline]}>
       <View style={[styles.searchField, inlineSearch && styles.searchFieldInline, inlineSearch && showTitles && styles.belowFilterTitles, searchFocused && styles.searchFieldFocused]}>
         <Search size={20} color={theme.colors.textMuted} />
@@ -416,9 +416,8 @@ function DashboardHeader(props: {
         })}
         <Pressable ref={settings.trigger} signalPlacement="RequestsScreen.settings" accessibilityRole="button" accessibilityLabel={t("Settings")}
           accessibilityState={{ expanded: settings.open }} onPress={settings.toggle}
-          style={({ pressed }) => [styles.settingsButton, inlineSearch && showTitles && styles.belowFilterTitles, settings.open && styles.sortSelected, pressed && styles.pressed]}>
-          <Settings size={theme.controls.helperIconSize} color={theme.colors.action} />
-          <Text style={styles.settingsLabel}>{t("Settings")}</Text>
+          style={({ pressed }) => [styles.settingsButton, settings.open && styles.sortSelected, pressed && styles.pressed]}>
+          <Settings size={theme.controls.actionIconSize} color={theme.colors.text} aria-hidden />
         </Pressable>
       </View>
     </View>
@@ -448,11 +447,27 @@ function RequestPagination({ shownCount, total, page, limit, loading, onPage }: 
   return <View style={styles.pagination}>
     <Text accessibilityLiveRegion="polite" style={styles.shownCount}>{loading ? t("Loading…") : t("{{v0}} out of {{v1}}", { v0: shownCount, v1: total })}</Text>
     <View style={styles.paginationControls}>
-      <View style={styles.paginationButton}><Button signalAction="ui.RequestPagination.onPage.press" signalPlacement="RequestPagination.onPage" variant="secondary" disabled={loading || page <= 1} onPress={() => onPage(page - 1)}>{t("Previous")}</Button></View>
+      <PaginationArrow direction="previous" disabled={loading || page <= 1} onPress={() => onPage(page - 1)} />
       <Text style={styles.shownCount}>{t("Page")}{" "}{page} {" "}{t("of")}{" "}{pages}</Text>
-      <View style={styles.paginationButton}><Button signalAction="ui.RequestPagination.onPage.press" signalPlacement="RequestPagination.onPage" variant="secondary" disabled={loading || page >= pages} onPress={() => onPage(page + 1)}>{t("Next")}</Button></View>
+      <PaginationArrow direction="next" disabled={loading || page >= pages} onPress={() => onPage(page + 1)} />
     </View>
   </View>;
+}
+
+function PaginationArrow({ direction, disabled, onPress }: { direction: "previous" | "next"; disabled: boolean; onPress: () => void }) {
+  const Icon = direction === "previous" ? ChevronLeft : ChevronRight;
+  return <Pressable
+    signalAction="ui.RequestPagination.onPage.press"
+    signalPlacement="RequestPagination.onPage"
+    accessibilityRole="button"
+    accessibilityLabel={t(direction === "previous" ? "Previous" : "Next")}
+    accessibilityState={{ disabled }}
+    disabled={disabled}
+    onPress={onPress}
+    style={({ pressed }) => [styles.paginationButton, pressed && styles.pressed, disabled && styles.paginationButtonDisabled]}
+  >
+    <Icon size={theme.controls.actionIconSize} color={theme.colors.action} aria-hidden />
+  </Pressable>;
 }
 
 function CountBadge({ tone, value }: { tone: CountTone; value: string }) {
@@ -462,12 +477,17 @@ function CountBadge({ tone, value }: { tone: CountTone; value: string }) {
   </View>;
 }
 
-function RequestsHeader({ hotelName, greeting, onCreateRequest }: { hotelName: string; greeting: string; onCreateRequest: () => void }) {
+function RequestsHeader({ hotel, greeting, onCreateRequest }: { hotel: Pick<HotelProfile, "name" | "logoUrl">; greeting: string; onCreateRequest: () => void }) {
+  const [failedLogoUrl, setFailedLogoUrl] = useState<string>();
+  const { name, logoUrl } = hotel;
+
   return <View style={styles.header}>
-    <View style={styles.hotelAvatar}><Text style={styles.hotelAvatarText}>{hotelName.slice(0, 1).toUpperCase()}</Text></View>
+    {logoUrl && logoUrl !== failedLogoUrl
+      ? <Image source={{ uri: logoUrl }} resizeMode="contain" style={styles.hotelBadge} accessible={false} onError={() => setFailedLogoUrl(logoUrl)} />
+      : <View style={[styles.hotelBadge, styles.hotelAvatar]}><Text style={styles.hotelAvatarText}>{name.slice(0, 1).toUpperCase()}</Text></View>}
     <View style={styles.hotelIdentity}>
       <Text style={styles.greeting}>{greeting}</Text>
-      <Text style={styles.hotelName} numberOfLines={1}>{hotelName}</Text>
+      <Text style={styles.hotelName} numberOfLines={1}>{name}</Text>
     </View>
     <CreateActionLink href={href("requests/new")} signalAction="ui.NewRequestButton.onPress.press" signalPlacement="NewRequestButton.onPress" label={t("New request")} onPress={onCreateRequest} />
   </View>;
@@ -501,7 +521,8 @@ const styles = StyleSheet.create({
   errorState: { flex: 1, justifyContent: "center", padding: theme.spacing[5], gap: theme.spacing[3] },
   header: { flexDirection: "row", alignItems: "center", gap: theme.spacing[3], paddingTop: theme.spacing[3] },
   hotelIdentity: { flex: 1, minWidth: 0 },
-  hotelAvatar: { width: 40, height: 40, borderRadius: theme.radii.md, backgroundColor: theme.colors.actionFill, alignItems: "center", justifyContent: "center" }, hotelAvatarText: { ...theme.typography.h4, color: theme.colors.onAction },
+  hotelBadge: { width: 40, height: 40, borderRadius: theme.radii.md },
+  hotelAvatar: { backgroundColor: theme.colors.actionFill, alignItems: "center", justifyContent: "center" }, hotelAvatarText: { ...theme.typography.h4, color: theme.colors.onAction },
   greeting: { ...theme.typography.caption, color: theme.colors.textMuted }, hotelName: { ...theme.typography.bodySmallMedium, color: theme.colors.text },
   setupIntro: { marginTop: theme.spacing[8], marginBottom: theme.spacing[5] },
   setupTitle: { ...theme.typography.h2, color: theme.colors.text },
@@ -523,8 +544,7 @@ const styles = StyleSheet.create({
   setupFooter: { ...theme.typography.caption, color: theme.colors.textMuted, textAlign: "center", marginTop: theme.spacing[5], paddingHorizontal: theme.spacing[4] },
   countBadge: { minWidth: 22, minHeight: 22, borderRadius: theme.radii.pill, paddingHorizontal: theme.spacing[1], alignItems: "center", justifyContent: "center" },
   countText: { ...theme.typography.captionMedium, fontVariant: ["tabular-nums"] },
-  settingsButton: { ...actionStyles.control, marginLeft: "auto", flexShrink: 0, paddingVertical: theme.spacing[2], backgroundColor: theme.colors.surface, borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.radii.md },
-  settingsLabel: { ...actionStyles.label, color: theme.colors.action },
+  settingsButton: { ...actionStyles.iconButton, alignSelf: "center", marginLeft: "auto", padding: 0, backgroundColor: theme.colors.surface, borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.radii.md },
   settingsPanel: { position: "absolute", flexGrow: 0, backgroundColor: theme.colors.surface, borderWidth: 1, borderColor: theme.colors.border,
     borderRadius: theme.radii.md, boxShadow: "0px 4px 12px rgba(20, 33, 50, 0.15)", elevation: 5 },
   settingsOptions: { padding: theme.spacing[1], gap: theme.spacing[1] },
@@ -541,7 +561,14 @@ const styles = StyleSheet.create({
   listState: { alignItems: "center", paddingVertical: theme.spacing[6], gap: theme.spacing[3] },
   pagination: { alignItems: "center", gap: theme.spacing[3], marginTop: theme.spacing[5] },
   paginationControls: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "center", gap: theme.spacing[3] },
-  paginationButton: { width: 112 },
+  paginationButton: {
+    ...actionStyles.iconButton,
+    padding: 0,
+    backgroundColor: theme.colors.surface,
+    borderWidth: 1.5,
+    borderColor: theme.colors.action,
+  },
+  paginationButtonDisabled: { opacity: 0.48 },
   searchFilters: { marginTop: theme.spacing[5], marginBottom: theme.spacing[3], gap: theme.spacing[3] },
   searchFiltersInline: { flexDirection: "row", alignItems: "flex-start" },
   searchField: { minHeight: searchHeight, flexDirection: "row", alignItems: "center", gap: theme.spacing[2], paddingHorizontal: theme.spacing[3], borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.radii.md, backgroundColor: theme.colors.surface },

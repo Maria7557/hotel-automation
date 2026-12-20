@@ -1,9 +1,9 @@
 import { roomTitleFeaturesByRoom } from "@hotel/templates";
 import { RoomTitle } from "../components/RoomTitle";
 import { staffRoomName } from "../i18n/room-name";
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { Animated, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View, type ViewStyle } from "react-native";
-import { Ban, Minus, PanelLeftClose, PanelLeftOpen, Pen, Settings, X } from "lucide-react-native";
+import { Ban, DollarSign, Minus, PanelLeftClose, PanelLeftOpen, Pen, Settings, X } from "lucide-react-native";
 import { availabilityUpdateSchema, isoDateSchema, type AvailabilityRoom } from "@hotel/contracts";
 import { theme } from "@hotel/design";
 import { roomAmenityLabel } from "@hotel/i18n";
@@ -20,7 +20,7 @@ import { RoomSummary, roomSummaryText } from "../components/RoomSummary";
 import { displayDate } from "../calendar/date-label";
 import { StaffCalendar, type CalendarDaysProps, type CalendarProps } from "../components/StaffCalendar";
 import { Button, EmptyState, Field, InlineState, uiStyles } from "../components/ui";
-import { getLanguage, t } from "../i18n";
+import { getLanguage, locale, t } from "../i18n";
 import { Pressable } from "../monitoring/Pressable";
 import { monitoredAction } from "../monitoring/actions";
 import { href } from "../navigation/routes";
@@ -141,6 +141,19 @@ export function RoomAvailabilityScreen(props: CalendarProps) {
   const { roomOpen } = useRoomNavigation();
   const [filters, setFilters] = useState(defaultAvailabilityFilters);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [showRates, setShowRates] = useState(false);
+  const rateLocale = locale();
+  const rateFormats = useMemo(() => new Map<string, Intl.NumberFormat>(), [rateLocale]);
+  function formatRate({ amountCents, currency }: NonNullable<Night["nightlyRate"]>) {
+    let format = rateFormats.get(currency);
+    if (!format) {
+      format = new Intl.NumberFormat(rateLocale, {
+        style: "currency", currency, minimumFractionDigits: 0, maximumFractionDigits: 2,
+      });
+      rateFormats.set(currency, format);
+    }
+    return format.format(amountCents / 100);
+  }
   const toggleSettings = () => setSettingsOpen((open) => !open);
   const guestCountsChanged = filters.adults > 1 || filters.children > 0;
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -179,19 +192,25 @@ export function RoomAvailabilityScreen(props: CalendarProps) {
     </View>;
   };
   return <StaffCalendar {...props} mode="availability" active={!roomOpen} load={apiClient.getRoomAvailability}
-    filters={(_, rooms = []) =>
-      <CalendarIconButton icon={Settings} placement="RoomAvailability.settings" label={t("Settings")}
-        expanded={settingsOpen} onPress={toggleSettings}
-        active={guestCountsChanged || rooms.some((room) => room.roomId === filters.category)
-          || availabilityFeatures(rooms).some((feature) => filters.features.includes(feature))} />}
-    belowToolbar={(rooms = []) => settingsOpen && <AvailabilitySettings rooms={rooms} value={filters} onChange={setFilters}
+    filters={(_, data) => {
+      const rooms = data?.rooms ?? [];
+      return <>
+        <CalendarIconButton icon={Settings} placement="RoomAvailability.settings" label={t("Settings")}
+          expanded={settingsOpen} onPress={toggleSettings}
+          active={guestCountsChanged || rooms.some((room) => room.roomId === filters.category)
+            || availabilityFeatures(rooms).some((feature) => filters.features.includes(feature))} />
+        <CalendarIconButton icon={DollarSign} placement="RoomAvailability.rates" label={t("Show rates")}
+          selected={showRates} onPress={() => setShowRates((shown) => !shown)} />
+      </>;
+    }}
+    belowToolbar={(data) => settingsOpen && <AvailabilitySettings rooms={data?.rooms ?? []} value={filters} onChange={setFilters}
       canReset={guestCountsChanged || filters.features.length > 0 || !!filters.category} />}
-    pinned={(data, calendar) => {
+    pinned={({ rooms: data }, calendar) => {
       if (!isWeeklyView(calendar.view)) return null;
       const rooms = filterAvailability(data, filters);
       return rooms.length ? tableHeader(rooms, calendar, tableLayout(calendar)) : null;
     }}>
-    {(data, calendar, refresh) => {
+    {({ rooms: data }, calendar, refresh) => {
       if (!data.length) return <EmptyState title={t("No active rooms")} description={t("Add active rooms in Rooms & rates.")} />;
       const rooms = filterAvailability(data, filters);
       if (!rooms.length) return <EmptyState title={t("No matching rooms")}
@@ -229,14 +248,16 @@ export function RoomAvailabilityScreen(props: CalendarProps) {
           <CalendarWeekCells calendar={calendar} divideWeeks={divideWeeks}>{nights.map((night) => {
             const noRate = night.hasRate === false;
             const appearance = noRate ? availabilityColors.noRate : availabilityAppearance(night.available, room.roomCount);
-            const value = noRate ? "-" : night.available;
+            const rate = showRates && night.nightlyRate ? formatRate(night.nightlyRate) : null;
+            const value = showRates ? rate ?? "-" : noRate ? "-" : night.available;
+            const label = noRate ? [roomLabel, displayDate(night.date), t("No rate")].join(" · ")
+              : t("{{v0}} · {{v1}} · Available: {{v2}}", { v0: roomLabel, v1: displayDate(night.date), v2: night.available });
             return <View key={night.date} accessible
-              accessibilityLabel={noRate ? [roomLabel, displayDate(night.date), t("No rate")].join(" · ")
-                : t("{{v0}} · {{v1}} · Available: {{v2}}", { v0: roomLabel, v1: displayDate(night.date), v2: night.available })}
+              accessibilityLabel={rate ? [label, t("Nightly rate {{v0}}", { v0: rate })].join(" · ") : label}
               style={[styles.cell, monthly ? styles.grow : styles.weekCell,
                 shortDesktop && !monthly && styles.shortControl, square, { backgroundColor: appearance.backgroundColor }]}>
-              <Text numberOfLines={1}
-                style={[styles.value, compactColumns && styles.compactValue, { color: appearance.textColor }]}>{value}</Text>
+              <Text numberOfLines={1} adjustsFontSizeToFit={showRates} minimumFontScale={0.65}
+                style={[styles.value, (compactColumns || showRates) && styles.compactValue, { color: appearance.textColor }]}>{value}</Text>
               {night.limit !== null ? <View style={[styles.marker, { backgroundColor: appearance.textColor }]} /> : null}
             </View>;
           })}</CalendarWeekCells>

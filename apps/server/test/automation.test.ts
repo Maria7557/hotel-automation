@@ -700,7 +700,8 @@ describe("public intake and proposal automation", () => {
   it.each([
     { email: "guest@example.com", phone: null, channel: "email", recipient: "guest@example.com" },
     { email: "", phone: "0039 333 1234567", channel: "whatsapp", recipient: "+393331234567" },
-    { email: "guest@example.com", phone: "3331234567", channel: "email", recipient: "guest@example.com" },
+    { email: "", phone: "3331234567", channel: "whatsapp", recipient: "+393331234567" },
+    { email: "guest@example.com", phone: "1234567", channel: "email", recipient: "guest@example.com" },
   ])("sends a manual offer using the available $channel contact", async ({ email, phone, channel, recipient }) => {
     const owner = await setupHotel(app, "manual-one-contact@example.com", true);
     const response = await manualIntake(app, owner.token, "one-contact", { guest: { email, phone }, sendOffer: true });
@@ -1327,6 +1328,8 @@ async function setupHotel(app: FastifyInstance, email: string, withRate: boolean
     payload: { name: `Hotel ${email}`, city: "Firenze" },
   });
   const hotel = created.json().data.hotel;
+  const rules = await app.inject({ method: "PATCH", url: "/v1/offer-settings/rules", headers: auth(token), payload: { enabled: false } });
+  expect(rules.statusCode, rules.body).toBe(200);
   await app.inject({
     method: "PUT",
     url: "/v1/hotel/intake-settings",

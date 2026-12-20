@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { dateRangeSchema } from "./common.js";
+import { dateRangeSchema, isoDateSchema } from "./common.js";
 import type { Room, RoomNameTranslations } from "./entities.js";
 import type { ReservationOffer } from "./offers.js";
 
@@ -9,7 +9,10 @@ const withinDays = (days: number) => ({ start, endExclusive }: CalendarRange) =>
 
 export type CalendarRange = z.infer<typeof calendarRange>;
 // Four consecutive calendar months can span up to 123 nights.
-export const calendarQuerySchema = calendarRange.refine(withinDays(123));
+export const calendarQuerySchema = calendarRange.safeExtend({
+  near: isoDateSchema.refine((date) => date >= "0100-01-01" && date <= "9999-12-30").optional(),
+}).refine(withinDays(123));
+export type CalendarQuery = z.infer<typeof calendarQuerySchema>;
 export const availabilityQuerySchema = calendarQuerySchema;
 
 // A null count removes a limit or releases the block on an individual room.
@@ -23,8 +26,12 @@ export type AvailabilityUpdate = z.infer<typeof availabilityUpdateSchema>;
 
 export type AvailabilityRoom = Pick<Room, "name" | "nameTranslations" | "roomCount" | "maxAdults" | "maxChildren" | "maxGuests" | "beds" | "amenities"> & {
   roomId: string;
+  bookingPreference?: Room["bookingPreference"];
   units: Array<{ id: string; number: string }>;
-  nights: Array<{ date: string; available: number; reserved: number; limit: number | null; blockedUnitIds: string[]; hasRate?: boolean }>;
+  nights: Array<{
+    date: string; available: number; reserved: number; limit: number | null; blockedUnitIds: string[];
+    hasRate?: boolean; nightlyRate?: { amountCents: number; currency: string };
+  }>;
 };
 
 export type StayPricing = Pick<ReservationOffer, "totalCents" | "currency" | "nights" | "accommodationCents" |
@@ -52,4 +59,5 @@ export type ScheduledStay = {
 export type ReservationSchedule = {
   stays: ScheduledStay[];
   roomCapacity: number;
+  nearestDay?: string | null;
 };

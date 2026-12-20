@@ -1,15 +1,27 @@
-import type { AvailabilityRoom, CalendarRange, RatePeriod } from "@hotel/contracts";
-import { enumerateNights } from "./dates.js";
+import { DEFAULT_BOOKING_PREFERENCE, type AvailabilityRoom, type CalendarRange, type RatePeriod } from "@hotel/contracts";
+import { enumerateNights, nearestCalendarDay } from "./dates.js";
 
 export type AvailabilityInventory = Omit<AvailabilityRoom, "nights">;
 export type AvailabilityStay = { roomId: string | null; checkIn: string; checkOut: string };
-export type AvailabilityRate = Pick<RatePeriod, "roomId" | "start" | "endExclusive">;
+type AvailabilityRate = Pick<RatePeriod, "roomId" | "start" | "endExclusive" | "nightlyBaseCents" | "currency">;
 export type AvailabilityEntry = {
   roomId: string | null;
   roomUnitId: string | null;
   night: string;
   availableCount: number;
 };
+
+export function sortRoomsByPriority<T extends Pick<AvailabilityRoom, "bookingPreference" | "maxGuests">>(rooms: readonly T[]) {
+  return [...rooms].sort((left, right) =>
+    (right.bookingPreference ?? DEFAULT_BOOKING_PREFERENCE) - (left.bookingPreference ?? DEFAULT_BOOKING_PREFERENCE)
+    || left.maxGuests - right.maxGuests);
+}
+
+export function nearestRatedDay(day: string, rates: readonly Pick<AvailabilityRate, "start" | "endExclusive">[]) {
+  return nearestCalendarDay(day, rates.map(({ start, endExclusive }) => ({
+    start, endInclusive: new Date(Date.parse(endExclusive) - 86_400_000).toISOString().slice(0, 10),
+  })));
+}
 
 // A category limit is an upper bound. Releasing a physical room never lifts
 // that limit, and increasing a limit never releases a physical room.
@@ -30,6 +42,9 @@ export function roomAvailabilityForRange(
     rates.push(rate);
     ratesByRoom.set(rate.roomId, rates);
   }
+  for (const rates of ratesByRoom.values()) {
+    rates.sort((a, b) => a.nightlyBaseCents - b.nightlyBaseCents || a.currency.localeCompare(b.currency));
+  }
   // Count each reservation once per occupied night, even on a same-day turnover.
   // A stay reserves a category and does not assign a physical room number.
   const reservations = new Map<string, number>();
@@ -48,11 +63,12 @@ export function roomAvailabilityForRange(
       const blockedUnitIds = room.units.filter(({ id }) => blocks.has(id + date)).map(({ id }) => id);
       const reserved = reservations.get(room.roomId + date) ?? 0;
       const capacity = Math.min(limit ?? room.roomCount, room.roomCount - blockedUnitIds.length);
-      const hasRate = activeRates && (ratesByRoom.get(room.roomId) ?? [])
-        .some(({ start, endExclusive }) => start <= date && date < endExclusive);
+      const rate = ratesByRoom.get(room.roomId)?.find(({ start, endExclusive }) => start <= date && date < endExclusive);
+      const hasRate = activeRates && !!rate;
       return { date, limit, blockedUnitIds, reserved,
         available: hasRate === false ? 0 : Math.max(0, capacity - reserved),
-        ...(hasRate === undefined ? {} : { hasRate }) };
+        ...(hasRate === undefined ? {} : { hasRate }),
+        ...(rate ? { nightlyRate: { amountCents: rate.nightlyBaseCents, currency: rate.currency } } : {}) };
     }),
   }));
 }

@@ -25,7 +25,7 @@ The public key in the company URL selects the Ospio company. The `hotel`, `id_si
 | `nome` | `ClientFirstName` | The guest’s required first name. |
 | `cognome` | `ClientLastName` | The guest’s required last name. |
 | `email` | `client@example.test` | The guest’s required email address. |
-| `telefono` | `02079460958` | The guest’s required phone number. Include the country code for WhatsApp. Ospio retains local numbers on the request and can still email the offer. |
+| `telefono` | `02079460958` | The guest’s phone number. Include the country code for international guests. Ospio interprets local numbers using the hotel’s country and checks whether the resulting number is registered on WhatsApp. |
 | `data_arrivo` | `2030-07-14` | The guest’s required check-in date in `YYYY-MM-DD` format. |
 | `data_partenza` | `2030-07-19` | The guest’s required check-out date in `YYYY-MM-DD` format, later than check-in. The capitalised `DataArrivo` and `DataPartenza` fields can stay blank when the lowercase fields are populated. |
 | `consenso` | `on` | The guest’s consent checkbox. Send `on` when the guest gives consent. |

@@ -579,6 +579,9 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
 
   it("saves capacity limits and priorities independently when both settings pages save at once", async () => {
     const { headers } = await setup();
+    const defaults = await app.inject({ method: "GET", url: "/v1/offer-settings", headers });
+    expect(defaults.json().data.settings.automaticRules.roomCapacity)
+      .toEqual({ enabled: true, allowLowerPriorityRooms: true, maxEmptyPlaces: 1, minDaysBeforeCheckIn: 0, shortArrivalRules: [] });
     const patchRules = (payload: Record<string, unknown>) =>
       app.inject({ method: "PATCH", url: "/v1/offer-settings/rules", headers, payload });
     for (const response of await Promise.all([
@@ -587,7 +590,7 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
     ])) expect(response.statusCode, response.body).toBe(200);
     const saved = await app.inject({ method: "GET", url: "/v1/offer-settings", headers });
     expect(saved.json().data.settings.automaticRules.roomCapacity)
-      .toEqual({ enabled: true, allowLowerPriorityRooms: true, maxEmptyPlaces: 0, minDaysBeforeCheckIn: 7 });
+      .toEqual({ enabled: true, allowLowerPriorityRooms: true, maxEmptyPlaces: 0, minDaysBeforeCheckIn: 7, shortArrivalRules: [] });
     expect((await patchRules({ maxEmptyPlaces: -1 })).statusCode).toBe(400);
   });
 

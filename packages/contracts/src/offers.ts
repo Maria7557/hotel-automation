@@ -75,26 +75,31 @@ export const expirationSettingsSchema = z.object({
   .refine(({ paymentReminderHours, paymentLinkHours }) => paymentReminderHours === null || paymentReminderHours < paymentLinkHours,
     { path: ["paymentReminderHours"], message: "The payment reminder must come before the payment link expires." });
 export type ExpirationSettings = z.infer<typeof expirationSettingsSchema>;
+const emptyPlacesSchema = z.number().int().min(0).max(50);
+const daysBeforeArrivalSchema = z.number().int().min(0).max(3650);
+export const DEFAULT_SHORT_ARRIVAL_MAX_EMPTY_PLACES = 2;
+const shortArrivalRulesSchema = z.array(z.object({
+  daysBeforeArrival: daysBeforeArrivalSchema,
+  maxEmptyPlaces: emptyPlacesSchema.default(DEFAULT_SHORT_ARRIVAL_MAX_EMPTY_PLACES),
+}).strict()).refine((rules) => new Set(rules.map(({ daysBeforeArrival }) => daysBeforeArrival)).size === rules.length,
+  { message: "Each short arrival rule must use a different number of days before arrival." });
 const roomCapacityRuleSchema = z.object({
   enabled: z.boolean(),
   allowLowerPriorityRooms: z.boolean(),
-  maxEmptyPlaces: z.number().int().min(0).max(50),
-  minDaysBeforeCheckIn: z.number().int().min(0).max(3650),
+  maxEmptyPlaces: emptyPlacesSchema,
+  minDaysBeforeCheckIn: daysBeforeArrivalSchema,
+  shortArrivalRules: shortArrivalRulesSchema,
 }).strict();
 export const roomCapacityRuleUpdateSchema = roomCapacityRuleSchema.partial();
 export type RoomCapacityRuleUpdate = z.infer<typeof roomCapacityRuleUpdateSchema>;
 export const automaticOfferRulesSchema = z.object({
   roomCapacity: roomCapacityRuleSchema.extend({
-    enabled: roomCapacityRuleSchema.shape.enabled.default(false),
-    allowLowerPriorityRooms: roomCapacityRuleSchema.shape.allowLowerPriorityRooms.optional(),
+    enabled: roomCapacityRuleSchema.shape.enabled.default(true),
+    allowLowerPriorityRooms: roomCapacityRuleSchema.shape.allowLowerPriorityRooms.default(true),
     maxEmptyPlaces: roomCapacityRuleSchema.shape.maxEmptyPlaces.default(1),
     minDaysBeforeCheckIn: roomCapacityRuleSchema.shape.minDaysBeforeCheckIn.default(0),
-  })
-    .transform(({ allowLowerPriorityRooms, ...rule }) => ({
-      ...rule,
-      allowLowerPriorityRooms: allowLowerPriorityRooms ?? rule.maxEmptyPlaces > 0,
-    }))
-    .prefault({}),
+    shortArrivalRules: shortArrivalRulesSchema.default(() => []),
+  }).prefault({}),
 }).strict();
 export type AutomaticOfferRules = z.infer<typeof automaticOfferRulesSchema>;
 export const offerSettingsUpdateSchema = z.object({

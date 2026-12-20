@@ -7,11 +7,16 @@ import { AppError, errors } from "../lib/errors.js";
 
 export interface RoomAvailabilityRepository {
   list(hotelId: string, range: CalendarRange, purpose?: "calendar" | "automatic-offer"): Promise<AvailabilityRoom[]>;
+  nearestDay(hotelId: string, day: string): Promise<string | null>;
   update(hotelId: string, input: AvailabilityUpdate): Promise<void>;
 }
 
 export function activeRooms(hotelId: string) {
   return and(eq(rooms.hotelId, hotelId), eq(rooms.active, true), isNull(rooms.deletedAt));
+}
+
+function activeCalendarRates(hotelId: string) {
+  return and(activeRooms(hotelId), eq(ratePeriods.active, true), isNull(ratePeriods.deletedAt));
 }
 
 export async function readRoomAvailability(
@@ -20,7 +25,7 @@ export async function readRoomAvailability(
   const inventory = new Map<string, AvailabilityInventory>();
   const rows = await tx.select({
     roomId: rooms.id, name: rooms.name, nameTranslations: rooms.nameTranslations, roomCount: rooms.roomCount, beds: rooms.beds, amenities: rooms.amenities,
-    maxAdults: rooms.maxAdults, maxChildren: rooms.maxChildren, maxGuests: rooms.maxGuests,
+    maxAdults: rooms.maxAdults, maxChildren: rooms.maxChildren, maxGuests: rooms.maxGuests, bookingPreference: rooms.bookingPreference,
     unit: { id: roomUnits.id, number: roomUnits.number },
   }).from(rooms)
     .leftJoin(roomUnits, and(eq(roomUnits.roomId, rooms.id), eq(roomUnits.hotelId, hotelId)))
@@ -59,8 +64,9 @@ export async function readRoomAvailability(
       stayStatus, lt(inquiries.checkIn, range.endExclusive), gt(inquiries.checkOut, range.start)));
   const activeRates = purpose === "calendar" ? await tx.select({
     roomId: ratePeriods.roomId, start: ratePeriods.startDate, endExclusive: ratePeriods.endDateExclusive,
+    nightlyBaseCents: ratePeriods.nightlyPriceCents, currency: ratePeriods.currency,
   }).from(ratePeriods).innerJoin(rooms, eq(rooms.id, ratePeriods.roomId)).where(and(
-    activeRooms(hotelId), eq(ratePeriods.active, true), isNull(ratePeriods.deletedAt),
+    activeCalendarRates(hotelId),
     lt(ratePeriods.startDate, range.endExclusive), gt(ratePeriods.endDateExclusive, range.start),
   )) : undefined;
   return roomAvailabilityForRange([...inventory.values()], entries, range, stays, activeRates);
@@ -72,6 +78,16 @@ export class PostgresRoomAvailabilityRepository implements RoomAvailabilityRepos
   async list(hotelId: string, range: CalendarRange, purpose: "calendar" | "automatic-offer" = "calendar") {
     return this.db.transaction((tx) => readRoomAvailability(tx, hotelId, range, purpose),
       { isolationLevel: "repeatable read", accessMode: "read only" });
+  }
+
+  async nearestDay(hotelId: string, day: string) {
+    const anchor = sql`${day}::date`;
+    const candidate = sql`greatest(${ratePeriods.startDate}, least(${anchor}, ${ratePeriods.endDateExclusive} - 1))`;
+    const [row] = await this.db.select({ day: sql<string>`to_char(${candidate}, 'YYYY-MM-DD')` })
+      .from(ratePeriods).innerJoin(rooms, eq(rooms.id, ratePeriods.roomId))
+      .where(and(activeCalendarRates(hotelId), gt(ratePeriods.endDateExclusive, "0100-01-01")))
+      .orderBy(sql`abs(${candidate} - ${anchor})`, sql`${candidate} desc`).limit(1);
+    return row?.day ?? null;
   }
 
   async update(hotelId: string, { roomId, roomUnitId, start, endExclusive, availableCount }: AvailabilityUpdate) {

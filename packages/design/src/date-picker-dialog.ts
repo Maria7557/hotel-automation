@@ -1,4 +1,4 @@
-import { localToday, movePicker, pickerPage, pickerStart, type DatePickerProps, type PickerLevel } from "./date-picker";
+import { localToday, movePicker, pickerStart, pickerView, type DatePickerProps, type PickerLevel } from "./date-picker";
 import { theme } from "./theme";
 export { formatPickerDay } from "./date-picker";
 
@@ -67,23 +67,31 @@ export const calendarIcon = icon("calendar", 18);
 // Used in both the staff app and the standalone widget's shadow root. Keep the
 // dialog in its opener's tree so an enclosing modal retains its focus scope.
 export function openDatePicker(dialog: HTMLDialogElement, props: DatePickerProps, locale: string, t: (key: string) => string) {
-  const { label, value, clearable, today = localToday(), onSelect, onClose } = props;
+  const { label, value, clearable, showNextMonth, today = localToday(), onSelect, onClose } = props;
   let cursor = pickerStart(props);
   let level: PickerLevel = "day";
   dialog.className = "ospio-picker";
   dialog.setAttribute("aria-label", label);
   dialog.innerHTML = `<style>${css}</style><div class="panel">
     <header><span>${calendarIcon}</span><button type="button" class="icon">${icon("close")}</button></header>
-    <nav><button type="button" class="icon">${icon("previous")}</button>
-      <button type="button" class="title" aria-live="polite"></button>
-      <button type="button" class="icon">${icon("next")}</button></nav>
-    <div class="weekdays" aria-hidden="true"></div><div class="cells"></div>
+    <div class="months">
+      <div>
+        <nav><button type="button" class="icon">${icon("previous")}</button>
+          <button type="button" class="title" aria-live="polite"></button>
+          <button type="button" class="icon">${icon("next")}</button></nav>
+        <div class="weekdays" aria-hidden="true"></div><div class="cells"></div>
+      </div>
+      ${showNextMonth ? `<div class="following" hidden>
+        <div class="following-title" role="heading" aria-level="2"></div>
+        <div class="weekdays" aria-hidden="true"></div><div class="cells"></div>
+      </div>` : ""}
+    </div>
     <footer><button type="button" class="today"></button></footer></div>`;
   dialog.querySelector("header span")!.append(label);
   const close = dialog.querySelector("header button") as HTMLButtonElement;
   const [previous, title, next] = dialog.querySelectorAll<HTMLButtonElement>("nav button");
-  const weekdays = dialog.querySelector<HTMLElement>(".weekdays")!;
-  const grid = dialog.querySelector<HTMLElement>(".cells")!;
+  const months = dialog.querySelector<HTMLElement>(".months")!;
+  const followingMonth = months.querySelector<HTMLElement>(".following");
   const todayButton = dialog.querySelector<HTMLButtonElement>(".today")!;
   todayButton.textContent = t("Today");
   todayButton.onclick = () => onSelect(today);
@@ -107,54 +115,75 @@ export function openDatePicker(dialog: HTMLDialogElement, props: DatePickerProps
     if (event.key === "Escape") { event.stopPropagation(); onClose(); }
   };
 
-  function show(date: string, view: PickerLevel, focusGrid = true) {
+  function show(date: string, view: PickerLevel, focusGrid = true, focusedDate = date) {
     cursor = date;
     level = view;
-    const page = pickerPage(cursor, level, locale);
-    previous!.disabled = !page.previous;
-    previous!.setAttribute("aria-label", t(page.previousLabel));
-    previous!.onclick = () => page.previous && show(page.previous, view, false);
-    next!.disabled = !page.next;
-    next!.setAttribute("aria-label", t(page.nextLabel));
-    next!.onclick = () => page.next && show(page.next, view, false);
-    title!.textContent = page.title;
+    const { primary, following, next: nextDate } = pickerView(cursor, level, locale, showNextMonth);
+    previous!.disabled = !primary.previous;
+    previous!.setAttribute("aria-label", t(primary.previousLabel));
+    previous!.onclick = () => primary.previous && show(primary.previous, view, false);
+    next!.disabled = !nextDate;
+    next!.setAttribute("aria-label", t(primary.nextLabel));
+    next!.onclick = () => nextDate && show(nextDate, view, false);
+    title!.textContent = primary.title;
     if (level !== "year") title!.insertAdjacentHTML("beforeend", icon("down", 16));
-    title!.onclick = () => show(cursor, view === "year" ? "day" : page.up);
-    weekdays.replaceChildren(...page.weekdays.map((day) => {
-      const span = document.createElement("span");
-      span.textContent = day;
-      return span;
-    }));
-    grid.classList.toggle("choices", level !== "day");
-    grid.replaceChildren(...page.cells.map((cell) => {
-      if (!cell) return document.createElement("span");
-      const button = document.createElement("button");
-      button.type = "button";
-      button.textContent = cell.text;
-      button.tabIndex = page.matches(cell.value, cursor) ? 0 : -1;
-      button.setAttribute("aria-label", cell.label);
-      button.setAttribute("aria-pressed", String(page.matches(cell.value, value)));
-      if (page.matches(cell.value, today)) button.setAttribute("aria-current", "date");
-      if (cell.outside) button.className = "outside";
-      button.onclick = () => view === "day" ? onSelect(cell.value) : show(cell.value, page.down);
-      button.onkeydown = (event) => {
-        const { key } = event;
-        const deltas: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -page.columns, ArrowDown: page.columns };
-        if (key in deltas) show(movePicker(cell.value, view, deltas[key]!), view);
-        else if (key === "PageUp" || key === "PageDown") show((key === "PageUp" ? page.previous : page.next) ?? cursor, view);
-        else if (key === "Home" || key === "End") {
-          const cells = page.cells.filter((item) => item && !item.outside);
-          show((key === "Home" ? cells[0] : cells.at(-1))!.value, view);
-        } else return;
-        event.preventDefault();
-      };
-      return button;
-    }));
-    if (focusGrid) grid.querySelector<HTMLButtonElement>('[tabindex="0"]')!.focus();
+    title!.onclick = () => show(cursor, view === "year" ? "day" : primary.up);
+    months.classList.toggle("paired", Boolean(following));
+    if (followingMonth) followingMonth.hidden = !following;
+
+    function focusDate(target: string) {
+      // Keep both visible months in place while moving among their day cells.
+      const visible = following && [primary, following].some(
+        (page) => page.cells.some((cell) => cell?.value === target && !cell.outside),
+      );
+      show(visible ? cursor : target, view, true, target);
+    }
+
+    function renderMonth(container: Element, page: typeof primary) {
+      const weekdays = container.querySelector(".weekdays")!;
+      const grid = container.querySelector(".cells")!;
+      weekdays.replaceChildren(...page.weekdays.map((day) => {
+        const span = document.createElement("span");
+        span.textContent = day;
+        return span;
+      }));
+      grid.classList.toggle("choices", view !== "day");
+      grid.replaceChildren(...page.cells.map((cell) => {
+        if (!cell || (following && cell.outside)) return document.createElement("span");
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = cell.text;
+        button.tabIndex = page.matches(cell.value, focusedDate) ? 0 : -1;
+        button.setAttribute("aria-label", cell.label);
+        button.setAttribute("aria-pressed", String(page.matches(cell.value, value)));
+        if (page.matches(cell.value, today)) button.setAttribute("aria-current", "date");
+        if (cell.outside) button.className = "outside";
+        button.onclick = () => view === "day" ? onSelect(cell.value) : show(cell.value, page.down);
+        button.onkeydown = (event) => {
+          const { key } = event;
+          const deltas: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -page.columns, ArrowDown: page.columns };
+          if (key in deltas) focusDate(movePicker(cell.value, view, deltas[key]!));
+          else if (key === "PageUp" || key === "PageDown") focusDate((key === "PageUp" ? page.previous : page.next) ?? cell.value);
+          else if (key === "Home" || key === "End") {
+            const cells = page.cells.filter((item) => item && !item.outside);
+            focusDate((key === "Home" ? cells[0] : cells.at(-1))!.value);
+          } else return;
+          event.preventDefault();
+        };
+        return button;
+      }));
+    }
+
+    renderMonth(months.firstElementChild!, primary);
+    if (followingMonth && following) {
+      followingMonth.querySelector(".following-title")!.textContent = following.title;
+      renderMonth(followingMonth, following);
+    }
+    if (focusGrid) months.querySelector<HTMLButtonElement>('.cells button[tabindex="0"]')!.focus();
   }
 
   show(cursor, level, false);
-  grid.querySelector('button[tabindex="0"]')!.setAttribute("autofocus", "");
+  months.querySelector('.cells button[tabindex="0"]')!.setAttribute("autofocus", "");
   if (dialog.hasAttribute("data-dropdown")) dialog.show();
   else dialog.showModal();
   return () => dialog.close();

@@ -44,15 +44,15 @@ describe.each(databaseUrl ? ["memory", "postgres"] : ["memory"])("staff calendar
     const userId = registration.json().data.user.id as string;
     const hotelId = hotel.json().data.hotel.id as string;
     owners.push({ userId, hotelId });
-    async function get(path: string, dates = range) {
+    async function get(path: string, dates: typeof range & { near?: string } = range) {
       const result = await app.inject({ method: "GET", headers, url: path, query: dates });
       expect(result.statusCode, result.body).toBe(200);
       expect(result.headers["cache-control"]).toBe("private, no-store");
       return result.json().data;
     }
-    async function addRate(roomId: string, start: string, endInclusive: string, active = true) {
+    async function addRate(roomId: string, start: string, endInclusive: string, active = true, nightlyBaseCents = 10_000, planCode = "standard") {
       const response = await app.inject({ method: "POST", url: `/v1/rooms/${roomId}/rates`, headers,
-        payload: { planCode: "standard", planName: "Standard", mealPlan: "BB", start, endInclusive, nightlyBaseCents: 10_000, active } });
+        payload: { planCode, planName: planCode, mealPlan: "BB", start, endInclusive, nightlyBaseCents, active } });
       expect(response.statusCode, response.body).toBe(201);
       return response.json().data.ratePeriod.id as string;
     }
@@ -68,6 +68,7 @@ describe.each(databaseUrl ? ["memory", "postgres"] : ["memory"])("staff calendar
       },
       async rooms(dates = range): Promise<AvailabilityRoom[]> { return (await get(availability, dates)).rooms; },
       async stays(dates = range) { return (await get(schedule, dates)).stays; },
+      async nearest(path: string, near: string) { return (await get(path, { ...range, near })).nearestDay; },
       async capacity() { return (await get(schedule)).roomCapacity; },
       async change(roomId: string, availableCount: number | null, fields: Record<string, unknown> = {}) {
         const result = await app.inject({ method: "PUT", url: availability, headers, payload: { ...range, roomId, availableCount, ...fields } });
@@ -138,11 +139,11 @@ describe.each(databaseUrl ? ["memory", "postgres"] : ["memory"])("staff calendar
     }
   });
 
-  it("returns current guest limits, room features and name translations with the calendar inventory", async () => {
+  it("returns current guest limits, room priority, features and name translations with the calendar inventory", async () => {
     const a = await owner();
     const roomId = await a.create("Garden suite", ["101", "102"]);
     expect(await a.rooms()).toMatchObject([{ roomId, maxAdults: 2, maxChildren: 0, maxGuests: 2, amenities: [] }]);
-    const settings = { maxAdults: 3, maxChildren: 2, maxGuests: 4, amenities: ["Balcony", "Piano"], nameTranslations: { it: "Suite con giardino", en: "Garden suite" } };
+    const settings = { maxAdults: 3, maxChildren: 2, maxGuests: 4, bookingPreference: 6, amenities: ["Balcony", "Piano"], nameTranslations: { it: "Suite con giardino", en: "Garden suite" } };
     await a.edit(roomId, settings);
     expect(await a.rooms()).toMatchObject([{ roomId, ...settings, nights: [{ available: 2 }, { available: 2 }, { available: 2 }] }]);
   });
@@ -181,6 +182,27 @@ describe.each(databaseUrl ? ["memory", "postgres"] : ["memory"])("staff calendar
     expect((await nights())[1]).toMatchObject({ available: 0, hasRate: true });
     expect((await app.inject({ method: "DELETE", url: `/v1/rooms/${roomId}/rates/${active}`, headers: a.headers })).statusCode).toBe(204);
     expect((await nights())[1]).toMatchObject({ available: 0, hasRate: false });
+  });
+
+  it("finds the nearest configured night and shows the lowest active rate even when sold out", async () => {
+    const a = await owner(), b = await owner();
+    const roomId = await a.create("Double", [], false);
+    await b.create("Other hotel");
+    expect(await a.nearest(availability, range.start)).toBeNull();
+    await a.addRate(roomId, "2027-02-14", "2027-02-15");
+    await a.addRate(roomId, "2027-08-01", "2027-08-03");
+    await a.addRate(roomId, range.start, range.start, false);
+    expect(await a.nearest(availability, range.start)).toBe("2027-02-15");
+    expect(await a.nearest(availability, "2027-08-02")).toBe("2027-08-02");
+
+    await a.addRate(roomId, "2027-03-26", "2027-03-26");
+    await a.addRate(roomId, "2027-03-28", "2027-03-28");
+    await a.addRate(roomId, "2027-03-28", "2027-03-28", true, 8_550, "budget");
+    expect(await a.nearest(availability, range.start)).toBe("2027-03-28");
+    expect(await a.change(roomId, 0)).toBe(204);
+    const [room] = await a.rooms();
+    expect(room!.nights[0]).not.toHaveProperty("nightlyRate");
+    expect(room!.nights[1]).toMatchObject({ available: 0, nightlyRate: { amountCents: 8_550, currency: "EUR" } });
   });
 
   it("keeps a physical block when limits reset and the number changes category", async () => {
@@ -332,6 +354,7 @@ describe.each(databaseUrl ? ["memory", "postgres"] : ["memory"])("staff calendar
     });
     expect(await a.stays()).toEqual([]);
     expect((await cancel("Too early")).statusCode).toBe(404);
+    expect(await a.nearest(schedule, "2027-06-01")).toBeNull();
     expect((await app.inject({ method: "POST", url: `${url}/payment-link-sent`, headers: a.headers })).statusCode).toBe(200);
     expect(await a.stays()).toEqual([]);
     expect((await finalise("Another hotel", b.headers)).statusCode).toBe(404);
@@ -339,6 +362,9 @@ describe.each(databaseUrl ? ["memory", "postgres"] : ["memory"])("staff calendar
     expect(await a.stays()).toEqual([]);
     const confirmed = await finalise("  Payment verified.\nLate arrival arranged.  ");
     expect(confirmed.statusCode, confirmed.body).toBe(200);
+    expect(await a.nearest(schedule, "2027-02-01")).toBe("2027-03-26");
+    expect(await a.nearest(schedule, "2027-06-01")).toBe("2027-03-28");
+    expect(await b.nearest(schedule, "2027-06-01")).toBeNull();
     const bookingConfirmationNote = "Payment verified.\nLate arrival arranged.";
     expect(confirmed.json().data.inquiry).toMatchObject({ workflowState: "booking_finalised", bookingConfirmationNote });
     expect((await finalise("Later retry")).json().data.inquiry).toMatchObject({ bookingConfirmationNote });
@@ -375,6 +401,7 @@ describe.each(databaseUrl ? ["memory", "postgres"] : ["memory"])("staff calendar
     expect(await a.stays()).toEqual(stays);
     const cancelled = await cancel("  Called to cancel.  ");
     expect(cancelled.statusCode, cancelled.body).toBe(200);
+    expect(await a.nearest(schedule, "2027-06-01")).toBeNull();
     const { bookingCancelledAt } = cancelled.json().data.inquiry;
     expect(Number.isFinite(Date.parse(bookingCancelledAt))).toBe(true);
     const expected = { workflowState: "booking_cancelled", bookingCancellationNote: "Called to cancel.", bookingCancelledAt,

@@ -13,5 +13,8 @@ export const selectStyles = StyleSheet.create({
   toolbar: { minHeight: theme.controls.actionSize + 2, paddingHorizontal: theme.spacing[3], borderColor: theme.colors.border },
   value: { ...theme.typography.body, color: theme.colors.text, flex: 1 },
   toolbarValue: { ...theme.typography.bodySmallMedium, color: theme.colors.text, flex: 1 },
+  popup: { position: "absolute", flexGrow: 0, backgroundColor: theme.colors.surface,
+    borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.radii.md, elevation: 5,
+    shadowColor: "#142132", shadowOpacity: 0.16, shadowRadius: 10, shadowOffset: { width: 0, height: 6 } },
   error: { ...theme.typography.caption, color: theme.colors.danger },
 });
