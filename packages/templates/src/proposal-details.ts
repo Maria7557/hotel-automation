@@ -89,7 +89,7 @@ export function offerSections(
   { email = false, guestTerms, showPayments = true }: { email?: boolean; guestTerms?: string | undefined; showPayments?: boolean } = {},
 ): string {
   const copy = copyFor(locale);
-  const { charges, total, payments } = option ? offerPriceBreakdown(option, locale) : { charges: [], total: { label: copy.perStay, amount: "" }, payments: [] };
+  const { charges, total, payments } = option ? offerPriceBreakdown(option, locale, "guest") : { charges: [], total: { label: copy.perStay, amount: "" }, payments: [] };
   const descriptions = option ? roomDescriptions(option) : [];
   const facts = option ? roomDetails(option, locale) : "";
   const cancellationPolicy = option?.cancellationPolicy?.trim();

@@ -8,6 +8,7 @@ import { copyFor, guestBoardLabel, offerPriceBreakdown, type OfferPriceRow } fro
 import type { HotelRequest } from "../api/types";
 import { formatStayPricing, stayPricingForRequest } from "../calendar/stay-pricing";
 import { Pressable } from "../monitoring/Pressable";
+import { formatStay } from "./presentation";
 
 export function OfferDetails({ offer }: { offer: ReservationOffer | OfferQuote }) {
   const language = locale();
@@ -17,7 +18,7 @@ export function OfferDetails({ offer }: { offer: ReservationOffer | OfferQuote }
   const board = offer.mealPlan ? `${offer.mealPlan} · ${guestBoardLabel(offer.mealPlan, language)}` : t("Board needed");
   return <View style={styles.content}>
     {offer.checkIn && offer.checkOut ? <DetailGroup icon={CalendarDays}>
-      <Text selectable style={styles.body}>{offer.checkIn} — {offer.checkOut} · {copy.nights((Date.parse(offer.checkOut) - Date.parse(offer.checkIn)) / 86_400_000)}</Text>
+      <Text selectable style={styles.body}>{formatStay(offer.checkIn, offer.checkOut, true)} · {copy.nights((Date.parse(offer.checkOut) - Date.parse(offer.checkIn)) / 86_400_000)}</Text>
     </DetailGroup> : null}
     <DetailGroup icon={Utensils}><Text style={styles.body}>{board}</Text></DetailGroup>
     {occupancy ? <DetailGroup icon={Users}>

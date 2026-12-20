@@ -1,7 +1,10 @@
 import { createHash } from "node:crypto";
 import { supportedLanguage } from "@hotel/i18n";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import { DEMO_OFFER_PATH, demoOfferSnapshot, renderDemoOfferPage, renderPublicOfferPage, type OfferSnapshot } from "@hotel/templates";
+import {
+  DEMO_OFFER_PATH, demoOfferSnapshot, guestOfferCountdownPath, guestPhotoGalleryPath,
+  installGuestOfferCountdown, installGuestPhotoGalleries, renderDemoOfferPage, renderPublicOfferPage, type OfferSnapshot,
+} from "@hotel/templates";
 import { cancelBookingSchema, finaliseBookingSchema, internationalGuestPhoneSchema, paymentAvailabilitySettingsSchema } from "@hotel/contracts";
 import { z } from "zod";
 import { bulkRequestDeletionSchema, requestDeletionFiltersSchema, dashboardQuerySchema, expirationSettingsSchema, inquiryFormInputSchema, manualInquiryInputSchema, offerSettingsUpdateSchema, reactivateReservationOfferSchema, reservationOfferInputSchema, sendReservationOffersSchema, templateLanguageFor, templateLanguages } from "@hotel/contracts";
@@ -148,7 +151,7 @@ export async function registerAutomationRoutes(
 
   const renderProposal = (previewMode: boolean) => async (request: FastifyRequest, reply: FastifyReply) => {
     const { token } = publicOfferParamsSchema.parse(request.params);
-    const { offer, state, websiteUrl, hotel, guestLanguage, reservationNumber, bookingFinalised, payment, selectableOptions } = await automationService.proposalPage(token);
+    const { offer, state, websiteUrl, hotel, guestLanguage, reservationNumber, bookingFinalised, payment, selectableOptions, alternativeStayMessages } = await automationService.proposalPage(token);
     const snapshot = offer.snapshot as unknown as OfferSnapshot;
     const { lang, paypal, payment: focusPayment } = request.query as { lang?: unknown; paypal?: unknown; payment?: unknown };
     const requestedLanguage = typeof lang === "string" ? templateLanguageFor(lang) : undefined;
@@ -174,6 +177,7 @@ export async function registerAutomationRoutes(
       hotel,
       bookingFinalised,
       previewMode,
+      ...(alternativeStayMessages ? { alternativeStayMessages } : {}),
       locale: requestedLanguage ?? snapshot.guestSnapshot.language ?? guestLanguage,
       ...(directPayments.some(Boolean) ? { directPayments } : {}),
       ...(selectableOptions ? { selectableOptions } : {}),
@@ -200,6 +204,14 @@ export async function registerAutomationRoutes(
       .type("text/html; charset=utf-8")
       .send(html);
   };
+  app.get(guestPhotoGalleryPath, async (_request, reply) => reply
+    .header("Cache-Control", "no-cache")
+    .type("application/javascript; charset=utf-8")
+    .send(`(${installGuestPhotoGalleries.toString()})(document);`));
+  app.get(guestOfferCountdownPath, async (_request, reply) => reply
+    .header("Cache-Control", "no-cache")
+    .type("application/javascript; charset=utf-8")
+    .send(`(${installGuestOfferCountdown.toString()})(document);`));
   app.get("/proposal/:token", renderProposal(false));
   app.get("/proposal/:token/preview", renderProposal(true));
 

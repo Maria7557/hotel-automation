@@ -65,6 +65,26 @@ it("converts weekly chart prices into editable guest supplements without changin
 });
 
 describe("stay calculator", () => {
+  it("preserves the weekly price when it cannot be divided evenly into cents per night", () => {
+    const result = calculateStayPrice({
+      roomId: "room-1",
+      planCode: "BB",
+      mealPlan: "BB",
+      checkIn: "2027-01-10",
+      checkOut: "2027-01-17",
+      occupancy: { adults: 2, childAges: [] },
+      periods: [rate({ weeklyPrices: [
+        { listCents: 200_000, saleCents: 200_000 },
+        { listCents: 224_625, saleCents: 224_625 },
+      ] })],
+    });
+
+    expect(result).toMatchObject({ ok: true, price: { totalCents: 224_625 } });
+    if (!result.ok) return;
+    expect(result.price.nights.map(({ baseCents }) => baseCents).sort((a, b) => a - b))
+      .toEqual([32_089, 32_089, 32_089, 32_089, 32_089, 32_090, 32_090]);
+  });
+
   it("calculates each night across rate boundaries", () => {
     const result = calculateStayPrice({
       roomId: "room-1",

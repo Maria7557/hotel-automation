@@ -1,4 +1,5 @@
 import { alternativeStayCopy } from "./alternative-stay-copy.js";
+import { alternativeStayLabels, alternativeStayStyles, defaultAlternativeStayReason, renderAlternativeStayDates } from "./alternative-stay-details.js";
 import { renderRoomTitle } from "./room-title.js";
 import { localizedRoomName, templateLanguageFor, type TemplateLanguage } from "@hotel/contracts";
 import { requestStatusAppearance } from "@hotel/design";
@@ -18,6 +19,8 @@ import { guestBoardLabel, renderBoardBadge } from "./board.js";
 import { hasAlternativeStay, snapshotForOption } from "./offer-details.js";
 import { offerSections } from "./proposal-details.js";
 import { renderOfferTerms } from "./offer-terms.js";
+import { guestPhotoGalleryScriptTag } from "./guest-photo-gallery.js";
+import { guestOfferCountdownScriptTag } from "./guest-offer-countdown.js";
 
 function roomGallery(
   photos: readonly Readonly<{ url: string; alt: string; sortOrder?: number }>[] | undefined,
@@ -42,20 +45,23 @@ function roomGallery(
   const thumbnailLinks = galleryPhotos
     .map(
       (photo, index) =>
-        `<a class="room-thumb${index === 0 ? " is-active" : ""}" href="#photo-${optionIndex}-${index}" aria-label="${escapeHtml(copy.openPhoto(index + 1, photoCount))}"><img src="${escapeHtml(photo.safeUrl)}" alt="${escapeHtml(photo.alt || roomName)}"${index > 0 ? ' loading="lazy"' : ""}></a>`,
+        `<a class="room-thumb${index === 0 ? " is-active" : ""}"${index === 0 ? ' aria-current="true"' : ""} href="#photo-${optionIndex}-${index}" aria-label="${escapeHtml(copy.openPhoto(index + 1, photoCount))}"><img src="${escapeHtml(photo.safeUrl)}" alt="${escapeHtml(photo.alt || roomName)}"${index > 0 ? ' loading="lazy"' : ""}></a>`,
     )
     .join("");
   const lightboxes = galleryPhotos
     .map((photo, index) => {
       const previous = index === 0 ? photoCount - 1 : index - 1;
-      const next = index === photoCount - 1 ? 0 : index + 1;
+      const isLast = index === photoCount - 1;
+      const nextLink = isLast
+        ? `<a class="photo-nav photo-next photo-finish" href="#option-${optionIndex}" aria-label="${escapeHtml(copy.closePhoto)}">›</a>`
+        : `<a class="photo-nav photo-next" href="#photo-${optionIndex}-${index + 1}" aria-label="${escapeHtml(copy.nextPhoto)}">›</a>`;
       return `<span class="photo-lightbox" id="photo-${optionIndex}-${index}" role="dialog" aria-modal="true" aria-label="${escapeHtml(copy.openPhoto(index + 1, photoCount))}">
           <a class="photo-backdrop" href="#option-${optionIndex}" aria-label="${escapeHtml(copy.closePhoto)}"></a>
           <span class="photo-stage">
             <img src="${escapeHtml(photo.safeUrl)}" alt="${escapeHtml(photo.alt || roomName)}" loading="lazy">
             <span class="photo-toolbar"><strong>${renderRoomTitle(roomName, featureIcons)}</strong><span>${index + 1} / ${photoCount}</span></span>
             <a class="photo-close" href="#option-${optionIndex}" aria-label="${escapeHtml(copy.closePhoto)}">×</a>
-            ${photoCount > 1 ? `<a class="photo-nav photo-prev" href="#photo-${optionIndex}-${previous}" aria-label="${escapeHtml(copy.previousPhoto)}">‹</a><a class="photo-nav photo-next" href="#photo-${optionIndex}-${next}" aria-label="${escapeHtml(copy.nextPhoto)}">›</a>` : ""}
+            ${photoCount > 1 ? `<a class="photo-nav photo-prev" href="#photo-${optionIndex}-${previous}" aria-label="${escapeHtml(copy.previousPhoto)}">‹</a>${nextLink}` : ""}
           </span>
         </span>`;
     })
@@ -63,13 +69,20 @@ function roomGallery(
 
   const hero = galleryPhotos[0]!;
   return `<span class="room-gallery">
-      <a class="room-hero" href="#photo-${optionIndex}-0" aria-label="${escapeHtml(copy.openPhoto(1, photoCount))}"><img src="${escapeHtml(hero.safeUrl)}" alt="${escapeHtml(hero.alt || roomName)}"><span class="gallery-count">${escapeHtml(copy.photos(photoCount))}</span></a>
+      <span class="room-gallery-stage">
+        <a class="room-hero" href="#photo-${optionIndex}-0" aria-label="${escapeHtml(copy.openPhoto(1, photoCount))}"><img src="${escapeHtml(hero.safeUrl)}" alt="${escapeHtml(hero.alt || roomName)}" draggable="false"></a>
+        <span class="gallery-count" aria-live="polite">1/${photoCount}</span>${photoCount > 1 ? `
+        <button class="photo-nav photo-prev room-gallery-arrow" type="button" aria-label="${escapeHtml(copy.previousPhoto)}" hidden>‹</button>
+        <button class="photo-nav photo-next room-gallery-arrow" type="button" aria-label="${escapeHtml(copy.nextPhoto)}" hidden>›</button>` : ""}
+      </span>
       <span class="room-thumbnails" aria-label="${escapeHtml(copy.photos(photoCount))}">${thumbnailLinks}</span>
     </span>${lightboxes}`;
 }
 
-function optionCards(snapshot: OfferSnapshot, context: PageRenderContext, roomNameLanguage: TemplateLanguage): string {
+function optionCards(snapshot: OfferSnapshot, context: PageRenderContext, roomNameLanguage: TemplateLanguage, showAlternativeDateLabel = false): string {
   const copy = copyFor(context.locale);
+  const alternative = snapshot.kind === "alternative_stays";
+  const accept = alternative ? alternativeStayLabels(context.locale).accept : copy.accept;
   if (snapshot.options.length === 0) return `<p class="empty">${escapeHtml(copy.noOptions)}</p>`;
   const selectedIndex = context.selectedOptionIndex ?? context.selectableOptions?.indexOf(true) ?? 0;
 
@@ -81,17 +94,20 @@ function optionCards(snapshot: OfferSnapshot, context: PageRenderContext, roomNa
       const meal = renderBoardBadge(option.mealPlan, context.locale);
       const showRateName = option.planName.trim() !== guestBoardLabel(option.mealPlan, context.locale);
       const stay = snapshotForOption(snapshot, option);
-      const showsDates = snapshot.requestedStayOptions || ((snapshot.kind === "alternative_stays" || snapshot.options.length > 1) && hasAlternativeStay(snapshot, option));
+      const showsDates = alternative || snapshot.requestedStayOptions || (snapshot.options.length > 1 && hasAlternativeStay(snapshot, option));
       const dateDescription = showsDates ? ` aria-describedby="option-dates-${index}"` : "";
+      const optionDates = showsDates ? escapeHtml(alternative
+        ? `${formatDate(stay.guestSnapshot.checkIn, context.locale, true)} – ${formatDate(stay.guestSnapshot.checkOut, context.locale, true)}`
+        : formatStay(stay, context.locale)) : "";
       const payment = context.directPayments?.[index];
       const acceptOption = context.directPayments && !payment
         ? context.previewMode || context.readOnly
-          ? `<button type="button" disabled>${escapeHtml(copy.accept)}</button>`
-          : `<form method="post" action="${escapeHtml(requireAcceptActionPath(context.acceptActionPath))}">
+          ? `<button type="button" disabled>${escapeHtml(accept)}</button>`
+          : `<form${alternative ? ' class="alternative-accept"' : ""} method="post" action="${escapeHtml(requireAcceptActionPath(context.acceptActionPath))}">
               <input type="hidden" name="lang" value="${roomNameLanguage}">
               <input type="hidden" name="offerId" value="${escapeHtml(context.offerId ?? "")}">
               <input type="hidden" name="option" value="${index}">
-              <button type="submit">${escapeHtml(copy.accept)}</button>
+              <button type="submit">${escapeHtml(accept)}</button>
             </form>`
         : "";
       return `<article class="option-card" id="option-${index}">
@@ -102,7 +118,7 @@ function optionCards(snapshot: OfferSnapshot, context: PageRenderContext, roomNa
             ${context.directPayments ? "" : `<label class="option-select"><input type="radio" name="option" value="${index}"${index === selectedIndex ? " checked" : ""}${context.state === "active" && !context.previewMode ? "" : " disabled"} aria-labelledby="option-select-${index} option-name-${index}${showRateName ? ` option-rate-${index}` : ""} option-board-${index}"${dateDescription}><span id="option-select-${index}">${escapeHtml(copy.select)}</span></label>`}
           </div>
           <div class="option-board" id="option-board-${index}">${meal}</div>
-          ${showsDates ? `<span hidden id="option-dates-${index}">${escapeHtml(formatStay(stay, context.locale))}</span>${renderGuestStaySummary(stay.guestSnapshot, context.locale)}` : ""}
+          ${showsDates ? `<span ${showAlternativeDateLabel ? 'class="rate-name"' : "hidden"} id="option-dates-${index}">${optionDates}</span>${alternative ? "" : renderGuestStaySummary(stay.guestSnapshot, context.locale)}` : ""}
           ${offerSections(option, context.locale, { guestTerms: snapshot.hotelSnapshot.termsText })}${acceptOption ? `\n          ${acceptOption}` : ""}
         </div>
       </article>`;
@@ -133,7 +149,7 @@ function acceptedProposal(snapshot: OfferSnapshot, context: PageRenderContext): 
   return `<section class="accepted-proposal" aria-labelledby="confirmation-title">
     <h1 id="confirmation-title">${escapeHtml(!accepted ? copy.pageEyebrow : additionalLanguage ? copy.greeting(guestName) : copy.acceptedTitle(guestName))}</h1>
     <p class="proposal-intro">${escapeHtml(accepted ? copy.acceptedMessage : copy.emailIntro)}</p>
-    ${renderGuestStaySummary(stay, locale)}
+    ${renderGuestStaySummary(stay, locale, snapshot.kind === "alternative_stays")}
 
     ${showBookingStatus ? `<section class="booking-status ${bookingFinalised ? "booking-confirmed" : "booking-pending"}" aria-labelledby="booking-status-title">
       <h2 id="booking-status-title">${bookingFinalised ? '<span aria-hidden="true">✓</span> ' : ""}${escapeHtml(bookingFinalised ? copy.bookingConfirmed : copy.bookingPendingTitle)}</h2>
@@ -164,7 +180,8 @@ function renderProposalExpiry(snapshot: OfferSnapshot, context: PageRenderContex
     if (!(error instanceof RangeError)) throw error;
     formatter = new Intl.DateTimeFormat(localeFor(locale), { ...options, timeZone: "UTC" });
   }
-  return `<p class="proposal-expiry">${escapeHtml(copyFor(locale).expires)} <time datetime="${expiresAt.toISOString()}">${escapeHtml(formatter.format(expiresAt))}</time></p>`;
+  const copy = copyFor(locale);
+  return `<p class="proposal-expiry" data-expired-label="${escapeHtml(copy.expiredTitle)}">${escapeHtml(copy.expires)} <time datetime="${expiresAt.toISOString()}">${escapeHtml(formatter.format(expiresAt))}</time></p>`;
 }
 
 export function renderPublicOfferPage(snapshot: OfferSnapshot, context: PageRenderContext): string {
@@ -182,7 +199,8 @@ export function renderPublicOfferPage(snapshot: OfferSnapshot, context: PageRend
   } catch { /* Invalid optional telemetry must not change page rendering. */ }
   const hasPayment = context.payment || context.directPayments;
   const paymentScript = hasPayment && !context.previewMode && !context.payment?.readOnly && !context.readOnly;
-  const scriptPolicy = collectorOrigin || paymentScript ? "; script-src 'self'" : "";
+  const galleryScript = context.state === "active" || context.state === "accepted";
+  const scriptPolicy = collectorOrigin || paymentScript || galleryScript ? "; script-src 'self'" : "";
   const monitoringPolicy = collectorOrigin ? `; connect-src ${collectorOrigin}` : "";
   const languageHref = (language: TemplateLanguage): string => {
     const query = new URLSearchParams();
@@ -214,6 +232,8 @@ export function renderPublicOfferPage(snapshot: OfferSnapshot, context: PageRend
     ...context.hotel,
     logoUrl: context.hotel?.logoUrl === undefined ? snapshot.hotelSnapshot.logoUrl : context.hotel.logoUrl,
   };
+  const coverPhoto = safeImageUrl(context.hotel?.photoUrls?.[0] ??
+    (context.hotel?.photoUrls ? undefined : snapshot.hotelSnapshot.photos?.[0]?.url), context.mediaBaseUrl);
   const proposalMap = renderGuestProposalMap(hotel, acceptanceLanguage);
   const mapFramePolicy = proposalMap ? `; frame-src ${guestProposalMapOrigin}` : "";
   const formSources = context.previewMode || context.readOnly ? "'none'" : hasPayment ? "'self' https://www.paypal.com https://www.sandbox.paypal.com" : "'self'";
@@ -253,10 +273,10 @@ export function renderPublicOfferPage(snapshot: OfferSnapshot, context: PageRend
       if (snapshot.options.length === 1) return [renderOfferPayment(payment, lang)];
       const roomName = localizedRoomName(option.roomName, option.roomSnapshot?.nameTranslations, guestLanguage);
       const stay = snapshotForOption(snapshot, option).guestSnapshot;
-      const dates = `${formatDate(stay.checkIn, lang)} – ${formatDate(stay.checkOut, lang)}`;
+      const dates = `${formatDate(stay.checkIn, lang, snapshot.kind === "alternative_stays")} – ${formatDate(stay.checkOut, lang, snapshot.kind === "alternative_stays")}`;
       return [renderOfferPayment({ ...payment, optionLabel: [roomName, option.planName, dates].filter(Boolean).join(" · ") }, lang)];
     }).join("\n  ");
-  const staySummary = () => renderGuestStaySummary(snapshotForOption(snapshot, snapshot.kind !== "alternative_stays" && snapshot.options.length === 1 ? snapshot.options[0] : undefined).guestSnapshot, lang);
+  const staySummary = () => renderGuestStaySummary(snapshotForOption(snapshot, snapshot.kind !== "alternative_stays" && snapshot.options.length === 1 ? snapshot.options[0] : undefined).guestSnapshot, lang, snapshot.kind === "alternative_stays");
   const bookingAction = context.previewMode
     ? `<button class="booking-link" type="button" disabled>${escapeHtml(copy.newBooking)}</button>`
     : `<a class="booking-link"${context.readOnly ? ' aria-disabled="true"' : ` href="${escapeHtml(websiteUrl)}" rel="noreferrer"`}>${escapeHtml(copy.newBooking)}</a>`;
@@ -269,28 +289,48 @@ export function renderPublicOfferPage(snapshot: OfferSnapshot, context: PageRend
   </section>
   ${staySummary()}`;
   const alternative = snapshot.kind === "alternative_stays" ? alternativeStayCopy(acceptanceLanguage, snapshot.alternativeForDateRules) : undefined;
+  const alternativeLabels = alternative ? alternativeStayLabels(lang) : null;
   const heading = alternative ? (snapshot.options.length ? alternative.title : copy.stay) : copy.pageEyebrow;
   const standardContent = () => {
     const intro = `<h1>${escapeHtml(heading)}</h1>
-  <p class="proposal-intro"><strong>${escapeHtml(copy.greeting(snapshot.guestSnapshot.name))}</strong><br>${escapeHtml(alternative?.introduction ?? copy.emailIntro)}</p>`;
-    if (alternative && snapshot.options.length === 0) return `${intro}
-  ${staySummary()}`;
+  <p class="proposal-intro"><strong>${escapeHtml(copy.greeting(snapshot.guestSnapshot.name))}</strong>${alternative ? "" : `<br>${escapeHtml(copy.emailIntro)}`}</p>`;
+    if (alternative && (snapshot.options.length === 0 || context.selectableOptions?.every((selectable) => !selectable))) {
+      return `${intro}
+  ${renderAlternativeStayDates(snapshot.guestSnapshot, [], lang, true)}
+  <p class="empty">${escapeHtml(copy.noOptions)}</p>`;
+    }
     if (context.selectableOptions && !context.selectableOptions.some(Boolean)) {
       return `${intro}
   ${staySummary()}
   <p class="empty">${escapeHtml(copy.noOptions)}</p>`;
     }
-    const cards = optionCards(snapshot, context, acceptanceLanguage);
+    const offeredStays = alternative ? snapshot.options.flatMap((option, index) => context.selectableOptions?.[index] === false
+      ? [] : [snapshotForOption(snapshot, option).guestSnapshot]) : [];
+    const cards = optionCards(snapshot, context, acceptanceLanguage, offeredStays.length > 1);
     const offerId = context.offerId ? `<input type="hidden" name="offerId" value="${escapeHtml(context.offerId)}">` : "";
     const acceptButton = context.previewMode ? 'type="button" disabled'
       : context.readOnly ? 'type="button" aria-disabled="true"' : 'type="submit"';
-    const acceptAction = `<div class="offer-actions"><button ${acceptButton}>${escapeHtml(copy.accept)}</button></div>`;
+    const acceptAction = `<div class="offer-actions${alternative ? " alternative-accept" : ""}"><button ${acceptButton}>${escapeHtml(alternativeLabels?.accept ?? copy.accept)}</button></div>`;
     const formOrCards = showAcceptAction && !context.previewMode && !context.readOnly
       ? `<form method="post" action="${escapeHtml(action)}" class="offer-form"><input type="hidden" name="lang" value="${acceptanceLanguage}">${offerId}${cards}${acceptAction}</form>`
       : `<div class="offer-list">${cards}${showAcceptAction ? acceptAction : ""}</div>`;
+    if (alternative && alternativeLabels) {
+      const reason = snapshot.alternativeReason ?? (!snapshot.alternativeForDateRules ? { kind: "availability" as const } : undefined);
+      const customReason = reason && (reason.kind !== "combined" || (reason.wholeWeeks && !reason.minimumNights))
+        ? context.alternativeStayMessages?.[acceptanceLanguage]?.[reason.kind]?.trim() : "";
+      const message = customReason || (reason ? defaultAlternativeStayReason(reason, lang) : alternative.introduction);
+      const explanation = `<aside class="alternative-reason" aria-labelledby="alternative-reason-title"><span class="alternative-reason-icon" aria-hidden="true">i</span><div>
+        <h2 id="alternative-reason-title">${escapeHtml(alternativeLabels.reason)}</h2><p>${escapeHtml(message)}</p></div></aside>`;
+      const proposed = offeredStays.map((stay) => renderAlternativeStayDates(stay, [snapshot.guestSnapshot], lang)).join("\n  ");
+      return `${intro}
+  ${renderAlternativeStayDates(snapshot.guestSnapshot, offeredStays, lang, true)}
+  ${proposed}
+  ${explanation}
+  ${formOrCards}`;
+    }
     return `${intro}
   ${snapshot.requestedStayOptions ? "" : staySummary()}
-  ${alternative ? "" : `<h2>${escapeHtml(copy.stayOptions)}</h2>`}
+  <h2>${escapeHtml(copy.stayOptions)}</h2>
   ${formOrCards}`;
   };
 
@@ -302,12 +342,12 @@ export function renderPublicOfferPage(snapshot: OfferSnapshot, context: PageRend
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' https:; style-src 'unsafe-inline'; form-action ${formSources}; base-uri 'none'; frame-ancestors 'none'${scriptPolicy}${monitoringPolicy}${mapFramePolicy}">
-  ${paymentScript ? '<script defer src="/proposal/guest-payment.js"></script>\n  ' : ""}${collectorOrigin ? '<script defer src="/signal.js" data-signal-screen="Offer"></script>\n  ' : ""}<title>${escapeHtml(alternative ? `${heading} — ${hotel.name}` : copy.title(snapshot.hotelSnapshot.name))}</title>
+  ${galleryScript ? `${guestPhotoGalleryScriptTag}\n  ` : ""}${expiry ? `${guestOfferCountdownScriptTag}\n  ` : ""}${paymentScript ? '<script defer src="/proposal/guest-payment.js"></script>\n  ' : ""}${collectorOrigin ? '<script defer src="/signal.js" data-signal-screen="Offer"></script>\n  ' : ""}<title>${escapeHtml(alternative ? `${heading} — ${hotel.name}` : copy.title(snapshot.hotelSnapshot.name))}</title>
   <style>
     ${guestPageHeaderStyles}${proposalMap ? guestProposalMapStyles : ""}
     ${guestPageFooterStyles}
     ${guestStaySummaryStyles}
-    ${hasPayment ? `${offerPaymentStyles}\n    ` : ""}.proposal-intro{margin:12px 0 0;color:var(--muted);overflow-wrap:anywhere}
+    ${coverPhoto ? ".proposal-hotel-cover{display:block;width:100%;aspect-ratio:3/1;min-height:130px;object-fit:cover;border-radius:var(--radius);margin:0 0 24px}\n    " : ""}${alternative ? alternativeStayStyles : ""}${hasPayment ? `${offerPaymentStyles}\n    ` : ""}.proposal-intro{margin:12px 0 0;color:var(--muted);overflow-wrap:anywhere}
     .proposal-intro strong{color:var(--text)}
     .option-content{display:grid;gap:12px;min-width:0;padding:clamp(16px,4vw,24px);overflow-wrap:anywhere}
     .option-board>.board-badge{max-width:100%}
@@ -333,9 +373,28 @@ export function renderPublicOfferPage(snapshot: OfferSnapshot, context: PageRend
     .guest-rule-content .guest-terms-list+.guest-terms-list,.guest-rule-content li+li{margin-top:8px}
     .booking-link{display:block;margin-top:24px;padding:16px 20px;background:#1769ff;color:#fff;border-radius:12px;text-align:center;text-decoration:none;font-weight:600}
     .proposal-expiry{margin:20px 0 0;text-align:center;color:var(--muted);font-size:14px}
-    .proposal-expiry time{display:block;margin-top:2px;color:var(--text);font-weight:650}
+    .proposal-expiry time{display:block;margin-top:2px;color:var(--text);font-weight:650;font-variant-numeric:tabular-nums}
     :root{--primary:#1769ff;--primary-tint:#edf3fc;--text:#202020;--muted:#4a4a4a;--line:#e5e5e5;--surface:#fff;--background:#f1f1f1;--warning:#fff1d9;--danger:#fce7e8;--radius:16px}
-    *{box-sizing:border-box}body{margin:0;background:var(--background);color:var(--text);font-family:Poppins,Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:16px;line-height:1.5}main{width:min(100%,720px);margin:0 auto;padding:24px 20px 48px}.test-banner{margin:0 0 20px;padding:12px 16px;border-radius:12px;background:var(--warning);font-size:13px;font-weight:700;text-align:center}h1{margin:0;font-size:28px;line-height:34px}h2{margin:32px 0 16px;font-size:20px;line-height:24px}.status{margin:20px 0 0;padding:16px;border-radius:12px;background:var(--primary-tint);font-weight:500}.status.expired{background:var(--warning)}.status.revoked{background:var(--danger)}.offer-form,.offer-list{display:grid;gap:16px}.option-card{display:block;overflow:hidden;background:var(--surface);border:2px solid transparent;border-radius:var(--radius)}.option-card:has(input:checked){border-color:var(--primary)}.room-gallery{display:grid;gap:0;background:var(--surface)}.room-hero{position:relative;display:block;overflow:hidden;background:var(--line)}.room-hero img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;transition:transform .2s ease}.room-hero:hover img{transform:scale(1.02)}.gallery-count{position:absolute;right:12px;bottom:12px;padding:6px 10px;border-radius:999px;background:rgba(20,20,20,.78);color:#fff;font-size:12px;font-weight:700}.room-thumbnails{display:flex;gap:8px;overflow-x:auto;padding:8px;scroll-snap-type:x mandatory;scrollbar-width:thin}.room-thumb{flex:0 0 84px;overflow:hidden;border:2px solid transparent;border-radius:8px;scroll-snap-align:start}.room-thumb.is-active{border-color:var(--primary)}.room-thumb img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover}.photo-lightbox{display:none;position:fixed;z-index:1000;inset:0;place-items:center;padding:16px}.photo-lightbox:target{display:grid}.photo-backdrop{position:absolute;inset:0;background:rgba(10,14,20,.94)}.photo-stage{position:relative;z-index:1;display:grid;width:min(100%,1100px);max-height:calc(100vh - 32px);overflow:hidden;border-radius:14px;background:#101318;box-shadow:0 24px 80px rgba(0,0,0,.5)}.photo-stage>img{display:block;width:100%;max-height:calc(100vh - 96px);object-fit:contain}.photo-toolbar{display:flex;justify-content:space-between;gap:16px;padding:14px 18px;color:#fff;font-size:14px}.photo-close,.photo-nav{position:absolute;display:grid;place-items:center;color:#fff;text-decoration:none;background:rgba(0,0,0,.62);backdrop-filter:blur(6px)}.photo-close{top:12px;right:12px;width:42px;height:42px;border-radius:50%;font-size:28px}.photo-nav{top:50%;width:46px;height:64px;border-radius:10px;font-size:42px;line-height:1;transform:translateY(-50%)}.photo-prev{left:12px}.photo-next{right:12px}button{width:100%;min-height:54px;border:0;border-radius:12px;background:var(--primary);color:#fff;font:600 14px Poppins,Inter,sans-serif;cursor:pointer}button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid #202020;outline-offset:3px}.empty{padding:20px;background:var(--surface);border-radius:var(--radius)}.confirmation{padding:32px 20px;border-radius:24px;background:var(--surface);box-shadow:0 18px 48px rgba(26,39,58,.08);text-align:center}@media(min-width:640px){main{padding-top:40px}.room-hero img{aspect-ratio:16/9}.room-thumb{flex-basis:104px}.confirmation{padding:40px}}${showSelectedStay ? `
+    *{box-sizing:border-box}body{margin:0;background:var(--background);color:var(--text);font-family:Poppins,Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:16px;line-height:1.5}main{width:min(100%,720px);margin:0 auto;padding:24px 20px 48px}.test-banner{margin:0 0 20px;padding:12px 16px;border-radius:12px;background:var(--warning);font-size:13px;font-weight:700;text-align:center}h1{margin:0;font-size:28px;line-height:34px}h2{margin:32px 0 16px;font-size:20px;line-height:24px}.status{margin:20px 0 0;padding:16px;border-radius:12px;background:var(--primary-tint);font-weight:500}.status.expired{background:var(--warning)}.status.revoked{background:var(--danger)}.offer-form,.offer-list{display:grid;gap:16px}.option-card{display:block;overflow:hidden;background:var(--surface);border:2px solid transparent;border-radius:var(--radius)}.option-card:has(input:checked){border-color:var(--primary)}
+    .room-gallery{display:grid;grid-template-columns:minmax(0,1fr);background:var(--surface)}
+    .room-gallery-stage{position:relative;display:block}
+    .room-hero{display:block;overflow:hidden;background:var(--line);touch-action:pan-y pinch-zoom}
+    .room-hero img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;transition:transform .2s ease}
+    .room-hero:hover img{transform:scale(1.02)}
+    .room-hero:focus-visible{outline-offset:-4px}
+    .gallery-count{position:absolute;right:12px;bottom:12px;padding:6px 10px;border-radius:999px;background:rgba(20,20,20,.78);color:#fff;font-size:12px;font-weight:700;pointer-events:none}
+    .room-thumbnails{position:relative;display:flex;gap:8px;overflow-x:auto;margin-inline:8px;padding-block:8px;scroll-snap-type:x mandatory;scrollbar-width:thin}
+    .room-thumb{flex:0 0 84px;overflow:hidden;border:2px solid transparent;border-radius:8px;scroll-snap-align:start}
+    .room-thumb.is-active{border-color:var(--primary)}
+    .room-thumb:focus-visible{outline-offset:-4px}
+    .room-thumb img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover}
+    .room-gallery-stage .room-gallery-arrow{width:44px;height:44px;min-height:0;border-radius:50%;font:32px/1 system-ui}
+    .room-gallery-arrow[hidden]{display:none}
+    @media (hover:hover){
+      .room-gallery-arrow{opacity:0;pointer-events:none}
+      .room-gallery-stage:hover .room-gallery-arrow,.room-gallery-stage:has(:focus-visible) .room-gallery-arrow{opacity:1;pointer-events:auto}
+    }
+    .photo-lightbox{display:none;position:fixed;z-index:1000;inset:0;place-items:center;padding:16px}.photo-lightbox:target{display:grid}.photo-backdrop{position:absolute;inset:0;background:rgba(10,14,20,.94)}.photo-stage{position:relative;z-index:1;display:grid;width:min(100%,1100px);max-height:calc(100vh - 32px);overflow:hidden;border-radius:14px;background:#101318;box-shadow:0 24px 80px rgba(0,0,0,.5)}.photo-stage>img{display:block;width:100%;max-height:calc(100vh - 96px);object-fit:contain}.photo-toolbar{display:flex;justify-content:space-between;gap:16px;padding:14px 18px;color:#fff;font-size:14px}.photo-close,.photo-nav{position:absolute;display:grid;place-items:center;color:#fff;text-decoration:none;background:rgba(0,0,0,.62);backdrop-filter:blur(6px)}.photo-close{top:12px;right:12px;width:42px;height:42px;border-radius:50%;font-size:28px}.photo-nav{top:50%;width:46px;height:64px;border-radius:10px;font-size:42px;line-height:1;transform:translateY(-50%)}.photo-prev{left:12px}.photo-next{right:12px}button{width:100%;min-height:54px;border:0;border-radius:12px;background:var(--primary);color:#fff;font:600 14px Poppins,Inter,sans-serif;cursor:pointer}button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid #202020;outline-offset:3px}.empty{padding:20px;background:var(--surface);border-radius:var(--radius)}.confirmation{padding:32px 20px;border-radius:24px;background:var(--surface);box-shadow:0 18px 48px rgba(26,39,58,.08);text-align:center}@media(min-width:640px){main{padding-top:40px}.room-hero img{aspect-ratio:16/9}.room-thumb{flex-basis:104px}.confirmation{padding:40px}}${showSelectedStay ? `
     .accepted-proposal{overflow-wrap:anywhere}
     .accepted-proposal #selected-stay-title span{color:var(--primary)}
     .option-card.accepted-stay{border-color:var(--primary)}
@@ -391,10 +450,10 @@ ${context.previewMode ? `    .preview-banner{display:flex;align-items:center;jus
 </head>
 <body><main>
   ${renderGuestPageHeader({ hotel, language: acceptanceLanguage, guestLanguage, languageHref, mediaBaseUrl: context.mediaBaseUrl, showProposalMap: Boolean(proposalMap) })}
-  ${banner ? `${banner}\n  ` : ""}${context.state === "cancelled"
+  ${coverPhoto ? `<img class="proposal-hotel-cover" src="${escapeHtml(coverPhoto)}" alt="${escapeHtml(hotel.name)}">\n  ` : ""}${banner ? `${banner}\n  ` : ""}${context.state === "cancelled"
     ? `<section class="confirmation"><h1 class="status revoked">${escapeHtml(bookingCancelled[lang])}</h1></section>`
     : showSelectedStay ? acceptedProposal(snapshot, context) : context.state === "expired" || context.state === "revoked" ? expiredContent() : standardContent()}
-  ${paymentAction ? `${paymentAction}\n  ` : ""}${terms ? `${terms}\n  ` : ""}${expiry ? `${expiry}\n  ` : ""}${paymentControls ? `${paymentControls}\n  ` : ""}${proposalMap ? `${proposalMap}\n  ` : ""}${renderHotelEmailFooter(hotel, lang, { guestPage: true }).html}
+  ${paymentAction ? `${paymentAction}\n  ` : ""}${terms ? `${terms}\n  ` : ""}${expiry ? `${expiry}\n  ` : ""}${paymentControls ? `${paymentControls}\n  ` : ""}${proposalMap ? `${proposalMap}\n  ` : ""}${renderHotelEmailFooter(hotel, lang, { guestPage: true, addressShownAbove: true }).html}
 </main></body>
 </html>`;
 }

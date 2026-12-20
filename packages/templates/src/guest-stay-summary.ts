@@ -18,7 +18,7 @@ export const guestStaySummaryStyles = `
 @media(min-width:540px){.stay-summary{grid-template-columns:repeat(3,minmax(0,1fr))}}
 `;
 
-export function renderGuestStaySummary(stay: GuestStay, locale?: string): string {
+export function renderGuestStaySummary(stay: GuestStay, locale?: string, weekday = false): string {
   const { checkIn, checkOut, mealPlan, occupancy } = stay;
   const language = templateLanguageFor(locale);
   const copy = copyFor(locale);
@@ -26,8 +26,8 @@ export function renderGuestStaySummary(stay: GuestStay, locale?: string): string
   const labels = additionalLanguage ? additionalAcceptanceCopy(language) : copy;
   const { adults, childAges } = occupancy;
   const rows = [
-    [labels.arrival, formatDate(checkIn, locale)],
-    [labels.departure, formatDate(checkOut, locale)],
+    [labels.arrival, formatDate(checkIn, locale, weekday)],
+    [labels.departure, formatDate(checkOut, locale, weekday)],
     [additionalLanguage ? copy.stay : copy.lengthOfStay, copy.nights(stayLength(stay))],
     [copy.board, guestBoardLabel(mealPlan, locale)],
     [labels.adultCount, adults],

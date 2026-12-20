@@ -115,7 +115,7 @@ describe("message settings and channel connections", () => {
       expect(footer?.replaceAll("\u200B", "")).not.toContain(hotel.email);
       expect(text.replaceAll("\u200B", "")).toContain(`WhatsApp: ${hotel.phone}`);
       expect(text).not.toContain("https://wa.me/");
-      expect(html.match(/<a\b/g) ?? []).toHaveLength(kind === "inquiry_confirmation" ? 1 : 0);
+      expect(html).not.toMatch(/<a\b/);
       expect(html).not.toContain("{{");
       expect(html).not.toContain("Mario Rossi");
       expect(html).not.toContain("/proposal/");

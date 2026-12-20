@@ -73,7 +73,7 @@ export async function registerPublicOfferPreviewRoutes(
       .header("Cache-Control", "private, no-store")
       .header("Referrer-Policy", "no-referrer")
       .header("X-Robots-Tag", "noindex, nofollow, noarchive, nosnippet")
-      .header("Content-Security-Policy", `default-src 'none'; img-src 'self' https:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'; frame-src ${guestProposalMapOrigin}`)
+      .header("Content-Security-Policy", `default-src 'none'; script-src 'self'; img-src 'self' https:; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'; frame-src ${guestProposalMapOrigin}`)
       .type("text/html; charset=utf-8")
       .send(html);
   });

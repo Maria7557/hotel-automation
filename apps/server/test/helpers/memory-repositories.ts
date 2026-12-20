@@ -310,6 +310,9 @@ class MemoryHotelRepository implements HotelRepository {
     if (settings.automaticRules) {
       saved.automaticRules = { roomCapacity: { ...previous?.automaticRules?.roomCapacity, ...settings.automaticRules.roomCapacity } };
     }
+    if (settings.alternativeStayMessages) {
+      saved.alternativeStayMessages = { ...previous?.alternativeStayMessages, ...settings.alternativeStayMessages };
+    }
     this.offerSettings.set(hotelId, saved);
     return offerSettingsFromStorage(saved);
   }

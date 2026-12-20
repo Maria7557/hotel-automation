@@ -543,12 +543,17 @@ class PostgresAuthRepository implements AuthRepository {
 
 function saveHotelOfferSettings(db: Pick<Database, "insert">, hotelId: string, settings: StoredOfferSettings) {
   const merged = sql`${hotelOfferSettings.settings} || excluded.settings`;
-  const updatedSettings = settings.automaticRules ? sql`jsonb_set(
+  const automaticRules = settings.automaticRules ? sql`jsonb_set(
     ${merged},
     '{automaticRules,roomCapacity}',
     coalesce(${hotelOfferSettings.settings} #> '{automaticRules,roomCapacity}', '{}'::jsonb)
       || (excluded.settings #> '{automaticRules,roomCapacity}')
   )` : merged;
+  const updatedSettings = settings.alternativeStayMessages ? sql`jsonb_set(
+    ${automaticRules}, '{alternativeStayMessages}',
+    coalesce(${hotelOfferSettings.settings}->'alternativeStayMessages', '{}'::jsonb) ||
+      (excluded.settings->'alternativeStayMessages')
+  )` : automaticRules;
   return db.insert(hotelOfferSettings).values({ hotelId, settings })
     .onConflictDoUpdate({
       target: hotelOfferSettings.hotelId,
@@ -908,6 +913,7 @@ class PostgresAutomationRepository implements AutomationRepository {
           email: hotels.email,
           website: hotels.website,
           logoUrl: hotels.logoUrl,
+          photoUrls: hotels.photoUrls,
           servicePhotoUrls: hotels.servicePhotoUrls,
           allowedOrigins: hotels.allowedOrigins,
           timezone: hotels.timezone,

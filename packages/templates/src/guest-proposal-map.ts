@@ -17,13 +17,13 @@ export function renderGuestProposalMap(hotel: GuestPageHotel, language: Template
   const streetAddress = hotel.address?.trim();
   if (!streetAddress || !hotelProposalMapEnabled(hotel.locationLink)) return "";
 
-  const address = [streetAddress, hotel.city, hotel.countryCode].filter(Boolean).join(", ");
+  const mapQuery = [streetAddress, hotel.city, hotel.countryCode].filter(Boolean).join(", ");
   const url = new URL("/maps", guestProposalMapOrigin);
-  url.search = new URLSearchParams({ q: address, hl: language, output: "embed" }).toString();
+  url.search = new URLSearchParams({ q: mapQuery, hl: language, output: "embed" }).toString();
   const heading = escapeHtml(translate(resolveLanguage(language), "Hotel address"));
   return `<section id="${guestProposalMapId}" class="guest-proposal-map" aria-labelledby="hotel-map-heading" tabindex="-1">
     <h2 id="hotel-map-heading">${heading}</h2>
-    <p>${escapeHtml(address)}</p>
+    <p>${escapeHtml(streetAddress)}</p>
     <iframe src="${escapeHtml(url.href)}" title="${heading}" loading="lazy" referrerpolicy="no-referrer" sandbox="allow-scripts allow-same-origin"></iframe>
   </section>`;
 }

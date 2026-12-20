@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { RoomDiscountLine } from "./room-discounts.js";
 import { isoDateSchema } from "./common.js";
+import { templateLanguages } from "./languages.js";
 import { mealPlanSchema, occupancySchema, type OfferNight, type RateDiscountLine, type Room, type RoomNameTranslations } from "./entities.js";
 
 export const MAX_RESERVATION_OFFERS = 10;
@@ -102,18 +103,35 @@ export const automaticOfferRulesSchema = z.object({
   }).prefault({}),
 }).strict();
 export type AutomaticOfferRules = z.infer<typeof automaticOfferRulesSchema>;
+export const alternativeStayReasons = ["weekdays", "availability", "minimum", "weekly", "combined"] as const;
+export const alternativeStayReasonSchema = z.object({
+  kind: z.enum(alternativeStayReasons),
+  weekdays: z.array(z.number().int().min(0).max(6)).optional(),
+  minimumNights: z.number().int().positive().optional(),
+  wholeWeeks: z.boolean().optional(),
+});
+export type AlternativeStayReason = z.infer<typeof alternativeStayReasonSchema>;
+const alternativeStayMessagesSchema = z.partialRecord(z.enum(templateLanguages),
+  z.partialRecord(z.enum(alternativeStayReasons), z.string().trim().max(2_000)));
+export type AlternativeStayMessages = z.infer<typeof alternativeStayMessagesSchema>;
+const offerExtrasSchema = z.array(offerExtraSchema).max(50);
+const defaultDepositPercentSchema = z.number().min(0).max(100);
 export const offerSettingsUpdateSchema = z.object({
-  extras: z.array(offerExtraSchema).max(50).default([]),
-  defaultDepositPercent: z.number().min(0).max(100).default(30),
-  cancellationPolicy: cancellationPolicySchema.default(""),
+  extras: offerExtrasSchema.optional(),
+  defaultDepositPercent: defaultDepositPercentSchema.optional(),
+  cancellationPolicy: cancellationPolicySchema.optional(),
   weeklyStaysOnly: z.boolean().optional(),
   proposalDeadlineHours: proposalDeadlineHoursSchema.optional(),
   automaticRules: automaticOfferRulesSchema.optional(),
-}).strict().refine(({ extras }) => new Set(extras.map(({ id }) => id)).size === extras.length, {
+  alternativeStayMessages: alternativeStayMessagesSchema.optional(),
+}).strict().refine(({ extras = [] }) => new Set(extras.map(({ id }) => id)).size === extras.length, {
   message: "Each extra must have a unique ID.", path: ["extras"],
 });
 export type OfferSettingsUpdate = z.infer<typeof offerSettingsUpdateSchema>;
 export const offerSettingsSchema = offerSettingsUpdateSchema.safeExtend({
+  extras: offerExtrasSchema.default([]),
+  defaultDepositPercent: defaultDepositPercentSchema.default(30),
+  cancellationPolicy: cancellationPolicySchema.default(""),
   proposalDeadlineHours: proposalDeadlineHoursSchema.default(DEFAULT_PROPOSAL_DEADLINE_HOURS),
   weeklyStaysOnly: z.boolean().default(false),
   automaticRules: automaticOfferRulesSchema.prefault({}),

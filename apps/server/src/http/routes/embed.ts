@@ -9,7 +9,7 @@ import { publicHotelParamsSchema } from "../public-schemas.js";
 
 const widgetKeys = ["Board basis", "Check-in", "Check-out", "Full name", "Email", "Phone / WhatsApp", "Adults", "Children", "Select age", "Select the child’s age.", "Under 1 year", "1 year old", "{{v0}} years old", "Child {{v0}} age", "Select each child’s age at check-in to calculate the child rate.", "Message", "Website", "Request availability", "Sending…", "Request sent. You will receive our offer shortly.", "Request sent. The hotel will review your message before sending an offer.", "Could not send the request. Try again or contact the hotel directly.", "Select a meal plan before sending your request.", "Preview only. No enquiry was sent.", "First name", "Last name", "Treatment", "Select board basis", "Add room", "Remove room", "Add alternative dates", "Remove alternative dates", "Alternative check-in", "Alternative check-out", "Message (optional)", "Guest language", "Include the country code, e.g. +39.", "Privacy Policy", "I agree to receive offers and news (optional)", "I consent to the processing of my data", "Request sent. The hotel will review your request before sending an offer."];
 widgetKeys.push("Select date", "Clear date", "Enter a valid date.", "Today", "Close", "Previous month", "Next month",
-  "Previous year", "Next year", "Previous 12 years", "Next 12 years", "Add an email or WhatsApp number.");
+  "Previous year", "Next year", "Previous 12 years", "Next 12 years", "Add an email or WhatsApp number.", "Cancellation policy");
 const widgetLanguages = ["en", "it"] as const;
 const widgetCopy = Object.fromEntries(widgetLanguages.map((language) => [language, Object.fromEntries(widgetKeys.map((key) => [key, translate(language, key)]))]));
 const widgetMealPlans = Object.fromEntries(widgetLanguages.map((language) => [language,
@@ -164,7 +164,7 @@ Set data-lang="en" or "it" to choose the widget language. data-language remains 
   ${widgetFormScript}
 })();`;
 
-export async function registerEmbedRoutes(app: FastifyInstance, repository: Pick<AutomationRepository, "findPublicHotelByKey">): Promise<void> {
+export async function registerEmbedRoutes(app: FastifyInstance, repository: Pick<AutomationRepository, "findPublicHotelByKey" | "findOfferSettingsForHotel">): Promise<void> {
   app.get("/embed.js", async (_request, reply) =>
     reply
       .header("Cache-Control", "public, max-age=300")
@@ -172,6 +172,14 @@ export async function registerEmbedRoutes(app: FastifyInstance, repository: Pick
       .type("application/javascript; charset=utf-8")
       .send(app.signalBrowserScript + embedScript),
   );
+
+  app.get("/v1/public/hotels/:publicKey/cancellation-policy", { config: { cors: { origin: true } } }, async (request, reply) => {
+    const { publicKey } = publicHotelParamsSchema.parse(request.params);
+    const hotel = await repository.findPublicHotelByKey(publicKey);
+    if (!hotel) throw errors.hotelNotFound();
+    const settings = await repository.findOfferSettingsForHotel(hotel.id);
+    return reply.header("Cache-Control", "no-store").send({ data: { cancellationPolicy: settings?.cancellationPolicy ?? "" } });
+  });
 
   app.get("/v1/public/hotels/:publicKey/widget.css", { config: { cors: { origin: true } } }, async (request, reply) => {
     const { publicKey } = publicHotelParamsSchema.parse(request.params);

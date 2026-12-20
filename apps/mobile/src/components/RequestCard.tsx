@@ -44,6 +44,7 @@ type Props = {
 
 export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient, variant, onChanged, children }: Props) {
   const [expanded, setExpanded] = useState(false);
+  const [showOriginalStay, setShowOriginalStay] = useState(false);
   const { width } = useWindowDimensions();
   const isList = variant === "list";
   const narrow = isList && width < 960;
@@ -88,7 +89,14 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
       {request.receivedVia ? <AdditionalDetail icon={Inbox}><Text selectable={selectable} style={styles.caption}>{t("Received via ·")}{" "}{t(requestSourceLabels[request.receivedVia])}</Text></AdditionalDetail> : null}
       <GuestDetails request={request} selectable={selectable} />
       {showNoteInReview ? null : guestNote}
-      {request.details?.alternativeDates?.map((dates, index) => <AdditionalDetail key={`dates-${index}`} icon={Clock}><Text selectable={selectable} style={styles.caption}>{t("Alternative dates")}{" "}{index + 1}: {formatStay(dates.checkIn, dates.checkOut)}</Text></AdditionalDetail>)}
+      {request.originalStay ? <AdditionalDetail icon={Clock}><View>
+        <Pressable signalAction="ui.RequestCard.showOriginalStay.press" signalPlacement="RequestCard.showOriginalStay"
+          accessibilityRole="button" accessibilityState={{ expanded: showOriginalStay }} onPress={() => setShowOriginalStay((value) => !value)}>
+          <Text style={styles.caption}>{t("Original request")} {showOriginalStay ? "▴" : "▾"}</Text>
+        </Pressable>
+        {showOriginalStay ? <Text selectable={selectable} style={styles.caption}>{formatStay(request.originalStay.checkIn, request.originalStay.checkOut, true)}</Text> : null}
+      </View></AdditionalDetail> : null}
+      {request.details?.alternativeDates?.map((dates, index) => <AdditionalDetail key={`dates-${index}`} icon={Clock}><Text selectable={selectable} style={styles.caption}>{t("Alternative dates")}{" "}{index + 1}: {formatStay(dates.checkIn, dates.checkOut, true)}</Text></AdditionalDetail>)}
       {request.details?.additionalRooms?.map((room, index) => <AdditionalDetail key={`room-${index}`} icon={BedDouble}><Text selectable={selectable} style={styles.caption}>{t("Room {{v0}}", { v0: index + 2 })}: {room.mealPlan ?? room.requestedMealPlan ?? t("Board needed")} · {t("{{v0}} adults", { v0: room.occupancy.adults })}{room.occupancy.childAges.length ? ` · ${t("Children’s ages:")} ${room.occupancy.childAges.join(", ")}` : ""}</Text></AdditionalDetail>)}
       {request.details?.consents ? <AdditionalDetail icon={Check}><Text selectable={selectable} style={styles.caption}>{t("Data processing consent")}: {request.details.consents.privacy ? t("Yes") : t("No")} · {t("Marketing consent")}: {request.details.consents.marketing ? t("Yes") : t("No")}</Text></AdditionalDetail> : null}
       {request.locale ? <AdditionalDetail icon={Languages}><Text selectable={selectable} style={styles.caption}>{t("Guest language:")}{" "}{request.locale}</Text></AdditionalDetail> : null}
@@ -109,7 +117,7 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
       {request.nextAction && !reviewReasons.length ? <AdditionalDetail icon={ArrowRight}><Text selectable={selectable} style={styles.nextAction}>{t("Next:")}{" "}{translateLabel(request.nextAction)}</Text></AdditionalDetail> : null}
     </View>
   </View> : null;
-  const stay = formatStaySummary(request.checkIn, request.checkOut);
+  const stay = formatStaySummary(request.checkIn, request.checkOut, true);
   const waitPill = wait ? <WaitPill since={wait.since} description={wait.description} selectable={selectable} /> : null;
   const clientStatus = status !== "present" && status !== "loading" ? <RequestClientStatus inquiryId={request.id} /> : null;
   const staySummary = <StaySummary {...stay} people={occupancy.people}
@@ -175,7 +183,7 @@ export function RequestCard({ request, hotel, demo = false, onOpen, onOpenClient
       {isList ? <View pointerEvents="box-none" style={[styles.listRow, narrow && styles.listRowNarrow]}>
         <View pointerEvents={textPointerEvents} style={[styles.listBoard, narrow && styles.listBoardNarrow]}>{board}</View>
         <View pointerEvents="box-none" style={[styles.listStay, narrow && styles.listStayNarrow]}>
-          {narrow ? <Text numberOfLines={1} selectable={selectable} pointerEvents={textPointerEvents} style={styles.listDates}>{stay.dates}</Text> : staySummary}
+          {narrow ? <Text numberOfLines={2} selectable={selectable} pointerEvents={textPointerEvents} style={styles.listDates}>{stay.dates}</Text> : staySummary}
           {statusDot}
         </View>
         {!narrow ? <View pointerEvents="box-none" style={styles.listNumber}>{number}</View> : null}

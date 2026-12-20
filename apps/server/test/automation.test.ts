@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { runInNewContext } from "node:vm";
 import { AUTOMATIC_SENDING_TIMEOUT_MS, AUTOMATIC_SENDING_TIMEOUT_REASON, OFFER_VALIDITY_MS } from "@hotel/contracts";
 
 import type { FastifyInstance } from "fastify";
@@ -531,11 +532,30 @@ describe("public intake and proposal automation", () => {
 
     const proposal = await app.inject({ method: "GET", url: `/proposal/${token}?lang=en` });
     expect(proposal.statusCode, proposal.body).toBe(200);
-    expect(proposal.body).toMatch(/<\/form>\s*<p class="proposal-expiry">Proposal expires <time datetime="2026-06-02T10:00:00\.000Z">2 June 2026 at 12:00 CEST<\/time><\/p>\s*<footer class="hotel-contact-footer"[^>]*>.+<\/footer>\s*<\/main>/);
+    expect(proposal.body).toMatch(/<\/form>\s*<p class="proposal-expiry" data-expired-label="This reservation offer has expired">Proposal expires <time datetime="2026-06-02T10:00:00\.000Z">2 June 2026 at 12:00 CEST<\/time><\/p>\s*<footer class="hotel-contact-footer"[^>]*>.+<\/footer>\s*<\/main>/);
+    const scriptPath = "/proposal/guest-offer-countdown.js";
+    expect(proposal.body).toContain(`<script defer src="${scriptPath}"></script>`);
+    const script = await app.inject(scriptPath);
+    expect(script.statusCode).toBe(200);
+    expect(script.headers["content-type"]).toContain("application/javascript");
+    const time = { dateTime: expiresAt.toISOString(), textContent: "2 June 2026 at 12:00 CEST", setAttribute: vi.fn() };
+    const timer = { querySelector: () => time, dataset: { expiredLabel: "This reservation offer has expired" }, textContent: "" };
+    const scheduleUpdate = vi.fn<(update: () => void, delay: number) => void>();
+    runInNewContext(script.body, { Date, document: {
+      documentElement: { lang: "en" }, querySelector: () => timer, defaultView: { setTimeout: scheduleUpdate },
+    } });
+    expect(time.textContent).toMatch(/^1 day/);
+    expect(scheduleUpdate.mock.lastCall?.[1]).toBe(1000);
 
     vi.setSystemTime(expiresAt.getTime() - 1);
+    scheduleUpdate.mock.lastCall?.[0]();
+    expect(time.textContent).toBe("1 sec");
+    expect(scheduleUpdate.mock.lastCall?.[1]).toBe(1);
     expect((await app.inject({ method: "GET", url: publicUrl })).statusCode).toBe(200);
     vi.setSystemTime(expiresAt);
+    scheduleUpdate.mock.lastCall?.[0]();
+    expect(timer.textContent).toBe("This reservation offer has expired");
+    expect(scheduleUpdate).toHaveBeenCalledTimes(2);
     expect((await app.inject({ method: "POST", url: `${publicUrl}/accept` })).statusCode).toBe(410);
   });
 

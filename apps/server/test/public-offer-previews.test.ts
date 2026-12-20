@@ -45,9 +45,10 @@ describe("public offer previews", () => {
     expect(link.headers["cache-control"]).toBe("private, no-store");
     const previewPath = new URL(link.json().data.url).pathname;
 
+    const cancellationPolicy = "Cancel up to 48 hours before arrival.";
     expect((await app.inject({
       method: "PATCH", url: "/v1/hotel", headers,
-      payload: { name: "Updated Hotel", logoUrl: "https://hotel.example/logo.png", website: "https://hotel.example", phone: "+39 055 1234567", email: "stay@hotel.example", address: "Via Roma 1", locationDescription: " 30 meters from the sea " },
+      payload: { name: "Updated Hotel", logoUrl: "https://hotel.example/logo.png", website: "https://hotel.example", phone: "+39 055 1234567", email: "stay@hotel.example", address: "Via Roma 1", locationDescription: " 30 meters from the sea ", cancellationPolicy },
     })).statusCode).toBe(200);
     const path = `${previewPath}/approved-offer-with-payment/paid/confirmed`;
     const disconnected = await app.inject(path);
@@ -85,7 +86,8 @@ describe("public offer previews", () => {
       url: "https://maps.example/hotel?place=1&zoom=16#map",
       title: 'Check the "hotel" location',
     };
-    const updated = await app.inject({ method: "PATCH", url: "/v1/hotel", headers, payload: { locationLink } });
+    const cover = "https://hotel.example/exterior.jpg";
+    const updated = await app.inject({ method: "PATCH", url: "/v1/hotel", headers, payload: { locationLink, photoUrls: [cover] } });
     expect(updated.statusCode).toBe(200);
     expect(updated.json().data.hotel.locationLink).toEqual(locationLink);
     const linkedPage = await app.inject(`${path}?lang=en`);
@@ -96,6 +98,15 @@ describe("public offer previews", () => {
     expect(linkedPage.body.indexOf('id="hotel-map"')).toBeLessThan(linkedPage.body.indexOf('<footer class="hotel-contact-footer"'));
     expect(linkedPage.headers["content-security-policy"]).toContain("frame-src https://www.google.com");
     expect(linkedPage.body).not.toContain("maps.example");
+    const alternative = await app.inject(`${previewPath}/alternative-stays/awaiting-payment/pending?lang=en`);
+    const standard = await app.inject(`${previewPath}/offer/awaiting-payment/pending?lang=en`);
+    for (const preview of [alternative, standard]) {
+      expect(preview.statusCode).toBe(200);
+      expect(preview.body).toContain(`class="proposal-hotel-cover" src="${cover}"`);
+      expect(preview.body).toMatch(/class="proposal-expiry"[\s\S]*id="hotel-map"[\s\S]*class="hotel-contact-footer"/);
+    }
+    expect(alternative.body).toMatch(/class="alternative-stay alternative-proposed"(?:(?!<\/section>)[\s\S])*<\/section>\s*<aside class="alternative-reason"[\s\S]*?<\/aside>\s*<div class="offer-list">/);
+    expect(standard.body).not.toContain('class="alternative-reason"');
     expect((await app.inject({
       method: "PATCH", url: "/v1/hotel", headers, payload: { locationLink: { label: "Excellent location", url: "https://" } },
     })).statusCode).toBe(400);
@@ -131,10 +142,19 @@ describe("public offer previews", () => {
     for (const state of ["offer-with-payment/awaiting-payment", "approved-offer-with-payment/awaiting-payment",
       "approved-offer-with-payment/paypal-disabled"]) {
       const preview = await app.inject(`${previewPath}/${state}/pending?lang=en`);
+      expect(preview.body).toContain(cancellationPolicy);
       expect(preview.body).toContain('class="payment-method-primary" type="button" disabled');
       expect(preview.body).not.toContain("Example branch");
       expect(preview.body).not.toContain("IT18 E030 6978 5611 1257 0224 406");
     }
+    const plainOffer = `${previewPath}/offer/awaiting-payment/pending?lang=en`;
+    const paymentOffer = `${previewPath}/offer-with-payment/awaiting-payment/pending?lang=en`;
+    expect((await app.inject(plainOffer)).body).toContain(cancellationPolicy);
+    expect((await app.inject({ method: "PATCH", url: "/v1/hotel", headers, payload: { cancellationPolicy: "" } })).statusCode).toBe(200);
+    expect((await app.inject(plainOffer)).body).not.toContain(cancellationPolicy);
+    const withoutPolicy = await app.inject(paymentOffer);
+    expect(withoutPolicy.body).toContain("Contact the hotel for cancellation terms before paying.");
+    expect(withoutPolicy.body).not.toContain('name="cancellationPolicyAccepted"');
   });
 
   it("renders each guest page with sample data, shared contact details and inactive actions", async () => {

@@ -49,6 +49,26 @@ describe("staff and guest offer price breakdown", () => {
       expect(payments[1]).toEqual({ label: "Da pagare il giorno del check-in", amount: balance });
     }
   });
+
+  it("shows the average nightly room price and exact room total when nightly prices vary", () => {
+    const original = offerSnapshot();
+    const option = original.options[0]!;
+    const nights = Array.from({ length: 7 }, (_, index) => {
+      const baseCents = index < 5 ? 32_089 : 32_090;
+      return { date: `2027-01-${10 + index}`, ratePeriodId: "weekly", baseCents,
+        extraAdultCents: 0, extraChildCents: 0, totalCents: baseCents };
+    });
+    const snapshot = { ...original, guestSnapshot: { ...original.guestSnapshot, checkOut: "2027-01-17" },
+      options: [{ ...option, nights, totalCents: 224_625 }] };
+
+    for (const state of ["active", "accepted"] as const) {
+      const html = renderPublicOfferPage(snapshot, { state, acceptActionPath: "/o/token/accept", locale: "it-IT" });
+      expect(html).toMatch(/>Camera<small[^>]*>320,89 € in media a notte<\/small><\/th><td[^>]*>2246,25 €<\/td>/);
+      expect(html).not.toContain("320,90");
+    }
+    expect(offerPriceBreakdown(snapshot.options[0]!, "it").charges.map(({ amount }) => amount))
+      .toEqual(["1604,45 €", "641,80 €"]);
+  });
 });
 
 describe("message renderers", () => {
@@ -404,7 +424,8 @@ describe("public offer page", () => {
     expect(html).toContain('name="referrer" content="no-referrer"');
     expect(html).toContain("default-src 'none'");
     expect(html).toContain("form-action 'self'");
-    expect(html).not.toContain("<script");
+    expect(html).toContain("script-src 'self'");
+    expect(html.match(/<script\b[^>]*>/g)).toEqual(['<script defer src="/proposal/guest-photo-gallery.js">']);
   });
 });
 

@@ -60,7 +60,10 @@ export function saveDemoExpirationSettings(value: ExpirationSettings) {
 
 export function getDemoOfferSettings(): OfferSettings { return { ...structuredClone(settings), proposalDeadlineHours: expirations.offerLinkHours }; }
 export function saveDemoOfferSettings(value: OfferSettingsUpdate | { automaticRules: AutomaticOfferRules }): OfferSettings {
-  settings = offerSettingsSchema.parse({ ...settings, ...value });
+  settings = offerSettingsSchema.parse({ ...settings, ...value,
+    ...("alternativeStayMessages" in value && value.alternativeStayMessages
+      ? { alternativeStayMessages: { ...settings.alternativeStayMessages, ...value.alternativeStayMessages } } : {}),
+  });
   return getDemoOfferSettings();
 }
 

@@ -444,12 +444,12 @@ function ServicePhotos({ urls, demo, onSaved }: ServicePhotoSettings) {
   const disabled = picking || saving;
   return (
     <View style={[uiStyles.card, styles.list]}>
-      <View style={styles.photoHeading}>
-        <View style={{ flex: 1 }}>
-          <Text accessibilityRole="header" style={uiStyles.h3}>{t("All services photos")}</Text>
-          <Text style={styles.sectionHelper}>{t("These photos appear in every room offer alongside the room’s own photos.")}</Text>
+      <View style={[styles.photoHeading, styles.servicePhotoHeading]}>
+        <View style={styles.servicePhotoIntro}>
+          <Text accessibilityRole="header" style={styles.servicePhotoTitle}>{t("Service photos")}</Text>
+          <Text style={styles.servicePhotoCaption}>{t("Shown alongside room photos in every offer.")}</Text>
         </View>
-        {!draft ? <Button signalAction="ui.ServicePhotos.edit.press" signalPlacement="ServicePhotos.edit" variant="secondary" icon={Edit3}
+        {!draft ? <Button signalAction="ui.ServicePhotos.edit.press" signalPlacement="ServicePhotos.edit" variant="tertiary" size="compact" icon={Edit3}
           onPress={() => setDraft(savedPhotos())}>{t("Edit photos")}</Button> : null}
       </View>
       {photos.length > 0 ? (
@@ -460,7 +460,7 @@ function ServicePhotos({ urls, demo, onSaved }: ServicePhotoSettings) {
               onRemove={() => setDraft((current) => current?.filter((item) => item.id !== photo.id) ?? null)} />
           ) : <RoomPhoto key={photo.id} uri={photo.uri} variant="preview" />)}
         </ScrollView>
-      ) : <Text style={styles.sectionHelper}>{t("No photos added yet")}</Text>}
+      ) : <Text style={styles.servicePhotoCaption}>{t("No photos added yet")}</Text>}
       {error ? <InlineState tone="danger">{error}</InlineState> : null}
       {draft ? (
         <View style={styles.servicePhotoActions}>
@@ -1999,6 +1999,10 @@ const styles = StyleSheet.create({
   compactMetaText: { ...theme.typography.captionMedium, color: theme.colors.textSecondary },
   formSection: { gap: theme.spacing[4], marginBottom: theme.spacing[3] },
   textArea: { minHeight: 108, paddingTop: theme.spacing[3], textAlignVertical: "top" },
+  servicePhotoHeading: { flexWrap: "wrap" },
+  servicePhotoIntro: { flexGrow: 1, flexShrink: 1, flexBasis: 160, minWidth: 0, gap: theme.spacing[1] },
+  servicePhotoTitle: { ...theme.typography.button, color: theme.colors.text },
+  servicePhotoCaption: { ...theme.typography.bodySmall, color: theme.colors.textMuted },
   sectionHelper: { ...theme.typography.caption, color: theme.colors.textMuted, marginTop: -theme.spacing[3] },
   boardPriceNotice: { flexDirection: "row", alignItems: "center", gap: theme.spacing[2], padding: theme.spacing[3], borderRadius: theme.radii.sm, backgroundColor: theme.colors.actionTint },
   boardPriceNoticeText: { ...theme.typography.bodySmallMedium, color: theme.colors.text, flex: 1 },

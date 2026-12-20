@@ -22,4 +22,7 @@ export { renderPaymentPage } from "./payment-page.js";
 export { renderRoomTitle, roomTitle, roomTitleFeaturesByRoom } from "./room-title.js";
 
 export { renderAlternativeStayMessage } from "./alternative-stay-message.js";
+export { defaultAlternativeStayReason } from "./alternative-stay-details.js";
 export { guestProposalMapOrigin } from "./guest-proposal-map.js";
+export { guestPhotoGalleryPath, guestPhotoGalleryScriptTag, installGuestPhotoGalleries } from "./guest-photo-gallery.js";
+export { guestOfferCountdownPath, guestOfferCountdownScriptTag, installGuestOfferCountdown } from "./guest-offer-countdown.js";

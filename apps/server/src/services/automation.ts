@@ -4,7 +4,7 @@ import { roomTitleFeaturesByRoom } from "@hotel/templates";
 import { createHash, randomUUID } from "node:crypto";
 import { getCountryCallingCode, isSupportedCountry, parsePhoneNumberFromString } from "libphonenumber-js/max";
 import { ZodError } from "zod";
-import { AUTOMATIC_SENDING_TIMEOUT_MS, AUTOMATIC_SENDING_TIMEOUT_REASON, automaticOfferIssueSchema, receivedEnquiryDetailsSchema, requestedDateRanges, guestEmailLanguageFor, type AvailabilityRoom, type AutomaticOfferIssue, type AutomaticOfferRules, type ReceivedEnquiryDetails, type TemplateLanguage } from "@hotel/contracts";
+import { AUTOMATIC_SENDING_TIMEOUT_MS, AUTOMATIC_SENDING_TIMEOUT_REASON, alternativeStayReasonSchema, automaticOfferIssueSchema, receivedEnquiryDetailsSchema, requestedDateRanges, guestEmailLanguageFor, type AlternativeStayReason, type AvailabilityRoom, type AutomaticOfferIssue, type AutomaticOfferRules, type ReceivedEnquiryDetails, type TemplateLanguage } from "@hotel/contracts";
 import { inquiryDeletionBlock } from "../lib/request-deletion.js";
 import { DEFAULT_GUEST_LANGUAGE, DEFAULT_PROPOSAL_DEADLINE_HOURS, isoDateSchema, manualRequestSourceSchema, mealPlanSchema, occupancySchema, offerSettingsSchema, proposalExpiresAt, type BulkRequestDeletion, type RequestDeletionFilters, type DashboardQuery, type ExpirationSettings, type InquiryFormInput, type ManualInquiryInput, type MealPlan, type OfferEditorData, type OfferSettings, type OfferSettingsUpdate, type ReactivateReservationOfferInput, type ReservationOffer, type SendReservationOffersInput } from "@hotel/contracts";
 
@@ -91,8 +91,17 @@ function storedOfferIssues(inquiry: InquiryRecord, details: ReceivedEnquiryDetai
   return intakeReviewIssues(inquiry, details);
 }
 
-function alternativeStaySnapshot(rule: AlternativeRule) {
-  return { kind: "alternative_stays" as const, ...(rule !== "availability" ? { alternativeForDateRules: true } : {}) };
+function alternativeStaySnapshot(rule: AlternativeRule, stay: Stay, days: number[], weeklyOnly: boolean, issues: readonly AutomaticOfferIssue[] = []) {
+  const wholeWeeks = weeklyOnly && !isWholeWeekStay(stay.checkIn, stay.checkOut);
+  const minimums = issues.flatMap((issue) => issue.type === "min_stay" ? [issue.requiredNights] : []);
+  const minimumNights = minimums.length ? Math.min(...minimums) : undefined;
+  const kind = rule === "weekdays" ? (wholeWeeks || minimumNights ? "combined" : "weekdays")
+    : rule === "duration" ? (wholeWeeks ? "weekly" : "minimum") : "availability";
+  const alternativeReason: AlternativeStayReason = {
+    kind, ...(rule === "weekdays" ? { weekdays: days } : {}),
+    ...(wholeWeeks ? { wholeWeeks } : {}), ...(minimumNights ? { minimumNights } : {}),
+  };
+  return { kind: "alternative_stays" as const, alternativeReason, ...(rule !== "availability" ? { alternativeForDateRules: true } : {}) };
 }
 
 type TestOfferSample = {
@@ -461,7 +470,7 @@ export class AutomationService {
       inquiry: roomInquiry,
       draft: {
         ...inquiryOfferSnapshot(hotel, roomInquiry, matchedStays[0]![index]!.mealPlan),
-        ...(alternativeRule ? alternativeStaySnapshot(alternativeRule) : requestedStayOptions ? { requestedStayOptions } : {}),
+        ...(alternativeRule ? alternativeStaySnapshot(alternativeRule, inquiry, days, settings.weeklyStaysOnly) : requestedStayOptions ? { requestedStayOptions } : {}),
         options: matchedStays.map((options) => options[index]!),
       },
     }));
@@ -600,7 +609,7 @@ export class AutomationService {
     }
     return { ok: true as const, proposalDeadlineHours: settings.proposalDeadlineHours, draft: {
       ...inquiryOfferSnapshot(hotel, inquiry, inquiry.mealPlan),
-      ...alternativeStaySnapshot(rule),
+      ...alternativeStaySnapshot(rule, inquiry, days, settings.weeklyStaysOnly, unrestricted.ok ? [] : unrestricted.issues),
       options: alternatives.flatMap(({ guestSnapshot, options }) =>
         options.map(({ roomId, planCode }) => quote(roomId, planCode, guestSnapshot.checkIn, guestSnapshot.checkOut))),
     } };
@@ -651,6 +660,7 @@ export class AutomationService {
     const now = new Date();
     const optionGroups = input.baseOfferId || input.groupOptions ? [draft.options] : draft.options.map((option) => [option]);
     const kind = base?.snapshot.kind === "alternative_stays" ? "alternative_stays" : undefined;
+    const alternativeReason = alternativeStayReasonSchema.safeParse(base?.snapshot.alternativeReason).data;
     const requestedStayOptions = !kind && (base?.snapshot.requestedStayOptions === true ||
       !!(input.groupOptions && details?.alternativeDates?.length && !details.additionalRooms?.length));
     const offers = optionGroups.map((options, index) => {
@@ -661,7 +671,8 @@ export class AutomationService {
         publicTokenHash: hashPublicToken(rawToken),
         proposalUrlCiphertext: (base && recoverProposalUrl(base, facts.deliveries))
           ?? sealPrivateValue(`${this.publicBaseUrl}/proposal/${rawToken}`, this.authSecret),
-        snapshot: { schemaVersion: 2, ...draft, ...(kind ? { kind, alternativeForDateRules: base?.snapshot.alternativeForDateRules === true } : {}), ...(requestedStayOptions ? { requestedStayOptions } : {}), options, proposalValidityHours: validityHours },
+        snapshot: { schemaVersion: 2, ...draft, ...(kind ? { kind, alternativeForDateRules: base?.snapshot.alternativeForDateRules === true,
+          ...(alternativeReason ? { alternativeReason } : {}) } : {}), ...(requestedStayOptions ? { requestedStayOptions } : {}), options, proposalValidityHours: validityHours },
         expiresAt: !sendNotifications && base ? base.expiresAt : proposalExpiresAt(now, validityHours),
         acceptedAt: null, selectedOptionIndex: null, revokedAt: null,
       };
@@ -738,14 +749,16 @@ export class AutomationService {
       : offer.revokedAt ? "revoked"
       : offer.state === "active" && !page.payment && offer.expiresAt <= new Date() ? "expired" : offer.state;
     const websiteUrl = hotel?.website || hotel?.allowedOrigins[0] || null;
-    const [snapshot, email, selectableOptions] = await Promise.all([
+    const [snapshot, email, selectableOptions, settings] = await Promise.all([
       this.currentRoomSnapshot(offer),
       hotel ? hotelSenderEmail(offer.hotelId, this.channels) : null,
       state === "active" && !page.payment && checksStayAvailability(offer.snapshot) && Array.isArray(offer.snapshot.options)
         ? Promise.all(offer.snapshot.options.map((_option, index) => this.offerStayAvailable(offer, index, new Date())))
         : undefined,
+      offer.snapshot.kind === "alternative_stays" ? this.repository.findOfferSettingsForHotel(offer.hotelId) : null,
     ]);
-    return { ...page, hotel: hotel ? { ...hotel, email } : null, offer: { ...offer, snapshot }, state, websiteUrl, selectableOptions } as const;
+    return { ...page, hotel: hotel ? { ...hotel, email } : null, offer: { ...offer, snapshot }, state, websiteUrl, selectableOptions,
+      alternativeStayMessages: settings?.alternativeStayMessages } as const;
   }
 
   async acceptProposal(rawToken: string, selectedOptionIndex = 0, expectedOfferId?: string | null) {
@@ -1029,6 +1042,10 @@ export class AutomationService {
         : inquiry.attentionReason || offerUnavailable || sendingTimedOut ? "needs_attention"
         : offerWasSent ? "offer_sent" : "new";
       const details = receivedEnquiryDetailsSchema.safeParse(inquiry.source.enquiryDetails).data ?? null;
+      const original = latest?.acceptedAt && latest.snapshot.kind === "alternative_stays" && isRecord(latest.snapshot.guestSnapshot)
+        ? latest.snapshot.guestSnapshot : null;
+      const originalCheckIn = isoDateSchema.safeParse(original?.checkIn);
+      const originalCheckOut = isoDateSchema.safeParse(original?.checkOut);
       return {
         id: inquiry.id,
         reservationNumber: inquiry.reservationNumber,
@@ -1042,6 +1059,9 @@ export class AutomationService {
         checkOut: inquiry.checkOut,
         occupancy: inquiry.occupancy,
         mealPlan: inquiry.mealPlan,
+        ...(originalCheckIn.success && originalCheckOut.success ? {
+          originalStay: { checkIn: originalCheckIn.data, checkOut: originalCheckOut.data },
+        } : {}),
         details,
         offerSummary: summary,
         currentOfferId: latest?.id ?? null,

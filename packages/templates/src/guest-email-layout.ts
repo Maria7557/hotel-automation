@@ -1,13 +1,12 @@
 import type { TemplateLanguage } from "@hotel/contracts";
 import { renderHotelEmailFooter, type HotelEmailProfile } from "./hotel-email-footer.js";
-import { emailLink, escapeHtml, safeHeaderText, safeImageUrl, safeWebsiteUrl } from "./security.js";
+import { escapeHtml, safeHeaderText, safeImageUrl, safeWebsiteUrl } from "./security.js";
 
 export const guestEmailStyles = {
   summary: "padding:20px;background:#edf3fc;border-radius:16px",
 };
 
 export type WebAction = { label: string; url?: string | undefined };
-type EmailAction = WebAction | { label: string; email: string };
 
 export function guestMessageSubject(title: string, hotelName: string) {
   return safeHeaderText([title, hotelName].filter(Boolean).join(" — "));
@@ -19,15 +18,14 @@ export function emailParagraphHtml(text: string) {
 
 const actionStyle = "display:inline-block;padding:12px 18px;border-radius:8px;background:#183c73;color:#ffffff;text-decoration:none;font-size:14px;line-height:20px;font-weight:600";
 
-function renderAction(action: EmailAction): string {
-  if ("email" in action) return emailLink(action.email, action.label, actionStyle);
+function renderAction(action: WebAction): string {
   const url = safeWebsiteUrl(action.url);
   if (url) return `<a href="${escapeHtml(url)}" style="${actionStyle}">${escapeHtml(action.label)}</a>`;
   return action.url === undefined ? `<span style="${actionStyle}">${escapeHtml(action.label)}</span>` : "";
 }
 
-function emailActions(actions: readonly EmailAction[]): EmailAction[] {
-  return actions.filter((action) => "email" in action || action.url === undefined || safeWebsiteUrl(action.url)).slice(0, 3);
+function emailActions(actions: readonly WebAction[]): WebAction[] {
+  return actions.filter((action) => action.url === undefined || safeWebsiteUrl(action.url)).slice(0, 3);
 }
 
 export function splitTemplatedEmailBody(body: string, { label, url }: WebAction) {
@@ -43,27 +41,25 @@ export function renderGuestEmailText({ language, hotel, introduction, actions, d
   language: TemplateLanguage;
   hotel: HotelEmailProfile;
   introduction: string;
-  actions: readonly EmailAction[];
+  actions: readonly WebAction[];
   details: string;
 }): string {
-  const actionText = emailActions(actions).map((action) => {
-    const destination = "email" in action ? action.email : action.url;
-    return destination ? `${action.label}: ${destination}` : action.label;
-  });
+  const actionText = emailActions(actions).map(({ label, url }) => url ? `${label}: ${url}` : label);
   return [introduction, ...actionText, details, renderHotelEmailFooter(hotel, language).text]
     .filter(Boolean).join("\n\n");
 }
 
-export function renderGuestEmailLayout({ language, title, heading = title, hotel, introductionHtml, actions = [], detailsHtml }: {
+export function renderGuestEmailLayout({ language, title, heading = title, hotel, showLogo = true, introductionHtml, actions = [], detailsHtml }: {
   language: TemplateLanguage;
   title: string;
   heading?: string;
   hotel: HotelEmailProfile & { logoUrl?: string | null | undefined };
+  showLogo?: boolean;
   introductionHtml: string;
-  actions?: readonly EmailAction[];
+  actions?: readonly WebAction[];
   detailsHtml: string;
 }): string {
-  const logoUrl = safeImageUrl(hotel.logoUrl);
+  const logoUrl = showLogo ? safeImageUrl(hotel.logoUrl) : null;
   const buttons = emailActions(actions).map((action) => `<p style="margin:0 0 24px">${renderAction(action)}</p>`);
   return `<!doctype html>
 <html lang="${language}">

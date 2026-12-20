@@ -70,7 +70,6 @@ export function renderInquiryConfirmation(hotel: ConfirmationHotel, inquiry: Con
   const contactEmail = hotelProfileFields.email.safeParse(hotel.email).data;
   const guestEmail = inquiry?.guest.email?.trim().toLowerCase();
   const replyTo = contactEmail?.toLowerCase() === guestEmail ? undefined : contactEmail ?? undefined;
-  const actions = replyTo ? [{ email: replyTo, label: copy.reply }] : [];
   const sections = confirmationSummary(inquiry, language);
   const subject = guestMessageSubject(copy.title, hotel.name);
 
@@ -78,13 +77,13 @@ export function renderInquiryConfirmation(hotel: ConfirmationHotel, inquiry: Con
     subject,
     replyTo,
     text: renderGuestEmailText({
-      language, hotel, introduction: `${copy.title}\n\n${copy.offer}`, actions,
+      language, hotel, introduction: `${copy.title}\n\n${copy.offer}`, actions: [],
       details: sections.length ? [copy.summary, ...sections.map(({ heading, rows }) =>
         [heading, ...rows.map(([label, value]) => `${label}: ${value}`)].filter(Boolean).join("\n"),
       )].join("\n\n") : "",
     }),
     html: renderGuestEmailLayout({
-      language, title: subject, heading: copy.title, hotel, introductionHtml: escapeHtml(copy.offer), actions,
+      language, title: subject, heading: copy.title, hotel, showLogo: false, introductionHtml: escapeHtml(copy.offer),
       detailsHtml: sections.length ? `        <div style="padding:16px 18px;background:#f7f9fc;border:1px solid #e3e9f1;border-radius:12px">
           <h2 style="margin:0 0 8px;color:#17233b;font-size:15px;line-height:22px;font-weight:600">${escapeHtml(copy.summary)}</h2>
           ${sections.map(summaryTable).join("\n")}

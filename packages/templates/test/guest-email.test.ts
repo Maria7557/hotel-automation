@@ -9,7 +9,7 @@ const { checkIn, checkOut, occupancy: snapshotOccupancy } = snapshot.guestSnapsh
 const occupancy = { ...snapshotOccupancy, childAges: [...snapshotOccupancy.childAges] };
 
 describe("guest email language", () => {
-  it("gives the Italian acknowledgment and proposal the same email layout", () => {
+  it("uses the shared layout without images or actions in the Italian acknowledgment", () => {
     const brandedHotel = { ...hotel, logoUrl: "https://hotel.example/logo.png" };
     const confirmation = renderInquiryConfirmation(brandedHotel, {
       guest: { name: "Anna", email: "anna@example.com", phone: null, language: "it-IT" },
@@ -23,22 +23,24 @@ describe("guest email language", () => {
     expect(proposal).not.toContain("Mezza pensione");
     for (const fragment of [
       "font-family:Poppins,Inter,Arial,sans-serif", "max-width:600px;background:#ffffff;border-radius:20px",
-      'width="64" style="display:block;max-width:64px', "font-size:24px;line-height:32px",
-      "border-radius:8px;background:#183c73",
+      "font-size:24px;line-height:32px",
     ]) {
       expect(confirmation.html).toContain(fragment);
       expect(proposal).toContain(fragment);
     }
-    expect(confirmation.html).toMatch(/<\/h1>\s*<p[^>]*>[^]*?<\/p>\s*<p[^>]*><a href="mailto:hotel@example\.com"[^]*?<\/p>\s*<div style="padding:16px/);
+    expect(confirmation.html).not.toMatch(/<img\b|<a\b/);
+    expect(confirmation.html).toMatch(/<\/h1>\s*<p[^>]*>[^]*?<\/p>\s*<div style="padding:16px/);
+    expect(proposal).toContain(brandedHotel.logoUrl);
     expect(proposal).toMatch(/<\/h1>\s*<p[^>]*>[^]*?<\/p>\s*<p[^>]*><a [^>]*>Vedi la proposta<\/a><\/p>/);
   });
 
-  it("shows only supplied inquiry details and keeps reply as the only link", () => {
+  it("shows only supplied inquiry details and lets guests reply through their mail client", () => {
     const guest = { name: "Anna", email: "anna@example.com", phone: "+375255482447", language: "en" };
-    const { html, text } = renderInquiryConfirmation(hotel, {
+    const { html, text, replyTo } = renderInquiryConfirmation(hotel, {
       guest, checkIn, checkOut, occupancy: { adults: 2, childAges: [] }, mealPlan: null, note: "   ",
     });
-    expect(html.match(/href="[^"]*"/g)).toEqual(['href="mailto:hotel@example.com"']);
+    expect(replyTo).toBe(hotel.email);
+    expect(html).not.toContain("href=");
     for (const body of [html, text]) {
       expect(body).not.toMatch(/Surname|Treatment|Children|Message|Total Adults/);
       for (const contact of [guest.email, guest.phone, hotel.website]) {
@@ -60,7 +62,7 @@ describe("guest email language", () => {
     }
   });
 
-  it("omits a reply action that would send the confirmation recipient to their own address", () => {
+  it("omits Reply-To when it matches the recipient", () => {
     const confirmation = renderInquiryConfirmation(hotel, {
       guest: { name: "Anna", email: hotel.email.toUpperCase(), phone: null, language: "en" },
       checkIn, checkOut, occupancy, mealPlan: null, note: "",

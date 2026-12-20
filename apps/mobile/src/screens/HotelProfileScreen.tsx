@@ -393,7 +393,7 @@ export function HotelProfileScreen({
               <SectionTitle>{t("Offer terms")}</SectionTitle>
               <GuestTermsField value={termsText} onChangeText={setTermsText} disabled={saving} />
               <Field label={t("Booking method")} value={bookingMethod} onChangeText={setBookingMethod} multiline numberOfLines={6} maxLength={5000} editable={!saving} style={styles.textArea} />
-              <Field label={t("Cancellation policies")} value={cancellationPolicy} onChangeText={setCancellationPolicy} multiline numberOfLines={6} maxLength={4000} editable={!saving} style={styles.textArea} />
+              <Field label={t("Cancellation policies")} tooltip={t("New offers show this policy to guests. Sent offers keep their original terms.")} value={cancellationPolicy} onChangeText={setCancellationPolicy} multiline numberOfLines={6} maxLength={4000} editable={!saving} style={styles.textArea} />
             </View>
 
             {error ? <InlineState tone="danger">{error}</InlineState> : null}

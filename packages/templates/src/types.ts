@@ -1,4 +1,4 @@
-import type { OfferExtraLine, OfferNight, RateDiscountLine, RoomDiscountLine, RoomNameTranslations } from "@hotel/contracts";
+import type { AlternativeStayMessages, AlternativeStayReason, OfferExtraLine, OfferNight, RateDiscountLine, RoomDiscountLine, RoomNameTranslations } from "@hotel/contracts";
 import type { HotelEmailProfile } from "./hotel-email-footer.js";
 import type { GuestPageHotel } from "./guest-page-header.js";
 export type OfferPageState = "active" | "expired" | "accepted" | "revoked" | "cancelled";
@@ -7,6 +7,7 @@ type SnapshotNight = Omit<OfferNight, "boardCents"> & { boardCents?: number };
 export type OfferSnapshot = Readonly<{
   kind?: "alternative_stays";
   alternativeForDateRules?: boolean;
+  alternativeReason?: AlternativeStayReason;
   requestedStayOptions?: boolean;
   inquiryId: string;
   hotelSnapshot: Readonly<{
@@ -99,7 +100,8 @@ export type PageRenderContext = Readonly<{
   previewMode?: boolean;
   readOnly?: boolean;
   websiteUrl?: string | null;
-  hotel?: (GuestPageHotel & { timezone?: string; servicePhotoUrls?: readonly string[] }) | null;
+  alternativeStayMessages?: AlternativeStayMessages;
+  hotel?: (GuestPageHotel & { timezone?: string; photoUrls?: readonly string[]; servicePhotoUrls?: readonly string[] }) | null;
   bookingFinalised?: boolean;
   payment?: import("./payment-page.js").OfferPaymentControls;
   directPayments?: readonly (import("./payment-page.js").OfferPaymentControls | null)[];
