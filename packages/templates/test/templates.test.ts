@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   formatMoney,
   offerPriceBreakdown,
+  renderAlternativeStayMessage,
   renderEmailHtml,
   renderEmailSubject,
   renderEmailText,
@@ -184,6 +185,40 @@ describe("message renderers", () => {
       html: renderEmailHtml(snapshot, messageContext).replace(/^[ \t]+$/gm, ""),
       whatsapp: renderWhatsAppText(snapshot, messageContext),
     }).toMatchSnapshot();
+  });
+
+  it("keeps the Italian alternative offer brief in WhatsApp", () => {
+    const snapshot = offerSnapshot();
+    const message = renderAlternativeStayMessage({
+      ...snapshot,
+      kind: "alternative_stays",
+      alternativeForDateRules: true,
+      guestSnapshot: { ...snapshot.guestSnapshot, checkIn: "2027-07-25", checkOut: "2027-07-26" },
+      options: [{ ...snapshot.options[0]!, checkIn: "2027-07-25", checkOut: "2027-08-01", mealPlan: "FB" }],
+    }, messageContext);
+    expect(message.whatsapp).toBe([
+      "Gentile Anna,",
+      "Le date che ci ha indicato non rientrano nelle condizioni di soggiorno previste per quel periodo. Ci farebbe piacere accoglierla e abbiamo preparato una proposta alternativa per lei.",
+      `*Scopra la proposta*\n${messageContext.publicOfferUrl}`,
+      snapshot.hotelSnapshot.name,
+    ].join("\n\n"));
+    expect(message.text).toBe(message.whatsapp.replace(
+      `*Scopra la proposta*\n${messageContext.publicOfferUrl}`,
+      `Scopra la proposta: ${messageContext.publicOfferUrl}`,
+    ));
+    expect(message.html).toContain(">Scopra la proposta</a>");
+    expect(message.html).toContain('class="hotel-contact-footer"');
+    expect(message.html).not.toContain("All Inclusive");
+  });
+
+  it("uses the availability explanation only for unavailable rooms in WhatsApp", () => {
+    const snapshot = offerSnapshot();
+    const message = renderAlternativeStayMessage({ ...snapshot, kind: "alternative_stays" }, messageContext);
+    expect(message.whatsapp).toBe([
+      "Gentile Anna,\nCi dispiace, non ci sono camere disponibili per le date richieste.",
+      messageContext.publicOfferUrl,
+      snapshot.hotelSnapshot.name,
+    ].join("\n\n"));
   });
 
   it("localizes guest emails and falls back to Italian for unsupported languages", () => {

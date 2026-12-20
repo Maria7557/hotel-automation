@@ -426,8 +426,8 @@ describe("automatic offer composer and extras", () => {
       hotel: { name: "Composer Hotel", phone: "+393331234567", website: origin }, settings: null });
     expect(message).toMatchObject({ subject: "Alternative stay dates — Composer Hotel" });
     expect(message.text).toContain("no rooms are available for your requested dates");
-    expect(message.text).toContain("Bed & Breakfast");
-    expect(message.text.indexOf(result.proposalUrl)).toBeLessThan(message.text.indexOf("Bed & Breakfast"));
+    expect(message.text).not.toContain("Bed & Breakfast");
+    expect(message.text.indexOf(result.proposalUrl)).toBeLessThan(message.text.indexOf("+393331234567"));
     expect(message.text.replaceAll("\u200b", "")).toContain("+393331234567");
     const path = new URL(result.proposalUrl).pathname;
     const page = await app.inject(path);
