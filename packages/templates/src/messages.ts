@@ -29,7 +29,8 @@ function lowestPrice(snapshot: OfferSnapshot): number | null {
 
 export function renderOfferChoicesText(snapshot: OfferSnapshot, locale = snapshot.guestSnapshot.language, formatBoard = boardLabel): string {
   return snapshot.options.map((option, index) => [
-    `${index + 1}. ${localizedRoomName(option.roomName, option.roomSnapshot?.nameTranslations, locale)} · ${option.planName}`,
+    [`${index + 1}. ${localizedRoomName(option.roomName, option.roomSnapshot?.nameTranslations, locale)}`, option.planName,
+      formatMoney(option.totalCents, locale, option.currency)].filter(Boolean).join(" · "),
     offerDetailsText(snapshot, option, formatBoard(option.mealPlan, locale), locale),
   ].filter(Boolean).join("\n")).join("\n\n");
 }
