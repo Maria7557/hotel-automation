@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, ListChecks, Pencil, Plus, Trash2, type LucideIcon } from "lucide-react-native";
-import { customRoomCaseSchema, MAX_CUSTOM_ROOM_CASES, mealPlanSchema, type CustomRoomCase } from "@hotel/contracts";
+import { customRoomCaseGuestLimits, customRoomCaseSchema, MAX_CUSTOM_ROOM_CASES, mealPlanSchema, type CustomRoomCase } from "@hotel/contracts";
 import { formatPickerDay, theme } from "@hotel/design";
 import { apiClient, scopedApiClient } from "@/api/client";
 import type { Room } from "@/api/types";
 import { FilterDateField } from "@/clients/FilterDateField";
 import { actionStyles } from "@/components/actionStyles";
+import { RoomTitle } from "@/components/RoomTitle";
+import { SelectField } from "@/components/SelectField";
 import { Button, Field, InlineState, uiStyles } from "@/components/ui";
 import { locale, t } from "@/i18n";
 import { staffRoomName } from "@/i18n/room-name";
@@ -18,16 +20,31 @@ import { automationSettingsStyles as shared } from "./automationSettingsStyles";
 const placement = "CustomRoomCases";
 type CaseRoom = CustomRoomCase["rooms"][number];
 type Range = { from: string; to: string } | null;
-type CaseDraft = Omit<CustomRoomCase, "nights" | "dates" | "adults" | "children" | "childAges"> & {
-  nights: Range; dates: Range; adults: string; children: string; childAges: Range;
+type GuestLimitField = keyof typeof customRoomCaseGuestLimits;
+type CaseDraft = Omit<CustomRoomCase, "nights" | "dates" | GuestLimitField | "childAges"> & {
+  nights: Range; dates: Range; totalGuests: string; adults: string; children: string; childAges: Range;
 };
-const emptyCase: CaseDraft = { name: "", nights: null, dates: null, adults: "", children: "", childAges: null, mealPlans: [], rooms: [] };
+const emptyCase: CaseDraft = { name: "", nights: null, dates: null, totalGuests: "", adults: "", children: "", childAges: null, mealPlans: [], rooms: [] };
 const emptyRange = { from: "", to: "" };
+const guestLimitFields = [
+  { field: "totalGuests", label: "Total guests up to" },
+  { field: "adults", label: "Adults up to" },
+  { field: "children", label: "Children up to" },
+] as const;
+const guestLimitSelects = guestLimitFields.map(({ field, label }) => {
+  const { min, max } = customRoomCaseGuestLimits[field];
+  const options = Array.from({ length: max - min + 1 }, (_, index) => {
+    const number = String(min + index);
+    return { value: number, label: number };
+  });
+  return { field, label, options };
+});
 const errors: Record<string, string> = {
   nights: "Enter an ordered range from 1 to 730 nights.",
   dates: "Select a start and end date in order.",
-  adults: "Enter a whole number from 1 to 50 for adults.",
-  children: "Enter a whole number from 0 to 20 for children.",
+  totalGuests: "Select a limit for total guests.",
+  adults: "Select a limit for adults.",
+  children: "Select a limit for children.",
   childAges: "Enter an ordered age range from 0 to 17.",
   mealPlans: "Select at least one meal plan.",
 };
@@ -129,25 +146,29 @@ function PreferenceList({ values, rooms, disabled, onChange }: {
     <Text style={shared.body}>{t("Rooms and room numbers at the top are offered first.")}</Text>
     {!visible.length && <Text style={shared.body}>{t("No rooms are configured.")}</Text>}
     {visible.map(({ roomId, units, excluded }, index) => {
-      const name = staffRoomName(byId.get(roomId)!);
+      const room = byId.get(roomId)!;
+      const name = staffRoomName(room);
       const open = expanded.has(roomId);
       const Chevron = open ? ChevronDown : ChevronRight;
       return <View style={styles.preference} key={roomId}>
         <View style={styles.wrappingRow}>
-          {units.length ? <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }}
-            accessibilityLabel={t("Room numbers for {{v0}}", { v0: name })} signalPlacement={placement}
-            style={[styles.heading, styles.roomName]} onPress={() => setExpanded((current) => {
-              const next = new Set(current);
-              if (next.has(roomId)) next.delete(roomId);
-              else next.add(roomId);
-              return next;
-            })}>
-            <Chevron aria-hidden size={16} color={theme.colors.action} />
-            <View style={shared.grow}>
-              <Text style={shared.ruleTitle}>{name}</Text>
-              <Text style={shared.body}>{t("Room numbers")} · {units.length}</Text>
-            </View>
-          </Pressable> : <Text style={[shared.ruleTitle, styles.roomName]}>{name}</Text>}
+          <View style={[styles.heading, styles.roomName]}>
+            <RoomTitle roomId={roomId} name={name} maxGuests={room.maxGuests} iconsOnly />
+            {units.length ? <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }}
+              accessibilityLabel={t("Room numbers for {{v0}}", { v0: name })} signalPlacement={placement}
+              style={[styles.heading, shared.grow]} onPress={() => setExpanded((current) => {
+                const next = new Set(current);
+                if (next.has(roomId)) next.delete(roomId);
+                else next.add(roomId);
+                return next;
+              })}>
+              <Chevron aria-hidden size={16} color={theme.colors.action} />
+              <View style={shared.grow}>
+                <Text style={shared.ruleTitle}>{name}</Text>
+                <Text style={shared.body}>{t("Room numbers")} · {units.length}</Text>
+              </View>
+            </Pressable> : <Text style={[shared.ruleTitle, shared.grow]}>{name}</Text>}
+          </View>
           <View style={styles.iconGroup}>
             <Exclude name={name} value={excluded} disabled={disabled} onChange={(value) => update(roomId, { excluded: value })} />
             <CaseOrder index={index} length={visible.length} label={name} disabled={disabled}
@@ -168,8 +189,9 @@ function PreferenceList({ values, rooms, disabled, onChange }: {
   </View>;
 }
 
-function CaseForm({ value, rooms, busy, onCancel, onSave }: {
-  value: CaseDraft; rooms: readonly Room[]; busy: boolean; onCancel: () => void; onSave: (value: CustomRoomCase) => void;
+function CaseForm({ value, rooms, busy, exactGuestCounts, onCancel, onSave }: {
+  value: CaseDraft; rooms: readonly Room[]; busy: boolean; exactGuestCounts: boolean;
+  onCancel: () => void; onSave: (value: CustomRoomCase) => void;
 }) {
   const [draft, setDraft] = useState(value);
   const [error, setError] = useState<string>();
@@ -179,7 +201,8 @@ function CaseForm({ value, rooms, busy, onCancel, onSave }: {
   };
   function save() {
     const parsed = customRoomCaseSchema.safeParse({
-      ...draft, nights: numericRange(draft.nights), adults: numberValue(draft.adults), children: numberValue(draft.children),
+      ...draft, nights: numericRange(draft.nights), totalGuests: numberValue(draft.totalGuests),
+      adults: numberValue(draft.adults), children: numberValue(draft.children),
       childAges: Number(draft.children) > 0 ? numericRange(draft.childAges) : null,
     });
     if (parsed.success) onSave(parsed.data);
@@ -192,11 +215,12 @@ function CaseForm({ value, rooms, busy, onCancel, onSave }: {
     <RangeFields label="Stay dates" any="Any dates" value={draft.dates} disabled={busy} dates onChange={(dates) => change({ dates })} />
     {draft.dates && <Text style={shared.body}>{t("Check-in and check-out must both fall within these dates.")}</Text>}
     <View style={styles.fields}>
-      <View style={styles.field}><Field label={t("Adults")} value={draft.adults} editable={!busy} keyboardType="number-pad"
-        onChangeText={(adults) => change({ adults })} /></View>
-      <View style={styles.field}><Field label={t("Children")} value={draft.children} editable={!busy} keyboardType="number-pad"
-        onChangeText={(children) => change({ children })} /></View>
+      {guestLimitSelects.map(({ field, label, options }) => <View key={field} style={styles.field}>
+        <SelectField label={t(label)} placeholder={t("Select a number")} value={draft[field]} options={options} disabled={busy}
+          onChange={(selected) => change({ [field]: selected })} />
+      </View>)}
     </View>
+    {exactGuestCounts && <Text style={shared.body}>{t("This case currently matches exact counts. Saving applies the limits shown above.")}</Text>}
     {Number(draft.children) > 0 && <RangeFields label="Children’s ages" any="Any age" value={draft.childAges} disabled={busy}
       onChange={(childAges) => change({ childAges })} />}
     <View style={styles.stack}>
@@ -224,9 +248,11 @@ function CaseForm({ value, rooms, busy, onCancel, onSave }: {
 }
 
 function caseSummary(rule: CustomRoomCase) {
+  const guestCounts = rule.totalGuests === undefined
+    ? [t("{{count}} adult", { count: rule.adults }), t("{{count}} child", { count: rule.children })]
+    : guestLimitFields.map(({ field, label }) => `${t(label)} ${rule[field]}`);
   return [
-    t("{{count}} adult", { count: rule.adults }),
-    t("{{count}} child", { count: rule.children }),
+    ...guestCounts,
     rule.childAges && t("Ages {{from}}–{{to}}", rule.childAges),
     rule.nights ? t("{{from}}–{{to}} nights", rule.nights) : t("Any length"),
     rule.dates ? `${formatPickerDay(rule.dates.from, locale())} – ${formatPickerDay(rule.dates.to, locale())}` : t("Any dates"),
@@ -284,7 +310,8 @@ export function CustomRoomCases({ demo, onRooms, stopLink }: { demo: boolean; on
   });
 
   function edit(index: number, rule?: CustomRoomCase) {
-    const draft = rule ? { ...rule, adults: String(rule.adults), children: String(rule.children),
+    const draft = rule ? { ...rule, totalGuests: String(rule.totalGuests ?? rule.adults + rule.children),
+      adults: String(rule.adults), children: String(rule.children),
       nights: rangeDraft(rule.nights), childAges: rangeDraft(rule.childAges) } : emptyCase;
     setEditing({ index, draft: { ...draft, rooms: roomDraft(rooms, draft.rooms) } });
     setSaved(false);
@@ -292,6 +319,7 @@ export function CustomRoomCases({ demo, onRooms, stopLink }: { demo: boolean; on
   }
 
   const editor = cases && editing && <CaseForm key={editing.index} value={editing.draft} rooms={rooms} busy={busy}
+    exactGuestCounts={editing.index < cases.length && cases[editing.index]?.totalGuests === undefined}
     onCancel={() => { setEditing(undefined); setError(undefined); }}
     onSave={(rule) => {
       const next = [...cases];

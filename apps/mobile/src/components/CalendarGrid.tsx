@@ -55,8 +55,12 @@ export function useDesktopCalendar() {
   return Platform.OS === "web" && width >= 700;
 }
 
+export function calendarCellWidth(size: number) {
+  return { flexGrow: 0, flexShrink: 0, flexBasis: size, width: size };
+}
+
 export function calendarCellSquare(size: number) {
-  return { flexGrow: 0, flexShrink: 0, flexBasis: size, width: size, height: size, minHeight: 0 };
+  return { ...calendarCellWidth(size), height: size, minHeight: 0 };
 }
 
 export function CalendarMonthGrids({ calendar, summary }: { calendar: CalendarDaysProps; summary: SummarizeDay }) {

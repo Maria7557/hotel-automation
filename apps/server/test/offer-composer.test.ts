@@ -202,6 +202,33 @@ describe("automatic offer composer and extras", () => {
     expect((await submit(alternatives)).options).toMatchObject([{ roomId: suiteId, assignedRoomNumber: "102", checkIn: "2027-01-20" }]);
   });
 
+  it("matches a custom case only when all three guest limits are met", async () => {
+    vi.setSystemTime(new Date("2027-01-03T10:00:00Z"));
+    const { headers, roomId, intake } = await setup();
+    const rule: CustomRoomCase = {
+      name: "Small groups", totalGuests: 4, adults: 3, children: 2, childAges: { from: 4, to: 7 },
+      dates: null, nights: null, mealPlans: ["BB"], rooms: [{ roomId, excluded: true, units: [] }],
+    };
+    const saved = await app.inject({ method: "PUT", url: "/v1/offer-settings", headers, payload: { customRoomCases: [rule] } });
+    expect(saved.statusCode, saved.body).toBe(200);
+    expect((await app.inject({ url: "/v1/offer-settings", headers })).json().data.settings.customRoomCases).toEqual([rule]);
+
+    const issuesFor = async (adults: number, childAges: number[]) => {
+      const response = await intake("", "2027-01-12", { occupancy: { adults, childAges } });
+      expect(response.statusCode, response.body).toBe(202);
+      const inquiry = repositories.automation.inquiries.get(response.json().data.inquiryId)!;
+      return inquiry.source.automationIssues ?? [];
+    };
+    const customStop = { type: "custom_room_case_unavailable" };
+    expect(await issuesFor(1, [])).toEqual([customStop]);
+    expect(await issuesFor(2, [4, 7])).toEqual([customStop]);
+    expect(await issuesFor(3, [5])).toEqual([customStop]);
+    expect(await issuesFor(3, [4, 7])).not.toContainEqual(customStop);
+    expect(await issuesFor(4, [])).not.toContainEqual(customStop);
+    expect(await issuesFor(1, [4, 5, 6])).not.toContainEqual(customStop);
+    expect(await issuesFor(2, [8])).not.toContainEqual(customStop);
+  });
+
   it("automatically sends ordinary website requests with calculated rates and default extras, but holds guest notes", async () => {
     const owner = await setup();
     const profileTerms = { termsText: "Check-in starts at 15:00.", bookingMethod: "Reply to the hotel to make a booking." };

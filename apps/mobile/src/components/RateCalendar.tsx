@@ -5,7 +5,7 @@ import { Pressable } from "@/monitoring/Pressable";
 import { ChevronLeft, ChevronRight } from "lucide-react-native";
 import { theme } from "@hotel/design";
 import type { RoomDiscount } from "@hotel/contracts";
-import { calendarNightlyRates } from "@hotel/domain";
+import { calendarRatesByDate, type CalendarBoardPrice } from "@hotel/domain";
 import type { MealPlan, RatePeriod } from "@/api/types";
 import { CalendarBoardRates, calendarBoardRateLabels } from "./CalendarBoardRates";
 
@@ -40,6 +40,10 @@ export function RateCalendar({
 
   const activeRates = useMemo(() => rates.filter((rate) => rate.active), [rates]);
   const months = [visibleMonth, addMonths(visibleMonth, 1)];
+  const pricesByDate = mealPlans && calendarRatesByDate(
+    months.flatMap(monthCells).filter((date) => date !== null),
+    activeRates, mealPlans, { adults: 1, childAges: [] }, roomDiscounts, 1,
+  );
 
   const selectDate = (date: string) => {
     if (!onRangeChange || disabled || isCovered(date, activeRates, editingRateId)) return;
@@ -93,7 +97,7 @@ export function RateCalendar({
             month={month}
             rates={activeRates}
             mealPlans={mealPlans}
-            roomDiscounts={roomDiscounts}
+            pricesByDate={pricesByDate}
             selectedStart={selectedStart}
             selectedEndInclusive={selectedEndInclusive}
             editingRateId={editingRateId}
@@ -120,7 +124,7 @@ function Month({
   month,
   rates,
   mealPlans,
-  roomDiscounts,
+  pricesByDate,
   selectedStart,
   selectedEndInclusive,
   editingRateId,
@@ -131,7 +135,7 @@ function Month({
   month: string;
   rates: RatePeriod[];
   mealPlans: readonly MealPlan[] | undefined;
-  roomDiscounts: readonly RoomDiscount[];
+  pricesByDate: ReadonlyMap<string, CalendarBoardPrice[]> | undefined;
   selectedStart?: string | undefined;
   selectedEndInclusive?: string | undefined;
   editingRateId?: string | undefined;
@@ -151,11 +155,10 @@ function Month({
       <View style={styles.daysGrid}>
         {cells.map((date, index) => {
           if (!date) return <View key={`blank-${index}`} style={styles.dayCell} />;
-          const matchingRates = rates.filter((candidate) => candidate.start <= date && date < candidate.endExclusive);
-          if (mealPlans) {
-            const prices = calendarNightlyRates(date, matchingRates, mealPlans, { adults: 1, childAges: [] }, roomDiscounts);
+          const prices = pricesByDate?.get(date);
+          if (mealPlans && prices) {
             const label = [formatLongDate(date), ...calendarBoardRateLabels(prices)].join(", ");
-            const covered = prices.some(({ cents }) => cents !== undefined);
+            const covered = prices.length < mealPlans.length || prices.some(({ cents }) => cents !== undefined);
             return <View key={date} accessible accessibilityLabel={label}
               style={[styles.dayCell, styles.boardDayCell, covered ? styles.dayCovered : styles.dayMissing]}>
               <Text style={styles.dayNumber}>{Number(date.slice(-2))}</Text>
@@ -163,6 +166,7 @@ function Month({
             </View>;
           }
 
+          const matchingRates = rates.filter((candidate) => candidate.start <= date && date < candidate.endExclusive);
           const rate = matchingRates.find((candidate) => candidate.id !== editingRateId) ?? matchingRates[0];
           const coveredByOther = matchingRates.some((candidate) => candidate.id !== editingRateId);
           const selected = Boolean(selectedStart &&

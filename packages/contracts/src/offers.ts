@@ -113,12 +113,21 @@ const caseRoomSchema = z.object({
   units: z.array(caseUnitSchema).max(MAX_ROOM_NUMBERS).refine(
     (units) => new Set(units.map(({ number }) => number.toLowerCase())).size === units.length),
 }).strict();
+const MAX_CASE_ADULTS = 50;
+const MAX_CASE_CHILDREN = 20;
+export const customRoomCaseGuestLimits = {
+  totalGuests: { min: 1, max: MAX_CASE_ADULTS + MAX_CASE_CHILDREN },
+  adults: { min: 1, max: MAX_CASE_ADULTS },
+  children: { min: 0, max: MAX_CASE_CHILDREN },
+} as const;
 export const customRoomCaseSchema = z.object({
   name: z.string().trim().max(100).default(""),
   nights: z.object({ from: nightCount, to: nightCount }).strict().refine(rangeInOrder).nullable(),
   dates: z.object({ from: isoDateSchema, to: isoDateSchema }).strict().refine(rangeInOrder).nullable(),
-  adults: z.int().min(1).max(50),
-  children: z.int().min(0).max(20),
+  // Saved cases without a total retain their original exact-count matching.
+  totalGuests: z.int().min(customRoomCaseGuestLimits.totalGuests.min).max(customRoomCaseGuestLimits.totalGuests.max).optional(),
+  adults: z.int().min(customRoomCaseGuestLimits.adults.min).max(customRoomCaseGuestLimits.adults.max),
+  children: z.int().min(customRoomCaseGuestLimits.children.min).max(customRoomCaseGuestLimits.children.max),
   childAges: z.object({ from: childAge, to: childAge }).strict().refine(rangeInOrder).nullable(),
   mealPlans: z.array(mealPlanSchema).min(1).max(3).refine((plans) => new Set(plans).size === plans.length),
   rooms: z.array(caseRoomSchema).refine((rooms) => new Set(rooms.map(({ roomId }) => roomId)).size === rooms.length),

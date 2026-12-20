@@ -14,6 +14,9 @@ import { automationSettingsStyles as shared } from "./automationSettingsStyles";
 
 type Rule = OfferSettings["multiCategoryOffer"];
 
+const categoryLabel = "Propose diff room categories";
+const categoryDescription = "For the requested dates, an automatic offer can include up to the limit you set, with one option per available room category. Turn this off to offer only the best match.";
+
 export function OfferOptionsScreen({ demo, onBack }: { demo: boolean; onBack: () => void }) {
   const [rule, setRule] = useState<Rule | null>(null);
   const [draft, setDraft] = useState<string | null>(null);
@@ -61,29 +64,31 @@ export function OfferOptionsScreen({ demo, onBack }: { demo: boolean; onBack: ()
         accessibilityRole="button" accessibilityLabel={t("Back")} onPress={onBack} style={actionStyles.iconButton}>
         <ArrowLeft size={theme.controls.helperIconSize} color={theme.colors.text} />
       </Pressable>
-      <Text accessibilityRole="header" style={[uiStyles.h3, shared.grow]}>{t("Offers options")}</Text>
+      <Text accessibilityRole="header" style={[uiStyles.h3, shared.grow]}>{t("Offers amount per req")}</Text>
     </View>
     {rule ? <View style={[uiStyles.card, styles.card]}>
       <View style={styles.row}>
-        <Text style={styles.label} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>{t("Mix room categories")}</Text>
+        <Text style={styles.label}>{t(categoryLabel)}</Text>
         <Text style={styles.detail}>{t(rule.enabled ? "Yes" : "No")}</Text>
-        <Switch signalPlacement="OfferOptionsScreen.multiCategoryOffer" accessibilityLabel={t("Offer rooms from different categories")}
+        <Switch signalPlacement="OfferOptionsScreen.multiCategoryOffer" accessibilityLabel={t(categoryLabel)} accessibilityHint={t(categoryDescription)}
           value={rule.enabled} disabled={saving} onValueChange={(enabled) => void save({ ...rule, enabled })} />
-        {rule.enabled && <>
+      </View>
+      <Text style={shared.body}>{t(categoryDescription)}</Text>
+      {rule.enabled && <View style={[styles.row, styles.limitRow]}>
+        {editing ? <View style={actionStyles.associated}>
           <Text style={styles.detail}>{t("Max to")}</Text>
-          {editing ? <TextInput autoFocus selectTextOnFocus inputMode="numeric" maxLength={1} returnKeyType="done"
+          <TextInput autoFocus selectTextOnFocus inputMode="numeric" maxLength={1} returnKeyType="done"
             signalPlacement="OfferOptionsScreen.maxOptions" accessibilityLabel={t("Maximum room options")}
             value={draft} onChangeText={setDraft} onSubmitEditing={saveLimit} editable={!saving} style={styles.input} />
-            : <Text style={styles.detail}>{rule.maxOptions}</Text>}
-          <Pressable signalAction="ui.OfferOptionsScreen.editLimit.press" signalPlacement="OfferOptionsScreen.editLimit"
-            accessibilityRole="button" accessibilityLabel={t(editing ? "Save maximum room options" : "Edit maximum room options")}
-            disabled={saving || (editing && !parsed.success)} style={styles.iconButton}
-            onPress={editing ? saveLimit : () => setDraft(String(rule.maxOptions))}>
-            {editing ? <Check size={16} color={parsed.success ? theme.colors.action : theme.colors.textMuted} />
-              : <Pencil size={15} color={theme.colors.action} />}
-          </Pressable>
-        </>}
-      </View>
+        </View> : <Text style={styles.detail}>{t("Max to")} {rule.maxOptions}</Text>}
+        <Pressable signalAction="ui.OfferOptionsScreen.editLimit.press" signalPlacement="OfferOptionsScreen.editLimit"
+          accessibilityRole="button" accessibilityLabel={t(editing ? "Save maximum room options" : "Edit maximum room options")}
+          disabled={saving || (editing && !parsed.success)} style={styles.iconButton}
+          onPress={editing ? saveLimit : () => setDraft(String(rule.maxOptions))}>
+          {editing ? <Check size={16} color={parsed.success ? theme.colors.action : theme.colors.textMuted} />
+            : <Pencil size={15} color={theme.colors.action} />}
+        </Pressable>
+      </View>}
       {error ? <InlineState tone="danger">{error}</InlineState> : null}
     </View> : error ? <>
       <InlineState tone="danger">{error}</InlineState>
@@ -95,7 +100,8 @@ export function OfferOptionsScreen({ demo, onBack }: { demo: boolean; onBack: ()
 
 const styles = StyleSheet.create({
   card: { paddingHorizontal: theme.spacing[3], paddingVertical: theme.spacing[2], gap: theme.spacing[2] },
-  row: { minHeight: theme.controls.minTarget, flexDirection: "row", alignItems: "center", gap: theme.spacing[1] },
+  row: { minHeight: theme.controls.minTarget, flexDirection: "row", alignItems: "center", gap: theme.spacing[2] },
+  limitRow: { justifyContent: "flex-end" },
   label: { ...theme.typography.bodySmallMedium, color: theme.colors.text, flex: 1, minWidth: 0 },
   detail: { ...theme.typography.bodySmall, color: theme.colors.textSecondary, flexShrink: 0 },
   input: {

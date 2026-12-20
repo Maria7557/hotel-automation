@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  calendarRatesByDate,
   calculateStayPrice,
   findRateIssues,
   selectRoomsByCapacity,
@@ -7,6 +8,39 @@ import {
   weeklyChartPricing,
 } from "../src/index.js";
 import { rate, room } from "./fixtures.js";
+
+describe("staff calendar prices", () => {
+  const occupancy = { adults: 1, childAges: [] };
+  const weeklyPrices = [{ listCents: 90_000, saleCents: 72_401 }];
+  const rates = [
+    rate({ weeklyPrices }),
+    rate({ mealPlan: "HB", packagePricing: {
+      period: { type: "weekly" }, roomPriceCents: 84_001, guestsIncluded: 1, freeChildrenUnder: 0,
+      extraAdults: [], extraChildren: [], discounts: [],
+    } }),
+    rate({ mealPlan: "FB" }),
+  ];
+
+  it("shows exact weekly totals once per Sunday-start week alongside nightly rates", () => {
+    const dates = ["2027-01-01", "2027-01-02", "2027-01-03", "2027-01-04"];
+    const prices = calendarRatesByDate(dates, rates, ["BB", "HB", "FB"], occupancy);
+    expect(dates.map((date) => prices.get(date)?.map(({ cents, weekly }) => [cents, weekly]))).toEqual([
+      [[72_401, true], [84_001, true], [10_000, false]],
+      [[10_000, false]],
+      [[72_401, true], [84_001, true], [10_000, false]],
+      [[10_000, false]],
+    ]);
+  });
+
+  it("uses the calendar's week start and shows a price change within the week", () => {
+    const dates = ["2027-01-02", "2027-01-03", "2027-01-04", "2027-01-05", "2027-01-06"];
+    const prices = calendarRatesByDate(dates, [
+      rate({ endExclusive: "2027-01-05", weeklyPrices }),
+      rate({ start: "2027-01-05", weeklyPrices: [{ listCents: 95_000, saleCents: 80_123 }] }),
+    ], ["BB"], occupancy, [], 1);
+    expect(dates.map((date) => prices.get(date)?.[0]?.cents)).toEqual([72_401, undefined, 72_401, 80_123, undefined]);
+  });
+});
 
 describe("rate coverage", () => {
   it("uses [start, endExclusive) boundaries without overlap", () => {

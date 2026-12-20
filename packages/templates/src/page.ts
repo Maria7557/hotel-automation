@@ -21,6 +21,7 @@ import { offerSections } from "./proposal-details.js";
 import { renderOfferTerms } from "./offer-terms.js";
 import { guestPhotoGalleryScriptTag } from "./guest-photo-gallery.js";
 import { guestOfferCountdownScriptTag } from "./guest-offer-countdown.js";
+import { guestOfferOptionPreviewStyles, renderGuestOfferOptionPreview } from "./guest-offer-option-preview.js";
 
 function roomGallery(
   photos: readonly Readonly<{ url: string; alt: string; sortOrder?: number }>[] | undefined,
@@ -245,6 +246,8 @@ export function renderPublicOfferPage(snapshot: OfferSnapshot, context: PageRend
   const paymentPending = showPaymentAction && (payment.nexiRequested || payment.outcome === "pending");
   const showSelectedStay = context.state === "accepted" || (context.state === "active" && (context.payment ||
     (snapshot.kind !== "alternative_stays" && snapshot.options.length === 1 && context.directPayments?.[0])));
+  const optionPreview = context.state === "active" && !showSelectedStay
+    ? renderGuestOfferOptionPreview(snapshot, context, acceptanceLanguage) : "";
   const paymentCopy = guestPaymentCopy(lang);
   const paymentActionLabel = context.state === "accepted" ? paymentCopy.confirmYourStay
     : paymentPending ? paymentCopy.otherOptions : guestPaymentMessageCopy(lang).action;
@@ -344,7 +347,7 @@ export function renderPublicOfferPage(snapshot: OfferSnapshot, context: PageRend
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' https:; style-src 'unsafe-inline'; form-action ${formSources}; base-uri 'none'; frame-ancestors 'none'${scriptPolicy}${monitoringPolicy}${mapFramePolicy}">
   ${galleryScript ? `${guestPhotoGalleryScriptTag}\n  ` : ""}${expiry ? `${guestOfferCountdownScriptTag}\n  ` : ""}${paymentScript ? '<script defer src="/proposal/guest-payment.js"></script>\n  ' : ""}${collectorOrigin ? '<script defer src="/signal.js" data-signal-screen="Offer"></script>\n  ' : ""}<title>${escapeHtml(alternative ? `${heading} — ${hotel.name}` : copy.title(snapshot.hotelSnapshot.name))}</title>
   <style>
-    ${guestPageHeaderStyles}${proposalMap ? guestProposalMapStyles : ""}
+    ${guestPageHeaderStyles}${optionPreview ? guestOfferOptionPreviewStyles : ""}${proposalMap ? guestProposalMapStyles : ""}
     ${guestPageFooterStyles}
     ${guestStaySummaryStyles}
     ${coverPhoto ? ".proposal-hotel-cover{display:block;width:100%;aspect-ratio:3/1;min-height:130px;object-fit:cover;border-radius:var(--radius);margin:0 0 24px}\n    " : ""}${alternative ? alternativeStayStyles : ""}${hasPayment ? `${offerPaymentStyles}\n    ` : ""}.proposal-intro{margin:12px 0 0;color:var(--muted);overflow-wrap:anywhere}
@@ -450,7 +453,7 @@ ${context.previewMode ? `    .preview-banner{display:flex;align-items:center;jus
 </head>
 <body><main>
   ${renderGuestPageHeader({ hotel, language: acceptanceLanguage, guestLanguage, languageHref, mediaBaseUrl: context.mediaBaseUrl, showProposalMap: Boolean(proposalMap) })}
-  ${coverPhoto ? `<img class="proposal-hotel-cover" src="${escapeHtml(coverPhoto)}" alt="${escapeHtml(hotel.name)}">\n  ` : ""}${banner ? `${banner}\n  ` : ""}${context.state === "cancelled"
+  ${optionPreview ? `${optionPreview}\n  ` : ""}${coverPhoto ? `<img class="proposal-hotel-cover" src="${escapeHtml(coverPhoto)}" alt="${escapeHtml(hotel.name)}">\n  ` : ""}${banner ? `${banner}\n  ` : ""}${context.state === "cancelled"
     ? `<section class="confirmation"><h1 class="status revoked">${escapeHtml(bookingCancelled[lang])}</h1></section>`
     : showSelectedStay ? acceptedProposal(snapshot, context) : context.state === "expired" || context.state === "revoked" ? expiredContent() : standardContent()}
   ${paymentAction ? `${paymentAction}\n  ` : ""}${terms ? `${terms}\n  ` : ""}${expiry ? `${expiry}\n  ` : ""}${paymentControls ? `${paymentControls}\n  ` : ""}${proposalMap ? `${proposalMap}\n  ` : ""}${renderHotelEmailFooter(hotel, lang, { guestPage: true, addressShownAbove: true }).html}

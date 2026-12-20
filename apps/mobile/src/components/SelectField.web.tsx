@@ -12,18 +12,18 @@ export function SelectField(props: SelectFieldProps) {
   return <NativeWebSelect {...props} />;
 }
 
-function NativeWebSelect({ label, value, placeholder, options, onChange, toolbar = false, disabled = false, error }: SelectFieldProps) {
+function NativeWebSelect({ label, value, placeholder, options, onChange, toolbar = false, compact = false, disabled = false, error }: SelectFieldProps) {
   const errorId = useId();
-  const control = toolbar ? selectStyles.toolbar : selectStyles.field;
-  const text = toolbar ? selectStyles.toolbarValue : selectStyles.value;
-  return <View style={selectStyles.wrap}>
+  const control = toolbar ? selectStyles.toolbar : compact ? selectStyles.compact : selectStyles.field;
+  const text = toolbar ? selectStyles.toolbarValue : compact ? selectStyles.compactValue : selectStyles.value;
+  return <View style={[selectStyles.wrap, compact && selectStyles.compactWrap]}>
     {!toolbar && <Text style={selectStyles.label}>{translateLabel(label)}</Text>}
     <View>
       <select aria-label={translateLabel(label)} aria-invalid={Boolean(error)} aria-describedby={error ? errorId : undefined} value={value} disabled={disabled} onChange={(event) => actions.run("ui.select.change", "SelectField.web", () => onChange(event.currentTarget.value), "manual")}
         onKeyDown={(event) => { if (event.key === "Escape") event.stopPropagation(); }} onKeyUp={(event) => { if (event.key === "Escape") event.stopPropagation(); }} style={{
         appearance: "none", boxSizing: "border-box", minHeight: control.minHeight, width: "100%", minWidth: 0,
         paddingBlock: 0, paddingInlineStart: control.paddingHorizontal, paddingInlineEnd: control.paddingHorizontal + 20, textOverflow: "ellipsis",
-        border: `${error ? 2 : 1}px solid ${error ? theme.colors.danger : control.borderColor}`, borderRadius: theme.radii.md,
+        border: `${error ? 2 : 1}px solid ${error ? theme.colors.danger : control.borderColor}`, borderRadius: compact ? theme.radii.sm : theme.radii.md,
         backgroundColor: theme.colors.surface, color: text.color, fontFamily: `${text.fontFamily}, sans-serif`,
         fontSize: text.fontSize, lineHeight: `${text.lineHeight}px`,
       }}>
@@ -31,7 +31,7 @@ function NativeWebSelect({ label, value, placeholder, options, onChange, toolbar
         {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
       </select>
       <View aria-hidden style={{ position: "absolute", top: 0, bottom: 0, end: control.paddingHorizontal, justifyContent: "center", pointerEvents: "none" }}>
-        <ChevronDown size={18} color={theme.colors.textMuted} />
+        <ChevronDown size={compact ? 14 : 18} color={theme.colors.textMuted} />
       </View>
     </View>
     {error ? <Text nativeID={errorId} accessibilityRole="alert" style={selectStyles.error}>{translateLabel(error)}</Text> : null}

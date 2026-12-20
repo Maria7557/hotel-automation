@@ -6,6 +6,7 @@ import { theme } from "@hotel/design";
 import { defaultAlternativeStayReason } from "@hotel/templates";
 import { apiClient, scopedApiClient } from "@/api/client";
 import { actionStyles } from "@/components/actionStyles";
+import { NavigationLink } from "@/components/NavigationLink";
 import { SelectField } from "@/components/SelectField";
 import { Button, Field, InlineState, uiStyles } from "@/components/ui";
 import { t } from "@/i18n";
@@ -20,12 +21,7 @@ import { automationSettingsStyles } from "./automationSettingsStyles";
 export function OfferRuleGuideScreen({ alternative, demo, onBack, navigate }: {
   alternative: boolean; demo: boolean; onBack: () => void; navigate: Navigate;
 }) {
-  const sections = alternative ? [
-    ...alternativeRuleSections.slice(0, 2),
-    { ...alternativeRuleSections[2]!, title: "Minimum stay" },
-    { title: "Whole-week requirement" },
-    { title: "Restricted weekdays and whole-week requirement" },
-  ] : declineRuleSections;
+  const sections = alternative ? alternativeRuleSections : declineRuleSections;
   const [language, setLanguage] = useState<TemplateLanguage>(DEFAULT_GUEST_LANGUAGE);
   const [editingReason, setEditingReason] = useState<AlternativeStayReason["kind"] | null>(null);
   const [messages, setMessages] = useState<AlternativeStayMessages>({});
@@ -76,53 +72,66 @@ export function OfferRuleGuideScreen({ alternative, demo, onBack, navigate }: {
       </Pressable>
       <Text accessibilityRole="header" style={[uiStyles.h3, automationSettingsStyles.grow]}>{t(alternative ? "Rules for Alternative Proposition" : "Rules for Automatic stop")}</Text>
     </View>
-    {alternative ? <AlternativeMessageLanguage value={language} onChange={setLanguage} /> : <RoomCapacityRuleForm demo={demo} />}
+    {!alternative ? <RoomCapacityRuleForm demo={demo} /> : null}
     <View style={styles.group}>
-    {sections.map(({ title, icon: SectionIcon, description, reasons, link }, index) => <View key={title}
-      style={[uiStyles.card, alternative ? styles.alternativeRule : automationSettingsStyles.section]}>
-      <View style={automationSettingsStyles.heading}>
-        {SectionIcon ? <View aria-hidden style={automationSettingsStyles.icon}>
-          <SectionIcon size={theme.controls.helperIconSize} color={theme.colors.action} />
-        </View> : null}
-        <Text accessibilityRole="header" style={[automationSettingsStyles.ruleTitle, automationSettingsStyles.grow]}>{t(title)}</Text>
-        {alternative && messageReasons[index] ? <Pressable
-          signalAction="ui.OfferRuleGuideScreen.editMessage.press" signalPlacement="OfferRuleGuideScreen.editMessage"
-          accessibilityRole="button" accessibilityLabel={`${t("Edit")} · ${t(title)}`}
-          accessibilityState={{ expanded: editingReason === messageReasons[index].kind }}
-          onPress={() => {
-            const kind = messageReasons[index]!.kind;
-            setEditingReason((current) => current === kind ? null : kind);
-          }}
-          style={actionStyles.helperIconButton}>
-          <Pencil aria-hidden size={theme.controls.helperIconSize} color={theme.colors.action} />
-        </Pressable> : null}
-      </View>
-      {description ? <Text style={[automationSettingsStyles.body, alternative && styles.indented]}>{t(description)}</Text> : null}
-      {alternative && messageReasons[index] && editingReason === messageReasons[index].kind ? <View style={styles.message}>
-        <Field label={t("Custom guest message")} helper={t("Leave blank to use the default message.")}
-          value={messages[language]?.[messageReasons[index].kind] ?? ""} multiline maxLength={2000}
-          editable={!loading && !saving && loaded} onChangeText={(value) => {
-            setMessages((current) => ({ ...current, [language]: { ...current[language], [messageReasons[index]!.kind]: value } }));
-            setEdited((current) => new Set(current).add(language));
-            setSaved(false);
-          }} />
-        <Text style={automationSettingsStyles.ruleTitle}>{t("Default message preview")}</Text>
-        <Text selectable style={automationSettingsStyles.body}>{defaultAlternativeStayReason(messageReasons[index], language)}</Text>
-      </View> : null}
-      {reasons ? <View accessibilityRole="list" style={styles.reasons}>
-        {reasons.map(({ label, icon: Icon }) => <View key={label} accessibilityRole="listitem" style={styles.reason}>
-          <View aria-hidden style={automationSettingsStyles.icon}>
-            <Icon size={theme.controls.helperIconSize} color={theme.colors.action} />
+      {sections.map(({ title, icon: SectionIcon, description, reasons, link, messageVariants = [] }) => {
+        const firstVariant = messageVariants[0];
+        const activeVariant = messageVariants.find(({ reason }) => reason.kind === editingReason);
+        return <View key={title}
+          style={[uiStyles.card, alternative ? styles.alternativeRule : automationSettingsStyles.section]}>
+          <View style={automationSettingsStyles.heading}>
+            {SectionIcon ? <View aria-hidden style={automationSettingsStyles.icon}>
+              <SectionIcon size={theme.controls.helperIconSize} color={theme.colors.action} />
+            </View> : null}
+            <Text accessibilityRole="header" style={[automationSettingsStyles.ruleTitle, automationSettingsStyles.grow]}>{t(title)}</Text>
+            {firstVariant ? <Pressable
+              signalAction="ui.OfferRuleGuideScreen.editMessage.press" signalPlacement="OfferRuleGuideScreen.editMessage"
+              accessibilityRole="button" accessibilityLabel={`${t("Edit")} · ${t(title)}`}
+              accessibilityState={{ expanded: !!activeVariant }}
+              onPress={() => setEditingReason(activeVariant ? null : firstVariant.reason.kind)}
+              style={actionStyles.helperIconButton}>
+              <Pencil aria-hidden size={theme.controls.helperIconSize} color={theme.colors.action} />
+            </Pressable> : null}
           </View>
-          <Text style={[automationSettingsStyles.body, automationSettingsStyles.grow]}>{t(label)}</Text>
-        </View>)}
-      </View> : null}
-      {link ? <View style={styles.link}>
-        <Button href={href(link.page)} variant="secondary" size="compact"
-          signalAction="ui.OfferRuleGuideScreen.openRule.press" signalPlacement="OfferRuleGuideScreen.openRule"
-          onPress={() => navigate(link.page)}>{t(link.label)}</Button>
-      </View> : null}
-    </View>)}
+          {description ? <Text style={[automationSettingsStyles.body, alternative && styles.indented]}>{t(description)}</Text> : null}
+          {activeVariant ? <View style={styles.message}>
+            {messageVariants.length > 1 ? <SelectField label={t("Message scenario")} value={activeVariant.reason.kind}
+              options={messageVariants.map(({ label, reason }) => ({ label: t(label), value: reason.kind }))}
+              onChange={(value) => setEditingReason(messageVariants.find(({ reason }) => reason.kind === value)?.reason.kind ?? null)} /> : null}
+            <SelectField label={t("Guest message language")} value={language} options={templateLanguageOptions()}
+              onChange={(value) => setLanguage(value as TemplateLanguage)} />
+            <Field label={t("Custom guest message")} helper={t("Leave blank to use the default message.")}
+              value={messages[language]?.[activeVariant.reason.kind] ?? ""} multiline maxLength={2000}
+              editable={!loading && !saving && loaded} onChangeText={(value) => {
+                setMessages((current) => ({ ...current, [language]: { ...current[language], [activeVariant.reason.kind]: value } }));
+                setEdited((current) => new Set(current).add(language));
+                setSaved(false);
+              }} />
+            <Text style={automationSettingsStyles.ruleTitle}>{t("Default message preview")}</Text>
+            <Text selectable style={automationSettingsStyles.body}>{defaultAlternativeStayReason(activeVariant.reason, language)}</Text>
+          </View> : null}
+          {reasons ? <View accessibilityRole="list" style={styles.reasons}>
+            {reasons.map(({ label, icon: Icon, link: reasonLink }) => <View key={label} accessibilityRole="listitem" style={styles.reason}>
+              <View aria-hidden style={automationSettingsStyles.icon}>
+                <Icon size={theme.controls.helperIconSize} color={theme.colors.action} />
+              </View>
+              <View style={styles.reasonCopy}>
+                <Text style={styles.reasonText}>{t(label)}</Text>
+                {reasonLink ? <NavigationLink href={href(reasonLink.page)} accessibilityRole="link"
+                  signalAction="ui.OfferRuleGuideScreen.openRule.press" signalPlacement="OfferRuleGuideScreen.openRule"
+                  onPress={() => navigate(reasonLink.page)}>
+                  <Text style={styles.reasonLink}>{t(reasonLink.label)}</Text>
+                </NavigationLink> : null}
+              </View>
+            </View>)}
+          </View> : null}
+          {link ? <View style={styles.link}>
+            <Button href={href(link.page)} variant="secondary" size="compact"
+              signalAction="ui.OfferRuleGuideScreen.openRule.press" signalPlacement="OfferRuleGuideScreen.openRule"
+              onPress={() => navigate(link.page)}>{t(link.label)}</Button>
+          </View> : null}
+        </View>;
+      })}
     </View>
     {alternative && loading ? <ActivityIndicator color={theme.colors.action} /> : null}
     {alternative && error ? <InlineState tone="danger">{error}</InlineState> : null}
@@ -132,19 +141,6 @@ export function OfferRuleGuideScreen({ alternative, demo, onBack, navigate }: {
   </ScrollView>;
 }
 
-const messageReasons: readonly AlternativeStayReason[] = [
-  { kind: "weekdays", weekdays: [6] },
-  { kind: "availability" },
-  { kind: "minimum", minimumNights: 5 },
-  { kind: "weekly" },
-  { kind: "combined", weekdays: [6], wholeWeeks: true },
-];
-
-function AlternativeMessageLanguage({ value, onChange }: { value: TemplateLanguage; onChange: (value: TemplateLanguage) => void }) {
-  return <SelectField label={t("Guest message language")} value={value} options={templateLanguageOptions()}
-    onChange={(value) => onChange(value as TemplateLanguage)} />;
-}
-
 const styles = StyleSheet.create({
   group: { gap: theme.spacing[3] },
   alternativeRule: { gap: theme.spacing[1] },
@@ -152,5 +148,8 @@ const styles = StyleSheet.create({
   indented: { marginStart: 24 + theme.spacing[2] },
   reasons: { gap: theme.spacing[2] },
   reason: { flexDirection: "row", alignItems: "center", gap: theme.spacing[2] },
+  reasonCopy: { flex: 1, flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", columnGap: theme.spacing[2] },
+  reasonText: { ...automationSettingsStyles.body, flexShrink: 1 },
+  reasonLink: { ...theme.typography.captionMedium, color: theme.colors.action, textDecorationLine: "underline" },
   link: { alignSelf: "flex-start" },
 });
