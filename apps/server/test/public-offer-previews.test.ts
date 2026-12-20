@@ -102,7 +102,7 @@ describe("public offer previews", () => {
     const standard = await app.inject(`${previewPath}/offer/awaiting-payment/pending?lang=en`);
     for (const preview of [alternative, standard]) {
       expect(preview.statusCode).toBe(200);
-      expect(preview.body).toContain(`class="proposal-hotel-cover" src="${cover}"`);
+      expect(preview.body).toContain(`class="proposal-hotel-cover" aria-hidden="true" style="background-image:url(&quot;${cover}&quot;)"`);
       expect(preview.body).toMatch(/class="proposal-expiry"[\s\S]*id="hotel-map"[\s\S]*class="hotel-contact-footer"/);
     }
     expect(alternative.body).toMatch(/class="alternative-stay alternative-proposed"(?:(?!<\/section>)[\s\S])*<\/section>\s*<aside class="alternative-reason"[\s\S]*?<\/aside>\s*<div class="offer-list">/);

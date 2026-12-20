@@ -149,8 +149,9 @@ describe("proposal structure and shared hotel footer", () => {
       ...context, hotel: { ...hotel, photoUrls: [first, second] },
       state: "active", acceptActionPath: "/proposal/token/accept",
     });
-    expect(html).toMatch(/<\/header>\s*<img class="proposal-hotel-cover" src="https:\/\/hotel\.example\/cover\.jpg"/);
+    expect(html).toMatch(/<\/header>\s*<div class="proposal-hotel-cover" aria-hidden="true" style="background-image:url\(&quot;https:\/\/hotel\.example\/cover\.jpg&quot;\)"/);
     expect(html.match(/class="proposal-hotel-cover"/g)).toHaveLength(1);
+    expect(html).not.toContain(`src="${first}"`);
     expect(html).not.toContain(second);
   });
 

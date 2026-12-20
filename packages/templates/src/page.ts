@@ -234,6 +234,10 @@ export function renderPublicOfferPage(snapshot: OfferSnapshot, context: PageRend
   };
   const coverPhoto = safeImageUrl(context.hotel?.photoUrls?.[0] ??
     (context.hotel?.photoUrls ? undefined : snapshot.hotelSnapshot.photos?.[0]?.url), context.mediaBaseUrl);
+  // The cover decorates the hotel header. Keep it out of the images used for link previews.
+  const hotelCover = coverPhoto
+    ? `<div class="proposal-hotel-cover" aria-hidden="true" style="background-image:url(${escapeHtml(JSON.stringify(coverPhoto))})"></div>`
+    : "";
   const proposalMap = renderGuestProposalMap(hotel, acceptanceLanguage);
   const mapFramePolicy = proposalMap ? `; frame-src ${guestProposalMapOrigin}` : "";
   const formSources = context.previewMode || context.readOnly ? "'none'" : hasPayment ? "'self' https://www.paypal.com https://www.sandbox.paypal.com" : "'self'";
@@ -347,7 +351,7 @@ export function renderPublicOfferPage(snapshot: OfferSnapshot, context: PageRend
     ${guestPageHeaderStyles}${proposalMap ? guestProposalMapStyles : ""}
     ${guestPageFooterStyles}
     ${guestStaySummaryStyles}
-    ${coverPhoto ? ".proposal-hotel-cover{display:block;width:100%;aspect-ratio:3/1;min-height:130px;object-fit:cover;border-radius:var(--radius);margin:0 0 24px}\n    " : ""}${alternative ? alternativeStayStyles : ""}${hasPayment ? `${offerPaymentStyles}\n    ` : ""}.proposal-intro{margin:12px 0 0;color:var(--muted);overflow-wrap:anywhere}
+    ${hotelCover ? ".proposal-hotel-cover{width:100%;aspect-ratio:3/1;min-height:130px;background:center/cover no-repeat;border-radius:var(--radius);margin:0 0 24px}\n    " : ""}${alternative ? alternativeStayStyles : ""}${hasPayment ? `${offerPaymentStyles}\n    ` : ""}.proposal-intro{margin:12px 0 0;color:var(--muted);overflow-wrap:anywhere}
     .proposal-intro strong{color:var(--text)}
     .option-content{display:grid;gap:12px;min-width:0;padding:clamp(16px,4vw,24px);overflow-wrap:anywhere}
     .option-board>.board-badge{max-width:100%}
@@ -450,7 +454,7 @@ ${context.previewMode ? `    .preview-banner{display:flex;align-items:center;jus
 </head>
 <body><main>
   ${renderGuestPageHeader({ hotel, language: acceptanceLanguage, guestLanguage, languageHref, mediaBaseUrl: context.mediaBaseUrl, showProposalMap: Boolean(proposalMap) })}
-  ${coverPhoto ? `<img class="proposal-hotel-cover" src="${escapeHtml(coverPhoto)}" alt="${escapeHtml(hotel.name)}">\n  ` : ""}${banner ? `${banner}\n  ` : ""}${context.state === "cancelled"
+  ${hotelCover ? `${hotelCover}\n  ` : ""}${banner ? `${banner}\n  ` : ""}${context.state === "cancelled"
     ? `<section class="confirmation"><h1 class="status revoked">${escapeHtml(bookingCancelled[lang])}</h1></section>`
     : showSelectedStay ? acceptedProposal(snapshot, context) : context.state === "expired" || context.state === "revoked" ? expiredContent() : standardContent()}
   ${paymentAction ? `${paymentAction}\n  ` : ""}${terms ? `${terms}\n  ` : ""}${expiry ? `${expiry}\n  ` : ""}${paymentControls ? `${paymentControls}\n  ` : ""}${proposalMap ? `${proposalMap}\n  ` : ""}${renderHotelEmailFooter(hotel, lang, { guestPage: true, addressShownAbove: true }).html}
