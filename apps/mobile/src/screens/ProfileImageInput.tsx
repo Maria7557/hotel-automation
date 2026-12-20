@@ -5,11 +5,11 @@ export type ProfileImageInputProps = {
   label: string;
   disabled: boolean;
   multiple?: boolean;
+  placement?: string;
   onSelect: (files?: File[]) => Promise<void>;
 };
 
-export function ProfileImageInput({ label, disabled, multiple, onSelect }: ProfileImageInputProps) {
-  const placement = multiple ? "HotelProfileScreen.pickPhotos" : "HotelProfileScreen.pickLogo";
+export function ProfileImageInput({ label, disabled, multiple, onSelect, placement = multiple ? "HotelProfileScreen.pickPhotos" : "HotelProfileScreen.pickLogo" }: ProfileImageInputProps) {
   return (
     <Button signalAction={`ui.${placement}.press`} signalPlacement={placement} variant="secondary" icon={ImagePlus} disabled={disabled} onPress={onSelect}>
       {label}

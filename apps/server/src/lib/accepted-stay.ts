@@ -1,5 +1,6 @@
 import { currencySchema, isoDateSchema, mealPlanSchema, nonNegativeCentsSchema, occupancySchema, offerExtraLineSchema, offerNightSchema, rateDiscountLinesSchema, roomDiscountLinesSchema, type StayPricing } from "@hotel/contracts";
 import { z } from "zod";
+import { AppError } from "./errors.js";
 import type { DepositPayment } from "../repositories/types.js";
 
 const staySchema = z.object({ roomId: z.string().optional(), checkIn: isoDateSchema, checkOut: isoDateSchema, occupancy: occupancySchema, mealPlan: mealPlanSchema })
@@ -78,6 +79,11 @@ export function acceptedCancellationPolicy(snapshot: Record<string, unknown>, in
   return cancellationSchema.safeParse(option).data?.cancellationPolicy
     || guestTermsSchema.safeParse(snapshot.hotelSnapshot).data?.termsText
     || "";
+}
+
+export function requireCancellationPolicyAcceptance(policy: string, accepted: boolean) {
+  if (!policy) throw new AppError(409, "CANCELLATION_POLICY_UNAVAILABLE", "Contact the hotel for cancellation terms before paying.");
+  if (!accepted) throw new AppError(400, "CANCELLATION_POLICY_NOT_ACCEPTED", "Accept the cancellation policy before choosing a payment method.");
 }
 
 export function checksStayAvailability(snapshot: Record<string, unknown>): boolean {

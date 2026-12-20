@@ -5,14 +5,14 @@ import type { RoomNameTranslations } from "@hotel/contracts";
 import { theme } from "@hotel/design";
 import { roomAmenityLabel } from "@hotel/i18n";
 import { getLanguage, t } from "../i18n";
-import { RoomTitle, useRoomTitle } from "./RoomTitle";
+import { RoomTitle, roomCapacityLabel, useRoomTitle } from "./RoomTitle";
 import { DetailLink } from "./DetailLink";
 import { Tooltip } from "./Tooltip";
 
 export const RoomNavigation = createContext({ openRoom: (_id: string) => {}, roomOpen: false });
 export const useRoomNavigation = () => useContext(RoomNavigation);
 
-export function RoomLink({ roomId, name, nameTranslations, style, plain, children, lines, hint, features, iconsOnly, hideDecorations, alignedDecorations }: {
+export function RoomLink({ roomId, name, nameTranslations, style, plain, children, lines, hint, features, iconsOnly, maxGuests, hideDecorations, alignedDecorations }: {
   roomId: string;
   name: string;
   nameTranslations?: RoomNameTranslations | undefined;
@@ -22,6 +22,7 @@ export function RoomLink({ roomId, name, nameTranslations, style, plain, childre
   hint?: string | undefined;
   features?: readonly string[] | undefined;
   iconsOnly?: boolean;
+  maxGuests?: number;
   hideDecorations?: boolean;
   alignedDecorations?: boolean;
   children?: ReactNode;
@@ -30,10 +31,13 @@ export function RoomLink({ roomId, name, nameTranslations, style, plain, childre
   const label = staffRoomName({ name, nameTranslations });
   const title = useRoomTitle(roomId, label, features);
   const content = <RoomTitle roomId={roomId} name={title.name} features={title.features} grid
-    iconsOnly={iconsOnly} hideDecorations={hideDecorations} alignedDecorations={alignedDecorations} lines={lines} style={[style, !plain && styles.label]}>{children}</RoomTitle>;
+    iconsOnly={iconsOnly} maxGuests={maxGuests} hideDecorations={hideDecorations} alignedDecorations={alignedDecorations}
+    lines={lines} style={[style, !plain && styles.label]}>{children}</RoomTitle>;
   const linkLabel = t("View room {{v0}}", { v0: label });
-  const accessibleLabel = [linkLabel, ...title.features.map((value) => roomAmenityLabel(value, getLanguage()))].join(" · ");
-  const link = { kind: "room" as const, id: roomId, label: accessibleLabel, style: styles.link };
+  const accessibleLabel = [linkLabel, ...title.features.map((value) => roomAmenityLabel(value, getLanguage()))];
+  const capacity = maxGuests ?? (alignedDecorations ? title.maxGuests : undefined);
+  if (!hideDecorations && capacity !== undefined) accessibleLabel.push(roomCapacityLabel(capacity));
+  const link = { kind: "room" as const, id: roomId, label: accessibleLabel.join(" · "), style: styles.link };
   if (!hint) return <DetailLink {...link} onOpen={() => openRoom(roomId)}>{content}</DetailLink>;
   return <Tooltip passive content={hint}>{({ triggerProps, dismiss }) =>
     <DetailLink {...link} {...triggerProps} onOpen={() => { dismiss(); openRoom(roomId); }}>{content}</DetailLink>}

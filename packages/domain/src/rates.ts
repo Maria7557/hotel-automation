@@ -1,4 +1,4 @@
-import type { MealPlan, Occupancy, OfferNight, PackagePricing, RateDiscountLine, RatePeriod, Room, RoomDiscount, RoomDiscountLine } from "@hotel/contracts";
+import type { CalendarRatePeriod, MealPlan, Occupancy, OfferNight, PackagePricing, RateDiscountLine, RatePeriod, Room, RoomDiscount, RoomDiscountLine } from "@hotel/contracts";
 import { dateToEpochDay, enumerateNights, isWholeWeekStay } from "./dates.js";
 
 export type RateIssue =
@@ -125,6 +125,64 @@ function supplementAt(prices: readonly number[], index: number): number {
   return prices[Math.min(index, prices.length - 1)] ?? 0;
 }
 
+function billableAdults(rate: Pick<RatePeriod, "maxChildAge">, occupancy: Occupancy) {
+  return occupancy.adults + occupancy.childAges.filter((age) => age > rate.maxChildAge).length;
+}
+
+function dailyRateAmounts(rate: CalendarRatePeriod, occupancy: Occupancy) {
+  const adults = billableAdults(rate, occupancy);
+  const children = occupancy.adults + occupancy.childAges.length - adults;
+  const extraAdults = Math.max(0, adults - rate.includedAdults);
+  const extraChildren = Math.max(0, children - rate.includedChildren);
+  const extraAdultCents = extraAdults * rate.extraAdultCents;
+  const extraChildCents = extraChildren * rate.extraChildCents;
+  const boardCents = adults * rate.boardAdultCents + children * rate.boardChildCents;
+  return {
+    baseCents: rate.nightlyBaseCents,
+    extraAdultCents,
+    extraChildCents,
+    boardCents,
+    totalCents: rate.nightlyBaseCents + extraAdultCents + extraChildCents + boardCents,
+    guestCharges: {
+      extraAdult: { guestCount: extraAdults, unitPriceCents: rate.extraAdultCents },
+      extraChild: { guestCount: extraChildren, unitPriceCents: rate.extraChildCents },
+      boardAdult: { guestCount: adults, unitPriceCents: rate.boardAdultCents },
+      boardChild: { guestCount: children, unitPriceCents: rate.boardChildCents },
+    },
+  };
+}
+
+function calendarNightlyAmount(rate: CalendarRatePeriod, occupancy: Occupancy, discounts: readonly RoomDiscount[]) {
+  const pricing = rate.packagePricing;
+  if (pricing) {
+    return Math.round(applyRateDiscounts(ratePackagePrice(pricing, occupancy).finalCents, discounts) /
+      ratePackageNights(pricing.period));
+  }
+  if (rate.weeklyPrices) {
+    const tier = rate.weeklyPrices[billableAdults(rate, occupancy) - 1];
+    return tier && Math.round(applyRateDiscounts(tier.saleCents, discounts) / 7);
+  }
+  return applyRateDiscounts(dailyRateAmounts(rate, occupancy).totalCents, discounts);
+}
+
+export function calendarNightlyRates(
+  date: string, rates: readonly CalendarRatePeriod[], mealPlans: readonly MealPlan[],
+  occupancy: Occupancy, discounts: readonly RoomDiscount[] = [],
+) {
+  const byBoard = new Map<MealPlan, CalendarRatePeriod>();
+  for (const rate of rates) {
+    if (date < rate.start || date >= rate.endExclusive) continue;
+    const prior = byBoard.get(rate.mealPlan);
+    if (!prior || (prior.planCode !== "standard" && (rate.planCode === "standard" || rate.planCode < prior.planCode))) {
+      byBoard.set(rate.mealPlan, rate);
+    }
+  }
+  return mealPlans.map((board) => {
+    const rate = byBoard.get(board);
+    return { board, currency: rate?.currency ?? "EUR", cents: rate && calendarNightlyAmount(rate, occupancy, discounts) };
+  });
+}
+
 export function findRateIssues(
   periods: readonly RatePeriod[],
   start: string,
@@ -207,8 +265,7 @@ export function calculateStayPrice(input: {
 
     if (rate.packagePricing || rate.weeklyPrices) {
       const pricing = rate.packagePricing;
-      const guests = input.occupancy.adults + input.occupancy.childAges.filter((age) => age > rate.maxChildAge).length;
-      const tier = rate.weeklyPrices?.[guests - 1];
+      const tier = rate.weeklyPrices?.[billableAdults(rate, input.occupancy) - 1];
       const chartPercent = weeklyChartDiscounts[rate.mealPlan];
       const amounts = pricing ? ratePackagePrice(pricing, input.occupancy) : tier && {
         finalCents: tier.saleCents,
@@ -241,34 +298,7 @@ export function calculateStayPrice(input: {
       continue;
     }
 
-    const childrenCountedAsAdults = input.occupancy.childAges.filter((age) => age > rate.maxChildAge).length;
-    const adults = input.occupancy.adults + childrenCountedAsAdults;
-    const children = input.occupancy.childAges.length - childrenCountedAsAdults;
-    const extraAdults = Math.max(0, adults - rate.includedAdults);
-    const extraChildren = Math.max(
-      0,
-      children - rate.includedChildren,
-    );
-    const extraAdultCents = extraAdults * rate.extraAdultCents;
-    const extraChildCents = extraChildren * rate.extraChildCents;
-    const boardCents =
-      adults * rate.boardAdultCents + children * rate.boardChildCents;
-
-    nights.push({
-      date,
-      ratePeriodId: rate.id,
-      baseCents: rate.nightlyBaseCents,
-      extraAdultCents,
-      extraChildCents,
-      boardCents,
-      totalCents: rate.nightlyBaseCents + extraAdultCents + extraChildCents + boardCents,
-      guestCharges: {
-        extraAdult: { guestCount: extraAdults, unitPriceCents: rate.extraAdultCents },
-        extraChild: { guestCount: extraChildren, unitPriceCents: rate.extraChildCents },
-        boardAdult: { guestCount: adults, unitPriceCents: rate.boardAdultCents },
-        boardChild: { guestCount: children, unitPriceCents: rate.boardChildCents },
-      },
-    });
+    nights.push({ date, ratePeriodId: rate.id, ...dailyRateAmounts(rate, input.occupancy) });
   }
 
   const subtotalCents = nights.reduce((sum, night) => sum + night.totalCents, 0);

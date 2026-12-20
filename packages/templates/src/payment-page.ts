@@ -19,7 +19,8 @@ export type OfferPaymentControls = {
   actionPath: string;
   paypalAvailable: boolean;
   paid: boolean;
-  bankTransfer?: BankTransferSettings | null;
+  bankTransferAvailable?: boolean;
+  authorizedBankTransfer?: BankTransferSettings | null;
   reservationNumber?: string;
   depositPercent?: number | undefined;
   nexiRequested: boolean;
@@ -69,7 +70,6 @@ export const offerPaymentStyles = `
 .payment-notice{margin:0;padding:12px 14px;border-radius:10px;font-size:14px;font-weight:600;background:#edf3fc}
 .payment-notice + .payment-notice,.payment-notice + form,.payment-form + .payment-notice{margin-top:12px}
 .bank-transfer-details{margin:16px 0 0;padding:14px;border:1px solid #dfe5ec;border-radius:10px;background:#f7f9fc;font-size:14px}
-.payment-form:has(.payment-policy input:enabled:not(:checked))>.bank-transfer-details{display:none}
 .bank-transfer-details+.payment-methods{margin-top:12px}
 .bank-transfer-details h3,.bank-transfer-details p{margin:0}
 .bank-transfer-details dl{margin:8px 0}
@@ -94,7 +94,7 @@ export const offerPaymentStyles = `
 `;
 
 function renderPaymentMethods(input: OfferPaymentControls, language: TemplateLanguage, requestedLanguage?: TemplateLanguage) {
-  const { paid, expired, bankTransfer, nexiRequested, outcome, paypalAvailable, cancellationPolicy } = input;
+  const { paid, expired, authorizedBankTransfer, nexiRequested, outcome, paypalAvailable, cancellationPolicy } = input;
   const path = requireAcceptActionPath(input.actionPath);
   const copy = guestPaymentCopy(language);
   const details = guestPaymentMessageCopy(language);
@@ -109,9 +109,10 @@ function renderPaymentMethods(input: OfferPaymentControls, language: TemplateLan
   if (paid) return `<p class="payment-notice paid" role="status">${escapeHtml(copy.paid)}</p>`;
   if (expired) return `<p class="payment-notice" role="status">${escapeHtml(expiredPaymentNotice(language))}</p>`;
   const notice = (message: string) => `<p class="payment-notice" role="status">${escapeHtml(message)}</p>`;
-  const bankDetails = bankTransfer ? renderBankTransferDetails(bankTransfer, input, language) : "";
+  if (!cancellationPolicy) return notice(copy.cancellationUnavailable);
+  const bankDetails = authorizedBankTransfer && !input.readOnly ? renderBankTransferDetails(authorizedBankTransfer, input, language) : "";
   const methods = [
-    bankTransfer && input.proposal && method("bank", copy.bank),
+    input.bankTransferAvailable && !bankDetails && method("bank", copy.bank),
     paypalAvailable && method("paypal", copy.payWithPayPal),
     !nexiRequested && method("nexi", "Nexi"),
   ].filter(Boolean).join("\n      ");
@@ -121,15 +122,15 @@ function renderPaymentMethods(input: OfferPaymentControls, language: TemplateLan
   ${outcome === "pending" ? notice(copy.pending) : ""}
   ${outcome === "unavailable" ? notice(copy.paypalUnavailable) : ""}
   ${nexiRequested ? notice(`Nexi · ${copy.requested} ${copy.followUp}`) : ""}
-  ${methods || cancellationPolicy || bankDetails ? `${openControls}
+  ${methods || bankDetails ? `${openControls}
     ${input.proposal && hasForm ? `<input type="hidden" name="offerId" value="${escapeHtml(input.proposal.id)}"><input type="hidden" name="option" value="${input.proposal.option}">` : ""}
-    ${cancellationPolicy ? `<div class="payment-policy">
+    <div class="payment-policy">
       <details><summary>${escapeHtml(copy.readPolicies)}</summary><div class="payment-policy-content">${renderGuestTermsContent(cancellationPolicy)}</div></details>
-      ${methods || bankDetails ? `<label><input id="payment-policy-accepted${suffix}" type="checkbox" role="switch" name="cancellationPolicyAccepted" value="1" autocomplete="off"${input.readOnly ? " disabled" : hasForm ? " required" : ""}> ${escapeHtml(copy.acceptCancellation)}</label>
+      ${methods ? `<label><input id="payment-policy-accepted${suffix}" type="checkbox" role="switch" name="cancellationPolicyAccepted" value="1" autocomplete="off"${input.readOnly ? " disabled" : hasForm ? " required" : ""}> ${escapeHtml(copy.acceptCancellation)}</label>
       <p class="payment-policy-error" id="payment-policy-required${suffix}" role="alert" hidden>${escapeHtml(copy.cancellationRequired)}</p>` : ""}
-    </div>` : ""}
+    </div>
     ${bankDetails}
-    ${methods ? `<fieldset class="payment-methods" aria-label="${escapeHtml(details.action)}">
+    ${methods ? `<fieldset class="payment-methods"${hasForm ? " disabled" : ""} aria-label="${escapeHtml(details.action)}">
       ${methods}
     </fieldset>` : ""}
     ${paypalAvailable ? `<p class="payment-instructions" id="paypal-instructions${suffix}">${escapeHtml(copy.paypalInstructions)}</p>` : ""}

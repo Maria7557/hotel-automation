@@ -258,6 +258,7 @@ class MemoryHotelRepository implements HotelRepository {
       locationDescription: input.locationDescription ?? null,
       locationLink: input.locationLink ?? null,
       bookingMethod: input.bookingMethod ?? null,
+      servicePhotoUrls: input.servicePhotoUrls ?? [],
       allowedCheckInDays: input.allowedCheckInDays ?? [...hotelWeekdays],
       createdAt: now,
       updatedAt: now,
@@ -665,7 +666,7 @@ class MemoryAutomationRepository implements AutomationRepository {
         const id = randomUUID();
         this.payments.set(id, { ...deposit, id, inquiryId: inquiry.id, offerVersionId: offer.id, tokenHash: offer.publicTokenHash,
           staffEmail, expiresAt: proposalExpiresAt(now, paymentLinkHours), paypalAttempt: 1, paypalOrderId: null, paypalApprovalUrl: null,
-          paypalCaptureId: null, paidAt: null, bankRequestedAt: null, nexiRequestedAt: null });
+          paypalCaptureId: null, paidAt: null, bankDetailsAuthorizedAt: null, bankRequestedAt: null, nexiRequestedAt: null });
         paymentEnabled = true;
         const url = this.storedOfferUrl(offer);
         if (url) for (const source of paymentLinkDeliveries(inquiry, offer.id, url, deposit, now)) this.queueGuestReminder(source, now);
@@ -729,7 +730,7 @@ class MemoryAutomationRepository implements AutomationRepository {
     this.payments.set(input.paymentId, {
       ...deposit, id: input.paymentId, inquiryId: inquiry.id, offerVersionId: offer.id, tokenHash: offer.publicTokenHash,
       staffEmail: user.email, expiresAt, paypalAttempt: 1, paypalOrderId: null, paypalApprovalUrl: null, paypalCaptureId: null,
-      paidAt: null, bankRequestedAt: null, nexiRequestedAt: null,
+      paidAt: null, bankDetailsAuthorizedAt: null, bankRequestedAt: null, nexiRequestedAt: null,
     });
     for (const job of paymentLinkDeliveries(inquiry, offer.id, urlCiphertext, deposit, input.now)) this.deliveries.set(job.id, job);
     return { channels: recipients.map(({ channel }) => channel) };
@@ -788,6 +789,12 @@ class MemoryAutomationRepository implements AutomationRepository {
     const { inquiry } = context;
     this.inquiries.set(inquiry.id, { ...inquiry, closedAt: inquiry.closedAt ?? now, updatedAt: now });
     return true;
+  }
+
+  async authorizeBankDetails(paymentId: string, now: Date) {
+    const context = this.paymentContext(this.payments.get(paymentId));
+    if (!context || context.payment.paidAt || context.payment.bankDetailsAuthorizedAt || paymentLinkExpired(context.payment, now)) return;
+    this.payments.set(paymentId, { ...context.payment, bankDetailsAuthorizedAt: now });
   }
 
   async requestNexiPayment(paymentId: string, now: Date) {

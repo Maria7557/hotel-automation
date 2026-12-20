@@ -99,7 +99,7 @@ export type PageRenderContext = Readonly<{
   previewMode?: boolean;
   readOnly?: boolean;
   websiteUrl?: string | null;
-  hotel?: (GuestPageHotel & { timezone?: string }) | null;
+  hotel?: (GuestPageHotel & { timezone?: string; servicePhotoUrls?: readonly string[] }) | null;
   bookingFinalised?: boolean;
   payment?: import("./payment-page.js").OfferPaymentControls;
   directPayments?: readonly (import("./payment-page.js").OfferPaymentControls | null)[];

@@ -4,11 +4,15 @@ import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { Pressable } from "@/monitoring/Pressable";
 import { ChevronLeft, ChevronRight } from "lucide-react-native";
 import { theme } from "@hotel/design";
+import type { RoomDiscount } from "@hotel/contracts";
+import { calendarNightlyRates } from "@hotel/domain";
 import type { MealPlan, RatePeriod } from "@/api/types";
+import { CalendarBoardRates, calendarBoardRateLabels } from "./CalendarBoardRates";
 
 type RateCalendarProps = {
   rates: RatePeriod[];
   mealPlans?: readonly MealPlan[] | undefined;
+  roomDiscounts?: readonly RoomDiscount[];
   selectedStart?: string | undefined;
   selectedEndInclusive?: string | undefined;
   editingRateId?: string | undefined;
@@ -22,6 +26,7 @@ const weekdayLabels = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 export function RateCalendar({
   rates,
   mealPlans,
+  roomDiscounts = [],
   selectedStart,
   selectedEndInclusive,
   editingRateId,
@@ -88,6 +93,7 @@ export function RateCalendar({
             month={month}
             rates={activeRates}
             mealPlans={mealPlans}
+            roomDiscounts={roomDiscounts}
             selectedStart={selectedStart}
             selectedEndInclusive={selectedEndInclusive}
             editingRateId={editingRateId}
@@ -114,6 +120,7 @@ function Month({
   month,
   rates,
   mealPlans,
+  roomDiscounts,
   selectedStart,
   selectedEndInclusive,
   editingRateId,
@@ -124,6 +131,7 @@ function Month({
   month: string;
   rates: RatePeriod[];
   mealPlans: readonly MealPlan[] | undefined;
+  roomDiscounts: readonly RoomDiscount[];
   selectedStart?: string | undefined;
   selectedEndInclusive?: string | undefined;
   editingRateId?: string | undefined;
@@ -144,7 +152,16 @@ function Month({
         {cells.map((date, index) => {
           if (!date) return <View key={`blank-${index}`} style={styles.dayCell} />;
           const matchingRates = rates.filter((candidate) => candidate.start <= date && date < candidate.endExclusive);
-          if (mealPlans) return <BoardRateDay key={date} date={date} rates={matchingRates} mealPlans={mealPlans} />;
+          if (mealPlans) {
+            const prices = calendarNightlyRates(date, matchingRates, mealPlans, { adults: 1, childAges: [] }, roomDiscounts);
+            const label = [formatLongDate(date), ...calendarBoardRateLabels(prices)].join(", ");
+            const covered = prices.some(({ cents }) => cents !== undefined);
+            return <View key={date} accessible accessibilityLabel={label}
+              style={[styles.dayCell, styles.boardDayCell, covered ? styles.dayCovered : styles.dayMissing]}>
+              <Text style={styles.dayNumber}>{Number(date.slice(-2))}</Text>
+              {covered ? <CalendarBoardRates prices={prices} /> : <Text style={[styles.dayPrice, styles.dayMissingText]}>—</Text>}
+            </View>;
+          }
 
           const rate = matchingRates.find((candidate) => candidate.id !== editingRateId) ?? matchingRates[0];
           const coveredByOther = matchingRates.some((candidate) => candidate.id !== editingRateId);
@@ -184,29 +201,6 @@ function Month({
           );
         })}
       </View>
-    </View>
-  );
-}
-
-function BoardRateDay({ date, rates, mealPlans }: { date: string; rates: RatePeriod[]; mealPlans: readonly MealPlan[] }) {
-  const prices = mealPlans.map((board) => {
-    const rate = rates.find((item) => item.mealPlan === board);
-    return { board, cents: rate?.nightlyBaseCents };
-  });
-  const label = [formatLongDate(date), ...prices.map(({ board, cents }) => `${board}: ${cents === undefined ? t("No rate") : formatCalendarPrice(cents)}`)].join(", ");
-  const covered = rates.length > 0;
-
-  return (
-    <View accessible accessibilityLabel={label} style={[styles.dayCell, styles.boardDayCell, covered ? styles.dayCovered : styles.dayMissing]}>
-      <Text style={styles.dayNumber}>{Number(date.slice(-2))}</Text>
-      {covered ? prices.map(({ board, cents }) => (
-        <View key={board} style={[styles.boardRate, cents === undefined && styles.dayMissing]}>
-          <Text style={styles.boardCode}>{board}</Text>
-          <Text style={[styles.boardPrice, cents === undefined && styles.dayMissingText]}>
-            {cents === undefined ? "—" : formatCalendarPrice(cents, false)}
-          </Text>
-        </View>
-      )) : <Text style={[styles.dayPrice, styles.dayMissingText]}>—</Text>}
     </View>
   );
 }
@@ -261,10 +255,10 @@ function formatMonth(date: string): string {
 function formatLongDate(date: string): string {
   return new Intl.DateTimeFormat(uiLocale(), { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`));
 }
-function formatCalendarPrice(cents: number, withCurrency = true): string {
+function formatCalendarPrice(cents: number): string {
   const fractionDigits = cents % 100 === 0 ? 0 : 2;
   return new Intl.NumberFormat(uiLocale(), {
-    style: withCurrency ? "currency" : "decimal",
+    style: "currency",
     currency: "EUR",
     minimumFractionDigits: fractionDigits,
     maximumFractionDigits: fractionDigits,
@@ -302,9 +296,6 @@ const styles = StyleSheet.create({
   dayMissingText: { color: theme.colors.warning },
   dayPriceSelected: { color: theme.colors.onAction },
   boardDayCell: { justifyContent: "flex-start", borderWidth: 1, paddingHorizontal: 1, paddingVertical: theme.spacing[1] },
-  boardRate: { width: "100%", flexDirection: "row", flexWrap: "wrap", justifyContent: "center", columnGap: 3, borderRadius: 3 },
-  boardCode: { ...theme.typography.captionMedium, fontSize: 10, lineHeight: 13, color: theme.colors.textSecondary },
-  boardPrice: { ...theme.typography.captionMedium, fontSize: 10, lineHeight: 13, color: theme.colors.text, textAlign: "center", maxWidth: "100%" },
   calendarHint: { ...theme.typography.bodySmallMedium, color: theme.colors.action, textAlign: "center" },
   pressed: { opacity: 0.64 },
 });

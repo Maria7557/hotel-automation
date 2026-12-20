@@ -11,7 +11,7 @@ import { t } from "../i18n";
 import { RoomFeatureIcon } from "./RoomFeatureIcon";
 import { Tooltip } from "./Tooltip";
 
-type TitleRoom = Pick<Room, "id" | "name" | "nameTranslations" | "active" | "amenities" | "bookingPreference" | "bookingPreferenceNote">;
+type TitleRoom = Pick<Room, "id" | "name" | "nameTranslations" | "active" | "amenities" | "bookingPreference" | "bookingPreferenceNote" | "maxGuests">;
 type PreferenceLevel = "high" | "medium" | "low";
 type RoomPreference = { level: PreferenceLevel; score: number; backgroundColor: string; note: string | undefined };
 
@@ -26,9 +26,10 @@ const preferenceGreen = [108, 184, 144];
 const RoomTitleContext = createContext<{
   features: ReadonlyMap<string, readonly string[]>;
   preferences: ReadonlyMap<string, RoomPreference>;
+  capacities: ReadonlyMap<string, number>;
   roomIdByName: ReadonlyMap<string, string | null>;
   refresh: () => void;
-}>({ features: new Map(), preferences: new Map(), roomIdByName: new Map(), refresh: () => {} });
+}>({ features: new Map(), preferences: new Map(), capacities: new Map(), roomIdByName: new Map(), refresh: () => {} });
 
 export function RoomTitleProvider({ demo, children }: { demo: boolean; children: ReactNode }) {
   const [rooms, setRooms] = useState<TitleRoom[]>(() => demo ? demoRooms : []);
@@ -63,7 +64,8 @@ export function RoomTitleProvider({ demo, children }: { demo: boolean; children:
       const channels = preferenceGray.map((channel, index) => Math.round(channel + (preferenceGreen[index]! - channel) * position));
       return [room.id, { level, score, backgroundColor: `rgb(${channels.join(", ")})`, note: room.bookingPreferenceNote?.trim() || undefined }];
     }));
-    return { features: roomTitleFeaturesByRoom(activeRooms), preferences, roomIdByName, refresh };
+    const capacities = new Map(rooms.map(({ id, maxGuests }) => [id, maxGuests]));
+    return { features: roomTitleFeaturesByRoom(activeRooms), preferences, capacities, roomIdByName, refresh };
   }, [rooms, refresh]);
   return <RoomTitleContext.Provider value={value}>{children}</RoomTitleContext.Provider>;
 }
@@ -79,16 +81,22 @@ export function useRoomTitle(roomId: string | null | undefined, name: string, fe
   return {
     ...roomTitle(name, features ?? (id ? catalogue.features.get(id) : undefined)),
     preference: id ? catalogue.preferences.get(id) : undefined,
+    maxGuests: id ? catalogue.capacities.get(id) : undefined,
   };
 }
 
-export function RoomTitle({ roomId, name, features, style, lines, iconsOnly, children, grid, matchName, selectable, hideDecorations, alignedDecorations }: {
+export function roomCapacityLabel(maxGuests: number) {
+  return `${t("Up to")} ${t("{{count}} guest", { count: maxGuests })}`;
+}
+
+export function RoomTitle({ roomId, name, features, style, lines, iconsOnly, maxGuests, children, grid, matchName, selectable, hideDecorations, alignedDecorations }: {
   roomId?: string | null | undefined;
   name: string;
   features?: readonly string[] | undefined;
   style?: StyleProp<TextStyle>;
   lines?: number | undefined;
   iconsOnly?: boolean | undefined;
+  maxGuests?: number | undefined;
   hideDecorations?: boolean | undefined;
   alignedDecorations?: boolean | undefined;
   grid?: boolean | undefined;
@@ -104,17 +112,23 @@ export function RoomTitle({ roomId, name, features, style, lines, iconsOnly, chi
     {children}
   </>;
   const preference = title.preference ? <BookingPreferenceIcon {...title.preference} /> : null;
-  const iconCount = title.features.length + (iconsOnly && preference ? 1 : 0);
-  const icons = iconCount > 0 && <View style={[styles.icons, (grid || alignedDecorations) && styles.grid, (grid || alignedDecorations) && iconCount === 1 && styles.single]}>
-    {iconsOnly ? preference : null}
-    {title.features.map((feature) => <RoomFeatureIcon key={feature} feature={feature} />)}
+  const capacity = maxGuests ?? (alignedDecorations ? title.maxGuests : undefined);
+  const useCapacityGrid = alignedDecorations || capacity !== undefined;
+  const gridPreference = iconsOnly || useCapacityGrid ? preference : null;
+  const visibleFeatures = useCapacityGrid ? title.features.slice(0, preference ? 2 : 3) : title.features;
+  const iconCount = visibleFeatures.length + (gridPreference ? 1 : 0);
+  const icons = (useCapacityGrid || iconCount > 0) && <View style={[styles.icons, (grid || useCapacityGrid) && styles.grid,
+    useCapacityGrid ? styles.capacityGrid : grid && iconCount === 1 && styles.single]}>
+    {gridPreference}
+    {visibleFeatures.map((feature) => <RoomFeatureIcon key={feature} feature={feature} />)}
+    {capacity !== undefined && <View style={[styles.badge, styles.capacityBadge]}>
+      <Text accessibilityLabel={roomCapacityLabel(capacity)} style={styles.badgeText}>{capacity}</Text>
+    </View>}
   </View>;
-  if (hideDecorations || (!alignedDecorations && !iconCount && !preference)) return details;
+  if (hideDecorations || (!icons && !preference)) return details;
   return iconsOnly ? icons : <View style={styles.row}>
-    {alignedDecorations ? <View style={styles.alignedDecorations}>
-      <View style={styles.decorationIcons}>{icons}</View>
-      {preference}
-    </View> : <>{icons}{preference}</>}
+    {icons}
+    {!useCapacityGrid && preference}
     <View style={styles.details}>{details}</View>
   </View>;
 }
@@ -137,9 +151,9 @@ function BookingPreferenceIcon({ level, score, backgroundColor, note }: RoomPref
         event.preventDefault();
         toggle();
       }}
-      style={[styles.preference, { backgroundColor }]}
+      style={[styles.badge, { backgroundColor }]}
     >
-      <Text style={styles.preferenceLetter}>P</Text>
+      <Text style={styles.badgeText}>P</Text>
     </Pressable>}
   </Tooltip>;
 }
@@ -148,10 +162,10 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1, minWidth: 0 },
   icons: { flexDirection: "row", gap: 2, flexShrink: 0, alignItems: "center" },
   grid: { width: 34, flexWrap: "wrap" },
-  alignedDecorations: { width: 56, flexShrink: 0, flexDirection: "row", alignItems: "center", gap: 6 },
-  decorationIcons: { width: 34 },
+  capacityGrid: { height: 34, alignContent: "flex-start" },
   single: { justifyContent: "center" },
   details: { flexShrink: 1, minWidth: 0 },
-  preference: { width: 16, height: 16, borderRadius: 5, alignItems: "center", justifyContent: "center" },
-  preferenceLetter: { ...theme.typography.captionMedium, fontSize: 11, lineHeight: 14, color: theme.colors.text },
+  badge: { width: 16, height: 16, borderRadius: 5, alignItems: "center", justifyContent: "center" },
+  badgeText: { ...theme.typography.captionMedium, fontSize: 11, lineHeight: 14, color: theme.colors.text },
+  capacityBadge: { position: "absolute", bottom: 0, end: 0, backgroundColor: theme.colors.actionTint },
 });

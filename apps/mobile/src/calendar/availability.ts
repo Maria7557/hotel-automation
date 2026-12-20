@@ -5,11 +5,11 @@ import { normalizeRoomAmenities, rankRoomFeatures } from "@hotel/i18n";
 export type AvailabilityFilters = {
   category: string;
   adults: number;
-  children: number;
+  childAges: number[];
   features: string[];
 };
 
-export const defaultAvailabilityFilters: AvailabilityFilters = { category: "", adults: 1, children: 0, features: [] };
+export const defaultAvailabilityFilters: AvailabilityFilters = { category: "", adults: 1, childAges: [], features: [] };
 
 export const availabilityFeatures = rankRoomFeatures;
 
@@ -25,12 +25,12 @@ export function summarizeAvailability(rooms: AvailabilityRoom[], nightIndex: num
   return { count, noRate };
 }
 
-export function filterAvailability(rooms: AvailabilityRoom[], { category, adults, children, features }: AvailabilityFilters) {
+export function filterAvailability(rooms: AvailabilityRoom[], { category, adults, childAges, features }: AvailabilityFilters) {
   const selected = rooms.find((room) => room.roomId === category);
   const options = features.length ? availabilityFeatures(rooms) : [];
   const required = features.filter((feature) => options.includes(feature));
   return (selected ? [selected] : rooms).filter((room) => {
-    if (!roomFitsGuestCounts(room, adults, children)) return false;
+    if (!roomFitsGuestCounts(room, adults, childAges.length)) return false;
     if (!required.length) return true;
     const amenities = normalizeRoomAmenities(room.amenities);
     return required.every((feature) => amenities.includes(feature));

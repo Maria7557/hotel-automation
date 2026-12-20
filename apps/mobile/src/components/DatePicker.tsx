@@ -60,13 +60,15 @@ export function DatePicker(props: AppDatePickerProps) {
             <Text accessibilityLiveRegion="polite" style={styles.titleText}>{primary.title}</Text>
             {level !== "year" && <ChevronDown size={16} color={theme.colors.text} />}
           </Pressable>
-          {arrow(true)}
+          {sideBySide ? <View style={styles.arrowSpace} /> : arrow(true)}
         </View>
         {renderGrid(primary)}
       </View>
       {following && <View style={sideBySide && styles.month}>
         <View style={[styles.row, styles.followingTitle]}>
-          <Text accessibilityRole="header" style={styles.titleText}>{following.title}</Text>
+          {sideBySide && <View style={styles.arrowSpace} />}
+          <Text accessibilityRole="header" style={[styles.titleText, sideBySide && styles.centeredTitle]}>{following.title}</Text>
+          {sideBySide && arrow(true)}
         </View>
         {renderGrid(following)}
       </View>}
@@ -97,6 +99,8 @@ const styles = StyleSheet.create({
   stackedMonths: { gap: 12 },
   month: { flex: 1 },
   followingTitle: { minHeight: theme.controls.minTarget, justifyContent: "center" },
+  arrowSpace: { width: theme.controls.actionSize },
+  centeredTitle: { flex: 1, textAlign: "center" },
   row: { flexDirection: "row", alignItems: "center" },
   header: { gap: 8, paddingLeft: 8, paddingBottom: 6, marginBottom: 8, borderBottomWidth: 1, borderColor: theme.colors.border },
   label: { ...theme.typography.bodySmallMedium, flex: 1, color: theme.colors.textSecondary },

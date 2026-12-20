@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { dateRangeSchema, isoDateSchema } from "./common.js";
-import type { Room, RoomNameTranslations } from "./entities.js";
+import type { RatePeriod, Room, RoomNameTranslations } from "./entities.js";
 import type { ReservationOffer } from "./offers.js";
 
 const calendarRange = dateRangeSchema.strict().refine(({ start }) => start >= "0100-01-01");
@@ -24,10 +24,17 @@ export const availabilityUpdateSchema = calendarRange.safeExtend({
   !roomUnitId || availableCount === null || availableCount === 0);
 export type AvailabilityUpdate = z.infer<typeof availabilityUpdateSchema>;
 
+export type CalendarRatePeriod = Pick<RatePeriod,
+  "roomId" | "planCode" | "mealPlan" | "start" | "endExclusive" | "currency" | "nightlyBaseCents" |
+  "includedAdults" | "includedChildren" | "extraAdultCents" | "extraChildCents" | "boardAdultCents" |
+  "boardChildCents" | "maxChildAge" | "weeklyPrices" | "packagePricing">;
+
 export type AvailabilityRoom = Pick<Room, "name" | "nameTranslations" | "roomCount" | "maxAdults" | "maxChildren" | "maxGuests" | "beds" | "amenities"> & {
   roomId: string;
   bookingPreference?: Room["bookingPreference"];
   units: Array<{ id: string; number: string }>;
+  ratePeriods?: CalendarRatePeriod[];
+  rateDiscounts?: Room["rateDiscounts"];
   nights: Array<{
     date: string; available: number; reserved: number; limit: number | null; blockedUnitIds: string[];
     hasRate?: boolean; nightlyRate?: { amountCents: number; currency: string };

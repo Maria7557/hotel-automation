@@ -130,7 +130,9 @@ export async function registerPaymentRoutes(app: FastifyInstance, auth: AuthServ
       stay: inquiry, amountCents: payment.amountCents,
       expiresAt: payment.expiresAt, timeZone: hotel.timezone,
       currency: payment.currency, actionPath: legacyPaymentPath(token), paypalAvailable, paid: Boolean(payment.paidAt),
-      cancellationPolicy, reservationNumber: inquiry.reservationNumber, bankTransfer: hotel.bankTransfer ?? null,
+      cancellationPolicy, reservationNumber: inquiry.reservationNumber,
+      bankTransferAvailable: Boolean(hotel.bankTransfer),
+      authorizedBankTransfer: payment.bankDetailsAuthorizedAt ? hotel.bankTransfer ?? null : null,
       nexiRequested: Boolean(payment.nexiRequestedAt), outcome, expired,
     }));
   });
@@ -158,7 +160,7 @@ export async function registerPaymentRoutes(app: FastifyInstance, auth: AuthServ
         });
       }
       if (method === "bank") {
-        await payments.checkOpenPayment(token, origin, cancellationPolicyAccepted);
+        await payments.authorizeBankDetails(token, origin, cancellationPolicyAccepted);
         return privatePage(reply).redirect(await returnLocation(token, origin, language), 303);
       }
       if (method === "nexi") {

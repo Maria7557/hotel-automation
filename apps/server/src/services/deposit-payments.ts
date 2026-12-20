@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { guestEmailLanguageFor, type TemplateLanguage } from "@hotel/contracts";
 import { copyFor, safeImageUrl } from "@hotel/templates";
 import { z } from "zod";
+import { requireCancellationPolicyAcceptance } from "../lib/accepted-stay.js";
 import { AppError } from "../lib/errors.js";
 import { paymentLinkExpired } from "../lib/payment-delivery.js";
 import { hashPublicToken, unsealPrivateValue } from "../lib/public-token.js";
@@ -76,8 +77,10 @@ export class DepositPaymentsService {
     return { ...context, ...await this.offerOptions(payment, hotel.id), offerPath };
   }
 
-  async checkOpenPayment(token: string, origin: PaymentLinkOrigin, cancellationPolicyAccepted: boolean) {
-    await this.openContext(token, origin, new Date(), cancellationPolicyAccepted);
+  async authorizeBankDetails(token: string, origin: PaymentLinkOrigin, cancellationPolicyAccepted: boolean) {
+    const now = new Date();
+    const { payment, hotel } = await this.openContext(token, origin, now, cancellationPolicyAccepted);
+    if (hotel.bankTransfer && !payment.paidAt) await this.repository.authorizeBankDetails(payment.id, now);
   }
 
   async requestNexi(token: string, origin: PaymentLinkOrigin, cancellationPolicyAccepted: boolean) {
@@ -225,6 +228,8 @@ export class DepositPaymentsService {
     let order = currentOrder ?? await provider.order(orderId);
     this.checkOrder(order, context, provider, orderId);
     if (order.status === "APPROVED") {
+      // Older checkout URLs could be created for proposals without cancellation terms.
+      if (!context.cancellationPolicy) return "unavailable";
       try {
         await provider.captureOrder(orderId, context.payment.id, context.payment.paypalAttempt);
       } catch (error) {
@@ -279,9 +284,7 @@ export class DepositPaymentsService {
     if (paymentLinkExpired(context.payment, now)) {
       throw new AppError(410, "PAYMENT_LINK_EXPIRED", "This payment link has expired.");
     }
-    if (context.cancellationPolicy && !cancellationPolicyAccepted) {
-      throw new AppError(400, "CANCELLATION_POLICY_NOT_ACCEPTED", "Accept the cancellation policy before choosing a payment method.");
-    }
+    requireCancellationPolicyAcceptance(context.cancellationPolicy, cancellationPolicyAccepted);
     return context;
   }
 }

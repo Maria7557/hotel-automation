@@ -1,0 +1,1 @@
+ALTER TABLE "hotels" ADD COLUMN "service_photo_urls" jsonb DEFAULT '[]'::jsonb NOT NULL;

@@ -19,7 +19,10 @@ const dropdownStyles = `
   }
   .ospio-picker .months.paired { display:grid; gap:12px }
   @media (min-width: 680px) {
-    .ospio-picker .months.paired { grid-template-columns:repeat(2,minmax(0,1fr)) }
+    .ospio-picker .months.paired { position:relative; grid-template-columns:repeat(2,minmax(0,1fr)) }
+    .ospio-picker .months.paired nav::after { content:""; flex:0 0 44px }
+    .ospio-picker .months.paired nav button:last-child { position:absolute; top:0; right:0 }
+    .ospio-picker .months.paired .following-title { padding-inline:44px }
   }
 `;
 

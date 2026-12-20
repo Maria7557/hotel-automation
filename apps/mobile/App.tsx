@@ -303,6 +303,15 @@ function HotelApp() {
                   page={base}
                   navigate={navigate}
                   onBack={back}
+                  servicePhotoSettings={{
+                    urls: profile.servicePhotoUrls,
+                    demo: appState.status === "demo",
+                    onSaved: (servicePhotoUrls) => {
+                      setAppState((current) => (current.status === "authenticated" || current.status === "demo") && current.profile
+                        ? { ...current, profile: { ...current.profile, servicePhotoUrls } }
+                        : current);
+                    },
+                  }}
                   checkInSettings={{
                     days: profile.allowedCheckInDays,
                     demo: appState.status === "demo",

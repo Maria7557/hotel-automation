@@ -23,25 +23,29 @@ function roomGallery(
   photos: readonly Readonly<{ url: string; alt: string; sortOrder?: number }>[] | undefined,
   roomName: string,
   optionIndex: number,
-  { locale, mediaBaseUrl }: PageRenderContext,
+  { locale, mediaBaseUrl, hotel }: PageRenderContext,
   featureIcons?: readonly string[],
 ): string {
   const copy = copyFor(locale);
-  const safePhotos = [...(photos ?? [])]
-    .sort((left, right) => (left.sortOrder ?? 0) - (right.sortOrder ?? 0))
-    .map((photo) => ({ ...photo, safeUrl: safeImageUrl(photo.url, mediaBaseUrl) }))
-    .filter((photo): photo is typeof photo & { safeUrl: string } => photo.safeUrl !== null);
+  const roomPhotos = [...(photos ?? [])].sort((left, right) => (left.sortOrder ?? 0) - (right.sortOrder ?? 0));
+  const servicePhotos = hotel?.servicePhotoUrls?.map((url) => ({ url, alt: hotel.name })) ?? [];
+  const safePhotos = new Map<string, { safeUrl: string; alt: string }>();
+  for (const photo of [...roomPhotos, ...servicePhotos]) {
+    const safeUrl = safeImageUrl(photo.url, mediaBaseUrl);
+    if (safeUrl && !safePhotos.has(safeUrl)) safePhotos.set(safeUrl, { safeUrl, alt: photo.alt });
+  }
 
-  if (safePhotos.length === 0) return "";
+  const galleryPhotos = [...safePhotos.values()];
+  if (galleryPhotos.length === 0) return "";
 
-  const photoCount = safePhotos.length;
-  const thumbnailLinks = safePhotos
+  const photoCount = galleryPhotos.length;
+  const thumbnailLinks = galleryPhotos
     .map(
       (photo, index) =>
         `<a class="room-thumb${index === 0 ? " is-active" : ""}" href="#photo-${optionIndex}-${index}" aria-label="${escapeHtml(copy.openPhoto(index + 1, photoCount))}"><img src="${escapeHtml(photo.safeUrl)}" alt="${escapeHtml(photo.alt || roomName)}"${index > 0 ? ' loading="lazy"' : ""}></a>`,
     )
     .join("");
-  const lightboxes = safePhotos
+  const lightboxes = galleryPhotos
     .map((photo, index) => {
       const previous = index === 0 ? photoCount - 1 : index - 1;
       const next = index === photoCount - 1 ? 0 : index + 1;
@@ -57,7 +61,7 @@ function roomGallery(
     })
     .join("");
 
-  const hero = safePhotos[0]!;
+  const hero = galleryPhotos[0]!;
   return `<span class="room-gallery">
       <a class="room-hero" href="#photo-${optionIndex}-0" aria-label="${escapeHtml(copy.openPhoto(1, photoCount))}"><img src="${escapeHtml(hero.safeUrl)}" alt="${escapeHtml(hero.alt || roomName)}"><span class="gallery-count">${escapeHtml(copy.photos(photoCount))}</span></a>
       <span class="room-thumbnails" aria-label="${escapeHtml(copy.photos(photoCount))}">${thumbnailLinks}</span>
@@ -216,7 +220,7 @@ export function renderPublicOfferPage(snapshot: OfferSnapshot, context: PageRend
   const showAcceptAction = context.state === "active" && !hasPayment && (context.selectableOptions?.some(Boolean) ?? snapshot.options.length > 0);
   const payment = context.payment ?? context.directPayments?.find((option) => option && !option.paid && !option.expired);
   const showPaymentAction = (context.state === "active" || context.state === "accepted") && payment && !payment.paid && !payment.expired
-    && (!payment.nexiRequested || payment.paypalAvailable || payment.bankTransfer);
+    && (!payment.nexiRequested || payment.paypalAvailable || payment.bankTransferAvailable);
   const paymentSuffix = payment?.proposal ? `-${payment.proposal.option}` : "";
   const paymentPending = showPaymentAction && (payment.nexiRequested || payment.outcome === "pending");
   const showSelectedStay = context.state === "accepted" || (context.state === "active" && (context.payment ||

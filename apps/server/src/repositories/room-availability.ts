@@ -1,6 +1,6 @@
 import { and, asc, eq, gt, gte, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
-import type { AvailabilityRoom, AvailabilityUpdate, CalendarRange } from "@hotel/contracts";
-import { enumerateNights, roomAvailabilityForRange, type AvailabilityInventory } from "@hotel/domain";
+import type { AvailabilityRoom, AvailabilityUpdate, CalendarRange, CalendarRatePeriod } from "@hotel/contracts";
+import { enumerateNights, firstAvailableDay, roomAvailabilityForRange, type AvailabilityInventory } from "@hotel/domain";
 import type { Database } from "../db/client.js";
 import { depositPayments, inquiries, offerVersions, ratePeriods, roomAvailability, rooms, roomUnits } from "../db/schema.js";
 import { AppError, errors } from "../lib/errors.js";
@@ -19,19 +19,20 @@ function activeCalendarRates(hotelId: string) {
   return and(activeRooms(hotelId), eq(ratePeriods.active, true), isNull(ratePeriods.deletedAt));
 }
 
-export async function readRoomAvailability(
+async function readAvailabilityInputs(
   tx: Pick<Database, "select">, hotelId: string, range: CalendarRange, purpose: "calendar" | "automatic-offer",
 ) {
   const inventory = new Map<string, AvailabilityInventory>();
   const rows = await tx.select({
     roomId: rooms.id, name: rooms.name, nameTranslations: rooms.nameTranslations, roomCount: rooms.roomCount, beds: rooms.beds, amenities: rooms.amenities,
     maxAdults: rooms.maxAdults, maxChildren: rooms.maxChildren, maxGuests: rooms.maxGuests, bookingPreference: rooms.bookingPreference,
-    unit: { id: roomUnits.id, number: roomUnits.number },
+    rateDiscounts: rooms.rateDiscounts, unit: { id: roomUnits.id, number: roomUnits.number },
   }).from(rooms)
     .leftJoin(roomUnits, and(eq(roomUnits.roomId, rooms.id), eq(roomUnits.hotelId, hotelId)))
     .where(activeRooms(hotelId)).orderBy(asc(rooms.name), asc(rooms.id), asc(roomUnits.number));
-  for (const { unit, beds, ...category } of rows) {
-    const room = inventory.get(category.roomId) ?? { ...category, beds: beds as AvailabilityRoom["beds"], units: [] };
+  for (const { unit, beds, rateDiscounts, ...category } of rows) {
+    const room = inventory.get(category.roomId) ?? { ...category, beds: beds as AvailabilityRoom["beds"], units: [],
+      ...(purpose === "calendar" ? { rateDiscounts } : {}) };
     if (unit) room.units.push(unit);
     inventory.set(category.roomId, room);
   }
@@ -65,11 +66,28 @@ export async function readRoomAvailability(
   const activeRates = purpose === "calendar" ? await tx.select({
     roomId: ratePeriods.roomId, start: ratePeriods.startDate, endExclusive: ratePeriods.endDateExclusive,
     nightlyBaseCents: ratePeriods.nightlyPriceCents, currency: ratePeriods.currency,
+    mealPlan: ratePeriods.mealPlan, planCode: ratePeriods.planKey,
+    weeklyPrices: ratePeriods.weeklyPrices, packagePricing: ratePeriods.packagePricing,
+    includedAdults: ratePeriods.includedAdults, includedChildren: ratePeriods.includedChildren,
+    extraAdultCents: ratePeriods.extraAdultCents, extraChildCents: ratePeriods.extraChildCents,
+    boardAdultCents: ratePeriods.boardAdultCents, boardChildCents: ratePeriods.boardChildCents,
+    maxChildAge: ratePeriods.childMaxAge,
   }).from(ratePeriods).innerJoin(rooms, eq(rooms.id, ratePeriods.roomId)).where(and(
     activeCalendarRates(hotelId),
     lt(ratePeriods.startDate, range.endExclusive), gt(ratePeriods.endDateExclusive, range.start),
   )) : undefined;
-  return roomAvailabilityForRange([...inventory.values()], entries, range, stays, activeRates);
+  return { inventory: [...inventory.values()], entries, stays, activeRates: activeRates?.map(
+    ({ mealPlan, weeklyPrices, packagePricing, ...rate }): CalendarRatePeriod => ({
+      ...rate, mealPlan: mealPlan as CalendarRatePeriod["mealPlan"],
+      ...(weeklyPrices ? { weeklyPrices } : {}), ...(packagePricing ? { packagePricing } : {}),
+    })) };
+}
+
+export async function readRoomAvailability(
+  tx: Pick<Database, "select">, hotelId: string, range: CalendarRange, purpose: "calendar" | "automatic-offer",
+) {
+  const { inventory, entries, stays, activeRates } = await readAvailabilityInputs(tx, hotelId, range, purpose);
+  return roomAvailabilityForRange(inventory, entries, range, stays, activeRates);
 }
 
 export class PostgresRoomAvailabilityRepository implements RoomAvailabilityRepository {
@@ -81,13 +99,11 @@ export class PostgresRoomAvailabilityRepository implements RoomAvailabilityRepos
   }
 
   async nearestDay(hotelId: string, day: string) {
-    const anchor = sql`${day}::date`;
-    const candidate = sql`greatest(${ratePeriods.startDate}, least(${anchor}, ${ratePeriods.endDateExclusive} - 1))`;
-    const [row] = await this.db.select({ day: sql<string>`to_char(${candidate}, 'YYYY-MM-DD')` })
-      .from(ratePeriods).innerJoin(rooms, eq(rooms.id, ratePeriods.roomId))
-      .where(and(activeCalendarRates(hotelId), gt(ratePeriods.endDateExclusive, "0100-01-01")))
-      .orderBy(sql`abs(${candidate} - ${anchor})`, sql`${candidate} desc`).limit(1);
-    return row?.day ?? null;
+    return this.db.transaction(async (tx) => {
+      const { inventory, entries, stays, activeRates } = await readAvailabilityInputs(tx, hotelId,
+        { start: day, endExclusive: "9999-12-31" }, "calendar");
+      return firstAvailableDay(day, inventory, entries, stays, activeRates ?? []);
+    }, { isolationLevel: "repeatable read", accessMode: "read only" });
   }
 
   async update(hotelId: string, { roomId, roomUnitId, start, endExclusive, availableCount }: AvailabilityUpdate) {

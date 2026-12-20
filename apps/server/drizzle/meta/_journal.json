@@ -337,6 +337,20 @@
       "when": 1797710184850,
       "tag": "0047_hotel_allowed_check_in_days",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1797763860182,
+      "tag": "0048_payment_policy_bank_details",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1797770864786,
+      "tag": "0049_all_services_photos",
+      "breakpoints": true
     }
   ]
 }

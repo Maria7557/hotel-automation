@@ -71,6 +71,8 @@ export type HotelWeekday = (typeof hotelWeekdays)[number];
 const allowedCheckInDaysSchema = z.array(z.literal(hotelWeekdays)).max(hotelWeekdays.length)
   .refine((days) => new Set(days).size === days.length, "Choose each check-in day once.");
 
+export const MAX_SERVICE_PHOTOS = 20;
+
 export const hotelProfileFields = {
   allowedCheckInDays: allowedCheckInDaysSchema,
   name: z.string().trim().min(2).max(120),
@@ -88,6 +90,7 @@ export const hotelProfileFields = {
   website: nullableUrl,
   logoUrl: nullableUrl,
   photoUrls: z.array(z.url().max(2_048)).max(20),
+  servicePhotoUrls: z.array(z.url({ protocol: /^https?$/ }).max(2_048)).max(MAX_SERVICE_PHOTOS),
   termsText: z.string().trim().max(5_000).nullable(),
   bookingMethod: z.string().trim().max(5_000).nullable(),
   cancellationPolicy: cancellationPolicySchema,
@@ -109,6 +112,7 @@ export const createHotelInputSchema = z.object({
   website: hotelProfileFields.website.default(null),
   logoUrl: hotelProfileFields.logoUrl.default(null),
   photoUrls: hotelProfileFields.photoUrls.default([]),
+  servicePhotoUrls: hotelProfileFields.servicePhotoUrls.default([]),
   termsText: hotelProfileFields.termsText.default(null),
   bookingMethod: hotelProfileFields.bookingMethod.default(null),
   cancellationPolicy: hotelProfileFields.cancellationPolicy.default(""),
@@ -127,6 +131,7 @@ export const deleteHotelInputSchema = z.object({
 export const hotelProfileApiSchema = z.object({
   id: z.uuid(),
   ...hotelProfileFields,
+  servicePhotoUrls: hotelProfileFields.servicePhotoUrls.default([]),
   senderEmail: hotelProfileFields.email.optional(),
   address: hotelProfileFields.address.default(null),
   locationDescription: hotelProfileFields.locationDescription.default(null),

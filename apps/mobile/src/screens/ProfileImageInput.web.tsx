@@ -4,9 +4,8 @@ import { theme } from "@hotel/design";
 import { actions } from "../monitoring/actions";
 import type { ProfileImageInputProps } from "./ProfileImageInput";
 
-export function ProfileImageInput({ label, disabled, multiple, onSelect }: ProfileImageInputProps) {
+export function ProfileImageInput({ label, disabled, multiple, onSelect, placement = multiple ? "HotelProfileScreen.pickPhotos" : "HotelProfileScreen.pickLogo" }: ProfileImageInputProps) {
   const [focused, setFocused] = useState(false);
-  const placement = multiple ? "HotelProfileScreen.pickPhotos" : "HotelProfileScreen.pickLogo";
 
   return (
     <label style={{

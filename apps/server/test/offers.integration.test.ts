@@ -160,18 +160,22 @@ describe.skipIf(!databaseUrl)("reservation offers PostgreSQL concurrency", () =>
       payload: { bankTransfer: { beneficiary: "Offers test hotel", iban: "IT18 E030 6978 5611 1257 0224 406",
         bic: "BCITITMM", bank: "Example branch", businessDays: 3, referencePrefix: "Deposit" } } });
     expect(bank.statusCode, bank.body).toBe(200);
+    expect((await app.inject({ method: "PUT", url: "/v1/offer-settings", headers,
+      payload: { cancellationPolicy: "Cancel up to 48 hours before arrival." },
+    })).statusCode).toBe(200);
     const sent = await app.inject({ method: "POST", url: `${reservation}/offers`, headers: { ...headers, "idempotency-key": randomUUID() },
       payload: { baseOfferId: null, offers: [{ roomId, planName: "Flexible rate", totalCents: 20_000, depositPercent: 20, attachPayment: true }] } });
     expect(sent.statusCode, sent.body).toBe(201);
     const { currentOfferId: offerId } = sent.json().data.inquiry;
     const path = `/proposal/${await tokenFor(offerId)}`;
-    const chooseBank = () => app.inject({ method: "POST", url: `${path}/payment/bank`, payload: { offerId, option: 0 } });
+    const chooseBank = () => app.inject({ method: "POST", url: `${path}/payment/bank`, payload: { offerId, option: 0, cancellationPolicyAccepted: "1" } });
     const attempts = await Promise.all([chooseBank(), chooseBank()]);
     for (const result of attempts) expect(result.statusCode, result.body).toBe(303);
     const rows = await core.client`select offer.state, offer.accepted_at is not null as accepted,
-      payment.amount_cents, payment.bank_requested_at is not null as bank_requested, payment.paid_at
+      payment.amount_cents, payment.bank_requested_at is not null as bank_requested,
+      payment.bank_details_authorized_at is not null as bank_details_authorized, payment.paid_at
       from offer_versions offer join deposit_payments payment on payment.offer_version_id = offer.id where offer.id = ${offerId}`;
-    expect(rows).toEqual([{ state: "accepted", accepted: true, amount_cents: 4_000, bank_requested: false, paid_at: null }]);
+    expect(rows).toEqual([{ state: "accepted", accepted: true, amount_cents: 4_000, bank_requested: false, bank_details_authorized: true, paid_at: null }]);
     const confirmation = await app.inject({ method: "POST", url: `${reservation}/finalise-booking`, headers });
     expect(confirmation.statusCode, confirmation.body).toBe(200);
     expect(confirmation.json().data.inquiry).toMatchObject({ workflowState: "booking_finalised", acceptedAt: expect.any(String) });

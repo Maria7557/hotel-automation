@@ -21,6 +21,10 @@ export function toDomainHotel(hotel: HotelProfile): Hotel {
   };
 }
 
+export function toDomainRoomPhotos(room: Pick<RoomProfile, "name" | "photoUrls">): Room["photos"] {
+  return room.photoUrls.map((url, sortOrder) => ({ url, alt: room.name, sortOrder }));
+}
+
 export function toDomainRoom(room: RoomProfile): Room {
   return {
     id: room.id,
@@ -38,7 +42,7 @@ export function toDomainRoom(room: RoomProfile): Room {
     maxGuests: room.maxGuests,
     beds: room.beds,
     amenities: room.amenities,
-    photos: room.photoUrls.map((url, sortOrder) => ({ url, alt: room.name, sortOrder })),
+    photos: toDomainRoomPhotos(room),
     active: room.active,
     createdAt: room.createdAt.toISOString(),
     updatedAt: room.updatedAt.toISOString(),

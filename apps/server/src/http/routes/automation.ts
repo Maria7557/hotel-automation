@@ -160,7 +160,7 @@ export async function registerAutomationRoutes(
         const deposit = acceptedDeposit(offer.snapshot, index, true);
         return deposit ? {
           ...deposit, actionPath, paypalAvailable: await payments.paypalAvailable(offer.hotelId, deposit),
-          readOnly: previewMode, bankTransfer: hotel.bankTransfer ?? null, paid: false, nexiRequested: false, outcome,
+          readOnly: previewMode, bankTransferAvailable: Boolean(hotel.bankTransfer), paid: false, nexiRequested: false, outcome,
           depositPercent: option.depositPercent, cancellationPolicy: acceptedCancellationPolicy(offer.snapshot, index),
           proposal: { id: offer.id, option: index },
         } : null;
@@ -179,7 +179,8 @@ export async function registerAutomationRoutes(
       ...(selectableOptions ? { selectableOptions } : {}),
       ...((state === "accepted" || state === "active") && payment ? { payment: {
         ...await payments.offerOptions(payment, offer.hotelId),
-        reservationNumber, bankTransfer: hotel?.bankTransfer ?? null,
+        reservationNumber, bankTransferAvailable: Boolean(hotel?.bankTransfer),
+        authorizedBankTransfer: !previewMode && payment.bankDetailsAuthorizedAt ? hotel?.bankTransfer ?? null : null,
         readOnly: previewMode,
         actionPath, amountCents: payment.amountCents, currency: payment.currency,
         cancellationPolicy: acceptedCancellationPolicy(offer.snapshot, offer.selectedOptionIndex),
