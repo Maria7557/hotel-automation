@@ -202,8 +202,13 @@ describe("message renderers", () => {
       `*Scopra la proposta*\n${messageContext.publicOfferUrl}`,
       snapshot.hotelSnapshot.name,
     ].join("\n\n"));
-    expect(message.text).toContain("Abbiamo preparato date alternative per il suo soggiorno.");
-    expect(message.text).toContain("1 agosto 2027 · All Inclusive");
+    expect(message.text).toBe(message.whatsapp.replace(
+      `*Scopra la proposta*\n${messageContext.publicOfferUrl}`,
+      `Scopra la proposta: ${messageContext.publicOfferUrl}`,
+    ));
+    expect(message.html).toContain(">Scopra la proposta</a>");
+    expect(message.html).toContain('class="hotel-contact-footer"');
+    expect(message.html).not.toContain("All Inclusive");
   });
 
   it("uses the availability explanation only for unavailable rooms in WhatsApp", () => {
