@@ -100,7 +100,8 @@ describe("guest email language", () => {
     undefined,
     "Gentile {{guest_name}},\n\nPrenotazione #{{reservation_number}}\nLink per il pagamento: {{payment_url}}",
     "{{deposit}} per la prenotazione #{{reservation_number}}.\n{{payment_url}}",
-  ])("puts the payment button before the stay and deposit, including in older templates", (emailBodyTemplate) => {
+    "Gentile {{guest_name}},\nSoggiorno: {{stay}}\nArrivo: {{check_in}}\nPartenza: {{check_out}}\nScadenza: {{payment_link_expires_at}}\n{{payment_url}}",
+  ])("sends a short payment message, including with older templates", (emailBodyTemplate) => {
     const url = "https://offers.example/payment/token";
     const { subject, html, text, whatsapp } = renderPaymentLinkMessage({
       hotel, guestName: "Anna", checkIn, checkOut, amountCents: 7200, currency: "EUR", url,
@@ -112,10 +113,7 @@ describe("guest email language", () => {
     expect(text).toContain(`Vedi le opzioni di pagamento: ${url}`);
     for (const message of [html, text, whatsapp]) {
       expect(message.split(url)).toHaveLength(2);
-      expect(message.indexOf(url)).toBeLessThan(message.indexOf("72,00"));
-      expect(message).toContain("10 gennaio 2027 – 12 gennaio 2027");
-      expect(message).toContain("Link di pagamento valido fino al: 10 dicembre 2026");
-      expect(message).toContain("13:30");
+      expect(message).not.toMatch(/72,00|gennaio 2027|dicembre 2026|13:30|Soggiorno:|Arrivo:|Partenza:|Scadenza:/);
       expect(message).toContain("Per qualsiasi domanda, siamo a sua disposizione.");
       expect(message).not.toMatch(/reservation_number|Prenotazione #|Link per il pagamento:/);
     }

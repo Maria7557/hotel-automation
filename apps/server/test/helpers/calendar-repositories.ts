@@ -40,7 +40,7 @@ export function memoryRoomAvailability(rooms: Map<string, RoomProfile>, reservat
   function staysFor(hotelId: string, purpose: "calendar" | "automatic-offer") {
     return heldStays(reservations, hotelId)
       .filter(({ inquiry }) => purpose === "automatic-offer" || inquiry.bookingFinalisedAt)
-      .map(({ inquiry: { checkIn, checkOut }, roomId }) => ({ checkIn, checkOut, roomId }));
+      .map(({ inquiry: { checkIn, checkOut }, roomId, selected }) => ({ checkIn, checkOut, roomId, roomUnitId: selected?.roomUnitId }));
   }
   function ratesFor(hotelId: string) {
     return [...ratePeriods.values()].filter((rate) => rate.hotelId === hotelId && rate.active);
@@ -91,7 +91,8 @@ export function memoryReservationSchedule(rooms: Map<string, RoomProfile>, reser
           return { id, reservationNumber, guestName, checkIn, checkOut, roomId, roomName,
             guestCounts: { adults: occupancy.adults, children: occupancy.childAges.length },
             ...(translations && Object.keys(translations).length ? { roomNameTranslations: translations } : {}),
-            categoryRoomNumbers, pricing: stayPricing(selected, payment) };
+            categoryRoomNumbers, ...(selected?.assignedRoomNumber ? { assignedRoomNumber: selected.assignedRoomNumber } : {}),
+            pricing: stayPricing(selected, payment) };
         })
         .sort((a, b) => a.checkIn.localeCompare(b.checkIn) || Number(a.reservationNumber) - Number(b.reservationNumber));
     },

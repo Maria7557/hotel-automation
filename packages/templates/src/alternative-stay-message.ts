@@ -8,6 +8,8 @@ import type { MessageRenderContext, OfferSnapshot } from "./types.js";
 
 const italianDateRulesIntroduction = "Le date che ci ha indicato non rientrano nelle condizioni di soggiorno previste per quel periodo. Ci farebbe piacere accoglierla e abbiamo preparato una proposta alternativa per lei.";
 const italianDateRulesAction = "Scopra la proposta";
+const previewGuestName = "{{guest_name}}";
+const previewOfferUrl = "{{offer_url}}";
 
 export function renderAlternativeStayMessage(snapshot: OfferSnapshot, context: MessageRenderContext) {
   const language = guestEmailLanguageFor(context.locale ?? snapshot.guestSnapshot.language);
@@ -21,7 +23,7 @@ export function renderAlternativeStayMessage(snapshot: OfferSnapshot, context: M
 }
 
 export function renderAlternativeStayTemplate(hotel: HotelEmailProfile, language: TemplateLanguage) {
-  return alternativeStayMessage(hotel, language, "", true, undefined, language === "it");
+  return alternativeStayMessage(hotel, language, copyFor(language).greeting(previewGuestName), true, undefined, true);
 }
 
 function alternativeStayMessage(hotel: HotelEmailProfile, language: TemplateLanguage, greeting: string,
@@ -31,11 +33,12 @@ function alternativeStayMessage(hotel: HotelEmailProfile, language: TemplateLang
   const heading = hasOptions ? title : copy.stay;
   const subject = guestMessageSubject(hasOptions ? title : message, hotel.name);
   const italianDateRules = language === "it" && forDateRules && hasOptions;
-  const introduction = [greeting, italianDateRules ? italianDateRulesIntroduction : message].filter(Boolean)
+  const introduction = [greeting, italianDateRules ? italianDateRulesIntroduction : message]
     .join(italianDateRules ? "\n\n" : "\n");
   const actionLabel = italianDateRules ? italianDateRulesAction : copy.emailCta;
   const actions = hasOptions ? [{ label: actionLabel, url }] : [];
-  const whatsappAction = italianDateRules ? [`*${actionLabel}*`, url].filter(Boolean).join("\n") : url;
+  const whatsappUrl = url ?? previewOfferUrl;
+  const whatsappAction = italianDateRules ? `*${actionLabel}*\n${whatsappUrl}` : whatsappUrl;
   return {
     subject,
     text: renderGuestEmailText({ language, hotel, introduction, actions, details: "" }),

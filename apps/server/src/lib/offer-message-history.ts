@@ -2,7 +2,7 @@ import { guestEmailLanguageFor, hotelWhatsAppTemplateKinds, templateLanguages, t
 import { resolveLanguage } from "@hotel/i18n";
 import { z } from "zod";
 import { unsealPrivateValue } from "./public-token.js";
-import { BANK_TRANSFER_CONFIRMATION_KIND, HOTEL_PAYMENT_NOTICE_KIND, OFFER_REMINDER_KIND, PAYMENT_LINK_KIND, PAYMENT_REMINDER_KIND } from "../repositories/types.js";
+import { HOTEL_PAYMENT_NOTICE_KIND, OFFER_REMINDER_KIND, PAYMENT_LINK_KIND, PAYMENT_REMINDER_KIND } from "../repositories/types.js";
 import type { DeliveryRecord, HotelProfile, InquiryRecord, OfferRecord } from "../repositories/types.js";
 
 const offerMessageKinds: Readonly<Partial<Record<string, HotelEmailTemplateKind>>> = {
@@ -10,7 +10,6 @@ const offerMessageKinds: Readonly<Partial<Record<string, HotelEmailTemplateKind>
   [OFFER_REMINDER_KIND]: "offer_review_reminder",
   [PAYMENT_LINK_KIND]: "payment_link",
   [PAYMENT_REMINDER_KIND]: "payment_reminder",
-  [BANK_TRANSFER_CONFIRMATION_KIND]: "bank_transfer_confirmation",
   [HOTEL_PAYMENT_NOTICE_KIND]: "hotel_payment_request",
 };
 const whatsappKinds = new Set<string>(hotelWhatsAppTemplateKinds);

@@ -39,7 +39,7 @@ import {
 } from "lucide-react-native";
 import * as Clipboard from "expo-clipboard";
 import * as ImagePicker from "expo-image-picker";
-import { DEFAULT_BOOKING_PREFERENCE, DEFAULT_ROOM_COUNT, MAX_BOOKING_PREFERENCE_NOTE_LENGTH, MAX_ROOM_DISCOUNT_NOTE_LENGTH, MAX_ROOM_DISCOUNTS, MAX_SERVICE_PHOTOS, bookingPreferenceSchema, mealPlanSchema, packagePricingSchema, roomChartImportSchema, roomCountSchema, roomDiscountReasonLabel, roomDiscountReasonSchema, roomDiscountsSchema, type PackagePricing, type RoomDiscount, type RoomNameTranslations } from "@hotel/contracts";
+import { DEFAULT_BOOKING_PREFERENCE, DEFAULT_ROOM_COUNT, DEFAULT_ROOM_CATEGORY, roomCategories, roomCategorySchema, MAX_BOOKING_PREFERENCE_NOTE_LENGTH, MAX_ROOM_DISCOUNT_NOTE_LENGTH, MAX_ROOM_DISCOUNTS, MAX_SERVICE_PHOTOS, bookingPreferenceSchema, mealPlanSchema, packagePricingSchema, roomChartImportSchema, roomCountSchema, roomDiscountReasonLabel, roomDiscountReasonSchema, roomDiscountsSchema, type PackagePricing, type RoomDiscount, type RoomNameTranslations } from "@hotel/contracts";
 import { RoomNameTranslationFields } from "@/components/RoomNameTranslationFields";
 import { RoomSummary, bedOptions, bedSummary } from "@/components/RoomSummary";
 import { RoomNumberFields, RoomNumberList, useRoomNumbers } from "@/components/RoomNumbers";
@@ -580,12 +580,20 @@ function CopyRoomForm({ room, rooms, onBack, onSaved }: { room: Room; rooms: Roo
   );
 }
 
+const roomCategoryLabels = {
+  standard: "Standard",
+  superior: "Superior",
+  deluxe: "Deluxe",
+  premium: "Premium",
+} as const;
+
 function RoomForm({ room, rooms, onBack, onSaved }: { room: Room | null; rooms: Room[]; onBack: () => void; onSaved: (room: Room) => void }) {
   const [name, setName] = useState(room?.name ?? "");
   const [translationDraft, setTranslationDraft] = useState<RoomNameTranslations>();
   const [description, setDescription] = useState(room?.description ?? "");
   const [internalDescriptionNote, setInternalDescriptionNote] = useState(room?.internalDescriptionNote ?? "");
   const [roomCount, setRoomCount] = useState(String(room?.roomCount ?? DEFAULT_ROOM_COUNT));
+  const [category, setCategory] = useState(room?.category ?? DEFAULT_ROOM_CATEGORY);
   const [bookingPreference, setBookingPreference] = useState(String(room?.bookingPreference ?? DEFAULT_BOOKING_PREFERENCE));
   const [bookingPreferenceNote, setBookingPreferenceNote] = useState(room?.bookingPreferenceNote ?? "");
   const numbers = useRoomNumbers(rooms, room);
@@ -714,6 +722,7 @@ function RoomForm({ room, rooms, onBack, onSaved }: { room: Room | null; rooms: 
         description: description.trim() || null,
         internalDescriptionNote: internalDescriptionNote.trim() || null,
         roomCount: parsedRoomCount.data,
+        category,
         bookingPreference: parsedBookingPreference.data,
         bookingPreferenceNote: bookingPreferenceNote.trim() || null,
         roomNumbers: parsedNumbers.data,
@@ -743,6 +752,9 @@ function RoomForm({ room, rooms, onBack, onSaved }: { room: Room | null; rooms: 
         {error ? <InlineState tone="danger">{translateLabel(error)}</InlineState> : null}
         <View style={styles.formSection}>
           <Field label={t("Name")} placeholder={t("Deluxe Room")} value={name} onChangeText={setName} editable={!saving} error={submitted && !name.trim() ? t("Enter a name") : undefined} />
+          <SelectField label={t("Room category")} value={category} disabled={saving}
+            options={roomCategories.map((value) => ({ value, label: t(roomCategoryLabels[value]) }))}
+            onChange={(value) => setCategory(roomCategorySchema.parse(value))} />
           <RoomNameTranslationFields roomName={name} value={translationDraft ?? room?.nameTranslations ?? {}}
             onChange={setTranslationDraft} disabled={saving} />
           <RoomNumberFields numbers={numbers} disabled={saving} />

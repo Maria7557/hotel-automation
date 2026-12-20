@@ -1,4 +1,4 @@
-import { ArrowLeft } from "lucide-react-native";
+import { ArrowLeft, Pencil } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from "react-native";
 import { DEFAULT_GUEST_LANGUAGE, type AlternativeStayMessages, type AlternativeStayReason, type TemplateLanguage } from "@hotel/contracts";
@@ -27,6 +27,7 @@ export function OfferRuleGuideScreen({ alternative, demo, onBack, navigate }: {
     { title: "Restricted weekdays and whole-week requirement" },
   ] : declineRuleSections;
   const [language, setLanguage] = useState<TemplateLanguage>(DEFAULT_GUEST_LANGUAGE);
+  const [editingReason, setEditingReason] = useState<AlternativeStayReason["kind"] | null>(null);
   const [messages, setMessages] = useState<AlternativeStayMessages>({});
   const [edited, setEdited] = useState<ReadonlySet<TemplateLanguage>>(new Set());
   const [loading, setLoading] = useState(false);
@@ -84,9 +85,20 @@ export function OfferRuleGuideScreen({ alternative, demo, onBack, navigate }: {
           <SectionIcon size={theme.controls.helperIconSize} color={theme.colors.action} />
         </View> : null}
         <Text accessibilityRole="header" style={[automationSettingsStyles.ruleTitle, automationSettingsStyles.grow]}>{t(title)}</Text>
+        {alternative && messageReasons[index] ? <Pressable
+          signalAction="ui.OfferRuleGuideScreen.editMessage.press" signalPlacement="OfferRuleGuideScreen.editMessage"
+          accessibilityRole="button" accessibilityLabel={`${t("Edit")} · ${t(title)}`}
+          accessibilityState={{ expanded: editingReason === messageReasons[index].kind }}
+          onPress={() => {
+            const kind = messageReasons[index]!.kind;
+            setEditingReason((current) => current === kind ? null : kind);
+          }}
+          style={actionStyles.helperIconButton}>
+          <Pencil aria-hidden size={theme.controls.helperIconSize} color={theme.colors.action} />
+        </Pressable> : null}
       </View>
       {description ? <Text style={[automationSettingsStyles.body, alternative && styles.indented]}>{t(description)}</Text> : null}
-      {alternative && messageReasons[index] ? <View style={styles.message}>
+      {alternative && messageReasons[index] && editingReason === messageReasons[index].kind ? <View style={styles.message}>
         <Field label={t("Custom guest message")} helper={t("Leave blank to use the default message.")}
           value={messages[language]?.[messageReasons[index].kind] ?? ""} multiline maxLength={2000}
           editable={!loading && !saving && loaded} onChangeText={(value) => {

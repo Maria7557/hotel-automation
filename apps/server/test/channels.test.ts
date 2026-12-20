@@ -91,13 +91,15 @@ describe("message settings and channel connections", () => {
       "offer_review_reminder",
       "payment_link",
       "payment_reminder",
-      "bank_transfer_confirmation",
       "hotel_payment_request",
       "new_request_notification",
     ]);
     expect(whatsappTemplates.map(({ kind }) => kind)).toEqual(hotelWhatsAppTemplateKinds);
     expect(whatsappTemplates.find(({ kind }) => kind === "payment_reminder")?.name).toBe(`Rappel concernant l’acompte de votre séjour — ${hotel.name}`);
-    for (const { text } of whatsappTemplates) expect(text).not.toMatch(/Mario Rossi|\{\{|\/proposal\/|\/payment\//);
+    for (const { kind, text } of whatsappTemplates) {
+      expect(text).not.toMatch(/Mario Rossi|\/proposal\/|\/payment\//);
+      expect(text.match(/\{\{[^}]+\}\}/g) ?? []).toEqual(kind === "alternative_stays" ? ["{{guest_name}}", "{{offer_url}}"] : []);
+    }
     expect(templates.find(({ kind }) => kind === "stay_proposal")).toMatchObject({
       subject: `Offre ${hotel.name}`,
       text: expect.stringContaining("Montant:"),
@@ -116,7 +118,7 @@ describe("message settings and channel connections", () => {
       expect(text.replaceAll("\u200B", "")).toContain(`WhatsApp: ${hotel.phone}`);
       expect(text).not.toContain("https://wa.me/");
       expect(html).not.toMatch(/<a\b/);
-      expect(html).not.toContain("{{");
+      expect(html.match(/\{\{[^}]+\}\}/g) ?? []).toEqual(kind === "alternative_stays" ? ["{{guest_name}}"] : []);
       expect(html).not.toContain("Mario Rossi");
       expect(html).not.toContain("/proposal/");
       expect(html).not.toContain("/payment/");

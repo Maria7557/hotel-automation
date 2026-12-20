@@ -50,8 +50,7 @@ describe("reservation summary formatting", () => {
     const url = new URL(contactUrl("email", "guest@example.com", draft)!);
     expect(url.searchParams.get("subject")).toBe(`${subject} — Hotel Sole`);
     expect(url.searchParams.get("body")).toContain("Anna");
-    expect(url.searchParams.get("body")).toContain("2027");
-    expect(url.searchParams.get("body")).toContain("72");
+    expect(url.searchParams.get("body")).not.toMatch(/2027|72[.,]00/);
     expect(url.searchParams.get("body")).toContain("https://offers.example/proposal/private-token?payment=1#payment-methods");
     expect(url.searchParams.get("body")?.endsWith("\n\nHotel Sole\nVia Roma 1")).toBe(true);
   });

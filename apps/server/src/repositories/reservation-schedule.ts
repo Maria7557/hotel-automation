@@ -51,6 +51,7 @@ export class PostgresReservationScheduleRepository implements ReservationSchedul
       occupancies: inquiries.occupancies,
       roomId: sql<string | null>`${option}->>'roomId'`,
       roomName: sql<string | null>`${option}->>'roomName'`,
+      assignedRoomNumber: sql<string | null>`${option}->>'assignedRoomNumber'`,
       categoryRoomNumbers: rooms.roomNumbers,
       currentTranslations: rooms.nameTranslations,
       roomSnapshot: sql<unknown>`${option}->'roomSnapshot'`,
@@ -66,7 +67,7 @@ export class PostgresReservationScheduleRepository implements ReservationSchedul
         sql`${rooms.id}::text = ${option}->>'roomId'`))
       .where(and(confirmedStay(hotelId), lt(inquiries.checkIn, endExclusive), gte(inquiries.checkOut, start)))
       .orderBy(asc(inquiries.checkIn), asc(inquiries.reservationNumber));
-    return rows.map(({ selected, payment, categoryRoomNumbers, currentTranslations, roomSnapshot, occupancies, ...stay }) => {
+    return rows.map(({ selected, payment, assignedRoomNumber, categoryRoomNumbers, currentTranslations, roomSnapshot, occupancies, ...stay }) => {
       const translations = currentTranslations ?? snapshotRoomNameTranslations(roomSnapshot);
       const guestCounts = occupancies.reduce((counts, occupancy) => ({
         adults: counts.adults + occupancy.adults,
@@ -74,6 +75,7 @@ export class PostgresReservationScheduleRepository implements ReservationSchedul
       }), { adults: 0, children: 0 });
       return { ...stay, ...(translations && Object.keys(translations).length ? { roomNameTranslations: translations } : {}),
         ...(occupancies.length ? { guestCounts } : {}), categoryRoomNumbers: categoryRoomNumbers ?? [],
+        ...(assignedRoomNumber ? { assignedRoomNumber } : {}),
         pricing: stayPricing(selected, payment) };
     });
   }

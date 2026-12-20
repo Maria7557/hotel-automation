@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { CustomRoomCase } from "@hotel/contracts";
 import type { FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.js";
@@ -46,6 +47,55 @@ describe("automatic offer composer and extras", () => {
     return { headers, hotelId, roomId, save, intake };
   }
 
+  it("offers one ranked, available room per category up to the saved limit", async () => {
+    vi.setSystemTime(new Date("2027-01-03T10:00:00Z"));
+    const { headers, hotelId, roomId, intake } = await setup();
+    const addRoom = async (name: string, category: string, bookingPreference: number) => {
+      const room = await app.inject({ method: "POST", url: "/v1/rooms", headers, payload: {
+        name, category, bookingPreference, maxAdults: 4, maxChildren: 2, maxGuests: 5,
+      } });
+      expect(room.statusCode, room.body).toBe(201);
+      const id = room.json().data.room.id as string;
+      expect((await app.inject({ method: "POST", url: `/v1/rooms/${id}/rates`, headers, payload: {
+        planCode: "flexible", planName: "Flexible rate", mealPlan: "BB", start: "2027-01-01",
+        endInclusive: "2027-12-31", nightlyBaseCents: 15_000, includedAdults: 2,
+      } })).statusCode).toBe(201);
+      return id;
+    };
+    const standard = await addRoom("Preferred standard", "standard", 40);
+    const premium = await addRoom("Premium", "premium", 30);
+    const otherPremium = await addRoom("Other premium", "premium", 20);
+    const superior = await addRoom("Superior", "superior", 10);
+    const saveRule = (enabled: boolean, maxOptions: number) => app.inject({
+      method: "PUT", url: "/v1/offer-settings", headers, payload: { multiCategoryOffer: { enabled, maxOptions } },
+    });
+    const options = async () => {
+      const response = await intake();
+      expect(response.statusCode, response.body).toBe(202);
+      const request = repositories.automation.inquiries.get(response.json().data.inquiryId);
+      return repositories.automation.offers.get(request!.currentOfferId!)?.snapshot.options;
+    };
+    const defaults = await app.inject({ url: "/v1/offer-settings", headers });
+    expect(defaults.json().data.settings.multiCategoryOffer).toEqual({ enabled: false, maxOptions: 2 });
+    expect(await options()).toMatchObject([{ roomId: standard }]);
+    expect((await saveRule(true, 5)).statusCode).toBe(400);
+    expect((await saveRule(true, 2)).statusCode).toBe(200);
+    expect(await options()).toMatchObject([{ roomId: standard }, { roomId: premium }]);
+    expect((await saveRule(true, 3)).statusCode).toBe(200);
+    expect(await options()).toMatchObject([{ roomId: standard }, { roomId: premium }, { roomId: superior }]);
+
+    await repositories.roomAvailability.update(hotelId, {
+      roomId: premium, start: "2027-01-10", endExclusive: "2027-01-12", availableCount: 0,
+    });
+    expect(await options()).toMatchObject([{ roomId: standard }, { roomId: otherPremium }, { roomId: superior }]);
+    const update = await app.inject({ method: "PATCH", url: `/v1/rooms/${standard}`, headers,
+      payload: { category: "premium" } });
+    expect(update.json().data.room.category).toBe("premium");
+    expect(await options()).toMatchObject([{ roomId: standard }, { roomId: superior }, { roomId: roomId }]);
+    expect((await saveRule(false, 3)).statusCode).toBe(200);
+    expect(await options()).toMatchObject([{ roomId: standard }]);
+  });
+
   it("applies the default capacity rules until a hotel saves its own values", async () => {
     vi.setSystemTime(new Date("2027-01-10T10:00:00Z"));
     const { headers, intake } = await setup({ useDefaultCapacityRules: true });
@@ -83,6 +133,73 @@ describe("automatic offer composer and extras", () => {
     expect(await automated("2027-01-03", 3)).toBe(false);
     expect((await saveRules({ minDaysBeforeCheckIn: 0 })).json().data.rules.roomCapacity.shortArrivalRules).toEqual(shortArrivalRules);
     expect(await automated("2027-01-03", 3)).toBe(true);
+  });
+
+  it("uses the first matching custom case and stops if its allowed room numbers are unavailable", async () => {
+    vi.setSystemTime(new Date("2027-01-03T10:00:00Z"));
+    const { headers, hotelId, roomId, intake } = await setup({ useDefaultCapacityRules: true });
+    const room = await app.inject({ method: "POST", url: "/v1/rooms", headers, payload: {
+      name: "Numbered suite", roomCount: 3, roomNumbers: ["101", "102", "103"], maxAdults: 4, maxChildren: 2, maxGuests: 6,
+    } });
+    expect(room.statusCode, room.body).toBe(201);
+    const suiteId = room.json().data.room.id;
+    const rate = await app.inject({ method: "POST", url: `/v1/rooms/${suiteId}/rates`, headers, payload: {
+      planCode: "suite", planName: "Suite rate", mealPlan: "BB", start: "2027-01-01", endInclusive: "2027-12-31", nightlyBaseCents: 15900,
+    } });
+    expect(rate.statusCode, rate.body).toBe(201);
+    const chosen: CustomRoomCase = {
+      name: "Family weekend", adults: 2, children: 1, childAges: { from: 4, to: 7 }, mealPlans: ["BB", "FB"],
+      dates: { from: "2027-01-10", to: "2027-01-12" }, nights: { from: 2, to: 2 },
+      rooms: [{ roomId: suiteId, excluded: false, units: [
+        { number: "103", excluded: true }, { number: "102", excluded: false }, { number: "101", excluded: false },
+      ] }, { roomId, excluded: false, units: [] }],
+    };
+    const ignored = { ...chosen, childAges: { from: 8, to: 12 }, rooms: [{ roomId, excluded: false, units: [] }] };
+    const later = { ...chosen, rooms: [{ roomId, excluded: false, units: [] }] };
+    const saveCases = (customRoomCases: CustomRoomCase[]) =>
+      app.inject({ method: "PUT", url: "/v1/offer-settings", headers, payload: { customRoomCases } });
+    expect((await saveCases([{ ...chosen, nights: { from: 3, to: 2 } }])).statusCode).toBe(400);
+    expect((await saveCases([ignored, chosen, later])).json().data.settings.customRoomCases).toEqual([ignored, chosen, later]);
+
+    const occupancy = { adults: 2, childAges: [5] };
+    const submit = async (overrides: Record<string, unknown> = {}) => {
+      const response = await intake("", "2027-01-12", { occupancy, ...overrides });
+      expect(response.statusCode, response.body).toBe(202);
+      const data = response.json().data;
+      const inquiry = repositories.automation.inquiries.get(data.inquiryId)!;
+      return { data, inquiry, options: repositories.automation.offers.get(inquiry.currentOfferId!)?.snapshot.options };
+    };
+    const first = await submit();
+    expect(first.options).toMatchObject([{ roomId: suiteId, assignedRoomNumber: "102" }]);
+    const group = await submit({ details: { additionalRooms: [{ occupancy, mealPlan: "BB" }] } });
+    expect(group.data).toMatchObject({ automated: true, roomProposalCount: 2 });
+    const groupOffers = [...repositories.automation.inquiries.values()]
+      .filter(({ source }) => source.roomEnquiryId === group.inquiry.id)
+      .map(({ currentOfferId }) => repositories.automation.offers.get(currentOfferId!)?.snapshot.options);
+    expect(groupOffers).toMatchObject([
+      [{ roomId: suiteId, assignedRoomNumber: "102" }],
+      [{ roomId: suiteId, assignedRoomNumber: "101" }],
+    ]);
+    const waiting = await submit();
+    const accept = (url: string) => app.inject({ method: "POST", url: `/v1/public/offers/${url.split("/").at(-1)}/accept`, payload: { option: 0 } });
+    expect((await accept(first.data.proposalUrl)).statusCode).toBe(200);
+    expect((await accept(waiting.data.proposalUrl)).statusCode).toBe(409);
+    expect((await submit()).options).toMatchObject([{ roomId: suiteId, assignedRoomNumber: "101" }]);
+    expect((await submit({ mealPlan: "HB" })).inquiry.source.automationIssues).toEqual([{ type: "room_capacity_rule" }]);
+    expect((await submit({ checkIn: "2027-01-09" })).inquiry.source.automationIssues).toEqual([{ type: "room_capacity_rule" }]);
+
+    const range = { start: "2027-01-10", endExclusive: "2027-01-12" };
+    const inventory = await repositories.roomAvailability.list(hotelId, range, "automatic-offer");
+    const unit = inventory.find((room) => room.roomId === suiteId)!.units.find(({ number }) => number === "101")!;
+    await repositories.roomAvailability.update(hotelId, { ...range, roomId: suiteId, roomUnitId: unit.id, availableCount: 0 });
+    const restricted = { ...chosen, rooms: [chosen.rooms[0]!, { roomId, excluded: true, units: [] }] };
+    expect((await saveCases([restricted, later])).statusCode).toBe(200);
+    const alternatives = { details: { alternativeDates: [{ checkIn: "2027-01-20", checkOut: "2027-01-22" }] } };
+    const stopped = await submit(alternatives);
+    expect(stopped.data.automated).toBe(false);
+    expect(stopped.inquiry.source.automationIssues).toEqual([{ type: "custom_room_case_unavailable" }]);
+    expect((await saveCases([{ ...restricted, dates: null }, later])).statusCode).toBe(200);
+    expect((await submit(alternatives)).options).toMatchObject([{ roomId: suiteId, assignedRoomNumber: "102", checkIn: "2027-01-20" }]);
   });
 
   it("automatically sends ordinary website requests with calculated rates and default extras, but holds guest notes", async () => {

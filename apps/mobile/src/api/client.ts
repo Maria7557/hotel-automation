@@ -14,7 +14,7 @@ import { canBulkDeleteRequest, hasAcceptedOffer, requestLabel } from "../request
 import { stayPricingForRequest } from "../calendar/stay-pricing";
 import { AUTOMATIC_SENDING_TIMEOUT_MS, AUTOMATIC_SENDING_TIMEOUT_REASON, DEFAULT_PROPOSAL_DEADLINE_HOURS, guestEmailLanguageFor, proposalExpiresAt, type HotelEmailTemplate, type HotelWhatsAppTemplate, type ReactivateReservationOfferInput, type TemplateLanguage } from "@hotel/contracts";
 import { DASHBOARD_PAGE_SIZE, MAX_RESERVATION_OFFERS, internationalGuestPhoneSchema, offerProposalId, dashboardQuerySchema, dashboardIncludesRequest, type BulkRequestDeletion, type BulkRequestDeletionResult, type RequestDeletionFilters, type RequestDeletionPreview, type DashboardCounts, type DashboardQuery, type ExpirationSettings, type OfferEditorData, type OfferQuote, type OfferSettings, type OfferSettingsUpdate, type PaymentAvailabilityData, type PaymentAvailabilitySettings, type ReservationOffer, type ReservationProposal, type SendReservationOffersInput } from "@hotel/contracts";
-import { demoOfferEditor, demoRooms, findDemoRoom, getDemoExpirationSettings, getDemoOfferSettings, getDemoPaymentAvailability, newDemoProposalExpiry, prefillDemoOffers, quoteDemoOffer, quoteDemoRoomStays, saveDemoExpirationSettings, saveDemoOfferSettings, saveDemoPaymentAvailability } from "./demo-offers";
+import { demoHasCustomRoomCase, demoOfferEditor, demoRooms, findDemoRoom, getDemoExpirationSettings, getDemoOfferSettings, getDemoPaymentAvailability, newDemoProposalExpiry, prefillDemoOffers, quoteDemoOffer, quoteDemoRoomStays, saveDemoExpirationSettings, saveDemoOfferSettings, saveDemoPaymentAvailability } from "./demo-offers";
 import type { AutomaticOfferRules, ClientDeletionPreview, ClientDeletionQuery, RoomCapacityRuleUpdate } from "@hotel/contracts";
 import { automaticOfferRulesSchema } from "@hotel/contracts";
 import { PUBLIC_OFFER_PREVIEW_PATH, demoOfferSnapshot, type PublicOfferPreviewSelection } from "@hotel/templates";
@@ -519,8 +519,10 @@ return {
       const stays = booked.filter((item) => item.checkIn < range.endExclusive && item.checkOut >= range.start)
         .map((request) => {
           const { id, reservationNumber, guestName, checkIn, checkOut, roomLabel, occupancy } = request;
+          const assignedRoomNumber = request.offers?.find(({ status }) => status === "accepted")?.assignedRoomNumber;
           return { id, reservationNumber, guestName, checkIn, checkOut, roomName: roomLabel,
             roomId: demoStayRoomId(request),
+            ...(assignedRoomNumber ? { assignedRoomNumber } : {}),
             guestCounts: { adults: occupancy.adults, children: occupancy.childAges.length },
             categoryRoomNumbers: demoCategoryRoomNumbers(request), pricing: stayPricingForRequest(request) };
         });
@@ -534,7 +536,11 @@ return {
     return response.data;
   },
 
-  async listRooms(): Promise<Room[]> {
+  async listRooms(options: { demo?: boolean } = {}): Promise<Room[]> {
+    if (options.demo) return demoRooms.flatMap(({ id }) => {
+      const room = findDemoRoom(id);
+      return room ? [room] : [];
+    });
     const token = await requireToken();
     const response = await apiRequest<{ data: { rooms: Room[] } }>("/v1/rooms", {}, token);
     return response.data.rooms;
@@ -828,7 +834,8 @@ return {
       const offerContext = { id, guestName: input.guest.name, checkIn: input.checkIn, checkOut: input.checkOut,
         occupancy: input.occupancy, mealPlan: input.mealPlan, details };
       const multipleRooms = !!details?.additionalRooms?.length;
-      const roomQuotes = multipleRooms
+      const customRoomCase = input.sendOffer && (multipleRooms || !input.offers?.length) && demoHasCustomRoomCase(offerContext);
+      const roomQuotes = multipleRooms || customRoomCase
         ? input.sendOffer ? quoteDemoRoomStays(offerContext, (range) => demoRoomAvailability(range).rooms) : []
         : [input.offers?.map((offer) => quoteDemoOffer(offerContext, offer)) ??
           (input.sendOffer ? demoOfferEditor(offerContext, true).suggestions : [])];
@@ -854,7 +861,9 @@ return {
           offerExpiresAt: first ? expiresAt : null,
           receivedAt: new Date().toISOString(), receivedVia: input.receivedVia,
           status, statusLabel: requestLabel(status), attentionReason: status === "new" ? null : "manual_review",
-          ...(multipleRooms && input.sendOffer && !first ? { automaticOfferIssues: [{ type: "multi_room_offer_unavailable" }] } : {}),
+          ...(input.sendOffer && !first && (customRoomCase || multipleRooms) ? {
+            automaticOfferIssues: [{ type: customRoomCase ? "custom_room_case_unavailable" : "multi_room_offer_unavailable" }],
+          } : {}),
           note: input.note, locale: input.guest.language,
           email: { status: "unused", ...(input.guest.email ? { recipient: input.guest.email } : {}) },
           whatsapp: { status: "unused", ...(phone.success ? { recipient: phone.data } : {}) },

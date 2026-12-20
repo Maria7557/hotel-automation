@@ -1,0 +1,2 @@
+CREATE TYPE "public"."room_category" AS ENUM('standard', 'superior', 'deluxe', 'premium');--> statement-breakpoint
+ALTER TABLE "rooms" ADD COLUMN "category" "room_category" DEFAULT 'standard' NOT NULL;

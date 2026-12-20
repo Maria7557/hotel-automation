@@ -7,7 +7,7 @@ import { MicrosoftProvider } from "../providers/microsoft.js";
 import { SmtpProvider } from "../providers/smtp.js";
 import { ProviderError } from "../providers/http.js";
 import { WahaProvider, type WahaConfig } from "../providers/waha.js";
-import { BANK_TRANSFER_CONFIRMATION_KIND, HOTEL_PAYMENT_NOTICE_KIND, INQUIRY_CONFIRMATION_KIND, OFFER_REMINDER_KIND, PAYMENT_LINK_KIND, PAYMENT_REMINDER_KIND } from "../repositories/types.js";
+import { LEGACY_BANK_TRANSFER_CONFIRMATION_KIND, HOTEL_PAYMENT_NOTICE_KIND, INQUIRY_CONFIRMATION_KIND, OFFER_REMINDER_KIND, PAYMENT_LINK_KIND, PAYMENT_REMINDER_KIND } from "../repositories/types.js";
 import { offerIsActive } from "../lib/reservation-proposals.js";
 import type {
   ChannelRepository,
@@ -17,7 +17,7 @@ import type {
 } from "../repositories/types.js";
 import { MailSender } from "./mail-sender.js";
 import { renderInquiryConfirmationDelivery } from "./inquiry-confirmation.js";
-import { renderBankTransferDelivery, renderHotelPaymentNotice, renderPaymentLinkDelivery } from "./payment-delivery-renderer.js";
+import { renderHotelPaymentNotice, renderPaymentLinkDelivery } from "./payment-delivery-renderer.js";
 import { renderOfferDelivery } from "./offer-delivery-renderer.js";
 import type { NotificationService } from "./notifications.js";
 import { jobContext } from "../monitoring/scope.js";
@@ -46,7 +46,7 @@ function deliveryJobName(delivery: DeliveryRecord) {
     case INQUIRY_CONFIRMATION_KIND: return "inquiry.confirmation";
     case PAYMENT_LINK_KIND: return "payment.link_delivery";
     case HOTEL_PAYMENT_NOTICE_KIND: return "payment.hotel_notice";
-    case BANK_TRANSFER_CONFIRMATION_KIND: return "payment.bank_transfer_confirmation";
+    case LEGACY_BANK_TRANSFER_CONFIRMATION_KIND: return "payment.bank_transfer_confirmation";
     case OFFER_REMINDER_KIND: return "offer.review_reminder";
     case PAYMENT_REMINDER_KIND: return "payment.reminder";
     default: return "offer.delivery";
@@ -90,7 +90,8 @@ export class DeliveryWorker {
     try {
       const confirmation = delivery.kind === INQUIRY_CONFIRMATION_KIND;
       const reminder = isGuestReminder(delivery.kind);
-      if (inquiry?.bookingCancelledAt || (confirmation && job.suppressConfirmation) || (reminder && job.suppressReminder)
+      if (delivery.kind === LEGACY_BANK_TRANSFER_CONFIRMATION_KIND || inquiry?.bookingCancelledAt
+        || (confirmation && job.suppressConfirmation) || (reminder && job.suppressReminder)
         || (delivery.kind === PAYMENT_LINK_KIND && job.payment && paymentLinkExpired(job.payment, now))) {
         await this.repository.settleClaimedDelivery({
           deliveryId: delivery.id,
@@ -133,7 +134,7 @@ export class DeliveryWorker {
 
       const hotel = { ...profile, email: configuredSenderEmail(job.connection) };
       let rendered: ReturnType<typeof renderOfferDelivery> | ReturnType<typeof renderInquiryConfirmationDelivery>
-        | ReturnType<typeof renderPaymentLinkDelivery> | ReturnType<typeof renderHotelPaymentNotice> | ReturnType<typeof renderBankTransferDelivery>;
+        | ReturnType<typeof renderPaymentLinkDelivery> | ReturnType<typeof renderHotelPaymentNotice>;
       if (confirmation && inquiry) {
         rendered = renderInquiryConfirmationDelivery(hotel, inquiry, delivery);
       } else if (reminder && inquiry) {
@@ -156,8 +157,6 @@ export class DeliveryWorker {
         rendered = renderPaymentLinkDelivery(hotel, inquiry, delivery, job.settings, this.authSecret, job.payment, Boolean(offer?.acceptedAt));
       } else if (delivery.kind === HOTEL_PAYMENT_NOTICE_KIND && inquiry) {
         rendered = renderHotelPaymentNotice(hotel, inquiry, delivery);
-      } else if (delivery.kind === BANK_TRANSFER_CONFIRMATION_KIND && inquiry) {
-        rendered = renderBankTransferDelivery(hotel, inquiry, delivery, this.authSecret);
       } else {
         const sealedUrl = delivery.payload.proposalUrlCiphertext;
         if (typeof sealedUrl !== "string" || !offer) {

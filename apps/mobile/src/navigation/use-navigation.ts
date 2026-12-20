@@ -1,18 +1,20 @@
 import { useCallback, useEffect, useState } from "react";
 import { BackHandler, Platform } from "react-native";
 import { actions } from "../monitoring/actions";
-import { basePage, fromHash, href, isAuthPage, parentPage, type Detail, type MainPage, type Navigate, type Page } from "./routes";
+import { basePage, fromHash, href, isAuthPage, parentPage, type AvailabilitySearch, type Detail, type MainPage, type Navigate, type Page } from "./routes";
 
 const web = Platform.OS === "web";
-type Entry = { page: Page; base: MainPage; source?: Detail | undefined; previous?: string | undefined };
+type Entry = { page: Page; base: MainPage; source?: Detail | undefined; previous?: string | undefined; availabilitySearch?: AvailabilitySearch | undefined };
 
 function entry(page: Page, previous?: Entry): Entry {
-  const overlay = typeof page !== "string" && (page.kind === "room" || page.kind === "messageTemplate");
+  const detail = typeof page !== "string" && page.kind !== "availabilitySearch" ? page : undefined;
+  const overlay = detail?.kind === "room" || detail?.kind === "messageTemplate";
   return {
     page,
-    base: typeof page !== "string" && previous && !isAuthPage(previous.page) ? previous.base : basePage(page),
-    source: overlay ? previous?.source : typeof page !== "string" ? page : undefined,
+    base: detail && previous && !isAuthPage(previous.page) ? previous.base : basePage(page),
+    source: overlay ? previous?.source : detail,
     previous: previous && href(previous.page),
+    availabilitySearch: typeof page !== "string" && page.kind === "availabilitySearch" ? page : overlay ? previous?.availabilitySearch : undefined,
   };
 }
 
@@ -27,6 +29,10 @@ function readEntry(): Entry {
   if (typeof base === "string" && !isAuthPage(base)) current.base = base;
   if (source && typeof source === "object" && (source.kind === "reservation" || source.kind === "client" || source.kind === "scheduleItem")
     && typeof page !== "string" && (page.kind === "room" || page.kind === "messageTemplate")) current.source = source;
+  if (current.base === "availability" && typeof state.availabilitySearch === "string") {
+    const search = fromHash(state.availabilitySearch);
+    if (typeof search === "object" && search?.kind === "availabilitySearch") current.availabilitySearch = search;
+  }
   current.previous = state.previous;
   return current;
 }
@@ -39,7 +45,8 @@ export function useNavigation() {
     if (web) {
       if (url === window.location.hash) return;
       const next = entry(page, replace ? undefined : readEntry());
-      const ospio = { url, previous: next.previous, base: href(next.base), source: next.source && href(next.source) };
+      const ospio = { url, previous: next.previous, base: href(next.base), source: next.source && href(next.source),
+        availabilitySearch: next.availabilitySearch && href(next.availabilitySearch) };
       window.history[replace ? "replaceState" : "pushState"]({ ospio }, "", url);
       setStack([next]);
     } else {

@@ -813,6 +813,16 @@ describe("deposit payment links", () => {
     const firstSendAt = new Date(now.getTime() + 1_000);
     const emailJob = jobs.find(({ channel }) => channel === "email")!;
     const whatsappJob = jobs.find(({ channel }) => channel === "whatsapp")!;
+    const legacyId = randomUUID();
+    repositories.automation.deliveries.set(legacyId, {
+      ...emailJob, id: legacyId, kind: "bank_transfer_confirmation",
+      idempotencyKey: `legacy-bank-confirmation:${legacyId}`,
+      payload: {
+        amountCents: emailJob.payload.amountCents,
+        currency: emailJob.payload.currency,
+        paymentUrlCiphertext: emailJob.payload.urlCiphertext,
+      },
+    });
     repositories.automation.deliveries.set(whatsappJob.id, {
       ...whatsappJob, nextAttemptAt: new Date(firstSendAt.getTime() + 60_000),
     });
@@ -822,6 +832,7 @@ describe("deposit payment links", () => {
       paymentLinkChannels: { email: "provider_accepted", whatsapp: "scheduled" },
     });
     while (await worker.processNext(new Date(firstSendAt.getTime() + 60_000))) { /* Drain test outbox. */ }
+    expect(repositories.automation.deliveries.get(legacyId)).toMatchObject({ state: "cancelled", attemptCount: 0 });
     const delivered = await status();
     expect(delivered).toMatchObject({
       workflowState: "payment_link_sent", paymentLinkChannels: { email: "provider_accepted", whatsapp: "provider_accepted" },
@@ -846,15 +857,15 @@ describe("deposit payment links", () => {
     expect(hotelEmail?.headers).toContain(`Reply-To: ${enabled ? testingEmail : "guest@example.com"}`);
     const checkoutUrl = `${paymentUrl}?payment=1#payment-methods`;
     expect(email?.replaceAll("\u200B", "")).toContain("bookings@hotel.example");
-    expect(email).toContain("10 janvier 2027 – 12 janvier 2027");
-    expect(email).toContain("Lien de paiement valable jusqu’au");
-    expect(email).toContain("72,00");
+    expect(email).not.toMatch(/janvier 2027|Lien de paiement valable jusqu’au|72,00/);
     expect(email?.replace(/<[^>]*>/g, "")).not.toContain(`#${delivered.reservationNumber}`);
     expect(email?.match(/href="[^"]*"/g)).toEqual([`href="${checkoutUrl}"`]);
     const confirmation = emails.find(({ html }) => html.includes("Demande de virement reçue"));
     expect(confirmation).toBeUndefined();
     const whatsapp = transport.mock.calls.find(([url]) => String(url).endsWith("/api/sendText"));
-    expect(JSON.parse(String(whatsapp?.[1]?.body)).text).toContain(checkoutUrl);
+    const whatsappText = JSON.parse(String(whatsapp?.[1]?.body)).text;
+    expect(whatsappText).toContain(checkoutUrl);
+    expect(whatsappText).not.toMatch(/janvier 2027|Lien de paiement valable jusqu’au|72,00/);
     const lookup = transport.mock.calls.find(([url]) => String(url).includes("/api/contacts/check-exists"));
     expect(new URL(String(lookup?.[0])).searchParams.get("phone")).toBe((enabled ? testingPhone : "+33612345678").slice(1));
   });

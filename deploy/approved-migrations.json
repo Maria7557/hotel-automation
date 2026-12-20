@@ -170,6 +170,11 @@
       "created_at": 1797770864786,
       "sha256": "7304ce69ff7b20017baa2541a9df96a09c6b18eddc4c9ddf3e53616fe9424631",
       "kind": "additive"
+    },
+    "0050_room_category": {
+      "created_at": 1797808659883,
+      "sha256": "4ee2541f6bbfc135507e623295d7f61704cdc4ad0d5235bc59b046ab2f376c59",
+      "kind": "additive"
     }
   }
 }

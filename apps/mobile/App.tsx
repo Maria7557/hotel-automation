@@ -17,6 +17,7 @@ import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import { theme } from "@hotel/design";
 import { ApiError, apiClient, authErrorMessage } from "@/api/client";
+import { mockProfile } from "@/api/mock";
 import type { HotelProfile, SessionUser } from "@/api/types";
 import { getSocialIdentityToken } from "@/auth/social-auth";
 import { AuthFlow } from "@/screens/AuthFlow";
@@ -33,6 +34,7 @@ import { href, isAuthPage, isInventoryPage } from "@/navigation/routes";
 import { messageTemplateFromId } from "@/navigation/detail-href";
 import { RequestsScreen } from "@/screens/RequestsScreen";
 import { OfferRuleGuideScreen } from "@/screens/OfferRuleGuideScreen";
+import { OfferOptionsScreen } from "@/screens/OfferOptionsScreen";
 import { AutomaticOfferRulesScreen } from "@/screens/AutomaticOfferRulesScreen";
 import { RoomAvailabilityScreen } from "@/screens/RoomAvailabilityScreen";
 import { ReservationScheduleScreen } from "@/screens/ReservationScheduleScreen";
@@ -122,10 +124,11 @@ function HotelApp() {
   const [sessionAttempt, setSessionAttempt] = useState(0);
   const [logoutLoading, setLogoutLoading] = useState(false);
   const [logoutError, setLogoutError] = useState<string | null>(null);
-  const { page, base, source: sourceDetail, navigate, back } = useNavigation();
+  const { page, base, source: sourceDetail, availabilitySearch, navigate, back } = useNavigation();
+  const [demoAvailabilityEntry] = useState(() => availabilitySearch?.demo === true);
   const tab: Tab = base === "schedule" || base === "availability" ? base
     : base.startsWith("settings") ? "settings" : base.startsWith("clients") ? "clients" : "requests";
-  const detail = typeof page !== "string" ? page : null;
+  const detail = typeof page !== "string" && page.kind !== "availabilitySearch" ? page : null;
   const roomPage = detail?.kind === "room" ? detail : null;
   const templatePage = detail?.kind === "messageTemplate" ? messageTemplateFromId(detail.id) : null;
   const ready = appState.status === "demo" || (appState.status === "authenticated" && !!appState.profile);
@@ -147,6 +150,7 @@ function HotelApp() {
     : base === "settings/messages/rules/decline-rules" ? "DeclineRules"
     : base === "settings/messages/rules/alternative-rules" ? "AlternativePropositionRules"
     : base === "settings/messages/rules/offer-rules" ? "AutomaticOfferRules"
+    : base === "settings/messages/rules/options" ? "OfferOptions"
     : base === "settings/messages/rules/expirations" ? "ExpirationSettings" : base.startsWith("settings/messages") ? "MessageSettings"
     : base === "settings/payment/connections" ? "PaymentConnections" : base === "settings/payment/connections/paypal" ? "PayPalSettings"
     : base === "settings/payment/connections/bank-transfer" ? "BankTransferSettings" : base === "settings/payment/rules" ? "PaymentAvailability"
@@ -179,7 +183,7 @@ function HotelApp() {
         else if (user) void apiClient.updateLanguage(getLanguage()).catch(() => {});
         if (!active) return;
         if (!user) {
-          setAppState({ status: "signedOut", error: null });
+          setAppState(demoAvailabilityEntry ? { status: "demo", profile: mockProfile } : { status: "signedOut", error: null });
           return;
         }
         try {
@@ -200,7 +204,7 @@ function HotelApp() {
     });
     void restore();
     return () => { active = false; };
-  }, [sessionAttempt]);
+  }, [demoAvailabilityEntry, sessionAttempt]);
 
   const handleLogout = monitoredAction("action.HotelApp.handleLogout", "HotelApp.handleLogout", async (signalScope) => {
     const apiClient = scopedApiClient(signalScope);
@@ -335,6 +339,8 @@ function HotelApp() {
                 <MigrationTestingScreen demo={appState.status === "demo"} onBack={back} />
               ) : base === "settings/messages/rules/decline-rules" || base === "settings/messages/rules/alternative-rules" ? (
                 <OfferRuleGuideScreen alternative={base === "settings/messages/rules/alternative-rules"} demo={appState.status === "demo"} onBack={back} navigate={navigate} />
+              ) : base === "settings/messages/rules/options" ? (
+                <OfferOptionsScreen demo={appState.status === "demo"} onBack={back} />
               ) : base === "settings/messages/rules/offer-rules" ? (
                 <AutomaticOfferRulesScreen demo={appState.status === "demo"} onBack={back} navigate={navigate} />
               ) : base === "settings/messages/connections" ? (
@@ -375,7 +381,8 @@ function HotelApp() {
               ) : tab === "schedule" ? (
                 <ReservationScheduleScreen demo={appState.status === "demo"} timezone={profile.timezone} reloadVersion={requestRevision} onOpenStay={(id) => navigate({ kind: "scheduleItem", id })} />
               ) : tab === "availability" ? (
-                <RoomAvailabilityScreen demo={appState.status === "demo"} timezone={profile.timezone} />
+                <RoomAvailabilityScreen key={availabilitySearch ? href(availabilitySearch) : "availability"}
+                  search={availabilitySearch} demo={appState.status === "demo"} timezone={profile.timezone} />
               ) : tab === "clients" ? (
                 <ClientsScreen creating={base === "clients/new"} navigate={navigate} onBack={back} reloadVersion={requestRevision} demo={appState.status === "demo"} onOpenClient={openClient} />
               ) : (
@@ -392,7 +399,7 @@ function HotelApp() {
             {sourceDetail ? <View style={[styles.route, (roomPage || templatePage) && styles.hiddenRoute]}>
               {sourceDetail.kind === "scheduleItem" ? <ScheduleItemScreen key={sourceDetail.id} id={sourceDetail.id} hotel={profile} demo={appState.status === "demo"} onBack={back} onChanged={refreshRequests} onOpenClient={openClient} onOpenRequest={openRequest} />
                 : sourceDetail.kind === "reservation" ? <ReservationScreen key={`reservation:${sourceDetail.id}`} id={sourceDetail.id} hotel={profile} demo={appState.status === "demo"} onBack={back} onOpenClient={openClient} onOpenRequest={openRequest}
-                onOpenMessageTemplate={(id) => navigate({ kind: "messageTemplate", id })} onChanged={refreshRequests} />
+                onOpenAvailability={navigate} onOpenMessageTemplate={(id) => navigate({ kind: "messageTemplate", id })} onChanged={refreshRequests} />
                 : <ClientScreen key={`client:${sourceDetail.id}`} id={sourceDetail.id} hotel={profile} demo={appState.status === "demo"} onBack={back} onOpenRequest={openRequest} onOpenClient={openClient} />}
             </View> : null}
             {roomPage ? <View style={styles.route}><LinkedRoomScreen key={roomPage.id} page={roomPage} navigate={navigate} demo={appState.status === "demo"} onBack={back} /></View> : null}

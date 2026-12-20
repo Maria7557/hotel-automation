@@ -6,9 +6,9 @@ import { getCountryCallingCode, isSupportedCountry, parsePhoneNumberFromString }
 import { ZodError } from "zod";
 import { AUTOMATIC_SENDING_TIMEOUT_MS, AUTOMATIC_SENDING_TIMEOUT_REASON, alternativeStayReasonSchema, automaticOfferIssueSchema, receivedEnquiryDetailsSchema, requestedDateRanges, guestEmailLanguageFor, type AlternativeStayReason, type AvailabilityRoom, type AutomaticOfferIssue, type AutomaticOfferRules, type ReceivedEnquiryDetails, type TemplateLanguage } from "@hotel/contracts";
 import { inquiryDeletionBlock } from "../lib/request-deletion.js";
-import { DEFAULT_GUEST_LANGUAGE, DEFAULT_PROPOSAL_DEADLINE_HOURS, isoDateSchema, manualRequestSourceSchema, mealPlanSchema, occupancySchema, offerSettingsSchema, proposalExpiresAt, type BulkRequestDeletion, type RequestDeletionFilters, type DashboardQuery, type ExpirationSettings, type InquiryFormInput, type ManualInquiryInput, type MealPlan, type OfferEditorData, type OfferSettings, type OfferSettingsUpdate, type ReactivateReservationOfferInput, type ReservationOffer, type SendReservationOffersInput } from "@hotel/contracts";
+import { DEFAULT_GUEST_LANGUAGE, DEFAULT_PROPOSAL_DEADLINE_HOURS, isoDateSchema, manualRequestSourceSchema, mealPlanSchema, occupancySchema, offerSettingsSchema, proposalExpiresAt, type BulkRequestDeletion, type CustomRoomCase, type RequestDeletionFilters, type DashboardQuery, type ExpirationSettings, type InquiryFormInput, type ManualInquiryInput, type MealPlan, type OfferEditorData, type OfferSettings, type OfferSettingsUpdate, type ReactivateReservationOfferInput, type ReservationOffer, type SendReservationOffersInput } from "@hotel/contracts";
 
-import { buildOfferDraft, isWholeWeekStay, matchRequestedRooms, roomFitsOccupancy, roomInventorySlots } from "@hotel/domain";
+import { buildOfferDraft, isWholeWeekStay, matchCustomRoomSlots, matchingRoomCase, matchRequestedRooms, roomFitsOccupancy, roomInventorySlots, roomStayAvailable } from "@hotel/domain";
 import { observe } from "@hotel/monitoring";
 import { monitoringCarrier, monitoringScope } from "../monitoring/scope.js";
 import type { Monitor } from "../monitoring/workflows.js";
@@ -48,6 +48,11 @@ import { clientIdentity } from "./client-identity.js";
 import { snapshotRequestedStay } from "./inquiry-confirmation.js";
 import { renderOfferDelivery } from "./offer-delivery-renderer.js";
 import { allowedStayWeekdays, availableRoomIds, findAlternativeStays, type AlternativeRule, type Stay } from "./alternative-stays.js";
+
+type QuotedInquiry = Omit<InquiryRecord, "reservationNumber">;
+type OfferCatalog = Awaited<ReturnType<AutomationRepository["listCatalogForHotel"]>>;
+const customCaseFailure = { ok: false as const, attentionReason: "no_matching_room" as const,
+  issues: [{ type: "custom_room_case_unavailable" as const }] };
 
 export type PublicInquiryInput = {
   guest: { name: string; email: string | null; phone: string | null; language: string };
@@ -368,6 +373,52 @@ export class AutomationService {
     return quoteReservationOffer(facts.hotel, inquiry, { ...choice, pricingMode: "automatic" }, catalog, settings);
   }
 
+  private quoteCustomRooms(
+    hotel: HotelProfile, catalog: OfferCatalog, settings: OfferSettings,
+    inquiries: readonly QuotedInquiry[], cases: readonly (CustomRoomCase | undefined)[],
+    inventory: AvailabilityRoom[], nights: number,
+  ) {
+    const rooms = catalog.rooms.map(toDomainRoom);
+    const hotelInput = toDomainHotel(hotel);
+    const ratePeriods = catalog.ratePeriods.map(toDomainRatePeriod);
+    const candidates = inquiries.map((inquiry, index) => {
+      const rule = cases[index];
+      const excluded = new Set(rule?.rooms.filter((room) => room.excluded).map(({ roomId }) => roomId));
+      const partySize = inquiry.occupancy.adults + inquiry.occupancy.childAges.length;
+      const eligible = rooms.filter((room) => !excluded.has(room.id) && roomFitsOccupancy(room, inquiry.occupancy));
+      if (!rule) eligible.sort((a, b) => Number(b.maxGuests === partySize) - Number(a.maxGuests === partySize) ||
+        b.bookingPreference - a.bookingPreference);
+      return new Map(eligible.flatMap((room) => {
+        const result = buildOfferDraft({
+          hotel: hotelInput, rooms: [room], ratePeriods, inquiry: toDomainInquiry(inquiry), maxOptions: 1,
+          capacityRule: rule ? undefined : { rule: settings.automaticRules.roomCapacity, requestDate: hotelDate(inquiry.createdAt, hotel.timezone) },
+        });
+        return result.ok ? [[room.id, result.draft.options[0]!.planCode] as const] : [];
+      }));
+    });
+    const slots = matchCustomRoomSlots(inventory, 0, nights, candidates.map((options, index) => ({
+      roomIds: [...options.keys()], rule: cases[index],
+    })));
+    return slots?.map(({ roomId, unit }, index) => ({
+      ...quoteReservationOffer(hotel, inquiries[index]!, {
+        roomId, planCode: candidates[index]!.get(roomId)!, pricingMode: "automatic", note: "",
+      }, catalog, settings),
+      ...(unit ? { roomUnitId: unit.id, assignedRoomNumber: unit.number } : {}),
+    }));
+  }
+
+  private async quoteCustomStay(
+    hotel: HotelProfile, catalog: OfferCatalog, settings: OfferSettings, inquiry: QuotedInquiry, rule: CustomRoomCase,
+  ) {
+    const { checkIn, checkOut } = inquiry;
+    const nights = (Date.parse(checkOut) - Date.parse(checkIn)) / 86_400_000;
+    if (checkIn < hotelDate(inquiry.createdAt, hotel.timezone) || nights > MAX_OFFER_STAY_NIGHTS ||
+      !allowedStayWeekdays(inquiry, hotel.allowedCheckInDays) ||
+      (settings.weeklyStaysOnly && !isWholeWeekStay(checkIn, checkOut))) return;
+    const inventory = await this.roomAvailability.list(hotel.id, { start: checkIn, endExclusive: checkOut }, "automatic-offer");
+    return this.quoteCustomRooms(hotel, catalog, settings, [inquiry], [rule], inventory, nights)?.[0];
+  }
+
   private async buildMultiRoomOffers(
     hotel: HotelProfile,
     inquiry: Omit<InquiryRecord, "reservationNumber">,
@@ -389,7 +440,6 @@ export class AutomationService {
     const capacities = new Map(domainRooms.map(({ id, maxGuests }) => [id, maxGuests]));
     const capacityRule = { rule: settings.automaticRules.roomCapacity, requestDate: hotelDate(inquiry.createdAt, hotel.timezone) };
     const ratePeriods = catalog.ratePeriods.map(toDomainRatePeriod);
-    const requestedStayOptions = !!details.alternativeDates?.length;
     const roomInquiries = requestedRooms.map((requested, index) => {
       const id = index ? randomUUID() : inquiry.id;
       return {
@@ -400,6 +450,9 @@ export class AutomationService {
         } },
       };
     });
+    const primaryCases = roomInquiries.map((room) => matchingRoomCase(settings.customRoomCases, room));
+    const primaryIsCustom = primaryCases.some(Boolean);
+    const requestedStayOptions = !!details.alternativeDates?.length;
     const partySizes = requestedRooms.map(({ occupancy }) => occupancy.adults + occupancy.childAges.length);
     const days = hotel.allowedCheckInDays;
     const availabilityFor = (range: { start: string; endExclusive: string }) =>
@@ -433,8 +486,22 @@ export class AutomationService {
           ? { ...option, attachPayment: true } : option;
       }) };
     };
-    const stays = await Promise.all(requestedDateRanges(inquiry, details).map(async ({ checkIn, checkOut }) => {
+    const dates = requestedDateRanges(inquiry, details).filter((stay) => !primaryIsCustom ||
+      primaryCases.every((rule, index) => !rule || matchingRoomCase([rule], { ...roomInquiries[index]!, ...stay })));
+    const stays = await Promise.all(dates.map(async ({ checkIn, checkOut }) => {
       const nights = (Date.parse(checkOut) - Date.parse(checkIn)) / 86_400_000;
+      const parties = roomInquiries.map((room) => ({ ...room, checkIn, checkOut }));
+      const cases = primaryIsCustom ? primaryCases : parties.map((room) => matchingRoomCase(settings.customRoomCases, room));
+      if (cases.some(Boolean)) {
+        if (checkIn >= capacityRule.requestDate && nights <= MAX_OFFER_STAY_NIGHTS &&
+          allowedStayWeekdays({ checkIn, checkOut }, days) && (!settings.weeklyStaysOnly || isWholeWeekStay(checkIn, checkOut))) {
+          const inventory = await availabilityFor({ start: checkIn, endExclusive: checkOut });
+          const options = this.quoteCustomRooms(hotel, catalog, settings, parties, cases, inventory, nights);
+          if (options) return { options: options.map((option) => paymentRule.enabled && option.depositCents > 0
+            ? { ...option, attachPayment: true } : option) };
+        }
+        return { type: "custom_room_case_unavailable" as const, rule: undefined };
+      }
       if (nights > MAX_OFFER_STAY_NIGHTS) return { type: "stay_too_long" as const };
       if (!allowedStayWeekdays({ checkIn, checkOut }, days)) return { type: "stay_weekdays" as const, rule: "weekdays" as const };
       if (settings.weeklyStaysOnly && !isWholeWeekStay(checkIn, checkOut)) {
@@ -445,7 +512,7 @@ export class AutomationService {
       const result = quoteStay({ checkIn, checkOut }, inventory, 0, nights);
       return result.options ? result : { type: "multi_room_offer_unavailable" as const, rule: result.rule };
     }));
-    let matchedStays = stays.flatMap((stay) => "options" in stay ? [stay.options] : []);
+    let matchedStays = stays.flatMap((stay) => "options" in stay && stay.options ? [stay.options] : []);
     let alternativeRule: AlternativeRule | undefined;
     if (!matchedStays.length) {
       const primary = stays[0];
@@ -463,13 +530,15 @@ export class AutomationService {
       if (!matchedStays.length) {
         const issues: AutomaticOfferIssue[] = [{ type }];
         if (alternativeRule) issues.unshift({ type: "alternative_proposition_failed" });
-        return { ok: false as const, attentionReason: type === "multi_room_offer_unavailable" ? "no_matching_room" as const : "manual_review" as const, issues };
+        return { ok: false as const, attentionReason: type === "multi_room_offer_unavailable" || type === "custom_room_case_unavailable"
+          ? "no_matching_room" as const : "manual_review" as const, issues };
       }
     }
     const proposals = roomInquiries.map((roomInquiry, index) => ({
       inquiry: roomInquiry,
       draft: {
         ...inquiryOfferSnapshot(hotel, roomInquiry, matchedStays[0]![index]!.mealPlan),
+        ...(primaryIsCustom ? { customRoomCaseApplied: true } : {}),
         ...(alternativeRule ? alternativeStaySnapshot(alternativeRule, inquiry, days, settings.weeklyStaysOnly) : requestedStayOptions ? { requestedStayOptions } : {}),
         options: matchedStays.map((options) => options[index]!),
       },
@@ -502,6 +571,11 @@ export class AutomationService {
         return { ok: false as const, attentionReason: "manual_review" as const, issues: [{ type: "stay_too_long" as const }] };
       }
       const stay = { ...inquiry, checkIn, checkOut };
+      const customCase = applyCapacityRule && matchingRoomCase(settings.customRoomCases, stay);
+      if (customCase) {
+        const option = await this.quoteCustomStay(hotel, catalog, settings, stay, customCase);
+        return option ? { ok: true as const, option } : customCaseFailure;
+      }
       const input = { hotel: domainHotel, inquiry: toDomainInquiry(stay), rooms, ratePeriods,
         selectPreferredRoom: true, weeklyStaysOnly: settings.weeklyStaysOnly, capacityRule };
       if (applyCapacityRule && !allowedStayWeekdays(stay, hotel.allowedCheckInDays)) {
@@ -528,6 +602,18 @@ export class AutomationService {
       this.repository.listCatalogForHotel(hotel.id), this.settingsForHotel(hotel),
       this.repository.findPaymentAvailabilityForHotel(hotel.id),
     ]);
+    const customCase = matchingRoomCase(settings.customRoomCases, inquiry);
+    if (customCase && inquiry.mealPlan) {
+      const options = (await Promise.all(requestedDateRanges(inquiry, details).map(async (dates) => {
+        const stay = { ...inquiry, ...dates };
+        if (matchingRoomCase([customCase], stay)) return this.quoteCustomStay(hotel, catalog, settings, stay, customCase);
+      }))).flatMap((option) => option ? [paymentRule.enabled && option.depositCents > 0 ? { ...option, attachPayment: true } : option] : []);
+      if (!options.length) return customCaseFailure;
+      return { ok: true as const, proposalDeadlineHours: settings.proposalDeadlineHours, draft: {
+        ...inquiryOfferSnapshot(hotel, inquiry, inquiry.mealPlan), customRoomCaseApplied: true,
+        ...(details?.alternativeDates?.length ? { requestedStayOptions: true } : {}), options,
+      } };
+    }
     if (details?.alternativeDates?.length && inquiry.mealPlan) {
       const { options } = await this.quoteRequestedStays(hotel, inquiry, details, catalog, settings, true);
       if (options.length) return { ok: true as const, proposalDeadlineHours: settings.proposalDeadlineHours, draft: {
@@ -563,7 +649,8 @@ export class AutomationService {
         issues: [{ type: catalog.rooms.length ? "room_capacity" as const : "no_active_rooms" as const }] };
     }
     const days = hotel.allowedCheckInDays;
-    const unrestricted = buildOfferDraft({ ...draftInput, rooms: suitable });
+    const requestedStayInput = { ...draftInput, multiCategoryOffer: settings.multiCategoryOffer };
+    const unrestricted = buildOfferDraft({ ...requestedStayInput, rooms: suitable });
     let rule: AlternativeRule;
     let failure;
     if (!allowedStayWeekdays(inquiry, days)) {
@@ -579,7 +666,7 @@ export class AutomationService {
       const ids = useInventory ? availableRoomIds(checkIn >= today
         ? await availabilityFor({ start: checkIn, endExclusive: checkOut }) : [], 0, nights) : null;
       const rooms = ids ? suitable.filter(({ id }) => ids.has(id)) : suitable;
-      const result = ids ? buildOfferDraft({ ...draftInput, rooms }) : unrestricted;
+      const result = ids ? buildOfferDraft({ ...requestedStayInput, rooms }) : unrestricted;
       if (result.ok) {
         return { ...result, proposalDeadlineHours: settings.proposalDeadlineHours, draft: {
           ...result.draft,
@@ -839,7 +926,7 @@ export class AutomationService {
     const inventory = await this.roomAvailability.list(offer.hotelId, {
       start: stay.checkIn, endExclusive: stay.checkOut,
     }, "automatic-offer");
-    return availableRoomIds(inventory, 0, nights).has(stay.roomId);
+    return inventory.some((room) => room.roomId === stay.roomId && roomStayAvailable(room, nights, stay.roomUnitId));
   }
 
   private async safeNotify(event: NotificationEvent): Promise<void> {
@@ -1303,6 +1390,7 @@ function reservationOffers(offer: OfferRecord, now: Date, staffTranslations?: Da
       ? staffTranslations.get(option.roomId) ?? snapshotRoomNameTranslations(option.roomSnapshot)
       : undefined;
     return [{ ...(translations && Object.keys(translations).length ? { roomNameTranslations: translations } : {}), id: `${offer.id}:${index}`, proposalVersionId: offer.id, roomId: option.roomId, roomName: option.roomName,
+      ...(staffTranslations && typeof option.assignedRoomNumber === "string" ? { assignedRoomNumber: option.assignedRoomNumber } : {}),
       planName: typeof option.planName === "string" ? option.planName : "Personal offer",
       planCode: typeof option.planCode === "string" ? option.planCode : "personal",
       ...(typeof (option.checkIn ?? guest.checkIn) === "string" ? { checkIn: String(option.checkIn ?? guest.checkIn) } : {}),

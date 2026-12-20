@@ -1,4 +1,4 @@
-import { renderBankTransferConfirmation, renderHotelPaymentRequest, renderPaymentLinkMessage } from "@hotel/templates";
+import { renderHotelPaymentRequest, renderPaymentLinkMessage } from "@hotel/templates";
 import { guestEmailLanguageFor } from "@hotel/contracts";
 import { z } from "zod";
 import { unsealPrivateValue } from "../lib/public-token.js";
@@ -6,7 +6,6 @@ import type { DeliveryRecord, DepositPayment, HotelProfile, InquiryRecord, Messa
 
 const amount = z.object({ amountCents: z.number().int().positive(), currency: z.string().regex(/^[A-Z]{3}$/) });
 const paymentLinkPayload = amount.extend({ urlCiphertext: z.string() });
-const bankConfirmationPayload = amount.extend({ paymentUrlCiphertext: z.string(), offerUrlCiphertext: z.string().optional() });
 const hotelNoticePayload = amount.extend({ method: z.enum(["bank", "nexi"]) });
 
 export function renderPaymentLinkDelivery(hotel: HotelProfile, inquiry: InquiryRecord, delivery: DeliveryRecord, settings: MessageSettings | null, secret: string, payment: DepositPayment | null, proposalAccepted: boolean) {
@@ -26,20 +25,6 @@ export function renderHotelPaymentNotice(hotel: HotelProfile, inquiry: InquiryRe
     channel: "email" as const, replyTo: inquiry.guestEmail,
     ...renderHotelPaymentRequest(hotel, {
       ...hotelNoticePayload.parse(delivery.payload), guestName: inquiry.guestName, reservationNumber: inquiry.reservationNumber,
-    }),
-  };
-}
-
-
-export function renderBankTransferDelivery(hotel: HotelProfile, inquiry: InquiryRecord, delivery: DeliveryRecord, secret: string) {
-  const { paymentUrlCiphertext, offerUrlCiphertext, ...deposit } = bankConfirmationPayload.parse(delivery.payload);
-  return {
-    channel: "email" as const,
-    ...renderBankTransferConfirmation({
-      hotel, guestName: inquiry.guestName, checkIn: inquiry.checkIn, checkOut: inquiry.checkOut, locale: inquiry.locale, ...deposit,
-      instructionsOnPage: Boolean(hotel.bankTransfer),
-      ...(offerUrlCiphertext ? { offerUrl: unsealPrivateValue(offerUrlCiphertext, secret) }
-        : { paymentUrl: unsealPrivateValue(paymentUrlCiphertext, secret) }),
     }),
   };
 }

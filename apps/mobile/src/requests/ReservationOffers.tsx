@@ -140,6 +140,7 @@ export function ReservationOffers({ request, demo, createSignal = 0, onOpenMessa
               <View style={styles.offerName}>
                 {options.length > 1 ? <Text style={styles.offerTitle}>{t("Option {{v0}}", { v0: optionIndex + 1 })} ·</Text> : null}
                 <RoomLink roomId={option.roomId} name={option.roomName} nameTranslations={option.roomNameTranslations} style={styles.offerTitle} />
+                {option.assignedRoomNumber ? <Text style={styles.hint}>· {t("Room number {{index}}", { index: option.assignedRoomNumber })}</Text> : null}
               </View>
               <View style={styles.offerBadges}>
                 {options.length > 1 && option.status === "accepted" ? <StatusPill label={t("Accepted")} tone="success" /> : null}

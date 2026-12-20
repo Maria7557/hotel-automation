@@ -33,6 +33,7 @@ export function toDomainRoom(room: RoomProfile): Room {
     ...(room.nameTranslations ? { nameTranslations: room.nameTranslations } : {}),
     description: room.description ?? "",
     roomCount: room.roomCount,
+    category: room.category,
     bookingPreference: room.bookingPreference,
     roomNumbers: room.roomNumbers,
     ...(room.rateDiscounts ? { rateDiscounts: room.rateDiscounts } : {}),

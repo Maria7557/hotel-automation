@@ -293,12 +293,13 @@ export function RequestsScreen({ page: route, navigate, onBack, profile, demo, r
               </View>
             </Pressable>
             <View style={styles.selectionCard}>
-              <RequestCard variant="list" request={item} hotel={profile} demo={demo} onOpenClient={onOpenClient} />
+              <RequestCard variant="list" request={item} hotel={profile} demo={demo} onOpenClient={onOpenClient} onOpenAvailability={navigate} />
               {item.canArchiveFromRequests ? <Text style={styles.shownCount}>{t("Removed room · Can be archived from Requests")}</Text> : null}
             </View>
           </View>;
         }
-        return <RequestCard variant="list" request={item} hotel={profile} demo={demo} onOpen={() => onOpenRequest(item.id)} onOpenClient={onOpenClient} onChanged={() => { void latestLoad.current(true); }}>
+        return <RequestCard variant="list" request={item} hotel={profile} demo={demo} onOpen={() => onOpenRequest(item.id)}
+          onOpenClient={onOpenClient} onOpenAvailability={navigate} onChanged={() => { void latestLoad.current(true); }}>
           {item.status === "payment" ? <PaymentLinkActions request={item} busy={busyRequestId !== null} onMarkSent={() => void updatePaymentLink(item, false)} onSend={() => void updatePaymentLink(item, true)} /> : null}
         </RequestCard>;
       }}
