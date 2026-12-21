@@ -149,7 +149,7 @@ function acceptedProposal(snapshot: OfferSnapshot, context: PageRenderContext): 
 
   return `<section class="accepted-proposal" aria-labelledby="confirmation-title">
     <h1 id="confirmation-title">${escapeHtml(!accepted ? copy.pageEyebrow : additionalLanguage ? copy.greeting(guestName) : copy.acceptedTitle(guestName))}</h1>
-    <p class="proposal-intro">${escapeHtml(accepted ? copy.acceptedMessage : copy.emailIntro)}</p>
+    ${bookingFinalised && !accepted ? "" : `<p class="proposal-intro">${escapeHtml(accepted ? copy.acceptedMessage : copy.emailIntro)}</p>`}
     ${renderGuestStaySummary(stay, locale, snapshot.kind === "alternative_stays")}
 
     ${showBookingStatus ? `<section class="booking-status ${bookingFinalised ? "booking-confirmed" : "booking-pending"}" aria-labelledby="booking-status-title">
@@ -171,7 +171,7 @@ function acceptedProposal(snapshot: OfferSnapshot, context: PageRenderContext): 
 
 function renderProposalExpiry(snapshot: OfferSnapshot, context: PageRenderContext): string {
   const { expiresAt, locale } = context;
-  if (context.state !== "active" || context.payment || !expiresAt) return "";
+  if (context.state !== "active" || context.bookingFinalised || context.payment || !expiresAt) return "";
   const timeZone = snapshot.hotelSnapshot.timezone ?? context.hotel?.timezone ?? "UTC";
   const options = { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit", timeZoneName: "short" } as const;
   let formatter: Intl.DateTimeFormat;
@@ -188,7 +188,7 @@ function renderProposalExpiry(snapshot: OfferSnapshot, context: PageRenderContex
 export function renderPublicOfferPage(snapshot: OfferSnapshot, context: PageRenderContext): string {
   const requestedLocale = context.locale ?? snapshot.guestSnapshot.language;
   const acceptanceLanguage = templateLanguageFor(requestedLocale) ?? languageFor(requestedLocale);
-  const lang = snapshot.kind === "alternative_stays" || snapshot.requestedStayOptions || context.state === "accepted" || context.state === "cancelled" || context.payment || context.directPayments
+  const lang = snapshot.kind === "alternative_stays" || snapshot.requestedStayOptions || context.bookingFinalised || context.state === "accepted" || context.state === "cancelled" || context.payment || context.directPayments
     ? acceptanceLanguage : languageFor(requestedLocale);
   context = { ...context, locale: lang };
   const copy = copyFor(context.locale);
@@ -238,13 +238,13 @@ export function renderPublicOfferPage(snapshot: OfferSnapshot, context: PageRend
   const proposalMap = renderGuestProposalMap(hotel, acceptanceLanguage);
   const mapFramePolicy = proposalMap ? `; frame-src ${guestProposalMapOrigin}` : "";
   const formSources = context.previewMode || context.readOnly ? "'none'" : hasPayment ? "'self' https://www.paypal.com https://www.sandbox.paypal.com" : "'self'";
-  const showAcceptAction = context.state === "active" && !hasPayment && (context.selectableOptions?.some(Boolean) ?? snapshot.options.length > 0);
+  const showAcceptAction = context.state === "active" && !context.bookingFinalised && !hasPayment && (context.selectableOptions?.some(Boolean) ?? snapshot.options.length > 0);
   const payment = context.payment ?? context.directPayments?.find((option) => option && !option.paid && !option.expired);
   const showPaymentAction = (context.state === "active" || context.state === "accepted") && payment && !payment.paid && !payment.expired
     && (!payment.nexiRequested || payment.paypalAvailable || payment.bankTransferAvailable);
   const paymentSuffix = payment?.proposal ? `-${payment.proposal.option}` : "";
   const paymentPending = showPaymentAction && (payment.nexiRequested || payment.outcome === "pending");
-  const showSelectedStay = context.state === "accepted" || (context.state === "active" && (context.payment ||
+  const showSelectedStay = context.bookingFinalised || context.state === "accepted" || (context.state === "active" && (context.payment ||
     (snapshot.kind !== "alternative_stays" && snapshot.options.length === 1 && context.directPayments?.[0])));
   const optionPreview = context.state === "active" && !showSelectedStay
     ? renderGuestOfferOptionPreview(snapshot, context, acceptanceLanguage) : "";

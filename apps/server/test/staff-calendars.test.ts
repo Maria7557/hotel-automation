@@ -4,7 +4,9 @@ import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { AvailabilityRoom, MealPlan } from "@hotel/contracts";
 import { calendarRatesByDate } from "@hotel/domain";
+import { demoOfferSnapshot } from "@hotel/templates";
 import { createApp } from "../src/app.js";
+import { createPublicToken, hashPublicToken } from "../src/lib/public-token.js";
 import { createDatabase } from "../src/db/client.js";
 import { createPostgresRepositories } from "../src/repositories/postgres.js";
 import { createMemoryRepositories } from "./helpers/memory-repositories.js";
@@ -379,6 +381,52 @@ describe.each(databaseUrl ? ["memory", "postgres"] : ["memory"])("staff calendar
     expect(await a.stays()).toMatchObject([{ pricing: { ...pricing, ...paid, nexiRequestedAt: now.toISOString() } }]);
     const details = await app.inject({ method: "GET", headers: a.headers, url: `/v1/inquiries/${id}` });
     expect(details.json().data.inquiry).toMatchObject({ ...paid, offerSummary: { totalCents: 32005, currency: "USD" } });
+  });
+
+  it("confirms a selected offer option before guest acceptance", async () => {
+    const a = await owner(), b = await owner();
+    const roomId = await a.create("Double");
+    const id = randomUUID(), offerId = randomUUID(), token = createPublicToken();
+    const publicTokenHash = hashPublicToken(token);
+    const [first] = demoOfferSnapshot.options;
+    await repositories.automation.createInquiryBundle({
+      inquiry: { id, hotelId: a.hotelId, idempotencyKey: randomUUID(), guestName: "Ada", guestPhone: null,
+        guestEmail: "ada@example.com", locale: "en", checkIn: "2027-06-01", checkOut: "2027-06-04", mealPlan: "BB",
+        occupancy: { adults: 2, childAges: [] }, source: {}, note: "", attentionReason: null, closedAt: null, bookingFinalisedAt: null },
+      offer: { id: offerId, inquiryId: id, hotelId: a.hotelId, publicTokenHash, version: 1, state: "active",
+        expiresAt: new Date(Date.now() + 60_000), acceptedAt: null, revokedAt: null, selectedOptionIndex: null,
+        snapshot: { ...demoOfferSnapshot, options: [{ ...first, roomId, roomName: "Other option" },
+          { ...first, roomId, roomName: "Double", checkIn: "2027-03-26", checkOut: "2027-03-28", mealPlan: "HB",
+            occupancy: { adults: 1, childAges: [] }, totalCents: 32000, currency: "EUR",
+            attachPayment: true, depositCents: 9600, cancellationPolicy: "Contact the hotel to cancel." }] } },
+    });
+    const path = `/proposal/${token}`;
+    const finalise = (payload: object, headers = a.headers) => app.inject({
+      method: "POST", url: `/v1/inquiries/${id}/finalise-booking`, headers, payload,
+    });
+    const selection = { offerId, optionIndex: 1 };
+    expect((await finalise({})).statusCode).toBe(404);
+    expect((await finalise({ selection: { ...selection, optionIndex: 2 } })).statusCode).toBe(404);
+    expect((await finalise({ selection }, b.headers)).statusCode).toBe(404);
+    expect(await a.stays()).toEqual([]);
+    const result = await finalise({ selection, note: "Confirmed by phone." });
+    expect(result.statusCode, result.body).toBe(200);
+    expect(result.json().data.inquiry).toMatchObject({
+      workflowState: "booking_finalised", acceptedAt: null, bookingConfirmationNote: "Confirmed by phone.",
+      checkIn: "2027-03-26", checkOut: "2027-03-28", mealPlan: "HB", offerSummary: { roomName: "Double", totalCents: 32000 },
+    });
+    expect(await a.stays()).toMatchObject([{ id, roomId, guestCounts: { adults: 1, children: 0 },
+      checkIn: "2027-03-26", checkOut: "2027-03-28", pricing: { totalCents: 32000 } }]);
+    expect((await finalise({ selection, note: "Retry." })).json().data.inquiry.bookingConfirmationNote).toBe("Confirmed by phone.");
+    const page = await app.inject({ method: "GET", url: `${path}?lang=en` });
+    expect(page.statusCode, page.body).toBe(200);
+    expect(page.body).toContain('class="booking-status booking-confirmed"');
+    expect(page.body).not.toContain('<form class="offer-actions"');
+    expect(page.body).not.toContain('class="proposal-expiry"');
+    const lateAcceptance = await app.inject({ method: "POST", url: `/v1/public/offers/${token}/accept`, payload: { option: 1, offerId } });
+    expect(lateAcceptance.statusCode).toBe(410);
+    expect(await repositories.automation.findOfferByTokenHash(publicTokenHash)).toMatchObject({ acceptedAt: null, selectedOptionIndex: 1 });
+    expect(await repositories.automation.findDepositPaymentByOfferToken(publicTokenHash)).toBeNull();
   });
 
   it("lists only finalised stays through departure day and releases the room on cancellation", async () => {

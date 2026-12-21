@@ -1,5 +1,5 @@
 import type { BankTransferSettings, BulkRequestDeletion, BulkRequestDeletionResult, RequestDeletionFilters, RequestDeletionPreview, DashboardCounts, DashboardPagination, DashboardQuery, ExpirationSettings, HotelLocationLink, MealPlan, MessageTemplateSettings, OfferSettings, OfferSettingsUpdate, PackagePricing, PaymentAvailabilitySettings, RoomCategory, RoomNameTranslationUpdate, RoomNameTranslations, TemplateLanguage, WeeklyPrices } from "@hotel/contracts";
-import type { HotelWeekday, MigrationTestingSettings, RoomCapacityRuleUpdate } from "@hotel/contracts";
+import type { BookingOfferSelection, HotelWeekday, MigrationTestingSettings, RoomCapacityRuleUpdate } from "@hotel/contracts";
 
 export type StoredOfferSettings = Omit<Partial<OfferSettingsUpdate>, "automaticRules"> & {
   expirations?: ExpirationSettings;
@@ -418,7 +418,7 @@ export interface AutomationRepository extends PaymentRepository {
   startAttachedPaymentByTokenHash(tokenHash: string, now: Date, selectedOptionIndex: number, expectedOfferId: string): Promise<OfferRecord | null>;
   recordManualOfferSentForUser(input: ManualOfferSentCreate): Promise<DeliveryRecord | null>;
   markPaymentLinkSentForUser(userId: string, inquiryId: string, now: Date): Promise<InquiryRecord | null>;
-  finaliseBookingForUser(userId: string, inquiryId: string, now: Date, note?: string | null): Promise<InquiryRecord | null>;
+  finaliseBookingForUser(userId: string, inquiryId: string, now: Date, note?: string | null, selection?: BookingOfferSelection): Promise<InquiryRecord | null>;
   cancelBookingForUser(userId: string, inquiryId: string, note: string, now: Date): Promise<InquiryRecord | null>;
   dashboardFactsForUser(userId: string, inquiryIds?: string[]): Promise<DashboardFacts | null>;
   dashboardPageForUser(userId: string, query: DashboardQuery): Promise<DashboardPageFacts | null>;

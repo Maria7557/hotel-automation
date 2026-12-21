@@ -5,7 +5,7 @@ import { PostgresReservationScheduleRepository } from "./reservation-schedule.js
 import { MailConnectionLostError, MailConnectionBusyError, mailKinds, selectMailConnection } from "./mail-selection.js";
 import { and, asc, desc, eq, getTableColumns, gt, gte, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import type { BulkRequestDeletion, BulkRequestDeletionResult, DashboardQuery, RequestDeletionFilters, MealPlan, OfferSettings, RoomNameTranslationUpdate } from "@hotel/contracts";
+import type { BookingOfferSelection, BulkRequestDeletion, BulkRequestDeletionResult, DashboardQuery, RequestDeletionFilters, MealPlan, OfferSettings, RoomNameTranslationUpdate } from "@hotel/contracts";
 import { AUTOMATIC_SENDING_TIMEOUT_MS, dashboardActionStatuses, proposalExpiresAt, receivedEnquiryDetailsSchema, requestStatusLabels } from "@hotel/contracts";
 import { translate } from "@hotel/i18n";
 import { defaultMigrationTestingSettings, type MigrationTestingSettings } from "@hotel/contracts";
@@ -81,7 +81,7 @@ import type {
 import { AppError, errors } from "../lib/errors.js";
 import { proposalUrlCiphertext } from "../lib/offer-proposal-url.js";
 import { nexiPaymentNotice, paymentDelivery, paymentLinkDeliveries, paymentLinkExpired, paymentLinkRecipients } from "../lib/payment-delivery.js";
-import { checksStayAvailability, acceptedCancellationPolicy, acceptedDeposit, acceptedStay } from "../lib/accepted-stay.js";
+import { checksStayAvailability, acceptedCancellationPolicy, acceptedDeposit, acceptedStay, staffBookingStay } from "../lib/accepted-stay.js";
 import { offerIsActive, primaryProposal, proposalHeads, validateOfferWrite } from "../lib/reservation-proposals.js";
 import { expirationSettingsFromStorage, offerSettingsFromStorage } from "../lib/expiration-settings.js";
 import { paymentAvailabilityFromStorage } from "../lib/payment-availability.js";
@@ -1145,6 +1145,7 @@ class PostgresAutomationRepository implements AutomationRepository {
       if (!current) return null;
       if (current.id !== expectedOfferId) throw errors.publicOfferChanged();
       if (current.state !== "active" || current.expiresAt <= now) return current;
+      if (inquiry.bookingFinalisedAt) throw errors.offerExpired();
       if (current.selectedOptionIndex !== null) {
         if (current.selectedOptionIndex !== selectedOptionIndex) throw errors.paymentStarted();
         // A payment started before guest acceptance was recorded already has a deposit.
@@ -1397,20 +1398,52 @@ class PostgresAutomationRepository implements AutomationRepository {
     });
   }
 
-  async finaliseBookingForUser(userId: string, inquiryId: string, now: Date, note: string | null = null): Promise<InquiryRecord | null> {
+  async finaliseBookingForUser(userId: string, inquiryId: string, now: Date, note: string | null = null,
+    selection?: BookingOfferSelection): Promise<InquiryRecord | null> {
     return this.db.transaction(async (transaction) => {
       const [row] = await transaction.select({ inquiry: inquiries })
         .from(inquiries)
         .innerJoin(hotelMembers, and(eq(hotelMembers.hotelId, inquiries.hotelId), eq(hotelMembers.userId, userId)))
         .innerJoin(hotels, and(eq(hotels.id, inquiries.hotelId), isNull(hotels.deletedAt)))
-        .innerJoin(offerVersions, eq(offerVersions.id, inquiries.currentOfferId))
-        .where(and(eq(inquiries.id, inquiryId),
-          or(isNotNull(offerVersions.acceptedAt), isNotNull(offerVersions.selectedOptionIndex))))
+        .where(eq(inquiries.id, inquiryId))
         .for("update", { of: inquiries });
       if (!row || row.inquiry.bookingCancelledAt) return null;
-      if (row.inquiry.bookingFinalisedAt) return mapInquiry(row.inquiry);
+      const inquiry = row.inquiry;
+      if (inquiry.bookingFinalisedAt) return mapInquiry(inquiry);
+      const offers = (await transaction.select().from(offerVersions)
+        .where(eq(offerVersions.inquiryId, inquiryId)).orderBy(desc(offerVersions.version))).map(mapOffer);
+      const chosen = offers.find((offer) => offer.id === inquiry.currentOfferId && (offer.acceptedAt || offer.selectedOptionIndex !== null));
+      if (chosen && selection && (chosen.id !== selection.offerId || chosen.selectedOptionIndex !== selection.optionIndex)) {
+        throw errors.offersChanged();
+      }
+      const offer = selection && !chosen ? proposalHeads(offers).find(({ id }) => id === selection.offerId) : undefined;
+      const stay = offer && selection && offerIsActive(offer, now) ? staffBookingStay(offer.snapshot, selection.optionIndex) : null;
+      if (!chosen && (!offer || !stay || !selection)) return null;
+      if (offer && stay && selection) {
+        const [room] = await transaction.select({ id: rooms.id }).from(rooms)
+          .where(and(activeRooms(offer.hotelId), eq(rooms.id, stay.roomId))).for("update");
+        if (!room) throw errors.offerStayUnavailable();
+        if (checksStayAvailability(offer.snapshot) || inquiry.source.roomEnquiryId) {
+          const inventory = await readRoomAvailability(transaction, offer.hotelId, {
+            start: stay.checkIn, endExclusive: stay.checkOut,
+          }, "automatic-offer");
+          const nights = (Date.parse(stay.checkOut) - Date.parse(stay.checkIn)) / 86_400_000;
+          if (!inventory.some((item) => item.roomId === stay.roomId && roomStayAvailable(item, nights, stay.roomUnitId))) {
+            throw errors.offerStayUnavailable();
+          }
+        }
+        // A staff selection reserves the option without recording guest acceptance or opening a deposit payment.
+        await transaction.update(offerVersions).set({ selectedOptionIndex: selection.optionIndex }).where(eq(offerVersions.id, offer.id));
+        await transaction.update(offerVersions).set({ state: "expired", revokedAt: null }).where(and(
+          eq(offerVersions.inquiryId, inquiryId), ne(offerVersions.id, offer.id),
+          or(inArray(offerVersions.state, ["active", "revoked"]), isNotNull(offerVersions.revokedAt))));
+        await transaction.update(deliveries).set({ state: "cancelled", updatedAt: now }).where(and(
+          eq(deliveries.inquiryId, inquiryId), eq(deliveries.kind, "offer"), eq(deliveries.state, "scheduled")));
+      }
       const [updated] = await transaction.update(inquiries)
-        .set({ bookingFinalisedAt: now, bookingConfirmationNote: note, updatedAt: now })
+        .set({ bookingFinalisedAt: now, bookingConfirmationNote: note, updatedAt: now,
+          ...(offer && stay ? { currentOfferId: offer.id, checkIn: stay.checkIn, checkOut: stay.checkOut, mealPlan: stay.mealPlan,
+            occupancies: [{ adults: stay.occupancy.adults, childrenAges: stay.occupancy.childAges }] } : {}) })
         .where(eq(inquiries.id, inquiryId))
         .returning();
       return updated ? mapInquiry(updated) : null;

@@ -1,4 +1,4 @@
-import type { CalendarRange } from "@hotel/contracts";
+import { maxCalendarNights, type CalendarRange } from "@hotel/contracts";
 import { firstPickerDay as firstDay, lastPickerDay as lastDay, movePicker } from "@hotel/design";
 import { dateToEpochDay, epochDayToDate } from "@hotel/domain";
 
@@ -12,6 +12,17 @@ export function isWeeklyView(view: CalendarView) {
 
 export function shiftDate(date: string, days: number) {
   return epochDayToDate(dateToEpochDay(date) + days);
+}
+
+export function stayEnd(date: string, nights: number) {
+  return shiftDate(date, Math.min(nights, dateToEpochDay(lastDay) + 1 - dateToEpochDay(date)));
+}
+
+export function availabilityPeriod({ start, endExclusive }: CalendarRange, day: string, nights: number): CalendarRange {
+  const end = stayEnd(day, Math.min(nights, maxCalendarNights));
+  if (end <= endExclusive) return { start, endExclusive };
+  const earliestStart = shiftDate(end, -maxCalendarNights);
+  return { start: start < earliestStart ? earliestStart : start, endExclusive: end };
 }
 
 function monthStart(date: string) {

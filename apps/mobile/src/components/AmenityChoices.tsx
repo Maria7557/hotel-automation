@@ -13,9 +13,10 @@ type Props = {
   disabled?: boolean;
   limitReached?: boolean;
   placement: string;
+  filter?: boolean;
 };
 
-export function AmenityChoices({ options, selected, onChange, disabled = false, limitReached, placement }: Props) {
+export function AmenityChoices({ options, selected, onChange, disabled = false, limitReached, placement, filter = false }: Props) {
   const language = getLanguage();
   return <View style={styles.choices}>
     {options.map((amenity) => {
@@ -28,9 +29,14 @@ export function AmenityChoices({ options, selected, onChange, disabled = false, 
         {...(Platform.OS === "web" && { "aria-pressed": checked })}
         disabled={blocked}
         onPress={() => onChange(checked ? selected.filter((value) => value !== amenity) : [...selected, amenity])}
-        style={({ pressed }) => [styles.choice, checked && styles.selected, pressed && styles.pressed]}>
-        <RoomFeatureIcon feature={amenity} color={checked ? theme.colors.onAction : theme.colors.textSecondary} />
-        {checked && <Check size={15} color={theme.colors.onAction} />}
+        style={({ pressed }) => [styles.choice, filter && styles.filter, checked && styles.selected, pressed && styles.pressed]}>
+        {filter ? <View style={styles.filterIcon} aria-hidden>
+          {checked ? <Check size={16} color={theme.colors.onAction} />
+            : <RoomFeatureIcon feature={amenity} color={theme.colors.textSecondary} />}
+        </View> : <>
+          <RoomFeatureIcon feature={amenity} color={checked ? theme.colors.onAction : theme.colors.textSecondary} />
+          {checked && <Check size={15} color={theme.colors.onAction} />}
+        </>}
         <Text style={[styles.text, checked && styles.selectedText]}>{label}</Text>
       </Pressable>;
     })}
@@ -42,6 +48,8 @@ const styles = StyleSheet.create({
   choice: { minHeight: 42, maxWidth: "100%", flexDirection: "row", alignItems: "center", gap: theme.spacing[1],
     borderRadius: theme.radii.pill, borderWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.surface,
     paddingHorizontal: theme.spacing[3], paddingVertical: theme.spacing[1] },
+  filter: { minHeight: theme.controls.minTarget },
+  filterIcon: { width: 16, alignItems: "center" },
   selected: { backgroundColor: theme.colors.actionFill, borderColor: theme.colors.actionAccent },
   text: { ...theme.typography.bodySmallMedium, color: theme.colors.textSecondary, minWidth: 0, flexShrink: 1 },
   selectedText: { color: theme.colors.onAction },

@@ -1,4 +1,4 @@
-import { occupancySchema, type Occupancy } from "@hotel/contracts";
+import { mealPlanSchema, occupancySchema, type MealPlan, type Occupancy } from "@hotel/contracts";
 import { isPickerDay } from "@hotel/design";
 import { detailFromHash, detailHref, type DetailPage } from "./detail-href";
 
@@ -22,7 +22,7 @@ export type RoomPage = { kind: "room"; id: string } & (
   | { view: "preview" | "rate-edit"; rateId: string }
 );
 export type Detail = Exclude<DetailPage, { kind: "room" }> | RoomPage;
-export type AvailabilitySearch = { kind: "availabilitySearch"; date: string; occupancy: Occupancy; category: string; demo?: true };
+export type AvailabilitySearch = { kind: "availabilitySearch"; date: string; occupancy: Occupancy; category: string; nights?: number; mealPlan?: MealPlan; demo?: true };
 export type Page = AuthPage | MainPage | Detail | AvailabilitySearch;
 export type Navigate = (page: Page, replace?: boolean) => void;
 
@@ -38,8 +38,10 @@ export function href(page: Page): string {
   if (typeof page === "string") return "#/" + page;
   if (page.kind === "availabilitySearch") {
     const params = new URLSearchParams({ date: page.date, adults: String(page.occupancy.adults) });
+    if (page.nights !== undefined) params.set("nights", String(page.nights));
     for (const age of page.occupancy.childAges) params.append("childAge", String(age));
     if (page.category) params.set("category", page.category);
+    if (page.mealPlan) params.set("mealPlan", page.mealPlan);
     if (page.demo) params.set("demo", "1");
     return `#/availability?${params}`;
   }
@@ -53,12 +55,16 @@ export function fromHash(hash: string): Page | null {
   if (hash.startsWith("#/availability?")) {
     const params = new URLSearchParams(hash.slice("#/availability?".length));
     const date = params.get("date");
+    const nights = Number(params.get("nights"));
     const occupancy = occupancySchema.safeParse({
       adults: Number(params.get("adults")),
       childAges: params.getAll("childAge").map((age) => age === "" ? NaN : Number(age)),
     });
     if (!date || !isPickerDay(date) || !occupancy.success || occupancy.data.adults > 50 || occupancy.data.childAges.length > 20) return null;
+    const mealPlan = mealPlanSchema.safeParse(params.get("mealPlan"));
     return { kind: "availabilitySearch", date, occupancy: occupancy.data, category: params.get("category") ?? "",
+      ...(Number.isSafeInteger(nights) && nights > 0 ? { nights } : {}),
+      ...(mealPlan.success ? { mealPlan: mealPlan.data } : {}),
       ...(params.get("demo") === "1" ? { demo: true } : {}) };
   }
   if (hash === "#/settings/rooms/translations") return "settings/rooms";

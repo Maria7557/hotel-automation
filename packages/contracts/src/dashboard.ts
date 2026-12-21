@@ -54,7 +54,9 @@ export type BulkRequestDeletionResult = { deleted: number; archived: number };
 export const MAX_BOOKING_CONFIRMATION_NOTE_LENGTH = 1000;
 export const finaliseBookingSchema = z.object({
   note: z.string().trim().max(MAX_BOOKING_CONFIRMATION_NOTE_LENGTH).default(""),
+  selection: z.object({ offerId: z.uuid(), optionIndex: z.number().int().nonnegative() }).optional(),
 });
+export type BookingOfferSelection = NonNullable<z.infer<typeof finaliseBookingSchema>["selection"]>;
 
 export const MAX_CANCELLATION_NOTE_LENGTH = 1000;
 export const cancelBookingSchema = z.object({

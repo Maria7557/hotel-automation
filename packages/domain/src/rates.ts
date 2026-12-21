@@ -191,23 +191,27 @@ export function calendarRatesByDate(
   dates: readonly string[], rates: readonly CalendarRatePeriod[], mealPlans: readonly MealPlan[],
   occupancy: Occupancy, discounts: readonly RoomDiscount[] = [], weekStartsOn: 0 | 1 = 0,
 ) {
-  const weeks = new Map<number, Set<string>>();
-  const result = new Map<string, CalendarBoardPrice[]>();
-  for (const date of dates) {
+  const weeklyDates = new Map<string, string[]>();
+  const pricedDates = dates.map((date) => {
     const day = dateToEpochDay(date);
     const weekday = new Date(date + "T00:00:00Z").getUTCDay();
     const week = day - (weekday + 7 - weekStartsOn) % 7;
-    const shown = weeks.get(week) ?? new Set<string>();
-    weeks.set(week, shown);
-    result.set(date, calendarRatesOnDate(date, rates, mealPlans, occupancy, discounts).filter(({ board, currency, cents, weekly }) => {
-      if (!weekly || cents === undefined) return true;
-      const key = `${board}:${currency}:${cents}`;
-      if (shown.has(key)) return false;
-      shown.add(key);
-      return true;
-    }));
-  }
-  return result;
+    const prices = calendarRatesOnDate(date, rates, mealPlans, occupancy, discounts).map((price) => {
+      const { board, currency, cents, weekly } = price;
+      if (!weekly || cents === undefined) return { price };
+      const key = `${week}:${board}:${currency}:${cents}`;
+      const matches = weeklyDates.get(key);
+      if (matches) matches.push(date);
+      else weeklyDates.set(key, [date]);
+      return { price, key };
+    });
+    return { date, prices };
+  });
+  const weeklyMidpoints = new Map([...weeklyDates].map(([key, matches]) =>
+    [key, matches[Math.floor((matches.length - 1) / 2)]]));
+  return new Map(pricedDates.map(({ date, prices }) => [date,
+    prices.filter(({ key }) => key === undefined || weeklyMidpoints.get(key) === date).map(({ price }) => price),
+  ]));
 }
 
 export function findRateIssues(

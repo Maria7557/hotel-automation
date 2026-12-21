@@ -4,7 +4,7 @@ import { availabilityQuerySchema, calendarQuerySchema, type AvailabilityRoom } f
 import { enumerateNights, sortRoomsByPriority } from "@hotel/domain";
 import { availabilityFeatures, defaultAvailabilityFilters, filterAvailability, summarizeAvailability } from "../../mobile/src/calendar/availability.js";
 import { periodLabel } from "../../mobile/src/calendar/date-label.js";
-import { adjacentPeriod, calendarMonths, firstDay, lastDay, monthRows, periodFor, rollingMonthPeriod } from "../../mobile/src/calendar/period.js";
+import { adjacentPeriod, availabilityPeriod, calendarMonths, firstDay, lastDay, monthRows, periodFor, rollingMonthPeriod } from "../../mobile/src/calendar/period.js";
 import { i18n } from "../../mobile/src/i18n/index.js";
 import { scheduledRoomName, scheduleForDay, searchScheduledStays, toggleType } from "../../mobile/src/calendar/schedule.js";
 import { formatSchedulePricing, formatStayPricing } from "../../mobile/src/calendar/stay-pricing.js";
@@ -15,6 +15,22 @@ vi.mock("expo-secure-store", () => ({}));
 vi.mock("../../mobile/src/monitoring", () => ({ monitor: null }));
 
 describe("availability search", () => {
+  it("includes every stay night across a month boundary without including checkout", () => {
+    const arrival = "2028-02-28";
+    const { start, endExclusive } = availabilityPeriod(periodFor("month", arrival), arrival, 4);
+    expect(endExclusive).toBe("2028-03-03");
+    expect(enumerateNights(start, endExclusive).slice(-4)).toEqual(["2028-02-28", "2028-02-29", "2028-03-01", "2028-03-02"]);
+  });
+
+  it("fits long stays inside the calendar query limit and clamps at the last date", () => {
+    const day = "2028-02-28";
+    const longStay = availabilityPeriod(periodFor("month", day), day, 123);
+    expect(longStay.start).toBe(day);
+    expect(calendarQuerySchema.safeParse(longStay).success).toBe(true);
+    const finalStay = availabilityPeriod(periodFor("month", lastDay), lastDay, 7);
+    expect(finalStay.endExclusive).toBe("9999-12-31");
+  });
+
   const suite: AvailabilityRoom = {
     roomId: "suite", name: "Suite", maxAdults: 3, maxChildren: 2, maxGuests: 4, roomCount: 2,
     beds: [], amenities: ["wifi", "Balcone", "Balcony", "Piano"], units: [],
@@ -53,6 +69,23 @@ describe("availability search", () => {
     expect(search(2, 3)).toEqual([family]);
     expect(search(3, 2)).toEqual([]);
     expect(search(4, 0)).toEqual([]);
+  });
+
+  it("applies offer capacity and lead-time limits by default and retains physical capacity when disabled", () => {
+    const filters = { ...defaultAvailabilityFilters, adults: 2 };
+    const capacity = {
+      requestDate: "2027-01-01",
+      checkIn: "2027-01-06",
+      rule: {
+        enabled: true, allowLowerPriorityRooms: true, maxEmptyPlaces: 1, minDaysBeforeCheckIn: 3,
+        shortArrivalRules: [{ daysBeforeArrival: 7, maxEmptyPlaces: 2 }],
+      },
+    };
+    expect(filterAvailability(rooms, filters, capacity)).toEqual([suite, double]);
+    expect(filterAvailability(rooms, filters, { ...capacity, checkIn: "2027-01-03" })).toEqual([double]);
+    expect(filterAvailability(rooms, filters, { ...capacity, checkIn: "2027-01-10" })).toEqual([double]);
+    expect(filterAvailability(rooms, { ...filters, applyOfferRules: false }, capacity)).toEqual(rooms);
+    expect(filterAvailability(rooms, { ...filters, childAges: [8], applyOfferRules: false }, capacity)).toEqual([suite, family]);
   });
 
   it("matches all required features together, including translated names and custom features", () => {

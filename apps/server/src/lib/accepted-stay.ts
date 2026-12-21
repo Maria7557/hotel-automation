@@ -13,6 +13,19 @@ export function acceptedStay(snapshot: Record<string, unknown>, index: number) {
   return parsed.success ? parsed.data : null;
 }
 
+const bookingOptionSchema = z.object({
+  roomId: z.uuid(), roomUnitId: z.uuid().optional(), checkIn: isoDateSchema.optional(), checkOut: isoDateSchema.optional(),
+  occupancy: occupancySchema.optional(), mealPlan: mealPlanSchema.or(z.literal("breakfast").transform(() => "BB" as const)).optional(),
+});
+
+export function staffBookingStay(snapshot: Record<string, unknown>, index: number) {
+  const option = bookingOptionSchema.safeParse(Array.isArray(snapshot.options) ? snapshot.options[index] : null);
+  if (!option.success) return null;
+  const guest = bookingOptionSchema.omit({ roomId: true, roomUnitId: true }).safeParse(snapshot.guestSnapshot).data;
+  const stay = staySchema.safeParse({ ...guest, ...option.data }).data;
+  return stay ? { ...stay, roomId: option.data.roomId } : null;
+}
+
 type StayDeposit = Pick<DepositPayment, "amountCents" | "currency" | "paidAt" | "bankRequestedAt" | "nexiRequestedAt">;
 
 export function depositSummary(payment: StayDeposit | null | undefined, currency: string | undefined) {

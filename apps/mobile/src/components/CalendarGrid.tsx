@@ -1,7 +1,7 @@
-import { useState, type ReactNode } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import { Platform, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { theme } from "@hotel/design";
-import { calendarMonths, monthRows } from "../calendar/period";
+import { calendarMonths, monthRows, shiftDate } from "../calendar/period";
 import { Pressable } from "../monitoring/Pressable";
 import { displayDate } from "../calendar/date-label";
 import type { CalendarDaysProps } from "./StaffCalendar";
@@ -9,7 +9,7 @@ import { uiStyles } from "./ui";
 
 type Summary = { count: number; label: string; backgroundColor?: string; textColor?: string; showZero?: boolean; countText?: string };
 type SummarizeDay = (date: string, index: number) => Summary;
-type CalendarRow = Pick<CalendarDaysProps, "view" | "dates">;
+type CalendarRowDates = readonly (string | undefined)[];
 
 // Keep dates, totals and room counts aligned across all columns.
 export const calendarTable = StyleSheet.create({
@@ -22,31 +22,28 @@ export const desktopCalendarCellSize = 48;
 const desktopMonthWidth = 7 * desktopCalendarCellSize + 6 * calendarTable.columns.gap;
 const monthGap = theme.spacing[4];
 const monthInset = theme.spacing[2];
-const weekBoundaryWidth = 1.5;
-const monthWeekBoundaryWidth = 2;
+const weekDividerSize = 2;
 
 function desktopMonthRowWidth(columns: number) {
   return columns * desktopMonthWidth + (columns - 1) * monthGap;
 }
 
-function weekBoundaries({ view, dates }: CalendarRow, divideWeeks: boolean) {
-  if (!divideWeeks && view !== "twoWeeks") return [];
+function weekBoundaries(dates: CalendarRowDates) {
   return dates.flatMap((date, index) =>
-    index > 0 && new Date(date + "T00:00:00Z").getUTCDay() === 0 ? [index] : []);
+    index > 0 && date && new Date(date + "T00:00:00Z").getUTCDay() === 0 ? [index] : []);
 }
 
-export function calendarRowGaps(calendar: CalendarRow, divideWeeks = false) {
+export function calendarRowGaps(dates: CalendarRowDates) {
   const gap = calendarTable.columns.gap;
-  const dividerWidth = divideWeeks ? monthWeekBoundaryWidth : weekBoundaryWidth;
-  return (calendar.dates.length - 1) * gap + weekBoundaries(calendar, divideWeeks).length * (dividerWidth + gap);
+  return (dates.length - 1) * gap + weekBoundaries(dates).length * (weekDividerSize + gap);
 }
 
-export function CalendarWeekCells({ calendar, children, divideWeeks = false }: {
-  calendar: CalendarRow; children: ReactNode[]; divideWeeks?: boolean;
+export function CalendarWeekCells({ dates, children }: {
+  dates: CalendarRowDates; children: ReactNode[];
 }) {
-  const boundaries = weekBoundaries(calendar, divideWeeks);
+  const boundaries = weekBoundaries(dates);
   return children.flatMap((child, index) => boundaries.includes(index)
-    ? [<View key={`week-${index}`} pointerEvents="none" style={[styles.weekBoundary, divideWeeks && styles.monthWeekBoundary]} />, child]
+    ? [<View key={`week-${index}`} pointerEvents="none" style={[styles.weekDivider, styles.verticalWeekDivider]} />, child]
     : [child]);
 }
 
@@ -84,57 +81,60 @@ export function CalendarMonthGrids({ calendar, summary }: { calendar: CalendarDa
   </View>;
 }
 
-export function CalendarGrid({ calendar, summary, readOnly = false, compactColumns = false,
-  monthGrid = false, divideWeeks = false, cellSize }: {
-  compactColumns?: boolean; monthGrid?: boolean; divideWeeks?: boolean; cellSize?: number | undefined;
-  calendar: CalendarDaysProps; readOnly?: boolean; summary: SummarizeDay;
+export function CalendarGrid({ calendar, summary, compactColumns = false,
+  monthGrid = false, cellSize }: {
+  compactColumns?: boolean; monthGrid?: boolean; cellSize?: number | undefined;
+  calendar: CalendarDaysProps; summary: SummarizeDay;
 }) {
-  const { dates, day, today, selectDay } = calendar;
+  const { dates, day, today, selectDay, stayEndExclusive } = calendar;
   const desktop = useDesktopCalendar();
   const size = cellSize ?? (desktop ? desktopCalendarCellSize : undefined);
+  const column = size === undefined ? undefined : calendarCellWidth(size);
   const square = size === undefined ? undefined : calendarCellSquare(size);
   const shortSquare = size !== undefined && size < desktopCalendarCellSize;
   const compactText = compactColumns || shortSquare;
   const rows = monthGrid ? monthRows(dates) : [dates];
-  // The second row of a month is always a full week, without leading blanks.
-  const weekdays = monthGrid ? rows[1]! : dates;
+  const firstWeekday = monthGrid ? new Date(dates[0]! + "T00:00:00Z").getUTCDay() : 0;
+  const weekdays = monthGrid ? Array.from({ length: 7 }, (_, index) => shiftDate(dates[0]!, index - firstWeekday)) : dates;
+  const firstDayOfMonth = monthGrid ? Number(dates[0]!.slice(-2)) : 1;
   const columns = [calendarTable.columns, compactColumns && calendarTable.compactColumns];
   return <View style={styles.grid}>
     <View style={columns}>
-      <CalendarWeekCells calendar={calendar} divideWeeks={divideWeeks}>
-        {weekdays.map((date) => <Text key={date} style={[styles.weekday, size !== undefined
-          && { flexGrow: 0, flexShrink: 0, flexBasis: size, width: size }]} numberOfLines={1}>
+      <CalendarWeekCells dates={weekdays}>
+        {weekdays.map((date) => <Text key={date} style={[styles.weekday, column]} numberOfLines={1}>
           {displayDate(date!, { weekday: compactColumns ? "narrow" : "short" })}
         </Text>)}
       </CalendarWeekCells>
     </View>
-    {rows.map((week, row) => <View key={row} style={columns}>
-      <CalendarWeekCells calendar={calendar} divideWeeks={divideWeeks}>{week.map((date, index) => {
-        if (!date) return <View key={index} style={square ?? styles.space} />;
-        const selected = date === day;
-        const isToday = date === today;
-        const { count, label, backgroundColor, textColor, showZero, countText } =
-          summary(date, monthGrid ? Number(date.slice(-2)) - 1 : index);
-        const cell = [styles.day, square, shortSquare && styles.shortDay, selected && styles.selected,
-          backgroundColor ? { backgroundColor } : count === 0 && styles.empty];
-        const content = <>
-          <View style={[styles.dateNumber, shortSquare && styles.shortNumber]}>
-            {isToday && <View style={[styles.todayCircle, compactText && styles.compactCircle]} />}
-            <Text style={[styles.number, compactText && styles.compactNumber, shortSquare && styles.shortNumber, isToday && styles.todayNumber]}>
-              {Number(date.slice(-2))}
-            </Text>
-          </View>
-          <Text style={[styles.count, compactText && styles.compactCount, shortSquare && styles.shortCount, textColor && { color: textColor }]}
-            numberOfLines={1}>{countText ?? (count || showZero ? count : "")}</Text>
-        </>;
-        if (readOnly) return <View key={date} accessible accessibilityLabel={label} style={cell}>{content}</View>;
-        return <Pressable key={date} signalPlacement="CalendarGrid.day" accessibilityRole="button"
-          accessibilityLabel={label} accessibilityState={{ selected }} onPress={() => selectDay(date)}
-          style={({ pressed }) => [cell, pressed && styles.pressed]}>
-          {content}
-        </Pressable>;
-      })}</CalendarWeekCells>
-    </View>)}
+    {rows.map((week, row) => <Fragment key={row}>
+      {row > 0 && <View pointerEvents="none" style={[styles.weekDivider, styles.horizontalWeekDivider]} />}
+      <View style={columns}>
+        <CalendarWeekCells dates={week}>{week.map((date, index) => {
+          if (!date) return <View key={index} style={square ?? styles.space} />;
+          const selected = date === day || (stayEndExclusive !== undefined && date > day && date < stayEndExclusive);
+          const isToday = date === today;
+          const { count, label, backgroundColor, textColor, showZero, countText } =
+            summary(date, monthGrid ? Number(date.slice(-2)) - firstDayOfMonth : index);
+          const cell = [styles.day, square, selected && styles.selected, shortSquare && styles.shortDay,
+            backgroundColor ? { backgroundColor } : count === 0 && styles.empty];
+          const content = <>
+            <View style={[styles.dateNumber, shortSquare && styles.shortNumber]}>
+              {isToday && <View style={[styles.todayCircle, compactText && styles.compactCircle]} />}
+              <Text style={[styles.number, compactText && styles.compactNumber, shortSquare && styles.shortNumber, isToday && styles.todayNumber]}>
+                {Number(date.slice(-2))}
+              </Text>
+            </View>
+            <Text style={[styles.count, compactText && styles.compactCount, shortSquare && styles.shortCount, textColor && { color: textColor }]}
+              numberOfLines={1}>{countText ?? (count || showZero ? count : "")}</Text>
+          </>;
+          return <Pressable key={date} signalPlacement="CalendarGrid.day" accessibilityRole="button"
+            accessibilityLabel={label} accessibilityState={{ selected }} onPress={() => selectDay(date)}
+            style={({ pressed }) => [cell, pressed && styles.pressed]}>
+            {content}
+          </Pressable>;
+        })}</CalendarWeekCells>
+      </View>
+    </Fragment>)}
   </View>;
 }
 
@@ -150,8 +150,9 @@ const styles = StyleSheet.create({
   grid: { gap: theme.spacing[1] },
   empty: { backgroundColor: theme.colors.surfaceMuted },
   space: { flex: 1 },
-  weekBoundary: { width: weekBoundaryWidth, flexShrink: 0, alignSelf: "stretch", backgroundColor: theme.colors.border },
-  monthWeekBoundary: { width: monthWeekBoundaryWidth, backgroundColor: theme.colors.textMuted, opacity: 0.55 },
+  weekDivider: { flexShrink: 0, alignSelf: "stretch", backgroundColor: theme.colors.textMuted, opacity: 0.55 },
+  verticalWeekDivider: { width: weekDividerSize },
+  horizontalWeekDivider: { height: weekDividerSize },
   weekday: { ...uiStyles.caption, flex: 1, minWidth: 0, textAlign: "center" },
   day: { ...calendarTable.cell, minHeight: theme.controls.minTarget, paddingVertical: 4,
     backgroundColor: theme.colors.surface, borderWidth: 1, borderColor: theme.colors.border },
@@ -166,6 +167,6 @@ const styles = StyleSheet.create({
   count: { ...theme.typography.caption, minHeight: 18, fontSize: 13, paddingTop: 2, color: theme.colors.textSecondary },
   compactCount: { fontSize: 11 },
   shortCount: { lineHeight: 14, minHeight: 14, paddingTop: 0 },
-  selected: { borderColor: "#7C8EAD" },
+  selected: { borderWidth: 3, borderColor: "#7C8EAD", paddingVertical: 2 },
   pressed: { opacity: 0.7 },
 });

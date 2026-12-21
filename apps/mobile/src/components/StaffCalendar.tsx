@@ -2,9 +2,9 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ActivityIndicator, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react-native";
 import { theme } from "@hotel/design";
-import type { CalendarQuery } from "@hotel/contracts";
+import type { CalendarQuery, CalendarRange } from "@hotel/contracts";
 import { enumerateNights } from "@hotel/domain";
-import { adjacentPeriod, isWeeklyView, periodFor, rollingMonthPeriod, type CalendarView } from "../calendar/period";
+import { adjacentPeriod, availabilityPeriod, isWeeklyView, periodFor, rollingMonthPeriod, stayEnd, type CalendarView, type Period } from "../calendar/period";
 import { CalendarMenu } from "../calendar/CalendarMenu";
 import { useDropdown } from "./useDropdown";
 import { DatePicker } from "./DatePicker";
@@ -20,6 +20,7 @@ export type CalendarDaysProps = {
   dates: string[];
   today: string;
   day: string;
+  stayEndExclusive?: string;
   selectDay: (day: string) => void;
 };
 
@@ -34,6 +35,7 @@ const navigationLabels = {
 type StaffCalendarProps<T> = CalendarProps & {
   mode: "availability" | "schedule";
   initialDate?: string | undefined;
+  stayNights?: number;
   active?: boolean;
   filters?: (view: CalendarView, data: T | undefined) => ReactNode;
   belowToolbar?: (data: T | undefined) => ReactNode;
@@ -42,7 +44,9 @@ type StaffCalendarProps<T> = CalendarProps & {
   children: (data: T, calendar: CalendarDaysProps, refresh: () => void) => ReactNode;
 };
 
-export function StaffCalendar<T extends { nearestDay?: string | null }>({ timezone, demo, mode, initialDate, active = true, filters, belowToolbar, load, pinned, children, reloadVersion }: StaffCalendarProps<T>) {
+type CalendarRequest = { period: Period; range: CalendarRange; demo: boolean; reloadVersion: number | undefined };
+
+export function StaffCalendar<T extends { nearestDay?: string | null }>({ timezone, demo, mode, initialDate, stayNights = 1, active = true, filters, belowToolbar, load, pinned, children, reloadVersion }: StaffCalendarProps<T>) {
   const { width, height } = useWindowDimensions();
   const availability = mode === "availability";
   const stacked = width < 640;
@@ -53,23 +57,30 @@ export function StaffCalendar<T extends { nearestDay?: string | null }>({ timezo
     findOpeningDay.current = false;
     show(nextPeriod);
   }
-  const request = useMemo(() => ({ period: requestedPeriod, demo, reloadVersion }), [requestedPeriod, demo, reloadVersion]);
-  const [result, setResult] = useState<{ request: typeof request; day: string; data: T }>();
-  const [failure, setFailure] = useState<{ request: typeof request; message: string }>();
+  const [result, setResult] = useState<{ request: CalendarRequest; day: string; data: T }>();
+  const [failure, setFailure] = useState<{ request: CalendarRequest; message: string }>();
   const loaded = result?.request.demo === demo ? result : undefined;
-  const error = failure?.request === request ? failure.message : undefined;
-  const loading = active && loaded?.request !== request && error === undefined;
   const selectedDay = loaded?.request.period === requestedPeriod ? loaded.day : requestedPeriod.day;
   const period = { ...requestedPeriod, day: selectedDay };
   const { view, start, endExclusive, day } = period;
+  const range = availability && stayNights > 1 ? availabilityPeriod(period, day, stayNights) : period;
+  const { start: rangeStart, endExclusive: rangeEnd } = range;
+  const request = useMemo(() => ({
+    period: requestedPeriod, range: { start: rangeStart, endExclusive: rangeEnd }, demo, reloadVersion,
+  }), [requestedPeriod, rangeStart, rangeEnd, demo, reloadVersion]);
+  const error = failure?.request === request ? failure.message : undefined;
+  const loading = active && loaded?.request !== request && error === undefined;
   const requestedDates = enumerateNights(start, endExclusive);
-  const rangeLabel = periodLabel(view, start, requestedDates[requestedDates.length - 1]!, today, !!period.monthAnchor);
   const calendarLocale = locale();
-  const year = Number(start.slice(0, 4));
+  const headingFormat = useMemo(() => new Intl.DateTimeFormat(calendarLocale, {
+    day: availability ? "numeric" : undefined, month: "long", year: "numeric", timeZone: "UTC",
+  }), [availability, calendarLocale]);
+  const headingLabel = availability ? headingFormat.format(new Date(day + "T00:00:00Z"))
+    : periodLabel(view, start, requestedDates[requestedDates.length - 1]!, today, !!period.monthAnchor);
+  const year = Number((availability ? day : start).slice(0, 4));
   const monthHeadings = useMemo(() => {
-    const format = new Intl.DateTimeFormat(calendarLocale, { month: "long", year: "numeric", timeZone: "UTC" });
-    return Array.from({ length: 12 }, (_, month) => format.format(Date.UTC(year, month, 1)));
-  }, [calendarLocale, year]);
+    return Array.from({ length: 12 }, (_, month) => headingFormat.format(Date.UTC(year, month, 28)));
+  }, [headingFormat, year]);
   const headingStyle = [styles.heading, width < 360 && styles.smallHeading];
   // Keep the second row of actions accessible while the picker is open.
   const heading = useDropdown({ menuWidth: width >= 680 ? 660 : 336, offset: stacked ? theme.controls.actionSize + theme.spacing[2] : 0 });
@@ -81,7 +92,7 @@ export function StaffCalendar<T extends { nearestDay?: string | null }>({ timezo
     let current = true;
     const { start, endExclusive, day } = request.period;
     const near = findOpeningDay.current ? day : undefined;
-    void load({ start, endExclusive, ...(near ? { near } : {}) }, request.demo)
+    void load({ ...request.range, ...(near ? { near } : {}) }, request.demo)
       .then((data) => {
         if (!current) return;
         const openingDay = near && findOpeningDay.current ? data.nearestDay ?? day : day;
@@ -104,15 +115,22 @@ export function StaffCalendar<T extends { nearestDay?: string | null }>({ timezo
 
   // Keep dates, view and results together until the requested range succeeds.
   const displayed = loaded?.request.period ?? requestedPeriod;
+  const displayedRange = loaded?.request.range ?? request.range;
+  const displayedDay = loaded?.day ?? day;
   const fit = availability && (isWeeklyView(displayed.view) || displayed.view === "month");
   const calendar: CalendarDaysProps = {
     view: displayed.view,
-    dates: displayed === requestedPeriod ? requestedDates : enumerateNights(displayed.start, displayed.endExclusive),
-    day: loaded?.day ?? day,
+    dates: enumerateNights(displayedRange.start, displayedRange.endExclusive),
+    day: displayedDay,
+    ...(availability && stayNights > 1 ? { stayEndExclusive: stayEnd(displayedDay, stayNights) } : {}),
     today,
-    selectDay: (date) => setResult((previous) => previous && previous.request === loaded?.request
-      ? { ...previous, day: date }
-      : previous),
+    selectDay: (date) => {
+      if (date < displayed.start || date >= displayed.endExclusive) {
+        navigate(periodFor(displayed.view, date));
+        return;
+      }
+      setResult((previous) => previous && previous.request === loaded?.request ? { ...previous, day: date } : previous);
+    },
   };
   const refresh = () => show(period);
   const header = loaded && pinned?.(loaded.data, calendar);
@@ -134,14 +152,14 @@ export function StaffCalendar<T extends { nearestDay?: string | null }>({ timezo
           <ChevronLeft size={20} color={theme.colors.text} />
         </Pressable>
         <Pressable ref={heading.trigger} signalPlacement="Calendar.heading" accessibilityRole="button"
-          accessibilityLabel={rangeLabel} accessibilityHint={t("Select date")} accessibilityState={{ expanded: heading.open }}
+          accessibilityLabel={headingLabel} accessibilityHint={t("Select date")} accessibilityState={{ expanded: heading.open }}
           onPress={heading.toggle}
           style={({ pressed }) => [styles.dateButton, (pressed || heading.open) && styles.dateActive]}>
           <View aria-hidden importantForAccessibility="no-hide-descendants" style={styles.headingSizer}>
             {monthHeadings.map((label) => <Text key={label} style={headingStyle} numberOfLines={1}>{label}</Text>)}
           </View>
           <Text accessibilityRole="header" accessibilityLiveRegion="polite" style={headingStyle}>
-            {rangeLabel}
+            {headingLabel}
           </Text>
         </Pressable>
         <Pressable signalPlacement="Calendar.next" accessibilityRole="button"

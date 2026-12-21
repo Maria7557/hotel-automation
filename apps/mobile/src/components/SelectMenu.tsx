@@ -15,26 +15,27 @@ export type SelectFieldProps = {
   onChange: (value: string) => void;
   toolbar?: boolean;
   compact?: boolean;
+  filter?: boolean;
   roomTitles?: boolean;
   disabled?: boolean;
   error?: string | undefined;
 };
 
-export function SelectMenu({ label, value, placeholder, options, onChange, toolbar = false, compact = false, roomTitles = false, disabled = false, error }: SelectFieldProps) {
+export function SelectMenu({ label, value, placeholder, options, onChange, toolbar = false, compact = false, filter = false, roomTitles = false, disabled = false, error }: SelectFieldProps) {
   const menu = useDropdown({ fieldHeight: 240 });
   const selected = options.find((option) => option.value === value);
   const selectedLabel = selected?.label ?? (value || placeholder || "");
-  const control = toolbar ? selectStyles.toolbar : compact ? selectStyles.compact : selectStyles.field;
-  const text = toolbar ? selectStyles.toolbarValue : compact ? selectStyles.compactValue : selectStyles.value;
-  return <View style={[selectStyles.wrap, compact && selectStyles.compactWrap]}>
+  const control = filter ? selectStyles.filter : toolbar ? selectStyles.toolbar : compact ? selectStyles.compact : selectStyles.field;
+  const text = filter || toolbar ? selectStyles.toolbarValue : compact ? selectStyles.compactValue : selectStyles.value;
+  return <View style={[selectStyles.wrap, compact && selectStyles.compactWrap, filter && selectStyles.filterWrap]}>
     {!toolbar && <Text style={selectStyles.label}>{translateLabel(label)}</Text>}
     <Pressable ref={menu.trigger} signalAction="ui.SelectField.setOpen.press" signalPlacement="SelectField.setOpen" accessibilityRole="button"
       accessibilityLabel={`${label}: ${selectedLabel}`} accessibilityState={{ disabled, expanded: menu.open && !disabled }} disabled={disabled}
       onPress={menu.toggle}
       style={[selectStyles.trigger, control, roomTitles && styles.roomTrigger, error && styles.invalid]}>
       <RoomTitle roomId={roomTitles ? value : undefined} name={selectedLabel} features={selected?.features}
-        maxGuests={selected?.maxGuests} style={text} lines={toolbar || compact ? 1 : undefined} />
-      <ChevronDown size={compact ? 14 : toolbar ? 18 : 20} color={theme.colors.textMuted} />
+        maxGuests={selected?.maxGuests} style={text} lines={filter || toolbar || compact ? 1 : undefined} />
+      <ChevronDown size={filter ? 16 : compact ? 14 : toolbar ? 18 : 20} color={theme.colors.textMuted} />
     </Pressable>
     {!disabled && menu.popup((position, close) =>
       <ScrollView pointerEvents="auto" style={[selectStyles.popup, position]} keyboardShouldPersistTaps="handled" onAccessibilityEscape={close}>
