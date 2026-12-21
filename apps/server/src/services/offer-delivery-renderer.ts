@@ -2,8 +2,6 @@ import {
   formatDate,
   formatMoney,
   guestOfferBoardLabel,
-  languageFor,
-  offerBoardLabel,
   renderAlternativeStayMessage,
   renderEmailHtml,
   renderEmailSubject,
@@ -11,14 +9,13 @@ import {
   renderMessageTemplate,
   renderProposalSubjectTemplate,
   renderWhatsAppText,
-  renderOfferChoicesText,
   requirePublicOfferUrl,
   type HotelEmailProfile,
   type OfferSnapshot,
 } from "@hotel/templates";
 
 import type { MessageSettings } from "../repositories/types.js";
-import { DEFAULT_GUEST_LANGUAGE, guestEmailLanguageFor, resolveGuestEmailTemplates, resolveMessageTemplates } from "@hotel/contracts";
+import { DEFAULT_GUEST_LANGUAGE, guestEmailLanguageFor, resolveGuestEmailTemplates } from "@hotel/contracts";
 
 export type RenderedOfferDelivery =
   | { channel: "email"; subject: string; text: string; html: string }
@@ -39,14 +36,7 @@ export function renderOfferDelivery(input: {
     return input.channel === "email" ? { channel: "email", subject, text, html } : { channel: "whatsapp", text: whatsapp };
   }
   if (input.channel === "whatsapp") {
-    if (!input.settings) return { channel: "whatsapp", text: renderWhatsAppText(snapshot, { publicOfferUrl, locale }) };
-    const { templates, language } = resolveMessageTemplates(input.settings, locale);
-    const copyLocale = languageFor(language);
-    const values = offerVariables(snapshot, publicOfferUrl, copyLocale);
-    return {
-      channel: "whatsapp",
-      text: ensureBoard(renderMessageTemplate(templates.whatsappBodyTemplate, values), snapshot, copyLocale, publicOfferUrl),
-    };
+    return { channel: "whatsapp", text: renderWhatsAppText(snapshot, { publicOfferUrl, locale, hotel: input.hotel }) };
   }
 
   const language = guestEmailLanguageFor(locale);
@@ -111,15 +101,4 @@ function offerVariables(
     total: lowestTotal === null ? "" : formatMoney(lowestTotal, locale),
     offer_url: proposalUrl,
   };
-}
-
-function ensureOfferUrl(text: string, publicOfferUrl: string): string {
-  return text.includes(publicOfferUrl) ? text : `${text.trim()}\n\n${publicOfferUrl}`;
-}
-
-function ensureBoard(text: string, snapshot: OfferSnapshot, locale: string, url: string): string {
-  const label = offerBoardLabel(snapshot, locale);
-  const choices = renderOfferChoicesText(snapshot, locale);
-  const withChoices = choices && !text.includes(choices) ? `${text.trim()}\n\n${choices}` : text;
-  return ensureOfferUrl(withChoices.includes(label) ? withChoices : `${label}\n\n${withChoices}`, url);
 }

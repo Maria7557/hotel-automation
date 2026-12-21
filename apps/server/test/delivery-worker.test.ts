@@ -112,7 +112,7 @@ describe("DeliveryWorker", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("renders custom WhatsApp settings from the immutable snapshot and records provider acceptance", async () => {
+  it("sends only the proposal link and introduction despite a legacy WhatsApp template", async () => {
     const repositories = createMemoryRepositories();
     const { delivery, hotel } = seedDelivery(repositories, "whatsapp");
     connectWaha(repositories, hotel.id);
@@ -147,10 +147,11 @@ describe("DeliveryWorker", () => {
       session: "hotel-main",
       chatId: "89902624575692@lid",
     });
-    expect(body.text).toContain("Ciao Anna");
-    expect(body.text).toContain("220,00");
-    expect(body.text).toContain("https://offers.example/proposal/opaque-token");
-    expect(body.text).not.toContain("v1.");
+    expect(body.text).toBe([
+      "Gentile Anna,\nla sua proposta di soggiorno personalizzata è pronta.",
+      "https://offers.example/proposal/opaque-token",
+      hotel.name,
+    ].join("\n\n"));
   });
 
   it.each([

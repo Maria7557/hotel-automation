@@ -1,9 +1,9 @@
-import { guestEmailLanguageFor, localizedRoomName, resolveGuestEmailTemplates, resolveMessageTemplates, type MessageTemplateSettings, type TemplateLanguage } from "@hotel/contracts";
-import { copyFor, formatMoney, formatStay, languageFor } from "./content.js";
+import { guestEmailLanguageFor, resolveGuestEmailTemplates, type MessageTemplateSettings, type TemplateLanguage } from "@hotel/contracts";
+import { copyFor, formatMoney, formatStay } from "./content.js";
 import { escapeHtml, requirePublicOfferUrl, safeHeaderText, standaloneEmailSubject } from "./security.js";
 import type { MessageRenderContext, OfferSnapshot } from "./types.js";
-import { boardLabel, guestBoardLabel, offerBoardLabel } from "./board.js";
-import { offerDetailsText, snapshotForOption } from "./offer-details.js";
+import { boardLabel, guestBoardLabel } from "./board.js";
+import { snapshotForOption } from "./offer-details.js";
 import { emailParagraphHtml, renderGuestEmailLayout, renderGuestEmailText, splitTemplatedEmailBody, type WebAction } from "./guest-email-layout.js";
 import type { HotelEmailProfile } from "./hotel-email-footer.js";
 
@@ -18,21 +18,6 @@ function requestedStayDetails(snapshot: OfferSnapshot | undefined, language: Tem
     guestBoardLabel(option.mealPlan, language),
     formatMoney(option.totalCents, language, option.currency),
   ].join(" · ")).join("\n");
-}
-
-function lowestPrice(snapshot: OfferSnapshot): number | null {
-  return snapshot.options.reduce<number | null>(
-    (lowest, option) => (lowest === null || option.totalCents < lowest ? option.totalCents : lowest),
-    null,
-  );
-}
-
-export function renderOfferChoicesText(snapshot: OfferSnapshot, locale = snapshot.guestSnapshot.language, formatBoard = boardLabel): string {
-  return snapshot.options.map((option, index) => [
-    [`${index + 1}. ${localizedRoomName(option.roomName, option.roomSnapshot?.nameTranslations, locale)}`, option.planName,
-      formatMoney(option.totalCents, locale, option.currency)].filter(Boolean).join(" · "),
-    offerDetailsText(snapshot, option, formatBoard(option.mealPlan, locale), locale),
-  ].filter(Boolean).join("\n")).join("\n\n");
 }
 
 export function renderEmailSubject(snapshot: OfferSnapshot, context: MessageRenderContext): string {
@@ -86,36 +71,26 @@ function offerEmailText(hotel: HotelEmailProfile, language: TemplateLanguage, ac
   });
 }
 
-export function renderWhatsAppText(snapshot: OfferSnapshot, context: MessageRenderContext): string {
-  context = { ...context, locale: languageFor(context.locale ?? snapshot.guestSnapshot.language) };
-  const copy = copyFor(context.locale);
-  const offerUrl = requirePublicOfferUrl(context.publicOfferUrl);
-  const price = lowestPrice(snapshot);
-  return [
-    copy.greeting(snapshot.guestSnapshot.name),
-    copy.whatsappIntro,
-    offerBoardLabel(snapshot, context.locale),
-    snapshot.requestedStayOptions ? null : `${copy.stay}: ${formatStay(snapshot, context.locale)}`,
-    snapshot.requestedStayOptions || price === null ? null : `${copy.perStay}: ${formatMoney(price, context.locale)}`,
-    requestedStayDetails(snapshot, guestEmailLanguageFor(context.locale)) ?? renderOfferChoicesText(snapshot, context.locale),
-    offerUrl,
-    snapshot.hotelSnapshot.name,
-  ]
-    .filter((line): line is string => line !== null)
-    .join("\n");
+export function formatProposalWhatsAppText(introduction: string, action: string | undefined, hotelName: string): string {
+  return [introduction, action, hotelName].filter(Boolean).join("\n\n");
 }
 
-export function renderOfferWhatsAppTemplate(hotel: HotelEmailProfile, language: TemplateLanguage, settings: MessageTemplateSettings | null) {
-  const saved = settings ? resolveMessageTemplates(settings, language) : null;
-  const copy = copyFor(saved?.language ?? languageFor(language));
-  const detailsCopy = copyFor(languageFor(saved?.language ?? language));
-  const details = [`${detailsCopy.board}:`, `${detailsCopy.stay}:`, `${detailsCopy.perStay}:`, `${detailsCopy.room}:`];
-  const introduction = saved
-    ? renderMessageTemplate(saved.templates.whatsappBodyTemplate, { hotel_name: hotel.name }).trim()
-    : `${copy.greeting("")}\n${copy.whatsappIntro}`;
+function offerWhatsAppText(guestName: string, hotelName: string, url: string, language: TemplateLanguage): string {
+  const copy = copyFor(language);
+  const introduction = `${copy.greeting(guestName)}\n${copy.whatsappIntro}`;
+  return formatProposalWhatsAppText(introduction, url, hotelName);
+}
+
+export function renderWhatsAppText(snapshot: OfferSnapshot, context: MessageRenderContext): string {
+  const language = guestEmailLanguageFor(context.locale ?? snapshot.guestSnapshot.language);
+  return offerWhatsAppText(snapshot.guestSnapshot.name, offerContact(snapshot, context).name,
+    requirePublicOfferUrl(context.publicOfferUrl), language);
+}
+
+export function renderOfferWhatsAppTemplate(hotel: HotelEmailProfile, language: TemplateLanguage) {
   return {
-    name: safeHeaderText(copy.title(hotel.name)),
-    text: [introduction, ...details, detailsCopy.emailCta, ...(!saved ? [hotel.name] : [])].filter(Boolean).join("\n"),
+    name: safeHeaderText(copyFor(language).title(hotel.name)),
+    text: offerWhatsAppText("{{guest_name}}", hotel.name, "{{offer_url}}", language),
   };
 }
 

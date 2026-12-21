@@ -14,8 +14,8 @@ import { automationSettingsStyles as shared } from "./automationSettingsStyles";
 
 type Rule = OfferSettings["multiCategoryOffer"];
 
-const categoryLabel = "Propose diff room categories";
-const categoryDescription = "For the requested dates, an automatic offer can include up to the limit you set, with one option per available room category. Turn this off to offer only the best match.";
+const categoryLabel = "Propose rooms in different categories";
+const categoryDescription = "Offer one room per category for the same dates. With a limit of 2, guests can choose between a Standard room and a Premium room, for example, if both are available and meet your booking rules. When off, guests see only the best match.";
 
 export function OfferOptionsScreen({ demo, onBack }: { demo: boolean; onBack: () => void }) {
   const [rule, setRule] = useState<Rule | null>(null);
@@ -76,11 +76,11 @@ export function OfferOptionsScreen({ demo, onBack }: { demo: boolean; onBack: ()
       <Text style={shared.body}>{t(categoryDescription)}</Text>
       {rule.enabled && <View style={[styles.row, styles.limitRow]}>
         {editing ? <View style={actionStyles.associated}>
-          <Text style={styles.detail}>{t("Max to")}</Text>
+          <Text style={styles.detail}>{t("Maximum room options")}</Text>
           <TextInput autoFocus selectTextOnFocus inputMode="numeric" maxLength={1} returnKeyType="done"
             signalPlacement="OfferOptionsScreen.maxOptions" accessibilityLabel={t("Maximum room options")}
             value={draft} onChangeText={setDraft} onSubmitEditing={saveLimit} editable={!saving} style={styles.input} />
-        </View> : <Text style={styles.detail}>{t("Max to")} {rule.maxOptions}</Text>}
+        </View> : <Text style={styles.detail}>{t("Maximum room options")} {rule.maxOptions}</Text>}
         <Pressable signalAction="ui.OfferOptionsScreen.editLimit.press" signalPlacement="OfferOptionsScreen.editLimit"
           accessibilityRole="button" accessibilityLabel={t(editing ? "Save maximum room options" : "Edit maximum room options")}
           disabled={saving || (editing && !parsed.success)} style={styles.iconButton}

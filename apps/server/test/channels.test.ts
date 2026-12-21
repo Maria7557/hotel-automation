@@ -98,7 +98,7 @@ describe("message settings and channel connections", () => {
     expect(whatsappTemplates.find(({ kind }) => kind === "payment_reminder")?.name).toBe(`Rappel concernant l’acompte de votre séjour — ${hotel.name}`);
     for (const { kind, text } of whatsappTemplates) {
       expect(text).not.toMatch(/Mario Rossi|\/proposal\/|\/payment\//);
-      expect(text.match(/\{\{[^}]+\}\}/g) ?? []).toEqual(kind === "alternative_stays" ? ["{{guest_name}}", "{{offer_url}}"] : []);
+      expect(text.match(/\{\{[^}]+\}\}/g) ?? []).toEqual(["stay_proposal", "alternative_stays", "offer_review_reminder"].includes(kind) ? ["{{guest_name}}", "{{offer_url}}"] : []);
     }
     expect(templates.find(({ kind }) => kind === "stay_proposal")).toMatchObject({
       subject: `Offre ${hotel.name}`,
@@ -148,7 +148,7 @@ describe("message settings and channel connections", () => {
     expect(providerFetchMock).not.toHaveBeenCalled();
   });
 
-  it("uses saved guest translations and built-in email fallbacks in previews", async () => {
+  it("uses saved guest email translations and the shared WhatsApp proposal copy in previews", async () => {
     const owner = await onboard(app, "owner@example.com", "Casa Blu");
     saveLegacySettings(repositories, owner.hotelId, {
       emailSubjectTemplate: "Offerta {{hotel_name}}",
@@ -171,13 +171,13 @@ describe("message settings and channel connections", () => {
     expect(french.json().data.templates.find(({ kind }: HotelEmailTemplate) => kind === "stay_proposal"))
       .toMatchObject({ subject: "Offre Casa Blu", text: expect.stringContaining("Bonjour") });
     expect(french.json().data.whatsappTemplates.find(({ kind }: HotelWhatsAppTemplate) => kind === "stay_proposal"))
-      .toMatchObject({ text: expect.stringContaining("Votre offre") });
+      .toMatchObject({ text: expect.stringMatching(/^Bonjour {{guest_name}},.*?\n\n{{offer_url}}\n\nCasa Blu$/s) });
     const german = await listing("de");
     expect(german.statusCode, german.body).toBe(200);
     expect(german.json().data.templates.find(({ kind }: HotelEmailTemplate) => kind === "stay_proposal"))
       .toMatchObject({ html: expect.stringContaining('<html lang="de">'), text: expect.stringContaining("Guten Tag") });
     expect(german.json().data.whatsappTemplates.find(({ kind }: HotelWhatsAppTemplate) => kind === "stay_proposal"))
-      .toMatchObject({ text: expect.stringContaining("Messaggio italiano") });
+      .toMatchObject({ text: expect.stringMatching(/^Guten Tag {{guest_name}},.*?\n\n{{offer_url}}\n\nCasa Blu$/s) });
     expect(providerFetchMock).not.toHaveBeenCalled();
   });
 

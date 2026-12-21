@@ -48,15 +48,15 @@ describe("European message templates", () => {
   });
 
   it.each([
-    ["de-DE", "Guten Tag Mario Rossi", "de"],
-    ["en-GB", "Hello Mario Rossi", "en"],
-    ["ja-JP", "Corpo italiano per Mario Rossi", "it"],
-  ])("selects the correct default email language for %s", (language, greeting, expectedLanguage) => {
+    ["de-DE", "Guten Tag Mario Rossi", "de", "Guten Tag Mario Rossi,"],
+    ["en-GB", "Hello Mario Rossi", "en", "Hello Mario Rossi,"],
+    ["ja-JP", "Corpo italiano per Mario Rossi", "it", "Gentile Mario Rossi,"],
+  ])("selects the correct default message languages for %s", (language, greeting, expectedLanguage, whatsappGreeting) => {
     const settings = { ...legacy, translations: { fr: french } };
     const email = render(language, "email", settings);
     expect(email.text).toContain(greeting);
     expect(email.channel === "email" && email.html).toContain(`<html lang="${expectedLanguage}">`);
-    expect(render(language, "whatsapp", settings).text).toContain("Messaggio italiano per Mario Rossi");
+    expect(render(language, "whatsapp", settings).text.split("\n")[0]).toBe(whatsappGreeting);
   });
 
   it("uses French Legacy copy for French guests and built-in German for German guests", () => {
@@ -76,7 +76,7 @@ describe("European message templates", () => {
     expect(preview.text).toContain("Bonjour Mario Rossi");
     expect(preview.offer.url).toBe("https://offers.example/proposal/preview?lang=en");
     const fallback = renderDemoMessagePreview(channel, settings, "https://offers.example", "de");
-    expect(fallback.text).toContain(channel === "email" ? "Guten Tag Mario Rossi" : "italiano per Mario Rossi");
+    expect(fallback.text).toContain("Guten Tag Mario Rossi");
   });
 
   it("rejects unsupported preview languages", () => {
