@@ -21,6 +21,7 @@ import { apiClient } from "@/api/client";
 import type { ConnectionStatus, DashboardSnapshot, HotelProfile, HotelRequest, RequestStatus } from "@/api/types";
 import { Button, EmptyState, InlineState, uiStyles } from "@/components/ui";
 import { ManualRequestModal } from "../requests/ManualRequestModal";
+import { OfferEditor } from "../requests/ReservationOffers";
 import { RequestBulkDeleteModal } from "../requests/RequestBulkDeleteModal";
 
 type AllFilter = "all" | RequestStatus;
@@ -79,6 +80,7 @@ export function RequestsScreen({ page: route, navigate, onBack, profile, demo, r
   const [error, setError] = useState<string | null>(null);
   const creating = route === "requests/new";
   const [createdMessage, setCreatedMessage] = useState<string | null>(null);
+  const [offerRequest, setOfferRequest] = useState<HotelRequest | null>(null);
 
   const [selected, setSelected] = useState<Map<string, boolean> | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<{ ids: string[]; archiveIds?: string[] } | { status: AllFilter } | null>(null);
@@ -299,6 +301,7 @@ export function RequestsScreen({ page: route, navigate, onBack, profile, demo, r
           </View>;
         }
         return <RequestCard variant="list" request={item} hotel={profile} demo={demo} onOpen={() => onOpenRequest(item.id)}
+          onCreateOffer={() => setOfferRequest(item)}
           onOpenClient={onOpenClient} onOpenAvailability={navigate} onChanged={() => { void latestLoad.current(true); }}>
           {item.status === "payment" ? <PaymentLinkActions request={item} busy={busyRequestId !== null} onMarkSent={() => void updatePaymentLink(item, false)} onSend={() => void updatePaymentLink(item, true)} /> : null}
         </RequestCard>;
@@ -315,6 +318,15 @@ export function RequestsScreen({ page: route, navigate, onBack, profile, demo, r
       removeClippedSubviews
     />
   </View>{createForm}
+    {offerRequest ? <OfferEditor request={offerRequest} demo={demo} baseOfferId={null}
+      onClose={() => setOfferRequest(null)}
+      onSaved={(updated) => {
+        setOfferRequest(null);
+        setActionError(null);
+        setCreatedMessage(demo ? t("Offer saved in this demo. No messages were sent.")
+          : t("Offer queued for request #{{v0}}.", { v0: updated.reservationNumber }));
+        void latestLoad.current(true);
+      }} /> : null}
     {deleteTarget ? <RequestBulkDeleteModal target={deleteTarget} statusLabels={filterLabels} demo={demo}
       onClose={() => setDeleteTarget(null)} onDeleted={requestsDeleted} /> : null}
   </>;

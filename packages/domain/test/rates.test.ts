@@ -21,24 +21,24 @@ describe("staff calendar prices", () => {
     rate({ mealPlan: "FB" }),
   ];
 
-  it("shows exact weekly totals once per Sunday-start week alongside nightly rates", () => {
-    const dates = ["2027-01-01", "2027-01-02", "2027-01-03", "2027-01-04"];
+  it("centers exact weekly totals in full and partial Sunday-start weeks alongside nightly rates", () => {
+    const dates = Array.from({ length: 9 }, (_, index) => `2027-01-0${index + 1}`);
     const prices = calendarRatesByDate(dates, rates, ["BB", "HB", "FB"], occupancy);
-    expect(dates.map((date) => prices.get(date)?.map(({ cents, weekly }) => [cents, weekly]))).toEqual([
-      [[72_401, true], [84_001, true], [10_000, false]],
-      [[10_000, false]],
-      [[72_401, true], [84_001, true], [10_000, false]],
-      [[10_000, false]],
+    expect(dates.map((date) => prices.get(date)?.find(({ board }) => board === "FB")?.cents)).toEqual(dates.map(() => 10_000));
+    expect([...prices].flatMap(([date, amounts]) => amounts.some(({ weekly }) => weekly)
+      ? [[date, amounts.filter(({ weekly }) => weekly).map(({ cents }) => cents)]] : [])).toEqual([
+      ["2027-01-01", [72_401, 84_001]],
+      ["2027-01-06", [72_401, 84_001]],
     ]);
   });
 
-  it("uses the calendar's week start and shows a price change within the week", () => {
-    const dates = ["2027-01-02", "2027-01-03", "2027-01-04", "2027-01-05", "2027-01-06"];
+  it("centers each price across its dates in a Monday-start week with a rate change", () => {
+    const dates = ["2027-01-04", "2027-01-05", "2027-01-06", "2027-01-07", "2027-01-08", "2027-01-09", "2027-01-10"];
     const prices = calendarRatesByDate(dates, [
-      rate({ endExclusive: "2027-01-05", weeklyPrices }),
-      rate({ start: "2027-01-05", weeklyPrices: [{ listCents: 95_000, saleCents: 80_123 }] }),
+      rate({ endExclusive: "2027-01-07", weeklyPrices }),
+      rate({ start: "2027-01-07", weeklyPrices: [{ listCents: 95_000, saleCents: 80_123 }] }),
     ], ["BB"], occupancy, [], 1);
-    expect(dates.map((date) => prices.get(date)?.[0]?.cents)).toEqual([72_401, undefined, 72_401, 80_123, undefined]);
+    expect(dates.map((date) => prices.get(date)?.[0]?.cents)).toEqual([undefined, 72_401, undefined, undefined, 80_123, undefined, undefined]);
   });
 });
 

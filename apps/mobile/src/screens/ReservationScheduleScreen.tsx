@@ -58,10 +58,9 @@ function Agenda({ calendar, stays, roomCapacity, searching, types, onOpenStay }:
   const desktop = useDesktopCalendar();
   const stacked = width < 960;
   const { day, dates, view } = calendar;
-  const divideWeeks = view === "twoWeeks";
   // Leave room for the side insets and scrollbar when all fourteen dates are visible.
   const weeklyCellSize = Math.min(desktopCalendarCellSize,
-    Math.floor((width - 2 * theme.spacing[2] - 20 - calendarRowGaps(calendar, divideWeeks)) / dates.length));
+    Math.floor((width - 2 * theme.spacing[2] - 20 - calendarRowGaps(dates)) / dates.length));
   const days = dates.map((date) => scheduleForDay(stays, date, types));
   const { groups, count } = days[dates.indexOf(day)]!;
   function summary(date: string, index: number) {
@@ -72,11 +71,11 @@ function Agenda({ calendar, stays, roomCapacity, searching, types, onOpenStay }:
   }
   return <>
     {isWeeklyView(view) ? <View style={styles.calendarInset}>
-      <CalendarGrid calendar={calendar} compactColumns={divideWeeks && width < 700}
-        cellSize={desktop ? weeklyCellSize : undefined} divideWeeks={divideWeeks} summary={summary} />
+      <CalendarGrid calendar={calendar} compactColumns={view === "twoWeeks" && width < 700}
+        cellSize={desktop ? weeklyCellSize : undefined} summary={summary} />
     </View> : view === "month" ? <ScrollView horizontal nestedScrollEnabled keyboardShouldPersistTaps="handled"
       style={styles.monthStrip} contentContainerStyle={styles.calendarInset}>
-      <CalendarGrid calendar={calendar} cellSize={desktopCalendarCellSize} divideWeeks summary={summary} />
+      <CalendarGrid calendar={calendar} cellSize={desktopCalendarCellSize} summary={summary} />
     </ScrollView>
       : view === "fourMonths" && <CalendarMonthGrids calendar={calendar} summary={summary} />}
     {view !== "day" && <Text accessibilityRole="header" style={[uiStyles.h3, styles.dateHeading]}>

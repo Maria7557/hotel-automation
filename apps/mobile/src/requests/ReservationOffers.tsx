@@ -4,7 +4,7 @@ import { monitoredAction } from "../monitoring/actions";
 import { ApiError, scopedApiClient } from "../api/client";
 import { t, translateLabel, locale } from "../i18n";
 import { formatOccupancy, formatTimestamp } from "./presentation";
-import { hasAcceptedOffer } from "./status";
+import { hasAcceptedOffer, requestLabel } from "./status";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, KeyboardAvoidingView, Linking, Modal, Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
@@ -60,6 +60,7 @@ export function ReservationOffers({ request, demo, createSignal = 0, onOpenMessa
   const hasPaymentLink = Boolean(request.paymentLinkExpiresAt || request.depositPaidAt || request.bankTransferRequestedAt ||
     request.nexiRequestedAt || paymentEmail || paymentWhatsApp);
   const offerGroups = groupOfferOptions(request);
+  const selectedOfferLabel = request.bookingFinalisedAt && !request.acceptedAt ? requestLabel("booked") : "Accepted";
   const atLimit = offerGroups.size >= MAX_RESERVATION_OFFERS;
   const proposalFor = (id: string): Omit<ReservationProposal, "validityHours"> | undefined => request.proposals?.find((proposal) => proposal.id === id)
     ?? (id === request.currentOfferId ? { id, links: request.proposalLinks ?? null, reactivation: request.offerReactivation ?? null, messageHistory: [] } : undefined);
@@ -131,7 +132,7 @@ export function ReservationOffers({ request, demo, createSignal = 0, onOpenMessa
             <Text accessibilityRole="header" style={styles.offerTitle}>{t("Offer")} {index + 1}</Text>
             {proposal?.kind === "alternative_stays" ? <Text style={styles.hint}>· {t("Alternative stay dates")}</Text> : null}
           </View>
-          {status ? <StatusPill label={t(offerStatusLabels[status])} tone={status === "accepted" ? "success" : status === "available" ? "action" : "neutral"} /> : null}
+          {status ? <StatusPill label={t(status === "accepted" ? selectedOfferLabel : offerStatusLabels[status])} tone={status === "accepted" ? "success" : status === "available" ? "action" : "neutral"} /> : null}
         </View>
         {options.map((option, optionIndex) => {
           const paymentAttached = option.attachPayment || (option.status === "accepted" && hasPaymentLink);
@@ -143,7 +144,7 @@ export function ReservationOffers({ request, demo, createSignal = 0, onOpenMessa
                 {option.assignedRoomNumber ? <Text style={styles.hint}>· {t("Room number {{index}}", { index: option.assignedRoomNumber })}</Text> : null}
               </View>
               <View style={styles.offerBadges}>
-                {options.length > 1 && option.status === "accepted" ? <StatusPill label={t("Accepted")} tone="success" /> : null}
+                {options.length > 1 && option.status === "accepted" ? <StatusPill label={t(selectedOfferLabel)} tone="success" /> : null}
                 <StatusPill label={t(paymentAttached ? "Payment attached" : "No payment attached")} tone={paymentAttached ? "action" : "neutral"} />
               </View>
             </View>
@@ -270,7 +271,7 @@ function OfferLinkActions({ guestUrl, previewUrl }: NonNullable<HotelRequest["pr
   </View>;
 }
 
-function OfferEditor({ request, demo, baseOfferId, onClose, onSaved }: { request: HotelRequest; demo: boolean; baseOfferId: string | null; onClose: () => void; onSaved: (request: HotelRequest, action: "save" | "send") => void }) {
+export function OfferEditor({ request, demo, baseOfferId, onClose, onSaved }: { request: HotelRequest; demo: boolean; baseOfferId: string | null; onClose: () => void; onSaved: (request: HotelRequest, action: "save" | "send") => void }) {
   const { roomOpen } = useRoomNavigation();
   const { width } = useWindowDimensions();
   const wideLayout = Platform.OS === "web" && width >= 1024;

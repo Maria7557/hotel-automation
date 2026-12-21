@@ -157,7 +157,7 @@ export async function registerAutomationRoutes(
     const requestedLanguage = typeof lang === "string" ? templateLanguageFor(lang) : undefined;
     const outcome: "pending" | "unavailable" | null = paypal === "pending" || paypal === "unavailable" ? paypal : null;
     const actionPath = offerPaymentPath(token);
-    const directPayments = state === "active" && !payment && hotel
+    const directPayments = state === "active" && !bookingFinalised && !payment && hotel
       ? await Promise.all(snapshot.options.map(async (option, index) => {
         if (selectableOptions?.[index] === false) return null;
         const deposit = acceptedDeposit(offer.snapshot, index, true);
@@ -376,9 +376,9 @@ export async function registerAutomationRoutes(
 
   app.post("/v1/inquiries/:inquiryId/finalise-booking", { preHandler: authenticate }, async (request, reply) => {
     const { inquiryId } = z.object({ inquiryId: z.uuid() }).parse(request.params);
-    const { note } = finaliseBookingSchema.parse(request.body === undefined ? {} : request.body);
+    const { note, selection } = finaliseBookingSchema.parse(request.body === undefined ? {} : request.body);
     reply.header("Cache-Control", "private, no-store");
-    return { data: await automationService.finaliseBooking(request.currentUser!.id, inquiryId, note) };
+    return { data: await automationService.finaliseBooking(request.currentUser!.id, inquiryId, note, selection) };
   });
   app.post("/v1/inquiries/:inquiryId/cancel-booking", { preHandler: authenticate }, async (request, reply) => {
     const { inquiryId } = z.object({ inquiryId: z.uuid() }).parse(request.params);

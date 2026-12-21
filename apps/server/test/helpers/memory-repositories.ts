@@ -5,7 +5,7 @@ import { isMailConnection, selectMailConnection } from "../../src/repositories/m
 import { randomUUID } from "node:crypto";
 import { sentMessagesForDelivery } from "../../src/lib/offer-message-history.js";
 import { dashboardIncludesRequest, defaultMigrationTestingSettings, requestStatusLabels, type MigrationTestingSettings } from "@hotel/contracts";
-import type { BulkRequestDeletion, BulkRequestDeletionResult, RequestDeletionFilters, DashboardQuery, OfferSettings, RequestStatus, RoomNameTranslationUpdate } from "@hotel/contracts";
+import type { BookingOfferSelection, BulkRequestDeletion, BulkRequestDeletionResult, RequestDeletionFilters, DashboardQuery, OfferSettings, RequestStatus, RoomNameTranslationUpdate } from "@hotel/contracts";
 import { AUTOMATIC_SENDING_TIMEOUT_MS, proposalExpiresAt } from "@hotel/contracts";
 import { translate } from "@hotel/i18n";
 import { LEGACY_BANK_TRANSFER_CONFIRMATION_KIND, CONFIRMATION_SUPPRESSED_BY_PROPOSAL_STATES, HOTEL_PAYMENT_NOTICE_KIND, INQUIRY_CONFIRMATION_KIND, PAYMENT_LINK_KIND, PAYMENT_REMINDER_KIND, PENDING_PROPOSAL_DELIVERY_STATES } from "../../src/repositories/types.js";
@@ -63,7 +63,7 @@ import { AppError, errors } from "../../src/lib/errors.js";
 import { proposalUrlCiphertext } from "../../src/lib/offer-proposal-url.js";
 import { firstPaymentLinkSentAt, nexiPaymentNotice, paymentDelivery, paymentLinkDeliveries, paymentLinkExpired, paymentLinkRecipients } from "../../src/lib/payment-delivery.js";
 import { offerIsActive, primaryProposal, proposalHeads, validateOfferWrite } from "../../src/lib/reservation-proposals.js";
-import { acceptedCancellationPolicy, acceptedDeposit, acceptedStay } from "../../src/lib/accepted-stay.js";
+import { acceptedCancellationPolicy, acceptedDeposit, acceptedStay, staffBookingStay } from "../../src/lib/accepted-stay.js";
 import { expirationSettingsFromStorage, offerSettingsFromStorage } from "../../src/lib/expiration-settings.js";
 import { paymentAvailabilityFromStorage } from "../../src/lib/payment-availability.js";
 import { guestReminderDelivery, isGuestReminder, paymentAwaitingGuest, reminderSuppressed } from "../../src/lib/guest-reminder.js";
@@ -631,6 +631,7 @@ class MemoryAutomationRepository implements AutomationRepository {
     if (!offer) return null;
     if (offer.id !== expectedOfferId) throw errors.publicOfferChanged();
     if (offer.state !== "active" || offer.expiresAt <= now) return offer;
+    if (this.inquiries.get(offer.inquiryId)?.bookingFinalisedAt) throw errors.offerExpired();
     if (offer.selectedOptionIndex !== null) {
       if (offer.selectedOptionIndex !== selectedOptionIndex) throw errors.paymentStarted();
       const accepted = { ...offer, state: "accepted" as const, acceptedAt: now };
@@ -827,14 +828,38 @@ class MemoryAutomationRepository implements AutomationRepository {
     return updated;
   }
 
-  async finaliseBookingForUser(userId: string, inquiryId: string, now: Date, note: string | null = null): Promise<InquiryRecord | null> {
+  async finaliseBookingForUser(userId: string, inquiryId: string, now: Date, note: string | null = null,
+    selection?: BookingOfferSelection): Promise<InquiryRecord | null> {
     const hotel = await this.hotels.findForUser(userId);
     const inquiry = this.inquiries.get(inquiryId);
     if (!hotel || !inquiry || inquiry.hotelId !== hotel.id || !inquiry.currentOfferId) return null;
     const offer = this.offers.get(inquiry.currentOfferId);
-    if (!offer || (!offer.acceptedAt && offer.selectedOptionIndex === null) || inquiry.bookingCancelledAt) return null;
+    if (inquiry.bookingCancelledAt) return null;
     if (inquiry.bookingFinalisedAt) return inquiry;
-    const updated = { ...inquiry, bookingFinalisedAt: now, bookingConfirmationNote: note, updatedAt: now };
+    const chosen = offer && (offer.acceptedAt || offer.selectedOptionIndex !== null) ? offer : null;
+    if (chosen && selection && (chosen.id !== selection.offerId || chosen.selectedOptionIndex !== selection.optionIndex)) {
+      throw errors.offersChanged();
+    }
+    const offers = [...this.offers.values()].filter((item) => item.inquiryId === inquiryId);
+    const candidate = selection && !chosen ? proposalHeads(offers).find(({ id }) => id === selection.offerId) : undefined;
+    const stay = candidate && selection && offerIsActive(candidate, now) ? staffBookingStay(candidate.snapshot, selection.optionIndex) : null;
+    if (!chosen && (!candidate || !stay || !selection)) return null;
+    if (candidate && stay && selection) {
+      this.offers.set(candidate.id, { ...candidate, selectedOptionIndex: selection.optionIndex });
+      for (const sibling of offers) {
+        if (sibling.id !== candidate.id && (sibling.state === "active" || sibling.state === "revoked" || sibling.revokedAt)) {
+          this.offers.set(sibling.id, { ...sibling, state: "expired", revokedAt: null });
+        }
+      }
+      for (const delivery of this.deliveries.values()) {
+        if (delivery.inquiryId === inquiryId && delivery.kind === "offer" && delivery.state === "scheduled") {
+          this.deliveries.set(delivery.id, { ...delivery, state: "cancelled", updatedAt: now });
+        }
+      }
+    }
+    const updated = { ...inquiry, bookingFinalisedAt: now, bookingConfirmationNote: note, updatedAt: now,
+      ...(candidate && stay ? { currentOfferId: candidate.id, checkIn: stay.checkIn, checkOut: stay.checkOut,
+        mealPlan: stay.mealPlan, occupancy: stay.occupancy } : {}) };
     this.inquiries.set(inquiryId, updated);
     return updated;
   }

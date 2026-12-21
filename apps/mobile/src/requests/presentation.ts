@@ -30,10 +30,10 @@ export function formatStaySummary(checkIn: string, checkOut: string, weekdays = 
   return { dates, nights: Number.isFinite(nights) ? nights : null, nightUnit };
 }
 
-type RequestStay = Pick<HotelRequest, "checkIn" | "checkOut" | "occupancy" | "details" | "acceptedAt">;
+type RequestStay = Pick<HotelRequest, "checkIn" | "checkOut" | "occupancy" | "details" | "acceptedAt" | "bookingFinalisedAt">;
 export function formatOccupancyParts(request: RequestStay) {
   const nights = stayNights(request.checkIn, request.checkOut);
-  const rooms = [request.occupancy, ...(request.acceptedAt ? [] : request.details?.additionalRooms?.map((room) => room.occupancy) ?? [])];
+  const rooms = [request.occupancy, ...(request.acceptedAt || request.bookingFinalisedAt ? [] : request.details?.additionalRooms?.map((room) => room.occupancy) ?? [])];
   const adults = rooms.reduce((total, room) => total + room.adults, 0);
   const childAges = rooms.flatMap((room) => room.childAges);
   const people = adults + childAges.length;
@@ -41,6 +41,8 @@ export function formatOccupancyParts(request: RequestStay) {
   return {
     nights,
     people,
+    adults,
+    children: childAges.length,
     summary: `${nightsLabel} · ${t("{{count}} person", { count: people })}`,
     breakdown: `(${t("{{count}} adult", { count: adults })}, ${t("{{count}} child", { count: childAges.length })})`,
   };

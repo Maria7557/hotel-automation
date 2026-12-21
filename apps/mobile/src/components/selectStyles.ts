@@ -6,6 +6,7 @@ export const compactFilterSize = { width: 60, minHeight: 36 } as const;
 export const selectStyles = StyleSheet.create({
   wrap: { gap: theme.spacing[2] },
   compactWrap: { width: compactFilterSize.width, gap: theme.spacing[1] },
+  filterWrap: { gap: theme.spacing[1] },
   label: { ...theme.typography.bodySmallMedium, color: theme.colors.text },
   trigger: {
     flexDirection: "row", alignItems: "center", gap: theme.spacing[2],
@@ -13,6 +14,8 @@ export const selectStyles = StyleSheet.create({
   },
   field: { minHeight: theme.controls.inputHeight, paddingHorizontal: theme.spacing[4], borderColor: theme.colors.borderStrong },
   compact: { minHeight: compactFilterSize.minHeight, paddingHorizontal: theme.spacing[2],
+    borderColor: theme.colors.borderStrong, borderRadius: theme.radii.sm },
+  filter: { minHeight: theme.controls.minTarget, paddingHorizontal: theme.spacing[3],
     borderColor: theme.colors.borderStrong, borderRadius: theme.radii.sm },
   // Match a bordered toolbar containing the previous and next action buttons.
   toolbar: { minHeight: theme.controls.actionSize + 2, paddingHorizontal: theme.spacing[3], borderColor: theme.colors.border },

@@ -9,7 +9,7 @@ import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, ScrollView, S
 import { Pressable } from "@/monitoring/Pressable";
 import { ArrowLeft, Check, CopyPlus, Plus, Send, Trash2 } from "lucide-react-native";
 import { theme } from "@hotel/design";
-import { MAX_BOOKING_CONFIRMATION_NOTE_LENGTH, MAX_RESERVATION_OFFERS } from "@hotel/contracts";
+import { MAX_BOOKING_CONFIRMATION_NOTE_LENGTH, MAX_RESERVATION_OFFERS, offerProposalId } from "@hotel/contracts";
 import { apiClient } from "@/api/client";
 import type { HotelProfile } from "@/api/types";
 import { useReservation } from "../requests/use-reservation";
@@ -20,7 +20,9 @@ import { Button, EmptyState, Field, InlineState, uiStyles } from "@/components/u
 import { ReservationOffers } from "../requests/ReservationOffers";
 import { ManualRequestModal } from "../requests/ManualRequestModal";
 import { OfferDialog } from "../requests/OfferActionDialog";
-import { groupOfferOptions } from "../requests/offer-format";
+import { groupOfferOptions, offerMoney } from "../requests/offer-format";
+import { SelectField } from "../components/SelectField";
+import { staffRoomName } from "../i18n/room-name";
 import type { AvailabilitySearch } from "../navigation/routes";
 
 export function ReservationScreen({ id, hotel, demo, onBack, onOpenClient, onOpenRequest, onOpenMessageTemplate, onOpenAvailability, onChanged }: {
@@ -36,7 +38,8 @@ export function ReservationScreen({ id, hotel, demo, onBack, onOpenClient, onOpe
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const deleting = useRef(false);
   const [confirmationNote, setConfirmationNote] = useState("");
-  const [confirmationFailed, setConfirmationFailed] = useState(false);
+  const [confirmationError, setConfirmationError] = useState<string | null>(null);
+  const [confirmationOptionId, setConfirmationOptionId] = useState("");
   const [createOfferSignal, setCreateOfferSignal] = useState(0);
   useEffect(() => {
     const deadline = Date.parse(request?.processingDeadlineAt ?? "");
@@ -49,7 +52,11 @@ export function ReservationScreen({ id, hotel, demo, onBack, onOpenClient, onOpe
   const offerMessagesPending = request?.email.status === "pending" || request?.whatsapp.status === "pending";
   const paymentDeadline = Date.parse(request?.paymentLinkExpiresAt ?? "");
   const closed = status === "booked" || status === "cancelled";
-  const canConfirmBooking = !!request && hasAcceptedOffer(request) && !closed;
+  const guestSelected = !!request && hasAcceptedOffer(request);
+  const availableOptions = (request?.offers ?? []).filter(({ status, expiresAt }) => status === "available" && Date.parse(expiresAt) > Date.now());
+  const selectedOption = availableOptions.find(({ id }) => id === confirmationOptionId);
+  const canConfirmBooking = !!request && !closed && (guestSelected || availableOptions.length > 0);
+  const canSubmitConfirmation = canConfirmBooking && (confirmationOptionId ? !!selectedOption : guestSelected);
   const canDeleteRequest = !!request && !hasAcceptedOffer(request);
   const paymentLinkExpired = paymentDeadline <= Date.now() && !request?.depositPaidAt && !closed;
   const paymentChannels = Object.values(request?.paymentLinkChannels ?? {});
@@ -100,13 +107,16 @@ export function ReservationScreen({ id, hotel, demo, onBack, onOpenClient, onOpe
     finally { setSaving(false); }
   });
   const finaliseBooking = monitoredAction("action.ReservationScreen.finaliseBooking", "ReservationScreen.finaliseBooking", async (signalScope) => {
-    if (!canConfirmBooking || loading || saving) return;
-    setSaving(true); setError(null); setConfirmationFailed(false);
+    if (!canSubmitConfirmation || loading || saving) return;
+    setSaving(true); setError(null); setConfirmationError(null);
     try {
-      setRequest(await scopedApiClient(signalScope).finaliseBooking(id, { demo, note: confirmationNote }));
+      const selection = selectedOption ? {
+        offerId: offerProposalId(selectedOption), optionIndex: Number(selectedOption.id.split(":").at(-1)),
+      } : undefined;
+      setRequest(await scopedApiClient(signalScope).finaliseBooking(id, { demo, note: confirmationNote, selection }));
     } catch (error) {
       signalScope.fail(error);
-      setConfirmationFailed(true);
+      setConfirmationError(error instanceof Error ? error.message : t("Could not confirm the booking. Try again."));
       return;
     } finally { setSaving(false); }
     resetConfirmation();
@@ -115,7 +125,8 @@ export function ReservationScreen({ id, hotel, demo, onBack, onOpenClient, onOpe
   function resetConfirmation() {
     setConfirming(false);
     setConfirmationNote("");
-    setConfirmationFailed(false);
+    setConfirmationError(null);
+    setConfirmationOptionId("");
   }
   function closeConfirmation() {
     if (!saving) resetConfirmation();
@@ -161,7 +172,10 @@ export function ReservationScreen({ id, hotel, demo, onBack, onOpenClient, onOpe
         signalPlacement="ReservationScreen.updatePaymentLink" icon={Send} disabled={loading || saving || paymentLinkIsQueued}
         onPress={() => void updatePaymentLink(true)}>{t("Retry payment link delivery")}</Button> : null}
       {request.status === "completed" && !paymentLinkExpired && !request.depositPaidAt ? <PaymentLinkDeliveryStatus request={request} /> : null}
-      {canConfirmBooking ? <Button signalAction="ui.ReservationScreen.confirmBooking.press" signalPlacement="ReservationScreen.confirmBooking" variant="secondary" icon={Check} disabled={loading || saving} onPress={() => setConfirming(true)}>{t("Confirm booking")}</Button> : null}
+      {canConfirmBooking ? <Button signalAction="ui.ReservationScreen.confirmBooking.press" signalPlacement="ReservationScreen.confirmBooking" variant="secondary" icon={Check} disabled={loading || saving} onPress={() => {
+        if (!guestSelected && availableOptions.length === 1) setConfirmationOptionId(availableOptions[0]!.id);
+        setConfirming(true);
+      }}>{t("Confirm booking")}</Button> : null}
       <CancelBooking request={request} demo={demo} disabled={loading || saving}
         onCancelled={(updated) => { setRequest(updated); setPaymentMessage(null); onChanged(); }} />
     </RequestCard> : null}
@@ -189,12 +203,18 @@ export function ReservationScreen({ id, hotel, demo, onBack, onOpenClient, onOpe
             <Button signalPlacement="ReservationScreen.cancelConfirmation" variant="secondary" disabled={saving}
               onPress={closeConfirmation}>{t("Cancel")}</Button>
             <Button signalPlacement="ReservationScreen.submitConfirmation" loading={saving}
-              disabled={loading || !canConfirmBooking} onPress={() => void finaliseBooking()}>{t("Confirm booking")}</Button>
+              disabled={loading || !canSubmitConfirmation} onPress={() => void finaliseBooking()}>{t("Confirm booking")}</Button>
           </>}>
             <Text style={uiStyles.body}>{t("Verify that you have received any required payment before adding this stay to the schedule.")}</Text>
+            {!guestSelected ? <SelectField label={t("Offer to confirm")} placeholder={t("Select an option")}
+              value={selectedOption?.id ?? ""} disabled={saving}
+              options={availableOptions.map((option) => ({ value: option.id,
+                label: [staffRoomName({ name: option.roomName, nameTranslations: option.roomNameTranslations }), option.planName, option.mealPlan,
+                  [option.checkIn, option.checkOut].filter(Boolean).join(" – "), offerMoney(option.totalCents, option.currency)].filter(Boolean).join(" · "),
+              }))} onChange={setConfirmationOptionId} /> : null}
             <Field label={t("Booking confirmation note (optional)")} helper={t("Only hotel staff can see this note.")}
               value={confirmationNote} onChangeText={setConfirmationNote} multiline maxLength={MAX_BOOKING_CONFIRMATION_NOTE_LENGTH} editable={!saving} />
-            {confirmationFailed ? <InlineState tone="danger">{t("Could not confirm the booking. Try again.")}</InlineState> : null}
+            {confirmationError ? <InlineState tone="danger">{translateLabel(confirmationError)}</InlineState> : null}
           </OfferDialog>
         </ScrollView>
       </KeyboardAvoidingView>

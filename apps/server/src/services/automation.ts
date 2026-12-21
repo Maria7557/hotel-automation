@@ -26,7 +26,7 @@ import { proposalUrlCiphertext as recoverProposalUrl } from "../lib/offer-propos
 import { primaryProposal, proposalHeads } from "../lib/reservation-proposals.js";
 import { offerMessageHistory } from "../lib/offer-message-history.js";
 import { firstPaymentLinkSentAt } from "../lib/payment-delivery.js";
-import type { ReservationProposal } from "@hotel/contracts";
+import type { BookingOfferSelection, ReservationProposal } from "@hotel/contracts";
 import { verifyTestOfferToken } from "../lib/test-offer-token.js";
 import { INQUIRY_CONFIRMATION_KIND, PAYMENT_LINK_KIND } from "../repositories/types.js";
 import type { RoomAvailabilityRepository } from "../repositories/room-availability.js";
@@ -832,14 +832,14 @@ export class AutomationService {
     const page = await this.repository.findOfferPageByTokenHash(hashPublicToken(rawToken));
     if (!page) throw errors.offerNotFound();
     const { offer, hotel } = page;
-    const state = page.bookingCancelled ? "cancelled" : offer.acceptedAt ? "accepted"
+    const state = page.bookingCancelled ? "cancelled" : offer.acceptedAt ? "accepted" : page.bookingFinalised ? "active"
       : offer.revokedAt ? "revoked"
       : offer.state === "active" && !page.payment && offer.expiresAt <= new Date() ? "expired" : offer.state;
     const websiteUrl = hotel?.website || hotel?.allowedOrigins[0] || null;
     const [snapshot, email, selectableOptions, settings] = await Promise.all([
       this.currentRoomSnapshot(offer),
       hotel ? hotelSenderEmail(offer.hotelId, this.channels) : null,
-      state === "active" && !page.payment && checksStayAvailability(offer.snapshot) && Array.isArray(offer.snapshot.options)
+      state === "active" && !page.bookingFinalised && !page.payment && checksStayAvailability(offer.snapshot) && Array.isArray(offer.snapshot.options)
         ? Promise.all(offer.snapshot.options.map((_option, index) => this.offerStayAvailable(offer, index, new Date())))
         : undefined,
       offer.snapshot.kind === "alternative_stays" ? this.repository.findOfferSettingsForHotel(offer.hotelId) : null,
@@ -943,8 +943,8 @@ export class AutomationService {
     return { inquiryId: inquiry.id, reservationNumber: inquiry.reservationNumber, paymentLinkSentAt: inquiry.closedAt?.toISOString() ?? null };
   }
 
-  async finaliseBooking(userId: string, inquiryId: string, note: string) {
-    const inquiry = await this.repository.finaliseBookingForUser(userId, inquiryId, new Date(), note || null);
+  async finaliseBooking(userId: string, inquiryId: string, note: string, selection?: BookingOfferSelection) {
+    const inquiry = await this.repository.finaliseBookingForUser(userId, inquiryId, new Date(), note || null, selection);
     if (!inquiry) throw errors.bookingUnavailable();
     return { inquiry: await this.request(userId, inquiryId) };
   }
@@ -1129,7 +1129,7 @@ export class AutomationService {
         : inquiry.attentionReason || offerUnavailable || sendingTimedOut ? "needs_attention"
         : offerWasSent ? "offer_sent" : "new";
       const details = receivedEnquiryDetailsSchema.safeParse(inquiry.source.enquiryDetails).data ?? null;
-      const original = latest?.acceptedAt && latest.snapshot.kind === "alternative_stays" && isRecord(latest.snapshot.guestSnapshot)
+      const original = (latest?.acceptedAt || inquiry.bookingFinalisedAt) && latest?.snapshot.kind === "alternative_stays" && isRecord(latest.snapshot.guestSnapshot)
         ? latest.snapshot.guestSnapshot : null;
       const originalCheckIn = isoDateSchema.safeParse(original?.checkIn);
       const originalCheckOut = isoDateSchema.safeParse(original?.checkOut);
@@ -1152,7 +1152,8 @@ export class AutomationService {
         details,
         offerSummary: summary,
         currentOfferId: latest?.id ?? null,
-        offers: heads.sort((a, b) => firstVersion(a) - firstVersion(b)).flatMap((offer) => reservationOffers(offer, now, roomTranslations)),
+        offers: heads.sort((a, b) => firstVersion(a) - firstVersion(b)).flatMap((offer) =>
+          reservationOffers(offer, now, roomTranslations, !!inquiry.bookingFinalisedAt && inquiry.currentOfferId === offer.id)),
         channelStates: {
           email: emailDelivery?.state ?? null,
           whatsapp: whatsappDelivery?.state ?? null,
@@ -1376,15 +1377,15 @@ function hotelOfferTerms({ termsText, bookingMethod }: HotelProfile) {
   };
 }
 
-function reservationOffers(offer: OfferRecord, now: Date, staffTranslations?: DashboardFacts["roomTranslations"]): ReservationOffer[] {
+function reservationOffers(offer: OfferRecord, now: Date, staffTranslations?: DashboardFacts["roomTranslations"], bookingFinalised = false): ReservationOffer[] {
   if (!Array.isArray(offer.snapshot.options)) return [];
   const guest = isRecord(offer.snapshot.guestSnapshot) ? offer.snapshot.guestSnapshot : {};
   return offer.snapshot.options.flatMap((option, index) => {
     if (!isRecord(option) || typeof option.roomId !== "string" || typeof option.roomName !== "string" ||
       typeof option.totalCents !== "number" || typeof option.currency !== "string") return [];
-    const status = offer.state === "accepted" && offer.selectedOptionIndex === index ? "accepted" as const
+    const status = (offer.state === "accepted" || bookingFinalised) && offer.selectedOptionIndex === index ? "accepted" as const
       : offer.state === "revoked" || offer.revokedAt ? "revoked" as const
-      : offer.state === "active" && offer.expiresAt > now ? "available" as const : "expired" as const;
+      : !bookingFinalised && offer.state === "active" && offer.expiresAt > now ? "available" as const : "expired" as const;
     const occupancy = occupancySchema.safeParse(option.occupancy ?? guest.occupancy);
     const translations = staffTranslations
       ? staffTranslations.get(option.roomId) ?? snapshotRoomNameTranslations(option.roomSnapshot)

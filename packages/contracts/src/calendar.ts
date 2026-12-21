@@ -9,9 +9,10 @@ const withinDays = (days: number) => ({ start, endExclusive }: CalendarRange) =>
 
 export type CalendarRange = z.infer<typeof calendarRange>;
 // Four consecutive calendar months can span up to 123 nights.
+export const maxCalendarNights = 123;
 export const calendarQuerySchema = calendarRange.safeExtend({
   near: isoDateSchema.refine((date) => date >= "0100-01-01" && date <= "9999-12-30").optional(),
-}).refine(withinDays(123));
+}).refine(withinDays(maxCalendarNights));
 export type CalendarQuery = z.infer<typeof calendarQuerySchema>;
 export const availabilityQuerySchema = calendarQuerySchema;
 

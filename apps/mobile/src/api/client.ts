@@ -1,6 +1,6 @@
 import { hotelWeekdays, defaultMigrationTestingSettings, type BankTransferSettings, type MigrationTestingSettings, type PayPalSetupInput, type PaymentMethodsSettings } from "@hotel/contracts";
 import type { ActionScope } from "@hotel/monitoring/actions";
-import { cancelBookingSchema, finaliseBookingSchema, type AvailabilityRoom, type AvailabilityUpdate, type CalendarQuery, type ReservationSchedule } from "@hotel/contracts";
+import { cancelBookingSchema, finaliseBookingSchema, type AvailabilityRoom, type AvailabilityUpdate, type BookingOfferSelection, type CalendarQuery, type ReservationSchedule } from "@hotel/contracts";
 import { nearestCalendarDay, sortRoomsByPriority } from "@hotel/domain";
 import { demoCategoryRoomNumbers, demoRoomAvailability, demoStayRoomId, updateDemoRoomAvailability } from "./demo-availability";
 import { refreshActionContext } from "@hotel/monitoring/actions";
@@ -11,6 +11,7 @@ import { monitor } from "../monitoring";
 import { identifyMonitoringUser, identifyMonitoringHotel, clearMonitoringUser, monitoringIdentity as captureMonitoringIdentity } from "../monitoring/identity";
 import { locale as uiLocale, getLanguage, t } from "../i18n";
 import { canBulkDeleteRequest, hasAcceptedOffer, requestLabel } from "../requests/status";
+import { newOfferKey, offerMoney } from "../requests/offer-format";
 import { stayPricingForRequest } from "../calendar/stay-pricing";
 import { AUTOMATIC_SENDING_TIMEOUT_MS, AUTOMATIC_SENDING_TIMEOUT_REASON, DEFAULT_PROPOSAL_DEADLINE_HOURS, guestEmailLanguageFor, proposalExpiresAt, type HotelEmailTemplate, type HotelWhatsAppTemplate, type ReactivateReservationOfferInput, type TemplateLanguage } from "@hotel/contracts";
 import { DASHBOARD_PAGE_SIZE, MAX_RESERVATION_OFFERS, internationalGuestPhoneSchema, offerProposalId, dashboardQuerySchema, dashboardIncludesRequest, type BulkRequestDeletion, type BulkRequestDeletionResult, type RequestDeletionFilters, type RequestDeletionPreview, type DashboardCounts, type DashboardQuery, type ExpirationSettings, type OfferEditorData, type OfferQuote, type OfferSettings, type OfferSettingsUpdate, type PaymentAvailabilityData, type PaymentAvailabilitySettings, type ReservationOffer, type ReservationProposal, type SendReservationOffersInput } from "@hotel/contracts";
@@ -1056,7 +1057,7 @@ return {
       const defaultValidity = getDemoOfferSettings().proposalDeadlineHours;
       const now = new Date();
       const offers: ReservationOffer[] = input.offers.map((offer, index) => {
-        const proposalVersionId = grouped || index === 0 ? idempotencyKey : `${idempotencyKey}-${index}`;
+        const proposalVersionId = grouped || index === 0 ? idempotencyKey : newOfferKey();
         const validityHours = !sendNotifications ? baseValidity ?? defaultValidity : defaultValidity;
         const expiresAt = !sendNotifications && base[0] ? base[0].expiresAt : proposalExpiresAt(now, validityHours).toISOString();
         if (!proposals.some(({ id }) => id === proposalVersionId)) {
@@ -1287,17 +1288,32 @@ return {
     const token = await requireToken();
     await apiRequest(`/v1/inquiries/${encodeURIComponent(inquiryId)}/payment-link-sent`, { method: "POST" }, token);
   },
-  async finaliseBooking(inquiryId: string, options: { demo?: boolean; note?: string } = {}): Promise<HotelRequest> {
-    const input = finaliseBookingSchema.parse({ note: options.note });
+  async finaliseBooking(inquiryId: string, options: { demo?: boolean; note?: string; selection?: BookingOfferSelection | undefined } = {}): Promise<HotelRequest> {
+    const input = finaliseBookingSchema.parse({ note: options.note, selection: options.selection });
     if (options.demo) {
       const request = mockDashboard.requests.find(({ id }) => id === inquiryId);
-      if (!request || request.status === "cancelled" || !hasAcceptedOffer(request)) throw new ApiError("BOOKING_UNAVAILABLE", "Choose a request with an accepted offer.");
+      const unavailable = () => new ApiError("BOOKING_UNAVAILABLE", "Choose an active offer or confirm the guest’s selected stay.");
+      if (!request || request.status === "cancelled") throw unavailable();
       if (request.status === "booked") return request;
+      const selection = input.selection;
+      const offer = selection && prefillDemoOffers(request).offers?.find(({ id }) => id === `${selection.offerId}:${selection.optionIndex}`);
+      const guestSelected = hasAcceptedOffer(request);
+      if (guestSelected && selection && offer?.status !== "accepted") throw new ApiError("OFFERS_CHANGED", "Refresh the reservation before confirming.");
+      if (!guestSelected && (!offer || !demoOfferIsActive(offer))) throw unavailable();
       const { nextAction: _next, ...details } = request;
+      const checkIn = offer?.checkIn ?? request.checkIn, checkOut = offer?.checkOut ?? request.checkOut;
       const updated: HotelRequest = {
         ...details,
+        ...(!guestSelected && offer && selection ? {
+          currentOfferId: selection.offerId, roomLabel: offer.roomName,
+          checkIn, checkOut, mealPlan: offer.mealPlan, occupancy: offer.occupancy ?? request.occupancy,
+          stayLabel: `${checkIn} — ${checkOut} · ${countLabel(nightsBetween(checkIn, checkOut), "night", "nights")}`,
+          totalCents: offer.totalCents, currency: offer.currency, totalLabel: offerMoney(offer.totalCents, offer.currency),
+          offers: request.offers?.map((item): ReservationOffer => ({ ...item, status: item.id === offer.id ? "accepted" : "expired" })) ?? [],
+        } : {}),
         status: "booked",
         statusLabel: requestLabel("booked"),
+        canDelete: false,
         bookingFinalisedAt: request.bookingFinalisedAt ?? new Date().toISOString(),
         bookingConfirmationNote: input.note || null,
       };

@@ -8,7 +8,7 @@ describe("Ospio web navigation", () => {
   const pages: Page[] = [
     "welcome", "register", "login", "forgot-password", "setup",
     "requests", "requests/new", "schedule", "availability", "clients", "clients/new", "settings",
-    { kind: "availabilitySearch", date: "2027-09-11", occupancy: { adults: 2, childAges: [0, 7] }, category: "r/1" },
+    { kind: "availabilitySearch", date: "2027-09-11", occupancy: { adults: 2, childAges: [0, 7] }, category: "r/1", nights: 4, mealPlan: "HB" },
     { kind: "availabilitySearch", date: "2027-09-11", occupancy: { adults: 2, childAges: [] }, category: "", demo: true },
     "settings/rooms", "settings/rooms/import", "settings/rooms/new",
     "settings/profile", "settings/messages", "settings/messages/whatsapp", "settings/messages/public-offers",
@@ -38,6 +38,13 @@ describe("Ospio web navigation", () => {
     const page = fromHash("#/settings/rooms/translations");
     expect(page).toBe("settings/rooms");
     expect(href(page!)).toBe("#/settings/rooms");
+  });
+
+  it("ignores an invalid meal plan while keeping availability search details", () => {
+    const link = "#/availability?date=2027-06-18&adults=2&childAge=10&childAge=8";
+    expect(fromHash(link + "&mealPlan=invalid")).toEqual({
+      kind: "availabilitySearch", date: "2027-06-18", occupancy: { adults: 2, childAges: [10, 8] }, category: "",
+    });
   });
 
   it("opens moved automation settings from old bookmarks", () => {

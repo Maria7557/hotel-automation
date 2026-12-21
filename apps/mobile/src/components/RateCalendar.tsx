@@ -293,7 +293,7 @@ const styles = StyleSheet.create({
   dayCovered: { backgroundColor: theme.colors.background },
   dayMissing: { backgroundColor: theme.colors.warningTint },
   daySelectable: { borderColor: theme.colors.surface },
-  daySelected: { backgroundColor: theme.colors.actionFill, borderColor: theme.colors.actionAccent },
+  daySelected: { backgroundColor: theme.colors.actionFill, borderWidth: 4, borderColor: theme.colors.actionAccent, paddingHorizontal: 0 },
   dayNumber: { ...theme.typography.bodySmallMedium, color: theme.colors.text },
   dayNumberSelected: { color: theme.colors.onAction },
   dayPrice: { ...theme.typography.captionMedium, color: theme.colors.textSecondary, maxWidth: "100%" },

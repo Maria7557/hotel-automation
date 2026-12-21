@@ -89,7 +89,7 @@ export type BuildOfferDraftResult =
 
 export type RoomCapacityPreference = { rule: AutomaticOfferRules["roomCapacity"]; requestDate: string };
 
-function roomCapacityPriority(emptyPlaces: number, checkIn: string, preference: RoomCapacityPreference) {
+export function roomCapacityPriority(emptyPlaces: number, checkIn: string, preference: RoomCapacityPreference) {
   if (emptyPlaces < 0) return undefined;
   if (emptyPlaces === 0) return 1;
   const { rule, requestDate } = preference;
