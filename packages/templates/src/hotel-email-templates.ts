@@ -93,7 +93,7 @@ export function renderHotelMessageTemplates(context: TemplateContext) {
       const message = renderAlternativeStayTemplate(hotel, language);
       return { kind, name: message.subject, text: message.whatsapp };
     }
-    if (kind === "stay_proposal") return { kind, ...renderOfferWhatsAppTemplate(hotel, language, settings) };
+    if (kind === "stay_proposal") return { kind, ...renderOfferWhatsAppTemplate(hotel, language) };
     const message = kind === "payment_link"
       ? renderPaymentLinkMessage({ hotel, locale: language, templates: settings?.translations?.[language]?.paymentLink })
       : renderGuestReminderTemplate({ hotel, locale: language, payment: kind === "payment_reminder" });

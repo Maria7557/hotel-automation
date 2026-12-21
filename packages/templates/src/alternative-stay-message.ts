@@ -3,6 +3,7 @@ import { alternativeStayCopy } from "./alternative-stay-copy.js";
 import { copyFor } from "./content.js";
 import { emailParagraphHtml, guestMessageSubject, renderGuestEmailLayout, renderGuestEmailText } from "./guest-email-layout.js";
 import type { HotelEmailProfile } from "./hotel-email-footer.js";
+import { formatProposalWhatsAppText } from "./messages.js";
 import { requirePublicOfferUrl } from "./security.js";
 import type { MessageRenderContext, OfferSnapshot } from "./types.js";
 
@@ -44,6 +45,6 @@ function alternativeStayMessage(hotel: HotelEmailProfile, language: TemplateLang
     text: renderGuestEmailText({ language, hotel, introduction, actions, details: "" }),
     html: renderGuestEmailLayout({ language, title: subject, heading, hotel, introductionHtml: emailParagraphHtml(introduction),
       actions, detailsHtml: "" }),
-    whatsapp: [introduction, hasOptions ? whatsappAction : undefined, hotel.name].filter(Boolean).join("\n\n"),
+    whatsapp: formatProposalWhatsAppText(introduction, hasOptions ? whatsappAction : undefined, hotel.name),
   };
 }

@@ -90,8 +90,6 @@ describe("message renderers", () => {
     const snapshot = { ...original, options: original.options.map((option) => ({
       ...option, roomSnapshot: { ...option.roomSnapshot, nameTranslations: { en: "Double Room", it: "Camera matrimoniale", fr: "Chambre double" } },
     })) };
-    const english = { ...messageContext, locale: "en-GB" };
-    expect(renderWhatsAppText(snapshot, english)).toContain("Double Room");
     expect(renderPublicOfferPage(snapshot, { state: "active", acceptActionPath: "/o/token/accept", locale: "en-GB" }))
       .toContain("Double Room");
     expect(renderPublicOfferPage(snapshot, { state: "active", acceptActionPath: "/o/token/accept", locale: "fr-FR" }))
@@ -176,7 +174,6 @@ describe("message renderers", () => {
       else expect(boardLabel).toBeGreaterThan(gallery);
       expect(page).not.toContain(`${board} ·`);
     }
-    expect(renderWhatsAppText(snapshot, messageContext)).toContain(`${board} ·`);
   });
   it("renders stable Italian email and WhatsApp output", () => {
     const snapshot = offerSnapshot();
@@ -245,16 +242,6 @@ describe("message renderers", () => {
     expect(
       renderEmailText(snapshot, { ...messageContext, locale: "ja-JP" }),
     ).toContain("Gentile Anna,");
-  });
-
-  it("shows the localized balance immediately after the deposit in WhatsApp", () => {
-    const original = offerSnapshot();
-    const snapshot = {
-      ...original,
-      options: [{ ...original.options[0]!, totalCents: 84_000, depositPercent: 30, depositCents: 25_200 }],
-    };
-    expect(renderWhatsAppText(snapshot, messageContext)).toContain("Caparra (30%): 252,00 €\nDa pagare il giorno del check-in: 588,00 €");
-    expect(renderWhatsAppText(snapshot, { ...messageContext, locale: "en" })).toContain("Deposit (30%): €252.00\nPay at check in day: €588.00");
   });
 
   it("always formats monetary values as EUR", () => {
@@ -368,17 +355,6 @@ describe("public offer page", () => {
   it.each(["javascript:alert(1)", "data:text/html,booking", "https://user:pass@hotel.example"])("does not render unsafe booking links: %s", (websiteUrl) => {
     const html = renderPublicOfferPage(offerSnapshot(), { state: "expired", acceptActionPath: "/o/token/accept", websiteUrl });
     expect(html).not.toContain('class="booking-link"');
-  });
-
-  it("includes every offer price and staff note in WhatsApp", () => {
-    const original = offerSnapshot();
-    const snapshot = { ...original, options: Array.from({ length: 6 }, (_, index) => ({ ...original.options[0]!, planName: `Choice ${index + 1}`, totalCents: 20_000 + index * 1_000, note: `Note ${index + 1}` })) };
-    const text = renderWhatsAppText(snapshot, { ...messageContext, locale: "en" });
-    for (let index = 0; index < 6; index++) {
-      expect(text).toContain(`Choice ${index + 1}`);
-      expect(text).toContain(`Note ${index + 1}`);
-      expect(text).toContain(formatMoney(20_000 + index * 1_000, "en"));
-    }
   });
 
   it("renders a stable mobile-first active page", () => {

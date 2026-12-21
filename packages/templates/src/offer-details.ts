@@ -1,5 +1,5 @@
 import { guestEmailLanguageFor, roomDiscountReasonLabel } from "@hotel/contracts";
-import { copyFor, formatGuests, formatMoney, formatStay } from "./content.js";
+import { copyFor, formatMoney } from "./content.js";
 import { averagePerNightLabels } from "./guest-offer-copy.js";
 import type { OfferSnapshot } from "./types.js";
 
@@ -145,17 +145,4 @@ export function offerPriceBreakdown(option: PricingOption, locale?: string, rate
     ...adjustments,
   ];
   return { charges, total: { label: copy.perStay, amount: total }, payments };
-}
-
-export function offerDetailsText(snapshot: OfferSnapshot, option: Option, board: string, locale?: string): string {
-  const copy = copyFor(locale);
-  const stay = snapshotForOption(snapshot, option);
-  const ages = stay.guestSnapshot.occupancy.childAges;
-  const guests = `${formatGuests(stay, locale)}${ages.length ? ` (${copy.ages(ages.join(", "))})` : ""}`;
-  const stayNights = (Date.parse(stay.guestSnapshot.checkOut) - Date.parse(stay.guestSnapshot.checkIn)) / 86_400_000;
-  return [
-    snapshot.requestedStayOptions || hasAlternativeStay(snapshot, option) ? `${copy.stay}: ${formatStay(stay, locale)} · ${copy.nights(stayNights)} · ${guests} · ${board}` : board,
-    option.note,
-    ...(option.depositCents ? offerPaymentRows(option, locale).map(({ label, amount }) => `${label}: ${amount}`) : []),
-  ].filter(Boolean).join("\n");
 }

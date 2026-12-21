@@ -83,3 +83,14 @@ action slot in `packages/templates/src/guest-email-layout.ts` for HTML emails.
 Keep the same order for action links in plain-text previews and drafts. Saved
 templates use the first line of copy as the introduction, with additional copy
 in the details. The shared layout controls button placement.
+
+# WhatsApp proposal messages
+
+For every hotel, keep WhatsApp stay proposals, alternative offers, and offer
+review reminders to a greeting, a short localized introduction, the proposal
+link, and the hotel name. Apply this to automatic sends, manual drafts,
+and all previews using the shared proposal message format in
+`packages/templates/src/messages.ts`. Put dates, rooms, meal plans, occupancy,
+prices, deposits, balances, notes, and other offer details on the linked
+proposal page. Use the built-in proposal message so saved legacy templates
+cannot reintroduce offer details.

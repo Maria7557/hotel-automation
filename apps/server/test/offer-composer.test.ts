@@ -92,6 +92,27 @@ describe("automatic offer composer and extras", () => {
       payload: { category: "premium" } });
     expect(update.json().data.room.category).toBe("premium");
     expect(await options()).toMatchObject([{ roomId: standard }, { roomId: superior }, { roomId: roomId }]);
+
+    const exactCapacity = await app.inject({ method: "PATCH", url: `/v1/rooms/${standard}`, headers,
+      payload: { name: "Exact-capacity Premium", maxAdults: 2, maxChildren: 0, maxGuests: 2 } });
+    expect(exactCapacity.statusCode, exactCapacity.body).toBe(200);
+    const allowSpareCapacity = await app.inject({ method: "PATCH", url: "/v1/offer-settings/rules", headers,
+      payload: { enabled: true, maxEmptyPlaces: 3 } });
+    expect(allowSpareCapacity.statusCode, allowSpareCapacity.body).toBe(200);
+    expect((await saveRule(true, 2)).statusCode).toBe(200);
+    expect(await options()).toMatchObject([{ roomId: standard }, { roomId: superior }]);
+    const proposal = (await intake()).json().data;
+    const page = await app.inject(new URL(proposal.proposalUrl).pathname);
+    expect(page.statusCode).toBe(200);
+    expect(page.body).toContain('id="option-name-0">Exact-capacity Premium');
+    expect(page.body).toContain('id="option-name-1">Superior');
+
+    const requireExactCapacity = await app.inject({ method: "PATCH", url: "/v1/offer-settings/rules", headers,
+      payload: { maxEmptyPlaces: 0 } });
+    expect(requireExactCapacity.statusCode, requireExactCapacity.body).toBe(200);
+    expect(await options()).toMatchObject([{ roomId: standard }]);
+    expect((await app.inject({ method: "PATCH", url: "/v1/offer-settings/rules", headers,
+      payload: { maxEmptyPlaces: 3 } })).statusCode).toBe(200);
     expect((await saveRule(false, 3)).statusCode).toBe(200);
     expect(await options()).toMatchObject([{ roomId: standard }]);
   });
@@ -987,12 +1008,15 @@ describe("automatic offer composer and extras", () => {
     ]);
     breakfast!.nightlyBaseCents = 99000;
     nextPeriod.nightlyBaseCents = 99000;
-    const whatsappDetails = [
+    const offerDetails = [
       ["€840.00"], ["€458.10", "ages 8, 14", "Deposit (25%): €114.53", "Pay at check in day: €343.57", "Late arrival arranged."],
     ];
-    const fullDetails = ["Price breakdown", "per night on average", "Covered parking", "Dinner included.", settings.cancellationPolicy];
     const customSettings = { templateLanguage: "en" as const, emailSubjectTemplate: "Your offer", emailBodyTemplate: "Hello {{guest_name}}",
-      whatsappBodyTemplate: "Hello {{guest_name}}", translations: {}, hotelId: owner.hotelId, createdAt: new Date(), updatedAt: new Date() };
+      whatsappBodyTemplate: "Hello {{guest_name}}: {{check_in}} · {{check_out}} · {{meal_plan}} · {{total}}", translations: {}, hotelId: owner.hotelId, createdAt: new Date(), updatedAt: new Date() };
+    repositories.channels.settings.set(owner.hotelId, customSettings);
+    const whatsappText = (url: string) => [
+      "Hello Anna,\nyour personalised stay proposal is ready.", url, "Composer Hotel",
+    ].join("\n\n");
     const expectedHtml = [
       'class="price-breakdown"', "€840.00", "€770.00", "€110.00 per night × 7 nights", "€70.00", "€5.00 × 2 children × 7 nights",
       "Deposit (0%)", "€0.00", "Pay at check in day", "Half Board", "ages 8, 14", "€330.00", "€165.00 per night on average",
@@ -1004,7 +1028,7 @@ describe("automatic offer composer and extras", () => {
     for (const [index, choice] of detail.offers.entries()) {
       const offer = repositories.automation.offers.get(choice.proposalVersionId)!;
       const proposalUrl = unsealPrivateValue(offer.proposalUrlCiphertext!, env.AUTH_SECRET);
-      const textFragments = whatsappDetails[index]!;
+      const textFragments = offerDetails[index]!;
       const htmlFragments = index === 0 ? expectedHtml.slice(0, 8) : [expectedHtml[0], ...expectedHtml.slice(8)];
       for (const channel of ["email", "whatsapp"] as const) {
         for (const settings of [null, customSettings]) {
@@ -1015,9 +1039,7 @@ describe("automatic offer composer and extras", () => {
             expect(message.text).toContain(proposalUrl);
             for (const line of textFragments) expect(message.text).not.toContain(line);
           } else {
-            for (const line of textFragments) expect(message.text).toContain(line);
-            for (const line of fullDetails) expect(message.text).not.toContain(line);
-            expect(message.text).toContain(proposalUrl);
+            expect(message.text).toBe(whatsappText(proposalUrl));
           }
         }
         if (index === 1) {
@@ -1028,8 +1050,7 @@ describe("automatic offer composer and extras", () => {
             expect(message.text).toContain(`View your proposal: ${message.proposalUrl}`);
             expect(message.text).not.toContain("€458.10");
           } else {
-            for (const line of textFragments) expect(message.text).toContain(line);
-            for (const line of fullDetails) expect(message.text).not.toContain(line);
+            expect(message.text).toBe(whatsappText(message.proposalUrl));
           }
         }
       }

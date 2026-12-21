@@ -119,6 +119,13 @@ describe("guest email language", () => {
     }
   });
 
+  it("leaves stay details on the proposal page in WhatsApp review reminders", () => {
+    const url = "https://offers.example/proposal/private-token";
+    const reminder = renderGuestReminder({ hotel, guestName: "Anna", checkIn, checkOut, locale: "it-IT", url, payment: false });
+    expect(reminder.whatsapp).toBe(["Gentile Anna,\nPromemoria per la tua proposta", url, hotel.name].join("\n\n"));
+    expect(reminder.text).toContain("Soggiorno:");
+  });
+
   it("uses the same payment details in reminders and keeps hotel-written subjects", () => {
     const url = "https://offers.example/proposal/private-token";
     const input = { hotel, guestName: "Anna", checkIn, checkOut, locale: "en-GB", amountCents: 7200, url };

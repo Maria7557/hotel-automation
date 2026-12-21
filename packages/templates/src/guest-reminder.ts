@@ -3,6 +3,7 @@ import { copyFor, formatDate } from "./content.js";
 import { emailParagraphHtml, guestMessageSubject, renderGuestEmailLayout, renderGuestEmailText } from "./guest-email-layout.js";
 import { guestIntroduction, type GuestPaymentDetails } from "./guest-payment-details.js";
 import type { HotelEmailProfile } from "./hotel-email-footer.js";
+import { formatProposalWhatsAppText } from "./messages.js";
 import { renderPaymentLinkMessage } from "./payment-link-email.js";
 import { requirePublicOfferUrl } from "./security.js";
 
@@ -76,12 +77,12 @@ function renderReminder({ hotel, locale, payment }: ReminderContext, reminder?: 
     label: languageCopy.emailCta,
     url: reminder ? requirePublicOfferUrl(reminder.url) : undefined,
   };
-  const actionText = action.url ? `${action.label}: ${action.url}` : action.label;
   return {
     subject,
     text: renderGuestEmailText({ language, hotel, introduction, actions: [action], details }),
     whatsappTitle: subject,
-    whatsapp: [subject, introduction, actionText, details].filter(Boolean).join("\n\n"),
+    whatsapp: formatProposalWhatsAppText(guestIntroduction(language, reminder?.guestName ?? "{{guest_name}}", title),
+      action.url ?? "{{offer_url}}", hotel.name),
     html: renderGuestEmailLayout({
       language, title: subject, heading: title, hotel, introductionHtml: emailParagraphHtml(introduction), actions: [action],
       detailsHtml: details && `<p style="font-size:16px;line-height:24px">${emailParagraphHtml(details)}</p>`,

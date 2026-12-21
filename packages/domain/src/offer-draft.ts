@@ -286,8 +286,7 @@ export function buildOfferDraft(input: BuildOfferDraftInput): BuildOfferDraftRes
   const categories = new Set<Room["category"]>();
   const options = candidates
     .filter(({ capacityPriority, category }) => {
-      if (capacityPriority !== candidates[0]!.capacityPriority) return false;
-      if (categoryLimit === undefined) return true;
+      if (categoryLimit === undefined) return capacityPriority === candidates[0]!.capacityPriority;
       if (categories.has(category)) return false;
       categories.add(category);
       return true;
